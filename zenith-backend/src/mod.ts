@@ -249,14 +249,23 @@ export {
   UNDECLARED_LIMIT_CEILING,
 } from "./traits/licenses/licenses.trait.ts";
 export type { ParseConfig } from "./traits/parse-config/parse-config.trait.ts";
-import { applyRegistrations } from "./core/cloud-registrations.ts";
+import { applyRegistrations, settleRegistrations } from "./core/cloud-registrations.ts";
 export type {
+  ZenActionRun,
+  ZenAutomationAPI,
   ZenCalendarAPI,
   ZenEmailAPI,
   ZenQueueAPI,
   ZenQueueJob,
+  ZenWorkflowsAPI,
 } from "./core/cloud-registrations.ts";
-export type { CloudMcpTool, ZenChannelsAPI } from "./core/cloud.ts";
+export type {
+  CloudMcpTool,
+  ZenAuditEntry,
+  ZenCacheAPI,
+  ZenChannelsAPI,
+  ZenResilienceAPI,
+} from "./core/cloud.ts";
 export type { ChannelAccess, ChannelRequest, ChannelRule } from "./core/channel-rules.ts";
 export type { ChannelMember } from "./traits/realtime/channel-presence.ts";
 export type { ZenithPrincipal } from "./core/types.ts";
@@ -836,6 +845,20 @@ export async function createZenithApp(
     ]).catch((e: unknown) =>
       console.warn(
         "[ZenithBoot] _File has no indexes; reading files will be slow:",
+        (e as Error).message,
+      )
+    );
+    // Every request with a session finds it by the hash of its token; signing out everywhere, by its user.
+    const sessions = appDb.collection("_Session");
+    await Promise.all([
+      sessions.createIndex({ tokenHash: 1 }),
+      sessions.createIndex({ sub: 1 }),
+      ...["cookieHash", "cookiePrevHash", "parentSession"].map((field) =>
+        sessions.createIndex({ [field]: 1 }, { sparse: true })
+      ),
+    ]).catch((e: unknown) =>
+      console.warn(
+        "[ZenithBoot] _Session has no indexes; every request with a session will be slow:",
         (e as Error).message,
       )
     );
@@ -1431,6 +1454,9 @@ export async function createZenithApp(
       | { registerWorker?: (t: string, fn: (d: unknown) => unknown) => void }
       | undefined)?.registerWorker?.(EVENT_JOB_TYPE, (data) => zenEventsEngine.runStored(data));
 
+    // What Cloud Code linked in a binary registered before there was an engine: before the first job or rule runs.
+    await applyRegistrations(engine as unknown as Record<string, unknown>, config.appId);
+
     // Background work (webhook deliveries…) starts once, with the data adapters connected.
     startBackground(engine as unknown as Record<string, unknown>);
 
@@ -1545,8 +1571,6 @@ export async function createZenithApp(
 
     // Before Cloud Code loads: a module that reaches the engine at import time (Zen.Stores…) finds it.
     (ZENITH_ENGINE as { current: EngineAPI | null }).current = engine;
-    // What Cloud Code linked in a binary registered before there was an engine.
-    applyRegistrations(engine as unknown as Record<string, unknown>, config.appId);
 
     // Cloud Code loads (and its defineSchema options, such as tenantScoped, take effect) before this function returns
     // the handler, and the server listens only once every app is composed: no request ever reaches a class whose
@@ -1564,6 +1588,7 @@ export async function createZenithApp(
             console.log(`[ZenithBoot] 📦 Loading cloud code from: ${path}`);
             await cloudFunctions.loadCloudCode(path);
           }
+          await settleRegistrations();
         }
         // Cloud Code may import its own copy of the engine (an import map of its own): it would register nothing.
         assertSingleEngineCopy();

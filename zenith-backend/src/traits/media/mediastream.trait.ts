@@ -23,6 +23,12 @@ export const MediaStreamTrait = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const mediaRooms = createMediaRoomServer({
       authenticate: (token: string) => sessionAuthenticator(deps.traits["authentication"])(token),
+      sessions: {
+        ref: async (token) => await deps.traits["authentication"]?.sessionRef?.(token) ?? null,
+        stands: async (ref, userId) =>
+          await deps.traits["authentication"].sessionStands(ref, userId),
+      },
+      probe: async () => await deps.traits["db"]?.find?.("_Session", {}, { limit: 1 }),
       tenants: tenantDoor(() => deps.traits["tenantManager"]),
     });
 

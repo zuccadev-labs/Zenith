@@ -254,6 +254,10 @@ export class ZenithMediaRoom {
       if (p.username) this.peerUsernames.set(p.participantId, p.username);
       if (this.localStream && data.transport !== "sfu") this.connect(p.participantId, false);
     }
+    // The server looks at our session again and again: it needs the token that replaces the one we entered with.
+    this.stopListening = Zenith.onSessionChange(() => {
+      if (Zenith.sessionToken) this.signal({ type: "session", sessionToken: Zenith.sessionToken });
+    });
     if (data.transport === "sfu") await this.enterMediaServer(data.sfu);
   }
 
@@ -275,10 +279,6 @@ export class ZenithMediaRoom {
     { provider, url, token, publish }: { provider: string; url: string; token: string; publish: MediaKind[] },
   ) {
     const entry = this.entry;
-    // The server looks at our session again and again: it needs the token that replaces the one we entered with.
-    this.stopListening = Zenith.onSessionChange(() => {
-      if (Zenith.sessionToken) this.signal({ type: "session", sessionToken: Zenith.sessionToken });
-    });
     const ws = this.ws;
     const current = () => this.entry === entry;
     const sfu = await connectMediaTransport(provider, {

@@ -273,14 +273,14 @@ Deno.test("admin erp: an order takes its steps, and only its own step moves the 
     items: [{ productId: p.objectId, qty: 5 }, { productId: q.objectId, qty: 5 }],
   })).body;
   await step(half.objectId, "status", { status: "approved" });
-  const update = db.update;
+  const update = db.updateIf;
   let writes = 0;
-  db.update = ((...args: Parameters<typeof update>) => {
+  db.updateIf = ((...args: Parameters<typeof update>) => {
     if (args[0] === "Product" && ++writes === 2) throw new ZenithError(1, "the database is down");
     return update.apply(db, args);
   }) as typeof update;
   assert((await step(half.objectId, "fulfill")).status >= 400);
-  db.update = update;
+  db.updateIf = update;
   assertEquals((await db.read("Product", p.objectId))!.stockQty, 11);
   assertEquals((await db.read("Product", q.objectId))!.stockQty, 7);
   assertEquals((await step(half.objectId, "fulfill")).body.status, "fulfilled");

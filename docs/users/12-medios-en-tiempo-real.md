@@ -134,8 +134,27 @@ de quien entra sin cliente es otra. El SDK manda el cliente activo (`Zenith.tena
   cierra. Un `tenantId` que no lo es da un 142.
 - **Tu código:** `beforeWatch`, `beforePublish` y `onStreamEvent` reciben `tenantId`, ya comprobado. Sin él, la sala no es de
   ningún cliente: recházala en `beforeWatch` si tu app no las usa.
-- **Al entrar:** en una sala en malla se comprueba en ese momento. A quien deja de ser miembro durante la llamada no lo saca
-  nadie; con un [servidor de medios](#las-salas-de-cada-cliente), sí.
+
+### Quién sale durante la llamada
+
+Cada 10 segundos, Zenith vuelve a mirar a cada persona de la sala. Su socket se cierra, y los demás reciben `peer_left`, si:
+
+| Qué pasó                                                              | Código de cierre |
+| --------------------------------------------------------------------- | ---------------- |
+| Su sesión terminó: la cerró, caducó o se la quitaste                  | 4001             |
+| Ya no es miembro del cliente de la sala, o el cliente está suspendido | 4003             |
+
+Otra réplica puede tardar hasta 30 segundos más en ver que un cliente está suspendido. El SDK no vuelve a entrar solo: avisa con
+`onSignalData({ type: "closed", code, reason })`. Si la base de datos o engine-auth no contestan, nadie sale: se mira otra vez
+a los 10 segundos.
+
+Medido en un PC, con un solo Zenith, engine-auth y MongoDB: con 1.000 personas en 80 salas, mirar a todas tarda entre 4 y 5
+segundos y son 4 consultas a MongoDB por persona, unas 400 por segundo. A engine-auth solo se le pregunta al renovar un token. Con
+más de unas 2.000 personas por réplica la ronda tarda más que el intervalo, y la siguiente espera a que acabe.
+
+Una [sesión por cookie](./04-usuarios-y-sesiones.md) sigue aunque su token cambie. Quien entró con un token de acceso de
+engine-auth, que no tiene sesión en Zenith, sale cuando caduca; el SDK manda el nuevo cuando se lo das, y tu cliente puede hacerlo
+con `{type: "session", sessionToken}`.
 
 ## Qué publica cada uno
 
@@ -245,7 +264,7 @@ deja de ser miembro del cliente, en `recheckSeconds` como mucho. Si LiveKit no c
 la persona esté fuera.
 
 Con [sesiones por cookie](./04-usuarios-y-sesiones.md), el SDK manda a la sala cada token que renueva, y la llamada
-sigue. Si escribes tu cliente, manda `{type: "session", sessionToken}`.
+sigue.
 
 Con más gente, el SDK pide cada vídeo más pequeño. `setRemoteQuality(id, "high" | "medium" | "low" | "off")` elige el
 de una persona: grande el de quien habla, `off` el de quien no se ve en pantalla.
@@ -254,7 +273,7 @@ de una persona: grande el de quien habla, `off` el de quien no se ve en pantalla
 
 En un proyecto con clientes (`multiTenant`), el SDK manda el cliente activo al entrar (`Zenith.tenantId`, o la opción
 `tenantId`). Funciona como en [las salas en malla](#en-un-proyecto-con-clientes); en LiveKit, además, los nombres de las salas son
-imposibles de adivinar, y quien deja de ser miembro sale de la llamada.
+imposibles de adivinar, y quien [sale de la sala](#quién-sale-durante-la-llamada) sale también del servidor de medios.
 
 Un cliente puede traer su propio LiveKit, con una key suya con el scope `tenant:admin`:
 

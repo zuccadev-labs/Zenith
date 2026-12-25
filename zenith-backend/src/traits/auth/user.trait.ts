@@ -331,6 +331,10 @@ export const UserManagementTrait = createTraitDescriptor({
     const authentication = {
       /** Pipeline hook: identity for a session token or an access token, `null` if not proven. */
       verifySession: async (token: string) => (facade ? await facade.verifySession(token) : null),
+      /** For a socket that stays open: the session behind a token, and whether it still stands (engine-auth.ts). */
+      sessionRef: async (token: string) => (facade ? await facade.sessionRef(token) : null),
+      sessionStands: async (ref: string, userId: string) =>
+        facade ? await facade.sessionStands(ref, userId) : true,
       /**
        * Pipeline hook: the `_Role` names of a verified user, inherited ones included (security/roles.ts). They
        * join `ctx.auth.roles`, so ACL `role:<name>`, CLP rules and Cloud Code validators see them.

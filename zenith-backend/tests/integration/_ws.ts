@@ -12,7 +12,8 @@ export interface WsClient {
   nextOf(kind: string, ms?: number): Promise<any>;
   /** Resolves true if nothing arrives within `ms`. */
   silent(ms?: number): Promise<boolean>;
-  closed: Promise<CloseEvent>;
+  /** How it was closed, or throws after 20 s: a server that does not close it fails the test instead of hanging it. */
+  readonly closed: Promise<CloseEvent>;
   close(): Promise<void>;
 }
 
@@ -65,7 +66,13 @@ export async function wsClient(
         return true;
       }
     },
-    closed,
+    get closed() {
+      let t: ReturnType<typeof setTimeout>;
+      const late = new Promise<never>((_, reject) => {
+        t = setTimeout(() => reject(new Error("the server did not close it in 20 s")), 20_000);
+      });
+      return Promise.race([closed, late]).finally(() => clearTimeout(t));
+    },
     async close() {
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close();
       await closed;

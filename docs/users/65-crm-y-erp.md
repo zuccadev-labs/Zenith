@@ -64,6 +64,10 @@ Las etapas de un lead son fijas (`new`, `contacted`, `qualified`, `proposal`, `n
 son las que tú escribas. Al entrar en `won` o en `lost`, Zenith apunta el momento en `wonAt` o `lostAt`; si el deal vuelve atrás,
 lo quita. Para que lo haga, esas dos etapas tienen que llamarse así.
 
+- **Al importar un CSV** (`POST /zen/csv/import/Deal`), un deal que llega en `won` o `lost` lleva la fecha de su columna
+  `wonAt` o `lostAt`; sin ella, la de `closeDate` si ya pasó, y si no, la de la importación.
+- **Lo que escribes con la master key en `/classes/Deal`** o con `/zen/import/Deal` se guarda como está: ahí las pones tú.
+
 Las listas aceptan `where`, `order`, `limit`, `skip` y `count`, como [las consultas](./03-consultas.md):
 
 ```bash
@@ -100,6 +104,50 @@ admin GET /zen/erp/inventory/$SILLA/stock
 - Cuando un producto queda en su mínimo o por debajo, sale el evento `ERP.lowStock`, que puede lanzar una
   [automatización](./28-automatizaciones.md).
 
+## Varios almacenes
+
+Mientras no crees ninguno, el stock es un solo número y no hay nada que hacer. Con el primero nace también el principal, con
+`objectId` `main` y nombre «General», que se queda con todas las unidades que ya había.
+
+```bash title="Un almacén, un traspaso y una venta desde él"
+TIENDA=$(admin POST /zen/erp/warehouses '{ "name": "Tienda", "code": "T1" }' | jq -r .objectId)
+MESA=$(admin POST /zen/erp/products '{ "sku": "MESA-1", "name": "Mesa", "salePrice": 200, "stockQty": 10 }' |
+  jq -r .objectId)
+
+admin POST /zen/erp/products/$MESA/transfer "{
+  \"fromWarehouseId\": \"main\", \"toWarehouseId\": \"$TIENDA\", \"qty\": 4, \"reason\": \"Reponer la tienda\"
+}"
+admin POST /zen/erp/products/$MESA/stock "{ \"change\": -1, \"reason\": \"Rota\", \"warehouseId\": \"$TIENDA\" }"
+
+VENTA=$(admin POST /zen/erp/orders "{
+  \"type\": \"sale\",
+  \"warehouse\": { \"__type\": \"Pointer\", \"className\": \"Warehouse\", \"objectId\": \"$TIENDA\" },
+  \"items\": [{
+    \"product\": { \"__type\": \"Pointer\", \"className\": \"Product\", \"objectId\": \"$MESA\" },
+    \"qty\": 2, \"price\": 200
+  }]
+}" | jq -r .objectId)
+admin PUT /zen/erp/orders/$VENTA '{ "status": "approved" }'
+admin POST /zen/erp/orders/$VENTA/fulfill
+
+admin GET /zen/erp/inventory/$MESA/stock          # 6 en General y 1 en Tienda
+admin GET /zen/erp/warehouses/$TIENDA/stock       # lo que hay en la tienda
+admin GET "/zen/erp/inventory/movements?productId=$MESA"
+```
+
+- **`stockQty` es siempre el total.** Si lo escribes tú en un producto, la diferencia va al principal. No escribas
+  `stockElsewhere` ni `lastMovement`: los lleva Zenith.
+- **Un traspaso es una sola escritura.** Aunque lleguen muchos a la vez o el servidor muera en medio, las unidades están en
+  un sitio o en el otro, nunca en los dos ni en ninguno. Si no hay bastantes, responde 409.
+- **Un pedido sin `warehouse`** sale del principal, o entra en él. Solo cuenta lo que hay en su almacén, aunque otro tenga más.
+- **Un almacén `inactive`** ni recibe ni vende; vacíalo con traspasos. El principal está siempre activo.
+- **Los movimientos** dicen qué se movió, cuánto, de dónde (`from`) a dónde (`to`), cuándo, por qué y quién: `user`, o nadie si
+  fue la master key. `type` es `initial`, `adjustment`, `transfer`, `sale`, `purchase` o `undo` (lo que vuelve de una entrega
+  que no pudo terminar). `change` es lo que cambia el total: 0 en un traspaso. Fíltralos con `productId`, `warehouseId`,
+  `orderId` o `type`. Empiezan con esta versión: el stock de antes no tiene ninguno.
+
+## La factura
+
 ```bash title="La factura, y cómo la ve el cliente"
 admin POST /zen/erp/invoices "{
   \"customer\": { \"__type\": \"Pointer\", \"className\": \"_User\", \"objectId\": \"$CLIENTE\" },
@@ -115,10 +163,14 @@ Para que tu personal lleve los registros de todos, con permisos y sin la master 
 
 ## Límites
 
-- **No es un programa de facturación legal.** Si no das `number`, Zenith pone uno con la hora (`INV-1798224122475`): ni
-  correlativo ni sin huecos. Pon tú el número, por ejemplo con [`increment`](./07-cloud-code.md#sumar-a-un-contador-increment).
+- **No es un programa de facturación legal.** Numera las facturas al enviarlas, correlativas y sin huecos
+  ([series](./61-ventas-y-gestion.md)), pero no las firma ni las presenta a nadie.
 - No hay rutas para los cobros: marca la factura con `PUT /zen/erp/invoices/<id>` y `{ "status": "paid" }`.
-- El stock es un solo número por producto (`stockQty`). Hay clases para almacenes, pero ninguna ruta las mueve.
+- **La lista de movimientos y lo que hay en un almacén** necesitan MongoDB, que es la base de datos con la que arranca Zenith.
+- **Si el servidor muere mientras entrega un pedido de varios productos**, el pedido queda `fulfilled` y puede faltar mover
+  alguno. Los movimientos con su `orderId` dicen cuáles salieron; el resto, con un ajuste a mano.
+- **Al actualizar varias réplicas**, crea el primer almacén cuando todas tengan esta versión: las anteriores solo miran el total.
+- `/zen/erp/warehouses/<id>/stock` recorre todos los productos: no lo he medido con catálogos de cientos de miles.
 
 ## Lo que no he comprobado
 

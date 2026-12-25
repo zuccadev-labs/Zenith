@@ -5,7 +5,7 @@
  * que encapsula toda la lógica transaccional, y las rutas HTTP son thin wrappers.
  *
  * Smart DB Routing:
- *   - Product, Warehouse, Inventory, ErpOrder, Invoice, Payment, Employee → MongoDB
+ *   - Product, Warehouse, ErpStockMovement, Inventory, ErpOrder, Invoice, Payment, Employee → MongoDB
  *   - ERP_Audit                                                        → ScyllaDB (immutable audit log)
  */
 import {
@@ -15,6 +15,7 @@ import {
   listOf,
   object,
   results,
+  ruled,
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -42,6 +43,13 @@ export { ERP_ORDER_CLASS };
 import { erpTeam } from "./erp-team.ts";
 import { erpNumbers } from "./erp-numbers.ts";
 import { erpMoney, withSums } from "./erp-money.ts";
+import {
+  ADJUST_RULES,
+  erpStock,
+  MOVEMENT_CLASS,
+  TRANSFER_RULES,
+  WAREHOUSE_RULES,
+} from "./erp-stock.ts";
 import { defineTraitClasses, errRes, wireJson } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
@@ -55,7 +63,9 @@ export const ERP_SCHEMAS = {
       description: { type: "String" },
       salePrice: { type: "Number", required: true },
       costPrice: { type: "Number", defaultValue: 0 },
-      stockQty: { type: "Number", defaultValue: 0 },
+      stockQty: { type: "Number", defaultValue: 0 }, // in all the warehouses together
+      stockElsewhere: { type: "Object" }, // {warehouseId: units} but for the main one, that has the rest (erp-stock.ts)
+      lastMovement: { type: "String" }, // the ErpStockMovement of its last change
       minStockQty: { type: "Number", defaultValue: 0 }, // Umbral de reorden
       category: { type: "String", defaultValue: "general" },
       barcode: { type: "String" },
@@ -66,10 +76,28 @@ export const ERP_SCHEMAS = {
   Warehouse: {
     fields: {
       name: { type: "String", required: true },
-      code: { type: "String", required: true },
+      code: { type: "String" },
       address: { type: "String" },
       manager: { type: "Pointer", targetClass: "_User" },
+      status: { type: "String", defaultValue: "active" }, // active|inactive
       isDefault: { type: "Boolean", defaultValue: false },
+    },
+    options: {},
+  },
+  // Every change of the stock: who, when, why, and which order it was for.
+  ErpStockMovement: {
+    fields: {
+      type: { type: "String", required: true }, // initial|adjustment|transfer|sale|purchase|undo
+      product: { type: "Pointer", targetClass: "Product", required: true },
+      productName: { type: "String" },
+      qty: { type: "Number", required: true },
+      change: { type: "Number", required: true }, // of the total: negative when it goes out, 0 in a transfer
+      from: { type: "Pointer", targetClass: "Warehouse" },
+      to: { type: "Pointer", targetClass: "Warehouse" },
+      order: { type: "Pointer", targetClass: "ErpOrder" },
+      reason: { type: "String" },
+      user: { type: "Pointer", targetClass: "_User" }, // nobody: the master key
+      status: { type: "String", required: true }, // recording|completed
     },
     options: {},
   },
@@ -107,6 +135,7 @@ export const ERP_SCHEMAS = {
       seq: { type: "Number" },
       account: { type: "Pointer", targetClass: "Account" }, // the company it is sold to (CRM)
       vendor: { type: "Pointer", targetClass: "Supplier" },
+      warehouse: { type: "Pointer", targetClass: "Warehouse" }, // where it leaves from or comes in; else the main one
       currency: { type: "String" },
       notes: { type: "String" },
       items: { type: "Array", required: true }, // [{product:{__type,className,objectId}, qty, price}]
@@ -326,6 +355,14 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS, {
       Inventory: ["product.objectId"],
       Payment: ["invoice.objectId,-createdAt"],
+      [MOVEMENT_CLASS]: [
+        "-createdAt",
+        "status,-createdAt",
+        "product.objectId,-createdAt",
+        "order.objectId",
+        "from.objectId,-createdAt",
+        "to.objectId,-createdAt",
+      ],
     });
     const createAny = (cls: string, doc: Record<string, any>) =>
       createWith(db, cls as keyof typeof ERP_SCHEMAS, doc);
@@ -368,6 +405,29 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     const counted = async (query: Record<string, any>, cls: string, where: Record<string, any>) =>
       query.count === "1" || query.count === 1 ? { count: await db.count(cls, where) } : {};
 
+    /** A page of a class. `extra` is a condition of the server, that a client could not send. */
+    const list = async (
+      cls: string,
+      query: Record<string, any>,
+      extra: Record<string, unknown> = {},
+      rules?: Awaited<ReturnType<typeof rulesFor>>,
+    ) => {
+      const { where: asked, order, limit, skip } = listQuery(query, rules);
+      const where = Object.keys(extra).length ? { $and: [asked, extra] } : asked;
+      return {
+        results: limit > 0 ? shownTo(rules, await db.find(cls, where, { limit, skip, order })) : [],
+        ...(await counted(query, cls, where)),
+      };
+    };
+    const stock = erpStock({
+      db,
+      events,
+      obs,
+      create: createAny,
+      list,
+      audit: (...args) => auditLog(db, obs, ...args),
+    });
+
     /** Saves a change. One of the team's only applies to the state it was read in: not once it was approved or sent. */
     const saveAsRead = async (cls: string, existing: any, ctx: any, patch: any) => {
       const { objectId, status } = existing;
@@ -409,28 +469,6 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       });
     }
 
-    /** Takes `qty` of a product in one step from the stock it read; what is left, or why it could not. */
-    const takeStock = async (
-      id: string,
-      qty: number,
-    ): Promise<string | { stockQty: number; min: number; name: string }> => {
-      for (let attempt = 0; attempt < 20; attempt++) {
-        const product = await db.read("Product", id);
-        if (!product) return `Producto ${id} no encontrado.`;
-        const stock = product.stockQty ?? 0;
-        if (stock < qty) {
-          return `Stock insuficiente para '${product.name}': disponible ${stock}, requerido ${qty}.`;
-        }
-        const stockQty = stock - qty;
-        if (
-          await db.updateIf("Product", id, { stockQty: product.stockQty ?? null }, { stockQty })
-        ) {
-          return { stockQty, min: product.minStockQty ?? 0, name: product.name };
-        }
-      }
-      return `El stock del producto ${id} cambia demasiado deprisa; inténtalo de nuevo.`;
-    };
-
     // 3. Cloud Functions
     if (cloud?.define) {
       /**
@@ -447,64 +485,23 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           );
         }
 
-        // One line per product: two lines of the same product need the sum of both.
-        const wanted = new Map<string, number>();
-        for (const item of order.items ?? []) {
-          const id = item.product?.objectId;
-          if (id) wanted.set(id, (wanted.get(id) ?? 0) + (Number(item.qty) || 0));
-        }
-
-        // The order is taken first and in one step: of two requests at once, only one ships it.
-        const taken = await db.updateIf(ERP_ORDER_CLASS, orderId, { status: "approved" }, {
-          status: "fulfilled",
-          updatedAt: new Date().toISOString(),
-        });
-        if (!taken) {
-          throw ZenithErrors.invalidRequest(`La orden ${orderId} ya se está cumpliendo.`);
-        }
-
-        // Each product goes down only from the stock that was read; if one is short or fails, all of it is undone.
-        const done: Array<[string, number]> = [];
-        const low: Array<{ productId: string; name: string; stockQty: number }> = [];
+        let taken = false;
         try {
-          const short: string[] = [];
-          for (const [id, qty] of wanted) {
-            if (order.type === "purchase") {
-              // It comes in: what was bought is added to the stock.
-              await db.update("Product", { objectId: id }, {
-                stockQty: { __op: "Increment", amount: qty },
-              });
-              done.push([id, -qty]);
-              continue;
-            }
-            const left = await takeStock(id, qty);
-            if (typeof left === "string") short.push(left);
-            else {
-              done.push([id, qty]);
-              if (left.stockQty <= left.min) {
-                low.push({ productId: id, name: left.name, stockQty: left.stockQty });
-              }
-            }
-          }
-          if (short.length) {
-            throw ZenithErrors.invalidRequest(
-              `Fulfillment bloqueado por stock:\n${short.join("\n")}`,
-            );
-          }
-        } catch (e) {
-          for (const [id, qty] of done) {
-            await db.update("Product", { objectId: id }, {
-              stockQty: { __op: "Increment", amount: qty },
+          await stock.fulfill({ ...order, objectId: orderId }, async () => {
+            // The order is taken in one step: of two requests at once, only one ships it.
+            taken = !!await db.updateIf(ERP_ORDER_CLASS, orderId, { status: "approved" }, {
+              status: "fulfilled",
+              updatedAt: new Date().toISOString(),
             });
+            if (!taken) {
+              throw ZenithErrors.invalidRequest(`La orden ${orderId} ya se está cumpliendo.`);
+            }
+          }, request.user);
+        } catch (e) {
+          if (taken) {
+            await db.update(ERP_ORDER_CLASS, { objectId: orderId }, { status: "approved" });
           }
-          await db.update(ERP_ORDER_CLASS, { objectId: orderId }, { status: "approved" });
           throw e;
-        }
-        for (const p of low) {
-          obs?.warn?.(
-            `[ERPTrait] ⚠️ Stock bajo para '${p.name}': ${p.stockQty} unidades restantes.`,
-          );
-          events?.emit?.("ERP.lowStock", p);
         }
 
         const prev = { status: order.status };
@@ -542,7 +539,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         return shownTo(await rulesFor("Product", ctx), obj);
       },
 
-      createProduct: async (data: Record<string, any>, ctx: any) => {
+      createProduct: async (body: Record<string, any>, ctx: any) => {
+        const { stockElsewhere: _s, lastMovement: _m, ...data } = body;
         if (!data.sku || !data.name || data.salePrice === undefined) {
           throw ZenithErrors.validationFailed("sku, name y salePrice son obligatorios.");
         }
@@ -556,6 +554,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         });
+        await stock.created(created, ctx.user);
         await cloud?.runAfterSave?.("Product", {
           object: created,
           user: ctx.user,
@@ -569,8 +568,11 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const existing = await db.read("Product", objectId);
         if (!existing) throw ZenithErrors.notFound("Product", objectId);
         if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
+        // The stock changes in its own step, that leaves its movement; where it is, only the server writes it.
+        const { stockElsewhere: _s, lastMovement: _m, ...patch } = data;
+        if (await stock.written(objectId, patch.stockQty, ctx.user)) delete patch.stockQty;
         const updated = await db.update("Product", { objectId }, {
-          ...data,
+          ...patch,
           updatedAt: new Date().toISOString(),
         });
         if (events) events.emit("ERP.productUpdated", { objectId, changes: data });
@@ -598,7 +600,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         }
         const warehouseBreakdown = shownTo(
           await rulesFor("Inventory", ctx),
-          await db.find("Inventory", { "product.objectId": productId }),
+          await stock.breakdown(product) ??
+            await db.find("Inventory", { "product.objectId": productId }),
         );
         return {
           productId,
@@ -637,6 +640,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           throw ZenithErrors.validationFailed(
             "type e items son obligatorios para crear una Orden.",
           );
+        }
+        if (data.warehouse !== undefined) {
+          data = { ...data, warehouse: await stock.ofOrder(data.warehouse) };
         }
         const totals = recalculateTotals(data.items);
         await cloud?.runBeforeSave?.(ERP_ORDER_CLASS, {
@@ -682,6 +688,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
         // Recalcular totales si se modifican items
         const patch = { ...data };
+        if (data.warehouse !== undefined) patch.warehouse = await stock.ofOrder(data.warehouse);
         if (data.items) {
           Object.assign(patch, recalculateTotals(data.items));
         }
@@ -912,7 +919,182 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
 
+      {
+        method: "POST" as const,
+        path: "/zen/erp/products/:objectId/stock",
+        _openapi: {
+          summary: "Ajusta el stock de un producto a mano",
+          description:
+            "Suma o quita unidades (un recuento, una pérdida, una devolución) en un almacén; sin warehouseId, en el principal. Nunca deja menos de cero: responde 409. Queda como movimiento, con su motivo.",
+          tags: ["ERP", "Inventory"],
+        },
+        handler: async (req: Request, ctx: any) => {
+          try {
+            const p = matchPath("/zen/erp/products/:objectId/stock", req.url);
+            return jsonResponse(await stock.adjust(p!.objectId, await req.json(), ctx));
+          } catch (e) {
+            return errorResponse(e);
+          }
+        },
+      },
+
+      {
+        method: "POST" as const,
+        path: "/zen/erp/products/:objectId/transfer",
+        _openapi: {
+          summary: "Pasa unidades de un almacén a otro",
+          description:
+            "En una sola escritura: o pasan todas o ninguna, y el total no cambia. Si no hay bastantes responde 409. El de destino tiene que estar activo.",
+          tags: ["ERP", "Inventory"],
+        },
+        handler: async (req: Request, ctx: any) => {
+          try {
+            const p = matchPath("/zen/erp/products/:objectId/transfer", req.url);
+            return jsonResponse(await stock.transfer(p!.objectId, await req.json(), ctx));
+          } catch (e) {
+            return errorResponse(e);
+          }
+        },
+      },
+
+      // ── Warehouses ────────────────────────────────────────────────────────────
+
+      {
+        method: "GET" as const,
+        path: "/zen/erp/warehouses",
+        readOnly: true,
+        _openapi: {
+          summary: "Lista los almacenes",
+          description: "Vacía mientras no crees el primero.",
+          tags: ["ERP", "Inventory"],
+        },
+        handler: async (req: Request, ctx: any) => {
+          try {
+            return jsonResponse(
+              await stock.warehouses.list(
+                parseQueryParams(new URL(req.url)),
+                await rulesFor("Warehouse", ctx),
+              ),
+            );
+          } catch (e) {
+            return errorResponse(e);
+          }
+        },
+      },
+
+      {
+        method: "GET" as const,
+        path: "/zen/erp/warehouses/:objectId",
+        readOnly: true,
+        _openapi: { summary: "Lee un almacén", tags: ["ERP", "Inventory"] },
+        handler: async (req: Request, ctx: any) => {
+          try {
+            const p = matchPath("/zen/erp/warehouses/:objectId", req.url);
+            return jsonResponse(
+              shownTo(await rulesFor("Warehouse", ctx), await stock.warehouses.get(p!.objectId)),
+            );
+          } catch (e) {
+            return errorResponse(e);
+          }
+        },
+      },
+
+      {
+        method: "POST" as const,
+        path: "/zen/erp/warehouses",
+        _openapi: {
+          summary: "Crea un almacén",
+          description:
+            "Con el primero nace también el principal (objectId main), que se queda con todo el stock que ya había.",
+          tags: ["ERP", "Inventory"],
+        },
+        handler: async (req: Request, ctx: any) => {
+          try {
+            return jsonResponse(await stock.warehouses.create(await req.json(), ctx), 201);
+          } catch (e) {
+            return errorResponse(e);
+          }
+        },
+      },
+
+      {
+        method: "PUT" as const,
+        path: "/zen/erp/warehouses/:objectId",
+        _openapi: {
+          summary: "Cambia un almacén",
+          description:
+            "Uno inactive no recibe unidades ni vende las que tiene; se vacía con traspasos. El principal siempre está activo.",
+          tags: ["ERP", "Inventory"],
+        },
+        handler: async (req: Request, ctx: any) => {
+          try {
+            const p = matchPath("/zen/erp/warehouses/:objectId", req.url);
+            return jsonResponse(
+              await stock.warehouses.update(p!.objectId, await req.json(), ctx),
+            );
+          } catch (e) {
+            return errorResponse(e);
+          }
+        },
+      },
+
+      {
+        method: "GET" as const,
+        path: "/zen/erp/warehouses/:objectId/stock",
+        readOnly: true,
+        _openapi: {
+          summary: "Lo que hay en un almacén",
+          description:
+            "Los productos con unidades en él. Acepta where, order, limit, skip y count, sobre los campos del producto. Necesita MongoDB.",
+          tags: ["ERP", "Inventory"],
+        },
+        handler: async (req: Request, ctx: any) => {
+          try {
+            const p = matchPath("/zen/erp/warehouses/:objectId/stock", req.url);
+            return jsonResponse(
+              await stock.warehouses.stock(
+                p!.objectId,
+                parseQueryParams(new URL(req.url)),
+                await rulesFor("Product", ctx),
+              ),
+            );
+          } catch (e) {
+            return errorResponse(e);
+          }
+        },
+      },
+
       // ── Inventory ─────────────────────────────────────────────────────────────
+
+      {
+        method: "GET" as const,
+        path: "/zen/erp/inventory/movements",
+        readOnly: true,
+        _openapi: {
+          summary: "Movimientos del stock",
+          description:
+            "Cada entrada, salida, ajuste y traspaso, el más reciente primero: qué, cuánto, de dónde a dónde, quién (sin user, la master key), cuándo y por qué.",
+          tags: ["ERP", "Inventory"],
+          parameters: ["productId", "warehouseId", "orderId", "type"].map((name) => ({
+            name,
+            in: "query" as const,
+            required: false,
+            schema: { type: "string" },
+          })),
+        },
+        handler: async (req: Request, ctx: any) => {
+          try {
+            return jsonResponse(
+              await stock.movements(
+                parseQueryParams(new URL(req.url)),
+                await rulesFor(MOVEMENT_CLASS, ctx),
+              ),
+            );
+          } catch (e) {
+            return errorResponse(e);
+          }
+        },
+      },
 
       {
         method: "GET" as const,
@@ -988,6 +1170,10 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
                   properties: {
                     type: { type: "string", enum: ["purchase", "sale"] },
                     items: { type: "array" },
+                    warehouse: {
+                      type: "object",
+                      description: "Un puntero a Warehouse: de dónde sale o a cuál entra",
+                    },
                   },
                 },
               },
@@ -1023,7 +1209,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         _openapi: {
           summary: "Completa un pedido",
           description:
-            "Una venta deduce inventario; una compra lo suma. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
+            "Una venta deduce inventario; una compra lo suma, en el almacén del pedido (warehouse) o, sin él, en el principal. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
           tags: ["ERP"],
           parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "string" } }],
         },
@@ -1143,10 +1329,18 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     ];
 
+    const { stockElsewhere: _s, lastMovement: _m, ...ofProduct } = ERP_SCHEMAS.Product.fields;
     describeBodies(erp_routes, {
-      "PUT /zen/erp/products/:objectId": object(classFields(ERP_SCHEMAS.Product.fields, false)),
+      "PUT /zen/erp/products/:objectId": object(classFields(ofProduct, false)),
       "PUT /zen/erp/orders/:objectId": object(classFields(ERP_SCHEMAS.ErpOrder.fields, false)),
       "POST /zen/erp/orders/:orderId/fulfill": null,
+      "POST /zen/erp/products/:objectId/stock": ruled(ADJUST_RULES, ["change", "reason"]),
+      "POST /zen/erp/products/:objectId/transfer": ruled(
+        TRANSFER_RULES,
+        Object.keys(TRANSFER_RULES),
+      ),
+      "POST /zen/erp/warehouses": ruled(WAREHOUSE_RULES, ["name"]),
+      "PUT /zen/erp/warehouses/:objectId": ruled(WAREHOUSE_RULES),
       "POST /zen/erp/invoices": object(classFields(ERP_SCHEMAS.Invoice.fields)),
       "PUT /zen/erp/invoices/:objectId": object(classFields(ERP_SCHEMAS.Invoice.fields, false)),
       "POST /zen/erp/employees": object(classFields(ERP_SCHEMAS.Employee.fields)),
@@ -1158,6 +1352,19 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       pendingAmount: "number Lo que falta por cobrar",
     });
     const employee = stored(ERP_SCHEMAS.Employee.fields);
+    const warehouse = stored(ERP_SCHEMAS.Warehouse.fields);
+    const { status: _status, ...movement } = ERP_SCHEMAS.ErpStockMovement.fields;
+    const breakdown = listOf(
+      object({
+        product: "object! Un puntero a Product",
+        warehouse: "object! Un puntero a Warehouse",
+        warehouseName: "string?",
+        status: "string",
+        isDefault: "boolean",
+        quantity: "number!",
+      }),
+      "Lo que hay en cada almacén, el principal primero; vacía sin almacenes",
+    );
     describeAnswers(erp_routes, {
       "GET /zen/erp/products": results(product, { count: "integer Con count=1" }),
       "GET /zen/erp/products/:objectId": product,
@@ -1174,16 +1381,37 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       "PUT /zen/erp/invoices/:objectId": invoice,
       "GET /zen/erp/employees": results(employee, { count: "integer Con count=1" }),
       "POST /zen/erp/employees": { 201: employee },
+      "POST /zen/erp/products/:objectId/stock": product,
+      "POST /zen/erp/products/:objectId/transfer": object({
+        productId: "string!",
+        stockQty: "number! El total, que no cambia",
+        warehouses: breakdown,
+      }),
+      "GET /zen/erp/warehouses": results(warehouse, { count: "integer Con count=1" }),
+      "GET /zen/erp/warehouses/:objectId": warehouse,
+      "POST /zen/erp/warehouses": { 201: warehouse },
+      "PUT /zen/erp/warehouses/:objectId": warehouse,
+      "GET /zen/erp/warehouses/:objectId/stock": results(
+        object({
+          productId: "string!",
+          sku: "string",
+          name: "string",
+          unit: "string",
+          quantity: "number! En este almacén",
+          total: "number! En todos",
+        }),
+        { count: "integer Con count=1" },
+      ),
+      "GET /zen/erp/inventory/movements": results(stored(movement), {
+        count: "integer Con count=1",
+      }),
       "GET /zen/erp/inventory/:productId/stock": object({
         productId: "string!",
         productName: "string",
         globalStock: "number!",
         minStockQty: "number!",
         isLowStock: "boolean!",
-        warehouseBreakdown: listOf(
-          stored(ERP_SCHEMAS.Inventory.fields),
-          "Lo que hay en cada almacén",
-        ),
+        warehouseBreakdown: breakdown,
       }),
       "POST /zen/erp/orders/:orderId/fulfill": object({ success: "boolean!", message: "string" }),
     });
@@ -1199,18 +1427,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           numbers,
           money,
           issue,
-          list: async (
-            cls: string,
-            query: Record<string, any>,
-            extra: Record<string, unknown> = {},
-          ) => {
-            const { where: asked, order, limit, skip } = listQuery(query);
-            const where = Object.keys(extra).length ? { $and: [asked, extra] } : asked;
-            return {
-              results: limit > 0 ? await db.find(cls, where, { limit, skip, order }) : [],
-              ...(await counted(query, cls, where)),
-            };
-          },
+          list,
+          stock,
           create: createAny,
           audit: (action, id, cls, user, prev, next) =>
             auditLog(db, obs, action, id, cls, user, prev, next),
