@@ -114,6 +114,11 @@
 
 ### Fixed
 
+- **ScyllaDB adapter, on a real node.** Every plain write failed there (`page.rows is not iterable`). Creating a row with a
+  repeated id overwrote the one there, and updating one that does not exist created it half empty: now 11000 and nothing.
+  A filter it cannot do (`null`, `$exists`, `$ne`, `$or`…) answers 102, where searching for `null` found nothing without
+  saying so, and a value that does not fit its column answers 111 instead of being cut. The main database is still MongoDB:
+  the user guides no longer suggest otherwise.
 - **`emailSync` and `calendarSync` no longer say they did what they did not.** Without an adapter for the provider, sending a
   message or synchronizing answers 501 (it stored the message as sent, or `synced: 0`); when the provider fails, 502, and
   the message or the event is not stored.

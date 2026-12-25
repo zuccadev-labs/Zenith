@@ -21,7 +21,7 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
-import { ZenithErrors } from "../../core/errors.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import cassandra from "cassandra-driver";
 import type { Client } from "cassandra-driver";
 import {
@@ -42,14 +42,17 @@ import {
 
 const { Tuple, Long, Uuid } = cassandra.types;
 
-/** The subset of the cassandra-driver Client the adapter uses (a fake one in the tests). */
-export type CqlClient = Pick<Client, "execute">;
+/** The subset of the cassandra-driver Client the adapter uses (a fake one in the tests, without the metadata). */
+export type CqlClient = Pick<Client, "execute"> & Partial<Pick<Client, "metadata" | "keyspace">>;
 
 /** CQL identifiers are not parameters: only plain names reach a statement. */
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,47}$/;
 
 function ident(name: string): string {
-  if (!IDENTIFIER.test(name)) throw new Error(`ScyllaDB: "${name}" is not a valid CQL identifier.`);
+  if (!IDENTIFIER.test(name)) {
+    // `$or`, `$and` and `owner.objectId` end here too: CQL has none of them.
+    throw ZenithErrors.invalidQuery(`ScyllaDB: "${name}" is not a valid CQL identifier.`);
+  }
   return name;
 }
 
@@ -120,39 +123,48 @@ const OPERATORS: Record<string, string> = {
 const isOperatorObject = (v: unknown): v is Record<string, unknown> =>
   isPlain(v) && Object.keys(v).length > 0 && Object.keys(v).every((k) => k.startsWith("$"));
 
+/** What the adapter cannot ask the database, as the client's error (102). */
+const unsupported = (what: string) => ZenithErrors.invalidQuery(`ScyllaDB: ${what}`);
+
 /**
  * Parse/Mongo conditions as CQL: `{a: 1, b: {$lt: 5}, c: null}` → `"a" = ? AND "b" < ? AND "c" = null`.
- * `null` and `$exists` compare with the literal `null`, as CQL wants. `allowNe` is for `IF` clauses:
- * `WHERE` has no `!=`. Values go as parameters, as CQL stores them (toCql).
+ * Values go as parameters, as CQL stores them (toCql). `inIf` is for `IF` clauses, which compare with the literal
+ * `null` and have `!=`. `WHERE` has neither: `"c" = null` is accepted and matches no row, so it is refused here.
  */
 function cqlConditions(
   where: Record<string, unknown>,
-  allowNe: boolean,
+  inIf: boolean,
 ): { clause: string[]; params: unknown[] } {
   const clause: string[] = [];
   const params: unknown[] = [];
+  const isNull = (col: string, key: string, not = false) => {
+    if (!inIf) throw unsupported(`"${key}" cannot be compared with null or by $exists in a query.`);
+    clause.push(`${col} ${not ? "!=" : "="} null`);
+  };
   for (const [key, value] of Object.entries(where)) {
     const col = column(key);
     if (isOperatorObject(value)) {
       for (const [op, operand] of Object.entries(value)) {
         if (op === "$exists") {
-          if (!allowNe && operand) throw new Error("ScyllaDB: $exists: true needs an IF clause.");
-          clause.push(`${col} ${operand ? "!=" : "="} null`);
+          isNull(col, key, !!operand);
           continue;
         }
         const cql = OPERATORS[op];
-        if (!cql || (cql === "!=" && !allowNe)) {
-          throw new Error(`ScyllaDB: the ${op} operator is not supported here.`);
+        if (!cql || (cql === "!=" && !inIf)) {
+          throw unsupported(`the ${op} operator is not supported here.`);
         }
         if (operand === null || operand === undefined) {
-          clause.push(`${col} ${cql === "!=" ? "!=" : "="} null`);
+          if (op !== "$eq" && op !== "$ne") throw unsupported(`${op} needs a value.`);
+          isNull(col, key, op === "$ne");
+        } else if (op === "$in" && (!Array.isArray(operand) || operand.some((v) => v == null))) {
+          throw unsupported("$in needs a list of values, without null.");
         } else {
           clause.push(`${col} ${cql} ?`);
           params.push(toCql(key, operand));
         }
       }
     } else if (value === null || value === undefined) {
-      clause.push(`${col} = null`);
+      isNull(col, key);
     } else {
       clause.push(`${col} = ?`);
       params.push(toCql(key, value));
@@ -235,6 +247,32 @@ function splitGeo(where: Record<string, unknown>) {
   return { rest, geo };
 }
 
+/** Whether a condition of an `IF` also holds for a row that does not exist: CQL would create it. */
+const holdsWithoutRow = (value: unknown): boolean =>
+  value === null || value === undefined ||
+  (isOperatorObject(value) &&
+    Object.entries(value).every(([op, v]) =>
+      op === "$exists" ? !v : op === "$eq" ? v == null : op === "$ne" && v != null
+    ));
+
+/** What the driver would turn into another value without a word, by the type code of the column. */
+const { dataTypes } = cassandra.types;
+const INTEGER = new Set<number>([
+  dataTypes.bigint,
+  dataTypes.int,
+  dataTypes.smallint,
+  dataTypes.tinyint,
+  dataTypes.varint,
+]);
+function fits(code: number, v: unknown): boolean {
+  if (Array.isArray(v)) return v.every((x) => fits(code, x)); // the values of an $in
+  if (v === null || v === undefined || v instanceof Long) return true;
+  if (INTEGER.has(code)) return Number.isSafeInteger(v);
+  if (code === dataTypes.double || code === dataTypes.float) return typeof v === "number";
+  if (code === dataTypes.boolean) return typeof v === "boolean";
+  return true;
+}
+
 const appliedOf = (rows: Record<string, unknown>[]) => rows[0]?.["[applied]"] === true;
 
 /** The id of a join row: one per (owningId, relatedId), so adding a member twice writes the same row. */
@@ -242,6 +280,15 @@ const joinId = (owningId: string, relatedId: string) => JSON.stringify([owningId
 
 /** Fields an update never writes: the key, and the timestamps the adapter owns. */
 const NOT_UPDATED = new Set(["objectId", "createdAt", "updatedAt"]);
+
+/** Codes of the database's refusals of a statement (the driver's `responseErrorCodes`). */
+const { invalid: INVALID, syntaxError: SYNTAX } = cassandra.types.responseErrorCodes;
+
+const typeName = (code: number) =>
+  Object.entries(dataTypes).find(([, c]) => c === code)?.[0] ?? "different";
+
+const wrongType = (why: string) =>
+  new ZenithError(ZenithErrorCode.INCORRECT_TYPE, `ScyllaDB: ${why}`, 400);
 
 /** Attempts of a compare-and-set that lost to a concurrent write while its conditions still held. */
 const CAS_ATTEMPTS = 5;
@@ -257,7 +304,10 @@ const CAS_ATTEMPTS = 5;
  * @returns DatabaseAdapter — standard CRUD interface consumed by the Zenith pipeline
  */
 export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
-  /** Runs a statement. The driver answers one page (5000 rows by default) per call: every page is read. */
+  /**
+   * Runs a statement. The driver answers one page (5000 rows by default) per call: every page is read. A statement
+   * that is not a SELECT nor has an `IF` answers no `rows` at all.
+   */
   const run = async (cql: string, params: unknown[]) => {
     const rows: Record<string, unknown>[] = [];
     let pageState: string | undefined;
@@ -265,11 +315,31 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
       const page = await client.execute(cql, params as never[], {
         prepare: true,
         ...(pageState ? { pageState } : {}),
+      }).catch((e) => {
+        // The driver (a value of another type) and the database (an unknown column, a condition it does not take).
+        if (e instanceof TypeError) throw wrongType(e.message);
+        const { code, message } = e as { code?: unknown; message?: string };
+        if (code === INVALID || code === SYNTAX) throw unsupported(String(message));
+        throw e;
       });
-      for (const row of page.rows) rows.push(row as unknown as Record<string, unknown>);
+      for (const row of page.rows ?? []) rows.push(row as unknown as Record<string, unknown>);
       pageState = page.pageState || undefined;
     } while (pageState);
     return rows;
+  };
+
+  /** Refuses a value the driver would cut or convert to fit its column (`1.5` in a `bigint`, `"no"` in a `boolean`). */
+  const checkTypes = async (table: string, values: Array<[string, unknown]>) => {
+    const name = table.slice(1, -1);
+    const info = await client.metadata?.getTable(client.keyspace!, name);
+    for (const [key, v] of values) {
+      const type = info?.columnsByName[key === "objectId" ? "id" : key]?.type;
+      for (const x of isOperatorObject(v) ? Object.values(v) : [v]) {
+        if (type && !fits(type.code, x)) {
+          throw wrongType(`"${key}" is a ${typeName(type.code)} column.`);
+        }
+      }
+    }
   };
 
   /** Join tables this adapter has created (or found), by collection. */
@@ -330,6 +400,7 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
     }
     const { rest, geo } = split;
     const { clause, params } = cqlConditions(rest, false);
+    await checkTypes(table, Object.entries(rest));
     const onlyKey = clause.length === 1 && !geo.length && Object.keys(rest)[0] === "objectId";
     for (const [key, g] of geo) {
       if (!g.lat) continue;
@@ -383,6 +454,104 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
     return n ? rows.slice(skip, skip + n) : skip ? rows.slice(skip) : rows;
   };
 
+  /**
+   * Compare-and-set with a lightweight transaction: `UPDATE … WHERE id = ? IF <conditions>`, applied
+   * only if the database reports `[applied] = true`. Returns the object with `data`, or `null` when
+   * the conditions did not hold (or the row does not exist). It stamps `updatedAt`, as update does.
+   *
+   * CQL cannot add to a regular column, so an `Increment` reads the value and adds a guard
+   * `IF col = <read value>`. If only that guard failed (another write changed it while the
+   * caller's conditions still hold, judged on the current values the database returns), it reads
+   * again and retries, up to 5 times.
+   */
+  const casUpdate = async (
+    collection: string,
+    objectId: string,
+    conditions: Record<string, unknown>,
+    data: Partial<ZenithObject>,
+  ): Promise<ZenithObject | null> => {
+    const table = await tableOf(collection);
+    const { objectId: condId, ...where } = conditions;
+    if (condId !== undefined && condId !== objectId) return null;
+    const keys = Object.keys(data).filter((k) => !NOT_UPDATED.has(k));
+    const increments = keys.filter((k) => (data[k] as { __op?: string })?.__op === "Increment");
+    for (const k of keys) {
+      const op = (data[k] as { __op?: string })?.__op;
+      if (op && op !== "Increment" && op !== "Delete") {
+        throw unsupported(`the ${op} operation is not supported.`);
+      }
+    }
+    const user = cqlConditions(where, true);
+    await checkTypes(table, [
+      ...Object.entries(where),
+      ...keys.filter((k) => !(data[k] as { __op?: string })?.__op).map((k): [string, unknown] => [
+        k,
+        data[k],
+      ]),
+    ]);
+    // `IF "a" = null` holds for a row that does not exist, and would create it: look for the row first, and ask for
+    // its updatedAt too, in case it is deleted meanwhile.
+    const loose = Object.values(where).every(holdsWithoutRow);
+    const reads = [...increments, ...(loose && user.clause.length ? ["updatedAt"] : [])];
+
+    for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+      let current: Record<string, unknown> | undefined;
+      if (reads.length) {
+        const rows = await run(
+          `SELECT ${reads.map(quoted).join(", ")} FROM ${table} WHERE id = ?`,
+          [objectId],
+        );
+        if (!rows.length) return null;
+        current = rows[0];
+      }
+      const set: string[] = [];
+      const setParams: unknown[] = [];
+      const result: Record<string, unknown> = {};
+      for (const k of keys) {
+        const v = data[k] as { __op?: string; amount?: number } | undefined;
+        if (v?.__op === "Delete") {
+          set.push(`${quoted(k)} = null`);
+          result[k] = undefined;
+        } else if (v?.__op === "Increment") {
+          const next = Number(fromCql(k, current![k]) ?? 0) + Number(v.amount ?? 0);
+          await checkTypes(table, [[k, next]]);
+          set.push(`${quoted(k)} = ?`);
+          setParams.push(next);
+          result[k] = next;
+        } else {
+          set.push(`${quoted(k)} = ?`);
+          setParams.push(toCql(k, v));
+          result[k] = v;
+        }
+      }
+      if (!JOIN.test(collection)) {
+        set.push(`"updatedAt" = ?`);
+        setParams.push(new Date());
+      }
+      const guard = cqlConditions(
+        Object.fromEntries(increments.map((k) => [k, current![k] ?? null])),
+        true,
+      );
+      const clause = [
+        ...user.clause,
+        ...guard.clause,
+        ...(loose && current?.updatedAt ? [`"updatedAt" != null`] : []),
+      ];
+      const rows = await run(
+        `UPDATE ${table} SET ${set.join(", ")} WHERE id = ?${
+          clause.length ? ` IF ${clause.join(" AND ")}` : " IF EXISTS"
+        }`,
+        [...setParams, objectId, ...user.params, ...guard.params],
+      );
+      if (appliedOf(rows)) return { objectId, ...result } as ZenithObject;
+      // Not applied: the caller's conditions failed (or no row), unless only our guard did.
+      if (!increments.length || !rows[0] || !rowMatches(rows[0], where)) return null;
+    }
+    throw new Error(
+      `ScyllaDB: updateIf on ${collection}/${objectId} lost ${CAS_ATTEMPTS} times to concurrent writes.`,
+    );
+  };
+
   return {
     connect: async () => {/* Manejado por el inyector padre */},
     disconnect: async () => {/* Manejado por el inyector padre */},
@@ -404,10 +573,22 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
         : crypto.randomUUID();
       const keys = Object.keys(data).filter((k) => k !== "objectId" && data[k] !== undefined);
       const cols = ["id", ...keys.map(quoted)];
-      await run(
-        `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
+      await checkTypes(table, keys.map((k) => [k, data[k]]));
+      // An INSERT writes over the row with that id: IF NOT EXISTS refuses it, as a repeated _id in MongoDB. A member
+      // of a relation is the same row every time.
+      const once = !JOIN.test(collection);
+      const rows = await run(
+        `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})${
+          once ? " IF NOT EXISTS" : ""
+        }`,
         [objectId, ...keys.map((k) => toCql(k, data[k]))],
       );
+      if (once && !appliedOf(rows)) {
+        // The code of MongoDB's: the CRUD answers it as 137, and the pieces that expect a repeated key look for it.
+        throw Object.assign(new Error("ScyllaDB: there is already a row with that id."), {
+          code: 11000,
+        });
+      }
       return { ...data, objectId };
     },
 
@@ -421,106 +602,29 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
       objectId: string,
       data: Partial<ZenithObject>,
     ): Promise<ZenithObject> => {
-      const table = await tableOf(collection);
       const relations: RelationWrite[] = [];
       const set: Record<string, unknown> = {};
-      for (const k of Object.keys(data).filter((k) => !NOT_UPDATED.has(k))) {
-        const rel = relationWrite(k, data[k]);
+      for (const [k, v] of Object.entries(data)) {
+        const rel = relationWrite(k, v);
         if (rel) relations.push(rel);
-        set[k] = rel ? { __type: "Relation", className: rel.className } : data[k];
+        set[k] = rel ? { __type: "Relation", className: rel.className } : v;
       }
-      if (!JOIN.test(collection)) set.updatedAt = new Date();
-      const keys = Object.keys(set);
-      await run(
-        `UPDATE ${table} SET ${keys.map((k) => `${quoted(k)} = ?`).join(", ")} WHERE id = ?`,
-        [...keys.map((k) => toCql(k, set[k])), objectId],
-      );
-      await writeRelations(collection, objectId, relations);
+      // An UPDATE of a row that does not exist creates it: this one needs it (IF EXISTS), as with MongoDB.
+      const stored = await casUpdate(collection, objectId, {}, set);
+      if (stored) await writeRelations(collection, objectId, relations);
       return { objectId, ...data } as ZenithObject;
     },
 
-    /**
-     * Compare-and-set with a lightweight transaction: `UPDATE … WHERE id = ? IF <conditions>`, applied
-     * only if the database reports `[applied] = true`. Returns the object with `data`, or `null` when
-     * the conditions did not hold (or the row does not exist). It stamps `updatedAt`, as update does.
-     *
-     * CQL cannot add to a regular column, so an `Increment` reads the value and adds a guard
-     * `IF col = <read value>`. If only that guard failed (another write changed it while the
-     * caller's conditions still hold, judged on the current values the database returns), it reads
-     * again and retries, up to 5 times.
-     */
-    updateIf: async (
-      collection: string,
-      objectId: string,
-      conditions: Record<string, unknown>,
-      data: Partial<ZenithObject>,
-    ): Promise<ZenithObject | null> => {
-      const table = await tableOf(collection);
-      const { objectId: condId, ...where } = conditions;
-      if (condId !== undefined && condId !== objectId) return null;
-      const keys = Object.keys(data).filter((k) => !NOT_UPDATED.has(k));
-      const increments = keys.filter((k) => (data[k] as { __op?: string })?.__op === "Increment");
-      for (const k of keys) {
-        const op = (data[k] as { __op?: string })?.__op;
-        if (op && op !== "Increment" && op !== "Delete") {
-          throw new Error(`ScyllaDB: updateIf does not support the ${op} operation.`);
-        }
-      }
-      const user = cqlConditions(where, true);
-
-      for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
-        let current: Record<string, unknown> | undefined;
-        if (increments.length) {
-          const rows = await run(
-            `SELECT ${increments.map(quoted).join(", ")} FROM ${table} WHERE id = ?`,
-            [objectId],
-          );
-          if (!rows.length) return null;
-          current = rows[0];
-        }
-        const set: string[] = [];
-        const setParams: unknown[] = [];
-        const result: Record<string, unknown> = {};
-        for (const k of keys) {
-          const v = data[k] as { __op?: string; amount?: number } | undefined;
-          if (v?.__op === "Delete") {
-            set.push(`${quoted(k)} = null`);
-            result[k] = undefined;
-          } else if (v?.__op === "Increment") {
-            const next = Number(fromCql(k, current![k]) ?? 0) + Number(v.amount ?? 0);
-            set.push(`${quoted(k)} = ?`);
-            setParams.push(next);
-            result[k] = next;
-          } else {
-            set.push(`${quoted(k)} = ?`);
-            setParams.push(toCql(k, v));
-            result[k] = v;
-          }
-        }
-        set.push(`"updatedAt" = ?`);
-        setParams.push(new Date());
-        const guard = cqlConditions(
-          Object.fromEntries(increments.map((k) => [k, current![k] ?? null])),
-          true,
-        );
-        const clause = [...user.clause, ...guard.clause];
-        const rows = await run(
-          `UPDATE ${table} SET ${set.join(", ")} WHERE id = ?${
-            clause.length ? ` IF ${clause.join(" AND ")}` : " IF EXISTS"
-          }`,
-          [...setParams, objectId, ...user.params, ...guard.params],
-        );
-        if (appliedOf(rows)) return { objectId, ...result } as ZenithObject;
-        // Not applied: the caller's conditions failed (or no row), unless only our guard did.
-        if (!increments.length || !rows[0] || !rowMatches(rows[0], where)) return null;
-      }
-      throw new Error(
-        `ScyllaDB: updateIf on ${collection}/${objectId} lost ${CAS_ATTEMPTS} times to concurrent writes.`,
-      );
-    },
+    updateIf: casUpdate,
 
     delete: async (collection: string, objectId: string): Promise<void> => {
-      await run(`DELETE FROM ${await tableOf(collection)} WHERE id = ?`, [objectId]);
+      // Every write of a row goes through the same transactions: mixed with plain ones, CQL does not keep their order.
+      await run(
+        `DELETE FROM ${await tableOf(collection)} WHERE id = ?${
+          JOIN.test(collection) ? "" : " IF EXISTS"
+        }`,
+        [objectId],
+      );
     },
 
     ping: async (): Promise<void> => {

@@ -403,8 +403,6 @@ ese directorio no debe ir en las copias generales ([El keyring](#el-keyring)).
   OpenBao, ni un namespace (`SYNCBIN_KEYRING_VAULT_NAMESPACE` o `VAULT_NAMESPACE`), ni TLS, ni un clúster. Con la
   0.1.1, las dos formas de darle la conexión: `SYNCBIN_KEYRING_VAULT_ADDR` y `SYNCBIN_KEYRING_VAULT_TOKEN` con un
   `VAULT_ADDR` que apuntaba a otra parte, y solo `VAULT_ADDR` y `VAULT_TOKEN`.
-- ScyllaDB: el adaptador no tiene escrituras condicionales en todos los casos, y su `INSERT` sobrescribe; dos
-  instancias que crean a la vez la primera clave de un tenant podrían pisarse. Con MongoDB la clave única lo impide.
 - Varias instancias con el keyring `local`: tienen que compartir el directorio (o la misma
   `SYNCBIN_KEYRING_MASTER` y las mismas KEK). No lo he probado con un directorio compartido por red.
 - Un keyring que solo programe el borrado (`immediate: false`): ninguno publicado lo hace; solo el doble de pruebas.

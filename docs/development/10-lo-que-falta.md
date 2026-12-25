@@ -24,7 +24,8 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
   `workerd`, experimental y sin probar contra un bucket real
   ([Celdas](../users/11-celdas.md#lo-que-no-he-comprobado)).
-- **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
+- **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. Le faltan `$or`, `$ne`,
+  `$exists` y los campos con punto, que usan las ACL y los roles, y las piezas que crean índices únicos.
 
 ## Lo que espera a engine-auth
 
