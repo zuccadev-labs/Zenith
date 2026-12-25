@@ -23,6 +23,7 @@
     "npm:@aws-sdk/s3-request-presigner@^3.1194.0": "3.1197.0",
     "npm:@grpc/grpc-js@^1.14.7": "1.14.7",
     "npm:@grpc/proto-loader@~0.8.1": "0.8.1",
+    "npm:@imagemagick/magick-wasm@0.0.47": "0.0.47",
     "npm:@node-rs/argon2@^2.2.2": "2.2.2",
     "npm:@platformatic/kafka@^2.24.0": "2.24.0",
     "npm:bs58@6": "6.0.0",
@@ -362,6 +363,9 @@
         "yargs"
       ],
       "bin": true
+    },
+    "@imagemagick/magick-wasm@0.0.47": {
+      "integrity": "sha512-RaFsyqRNx2o6RfLEVdYLoj9HbEG3vO0boZjQoVPBvk4O8rQPjXzeh54ttLDW8RfTj9WGYshtCccs0D+khPsYGQ=="
     },
     "@js-sdsl/ordered-map@4.4.2": {
       "integrity": "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="
@@ -1080,6 +1084,7 @@
           "npm:@aws-sdk/s3-request-presigner@^3.1194.0",
           "npm:@grpc/grpc-js@^1.14.7",
           "npm:@grpc/proto-loader@~0.8.1",
+          "npm:@imagemagick/magick-wasm@0.0.47",
           "npm:@node-rs/argon2@^2.2.2",
           "npm:@platformatic/kafka@^2.24.0",
           "npm:cassandra-driver@^4.10.0",

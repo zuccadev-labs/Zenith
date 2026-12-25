@@ -99,8 +99,12 @@ function boot(
     advance: (ms: number) => {
       clock += ms;
     },
-    /** Lets the bus subscriber finish enqueuing (it does not block the emitter). */
-    settle: () => new Promise((r) => setTimeout(r, 10)),
+    /** Waits until the bus subscriber has stored that many messages in all (it does not block the emitter). */
+    settle: async (messages: number) => {
+      for (let i = 0; i < 1000 && (db.rows[MESSAGE_CLASS]?.length ?? 0) < messages; i++) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    },
   };
 }
 
@@ -124,7 +128,7 @@ Deno.test({
         nested: { password: "x", ok: 1 },
       });
       await bus.emit("Deal.created", { objectId: "d1" }); // not subscribed
-      await settle();
+      await settle(1);
       assertEquals(await api.deliverDue(), 1);
       assertEquals(rx.received.length, 1);
       const { headers, body } = rx.received[0];
@@ -151,7 +155,7 @@ Deno.test({
     try {
       const ep = await api.create({ name: "h", url: rx.url, events: ["*"] });
       await bus.emit("Patient.created", { objectId: "p1", ssn: "123-45" });
-      await settle();
+      await settle(1);
       assert(!JSON.stringify(db.rows).includes("123-45"), "nowhere in the database");
       const [row] = db.rows[MESSAGE_CLASS];
       await db.create(MESSAGE_CLASS, {
@@ -168,7 +172,7 @@ Deno.test({
       assertEquals(sent.find((p) => p.type === "Patient.created")!.data.ssn, "123-45");
       // Without the key the message waits: what is sent is never the encrypted text.
       await bus.emit("Patient.created", { objectId: "p2", ssn: "678-90" });
-      await settle();
+      await settle(3);
       const keyless = boot({ db });
       await keyless.api.deliverDue();
       assertEquals(rx.received.length, 2);

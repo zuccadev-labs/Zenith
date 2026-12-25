@@ -109,6 +109,17 @@ export ZENITH_TEST_SURREAL_URL=http://127.0.0.1:28800 VAULT_TEST_ADDR=https://12
 export DENO_CERT=$TMPDIR/vault-ca.pem
 ```
 
+RustFS para los archivos en un bucket (`tests/integration/files-s3.test.ts`; vale cualquier otro servidor S3):
+
+```bash
+export ZENITH_TEST_S3_ACCESS_KEY_ID=zenithlab ZENITH_TEST_S3_SECRET_ACCESS_KEY=$(openssl rand -hex 16)
+docker run -d --rm --name zenith-it-s3 -p 127.0.0.1:29001:9000 --memory 1g -e "RUSTFS_VOLUMES=/data/rustfs{0..3}" \
+  -e RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true -e RUSTFS_ADDRESS=0.0.0.0:9000 \
+  -e RUSTFS_ACCESS_KEY=$ZENITH_TEST_S3_ACCESS_KEY_ID -e RUSTFS_SECRET_KEY=$ZENITH_TEST_S3_SECRET_ACCESS_KEY \
+  rustfs/rustfs:1.1.0
+export ZENITH_TEST_S3_URL=http://127.0.0.1:29001
+```
+
 Redis para la pieza `cache` (`tests/integration/cache-redis.test.ts`), en claro y con TLS; los certificados salen de
 openssl, con una CA de prueba y un certificado para `localhost` firmado por ella en `$TMPDIR/redis-tls`:
 

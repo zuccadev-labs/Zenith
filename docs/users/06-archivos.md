@@ -47,6 +47,53 @@ Responde 201, con la misma `url` en la cabecera `Location`:
 Sin credenciales, la subida responde 401 con el código 209. Si de verdad quieres subidas anónimas, pon
 `files.allowAnonymous: true`.
 
+## Subir archivos grandes por partes
+
+Un vídeo de varios GiB por una conexión mala no puede empezar de cero en cada corte. `ZenithUpload` lo manda por partes y
+sigue desde el último byte que tiene el servidor, también si el servidor se reinicia o si responde otra réplica:
+
+```ts title="SDK"
+import { ZenithUpload } from "@zuccadev-labs/zenith-client";
+
+const upload = new ZenithUpload("video.mp4", blob, {
+  onProgress: ({ loaded, total }) => (bar.value = loaded / total),
+});
+const { name, url } = await upload.start(); // pause(), resume() y cancel() mientras tanto
+post.set("video", upload.toJSON());
+```
+
+Tras un corte lo intenta de nuevo solo, con esperas cada vez más largas. Para seguir después de recargar la página, guarda
+`upload.id` cuando empiece y pásalo como `id` con el mismo archivo.
+
+Por debajo es el protocolo abierto [tus 1.0.0](https://tus.io/protocols/resumable-upload), con las extensiones `creation`,
+`expiration` y `termination`, así que también sirve cualquier cliente de tus con `/zen/uploads` como dirección y las
+cabeceras de Parse:
+
+| Petición                  | Qué hace                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /zen/uploads`       | Empieza una. `Upload-Length` es el tamaño y `Upload-Metadata`, `filename` y `filetype` en base64. Su dirección vuelve en `Location`                     |
+| `PATCH /zen/uploads/:id`  | Añade bytes desde `Upload-Offset`, con `Content-Type: application/offset+octet-stream`. Con el último crea el archivo: `Zen-File-Name` y `Zen-File-Url` |
+| `HEAD /zen/uploads/:id`   | Dice por dónde va (`Upload-Offset`) y, si ya terminó, el archivo                                                                                        |
+| `DELETE /zen/uploads/:id` | La cancela y borra lo que llegó. Si ya terminó, borra el archivo, si su ACL te deja escribirlo                                                          |
+
+Puede empezar una quien puede subir un archivo, y solo quien la empezó, con el mismo cliente (`Zen-Tenant-Id`), sigue con
+ella: para los demás responde 404. El archivo no existe hasta el último byte; entonces pasa las mismas comprobaciones y los
+mismos triggers que una subida normal. Lo que llega se guarda donde los demás archivos: en la carpeta, o como subida por
+partes en el bucket.
+
+```ts title="zen.config.ts"
+files: {
+  resumable: {
+    maxBytes: 5 * 1024 ** 3, // por defecto, files.maxBytes
+    maxUnfinished: 20, // a la vez, por usuario, API key o dirección si es anónima
+    expiresHours: 24, // sin avanzar, y se borra
+  },
+},
+```
+
+`resumable: false` las apaga. Una subida de más da 413; demasiadas sin terminar, 429 con el código 155; y una caducada, 410
+hasta que se borra (se limpia al arrancar y cada 10 minutos).
+
 ## Enlazar un archivo desde un objeto
 
 Guarda `file.toJSON()` en un campo: `todo.set("attachment", file.toJSON())`. Al leer el objeto (`GET /classes`,
@@ -89,7 +136,9 @@ files: {
 | `allowAnonymous` | `false`                                           | 401, 209   |
 
 - **Tamaño.** Se cuenta mientras llegan los bytes, sin fiarse de `Content-Length`: una subida enorme se corta al pasar
-  el límite y nunca entra entera en memoria.
+  el límite. El contenido pasa al disco o al bucket según llega y se sirve igual, así que con un `maxBytes` de varios
+  GiB cada subida ocupa unos MiB de memoria. La excepción es la subida en base64 del SDK de JavaScript de Parse, que va
+  entera en memoria: 100 MiB como máximo.
 - **Tipos por defecto:** `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/avif`, `application/pdf`,
   `text/plain`, `audio/mpeg`, `audio/ogg`, `audio/wav`, `audio/webm`, `audio/mp4`, `video/mp4`, `video/webm` y
   `video/ogg`. `text/html`, `image/svg+xml` o `application/javascript` solo entran si los añades tú, porque un
@@ -141,15 +190,17 @@ Responde `{"name": "…", "ACL": {…}}`. Desde ahí Bob pide su propia URL firm
 
 ## Descargar y borrar
 
-| Ruta                                             | Quién                                  |
-| ------------------------------------------------ | -------------------------------------- |
-| `GET /files/:objectId/:filename?expires=…&sig=…` | Quien tenga una URL firmada válida     |
-| `GET /files/:filename`                           | La master key                          |
-| `DELETE /files/:filename`                        | La master key                          |
-| `GET /zen/files/:filename/url`                   | Quien puede leer el archivo por su ACL |
-| `PUT /zen/files/:filename/acl`                   | Quien puede escribirlo por su ACL      |
+| Ruta                                             | Quién                                   |
+| ------------------------------------------------ | --------------------------------------- |
+| `GET /files/:objectId/:filename?expires=…&sig=…` | Quien tenga una URL firmada válida      |
+| `GET /files/:filename`                           | La master key                           |
+| `DELETE /files/:filename`                        | La master key                           |
+| `GET /zen/files/:filename/url`                   | Quien puede leer el archivo por su ACL  |
+| `PUT /zen/files/:filename/acl`                   | Quien puede escribirlo por su ACL       |
+| `GET /zen/files`                                 | Un usuario o una API key: los que subió |
+| `DELETE /zen/files/:filename`                    | Quien puede escribirlo por su ACL       |
 
-Una API key necesita `files:read` para pedir una URL y `files:write` para subir o cambiar el ACL.
+Una API key necesita `files:read` para listar o pedir una URL y `files:write` para subir, borrar o cambiar el ACL.
 
 :::note[Diferente de Parse]
 
@@ -160,8 +211,32 @@ URL que no caduca, en tu CDN.
 
 :::
 
-Para que un usuario borre sus propios archivos, escribe una función de Cloud Code con `requireUser: true` que
-compruebe el ACL del archivo y lo borre con la master key. No hay cuotas por usuario: el límite es por archivo.
+### Los archivos de cada usuario
+
+```ts title="SDK"
+const files = await ZenithFile.list({ limit: 50 }); // los que subió, del más nuevo al más antiguo
+await ZenithFile.delete(files[0].name);
+```
+
+`GET /zen/files` da los que subió quien pregunta, un usuario o una API key; con la master key, todos. `limit` va de 1 a 1000
+(100 por defecto) y `skip` salta los primeros. `DELETE /zen/files/:filename` borra uno que la ACL te deja escribir: responde
+404 si no lo ves y 403 con el código 119 si solo lo puedes leer. Corren los mismos triggers que con la master key.
+
+Una API key llega siempre a lo que subió ella, aunque no esté en la ACL, y no a lo de otra key. No hay cuotas por usuario: el
+límite es por archivo.
+
+### Si vienes de Firebase o de Supabase
+
+| Allí                                    | Aquí                                                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Bucket privado                          | Lo normal: un archivo solo lo lee quien lo subió                                                        |
+| Bucket público                          | `files.publicRead: true`, o `*` en la ACL del archivo                                                   |
+| Reglas por usuario (`request.auth.uid`) | La ACL de cada archivo: usuarios y roles                                                                |
+| Reglas por ruta o carpeta               | No hay carpetas. Las condiciones propias al subir o borrar van en `beforeSaveFile` y `beforeDeleteFile` |
+| Archivos por organización               | La pieza `multiTenant` ([Archivos de un cliente](#archivos-de-un-cliente))                              |
+| `createSignedUrl`                       | `ZenithFile.signedUrl`, 7 días como máximo                                                              |
+
+Una URL firmada no se puede retirar antes de que caduque, salvo borrando el archivo. Para algo delicado, pídela corta.
 
 ## Archivos de un cliente
 
@@ -180,14 +255,65 @@ entregada vale hasta que caduca, la pida quien la pida.
 
 El contenido va al disco, a `ZENITH_FILES_DIR` (por defecto `./.zenith-storage`), con un nombre aleatorio. El
 registro, con el dueño y el nombre original en `metadata`, va a la clase `_File`. Con varias réplicas, esa carpeta
-tiene que ser compartida, y `FILE_SIGNING_KEY` igual en todas ([Producción](./13-produccion.md#varias-réplicas)).
+tiene que ser compartida, o usa un bucket; y `FILE_SIGNING_KEY`, igual en todas
+([Producción](./13-produccion.md#varias-réplicas)).
 
-El motor trae también un adaptador S3 para RustFS (la pieza `objectStorage`), pero `/files` no lo usa hoy.
+### En un bucket S3
+
+Con `files.s3`, el contenido va a un bucket de cualquier servidor S3: AWS S3, Cloudflare R2, MinIO, RustFS… El bucket
+tiene que existir y ser privado; Zenith no lo crea, y las descargas siguen pasando por Zenith, que comprueba quién puede
+leer.
+
+```ts title="zen.config.ts"
+files: {
+  maxBytes: 2 * 1024 ** 3,
+  s3: {
+    bucket: "mi-app-archivos",
+    endpoint: "https://<cuenta>.r2.cloudflarestorage.com", // sin él, AWS S3
+    region: "auto", // la de tu bucket; obligatoria en AWS
+  },
+},
+```
+
+| Opción            | Variable                     | Por defecto                                                               |
+| ----------------- | ---------------------------- | ------------------------------------------------------------------------- |
+| `bucket`          | `ZENITH_FILES_S3_BUCKET`     | Obligatorio                                                               |
+| `endpoint`        | `ZENITH_FILES_S3_ENDPOINT`   | AWS S3                                                                    |
+| `region`          | `ZENITH_FILES_S3_REGION`     | `us-east-1` con `endpoint`; obligatoria en AWS                            |
+| `prefix`          | `ZENITH_FILES_S3_PREFIX`     | `<appId>/`, así varias apps comparten un bucket                           |
+| `forcePathStyle`  | `ZENITH_FILES_S3_PATH_STYLE` | `true` con `endpoint` (`host/bucket/…`); `false` en AWS (`bucket.host/…`) |
+| `credentials.env` | —                            | `ZENITH_FILES_S3`: el principio de las variables de abajo                 |
+
+Las variables solo cuentan si la configuración no tiene `files.s3`. Las credenciales no van en la configuración: se leen de
+`ZENITH_FILES_S3_ACCESS_KEY_ID` y `ZENITH_FILES_S3_SECRET_ACCESS_KEY`, y `ZENITH_FILES_S3_SESSION_TOKEN` si son
+temporales. En AWS puedes no darlas: se usa la cadena del SDK de AWS (`AWS_*`, el rol de la máquina o del pod). Dales
+permiso solo sobre ese bucket: leer, escribir y borrar objetos, y abortar subidas por partes.
+
+- **Al activarlo** sobre una app que ya tiene archivos, los nuevos van al bucket y los anteriores se siguen leyendo de la
+  carpeta: no la borres. Cambiar `bucket` o `prefix` no mueve lo que ya hay.
+- **Si el bucket no responde**, subir y descargar dan 503 con el código 130, y el log dice por qué sin mostrar las
+  credenciales. Una configuración inválida o sin credenciales detiene el arranque.
+- **Un corte del servidor a mitad de una subida** normal puede dejar partes sueltas en el bucket. Pon una regla de ciclo de
+  vida que borre las subidas incompletas, con más días que `files.resumable.expiresHours`.
+
+La pieza `objectStorage` (`RUSTFS_URI`) es otra cosa: un adaptador S3 para el código del motor, que `/files` no usa.
 
 ## Triggers
 
 `Zen.Cloud.beforeSaveFile`, `afterSaveFile`, `beforeDeleteFile` y `afterDeleteFile` corren alrededor de la subida y
-el borrado, como en Parse Server, después de comprobar tamaño y tipo ([Cloud Code](./07-cloud-code.md)).
+el borrado, como en Parse Server, después de comprobar tamaño y tipo ([Cloud Code](./07-cloud-code.md)). Al subir reciben
+`file`, `fileSize`, `user` y `master`. `beforeSaveFile` recibe también el contenido, que en ese momento ya está guardado
+pero nadie puede leer; si lanza un error, se borra y la subida responde 400 con el código 142:
+
+```ts
+Zen.Cloud.beforeSaveFile(async (req) => {
+  for await (const chunk of await req.stream()) scanner.update(chunk); // cualquier tamaño, sin cargarlo entero
+  if (scanner.infected()) throw new Error("El archivo no pasa el antivirus.");
+});
+```
+
+`req.data` tiene los bytes completos hasta 32 MiB. En un archivo mayor, leer `req.data` lanza un error y rechaza la subida:
+usa `req.stream()`.
 
 ## Problemas frecuentes
 
@@ -197,6 +323,8 @@ el borrado, como en Parse Server, después de comprobar tamaño y tipo ([Cloud C
 | 403 `{ "code": 119 }` al subir con API key | La key no tiene `files:write`                    | Darle ese scope                                    |
 | 413 `{ "code": 130 }`                      | El archivo pasa de `files.maxBytes`              | Subir el límite o reducir el archivo               |
 | 415 `{ "code": 130 }`                      | Tipo no permitido o contenido que no coincide    | Mandar el `Content-Type` correcto o añadir el tipo |
+| 429 `{ "code": 155 }` en `/zen/uploads`    | Demasiadas subidas por partes sin terminar       | Terminarlas o cancelarlas                          |
+| 503 `{ "code": 130 }`                      | El bucket de `files.s3` no responde o rechaza    | Mirar el log (`[Files] …`) y las credenciales      |
 | 400 `{ "code": 122 }`                      | El nombre no deja nada usable (`....`)           | Usar letras o dígitos en el nombre                 |
 | 403 `Invalid or expired signed URL.`       | Firma mala, URL caducada o archivo que no existe | Pedir otra URL                                     |
 | Las URLs dejan de valer al reiniciar       | Falta `FILE_SIGNING_KEY`                         | Fijarla, igual en todas las réplicas               |
@@ -206,4 +334,13 @@ La respuesta a una URL inválida es la misma en los tres casos, para que la URL 
 ## Relacionado
 
 - [Seguridad](./05-seguridad.md): ACL y API keys.
-- Código: `zenith-backend/src/traits/storage/storage.trait.ts`.
+- [Imágenes](./47-imagenes.md): servirlas redimensionadas y en WebP o AVIF.
+- Código: `zenith-backend/src/traits/storage/storage.trait.ts`, `zenith-backend/src/traits/storage/resumable.ts` y `zenith-backend/src/adapters/storage/s3-content.ts`.
+
+## Lo que no he comprobado
+
+`files.s3` está probado contra RustFS 1.1.0. Las direcciones que genera para AWS S3 y Cloudflare R2 están comprobadas, pero
+no he subido archivos a ninguno de los dos, ni a MinIO.
+
+Las subidas por partes están probadas con `ZenithUpload` y con `tus-js-client` 4.3.1 desde Node, matando el servidor a mitad
+de 120 MiB, en disco y en RustFS. No las he probado desde un navegador, desde un móvil ni detrás de un proxy.

@@ -208,7 +208,8 @@ function redact(
   for (const [k, v] of Object.entries(value)) {
     const here = under === "headers" || isHeaders(k)
       ? "headers"
-      : under === "secret" || isSecretField(k, v) || (label && /^(default)?value$/i.test(k))
+      : under === "secret" || (isSecretField(k, v) && !(k === "code" && isErrorCode(v, named))) ||
+          (label && /^(default)?value$/i.test(k))
       ? "secret"
       : under === "url" || (maskUrls && /ur[li]s?$/i.test(k))
       ? "url"
@@ -217,6 +218,19 @@ function redact(
   }
   return out;
 }
+
+/** The codes of a system error that has no underscore. */
+const ERRNO =
+  /^(EACCES|EADDRINUSE|EAI_AGAIN|ECONNABORTED|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ENOENT|ENOTFOUND|EPIPE|ETIMEDOUT)$/;
+
+/**
+ * Whether the text `code` of a record is an error's: beside a message, with the shape only errors have
+ * (`ECONNREFUSED`, `EVENT_NOT_FOUND`). Any other text under `code` may be one to sign in with, and stays hidden.
+ */
+const isErrorCode = (code: unknown, beside: Record<string, unknown>): boolean =>
+  typeof code === "string" &&
+  (typeof beside.message === "string" || typeof beside.error === "string") &&
+  (ERRNO.test(code) || /^[A-Z]{2,}(_[A-Z]{2,})+$/.test(code));
 
 const refused = (msg: string) => new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, msg, 403);
 

@@ -605,6 +605,14 @@ export const CloudCodeTrait = createTraitDescriptor({
           }
         }),
 
+      /** Whether Cloud Code has a trigger for `phase` of a file: only then does storage read a content for it. */
+      hasFileTrigger: (phase: "beforeWrite" | "afterWrite"): boolean =>
+        !!fileTriggers.get("global")?.[phase] ||
+        !!_cloudCodeRegistry.getTrigger(
+          phase === "beforeWrite" ? "beforeSaveFile" : "afterSaveFile",
+          "_File",
+        ),
+
       runFileTrigger: async (
         phase: "beforeWrite" | "afterWrite" | "beforeDelete" | "afterDelete",
         request: CloudTriggerRequest,
@@ -847,6 +855,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         runAfterFind: traitApi.runAfterFind,
         runBeforeDelete: traitApi.runBeforeDelete,
         runAfterDelete: traitApi.runAfterDelete,
+        hasFileTrigger: traitApi.hasFileTrigger,
         runFileTrigger: traitApi.runFileTrigger,
       },
       "cloud-functions": {

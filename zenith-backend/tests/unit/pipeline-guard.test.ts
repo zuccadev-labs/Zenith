@@ -18,6 +18,8 @@ const INTERNAL = [
   ],
   ...["_AuthPurgeSync", "_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest"],
   "_RateLimit",
+  "_FileUpload",
+  "_FileVariant",
   "_AgentDefinition",
   "_SearchIndex",
   "_SearchDoc",

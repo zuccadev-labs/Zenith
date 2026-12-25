@@ -50,15 +50,15 @@ export async function runRegistryTrigger(
   const entry = _cloudCodeRegistry.getTrigger(category as never, key);
   if (!entry) return { ran: false };
   await validateTrigger(entry.validator, category, r);
-  const request = {
+  // Copied with its getters unread: a file trigger's `data` may refuse to be read (storage.trait.ts).
+  const request = Object.defineProperties({
     className: key,
     context: r.context ?? {},
     log: {
       info: (...a: unknown[]) => console.log(`[Cloud:${category}:${key}]`, ...a),
       error: (...a: unknown[]) => console.error(`[Cloud:${category}:${key}]`, ...a),
     },
-    ...r,
-  };
+  }, Object.getOwnPropertyDescriptors(r));
   // deno-lint-ignore no-explicit-any
   return { ran: true, out: await (entry.handler as any)(request) };
 }

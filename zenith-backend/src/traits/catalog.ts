@@ -57,6 +57,7 @@ import { LicensesTrait } from "./licenses/licenses.trait.ts";
 import { McpTrait } from "./mcp/mcp.trait.ts";
 import { ExternalStoresTrait } from "./stores/external-stores.trait.ts";
 import { ClassDatabasesTrait } from "./databases/databases.trait.ts";
+import { CaptchaTrait } from "./captcha/captcha.trait.ts";
 import { ComplianceTrait } from "./compliance/compliance.trait.ts";
 import { FieldEncryptionTrait } from "./fieldencryption/field-encryption.trait.ts";
 import { CacheTrait } from "./cache/cache.trait.ts";
@@ -90,6 +91,7 @@ import { AuthFunctionsTrait } from "./auth/auth-functions.trait.ts";
 import { AppsTrait } from "./apps/apps.trait.ts";
 import { RbacTrait } from "./rbac/rbac.trait.ts";
 import { CdnTrait } from "./cdn/cdn.trait.ts";
+import { ImagesTrait } from "./images/images.trait.ts";
 import { DevicesTrait } from "./apps/devices.trait.ts";
 
 const on = (t: string) => (_c: ZenithConfig, topology: readonly string[]) => topology.includes(t);
@@ -393,6 +395,14 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     traits: [AuthFunctionsTrait],
   },
   {
+    id: "captcha",
+    group: "platform",
+    default: false,
+    summary:
+      "CAPTCHA (Turnstile, hCaptcha, reCAPTCHA) en el registro, el inicio de sesión y las funciones que elijas",
+    traits: [CaptchaTrait],
+  },
+  {
     id: "apps",
     group: "business",
     default: false,
@@ -491,6 +501,14 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
       "Archivos públicos detrás de la CDN del cliente: URL propia, cabeceras de caché y purga duradera",
     requires: ["queue"],
     traits: [CdnTrait],
+  },
+  {
+    id: "images",
+    group: "integrations",
+    default: false,
+    summary:
+      "Imágenes redimensionadas, recortadas y convertidas a WebP, AVIF, JPEG o PNG al leerlas, guardadas y con límites",
+    traits: [ImagesTrait],
   },
   {
     id: "cells",

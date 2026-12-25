@@ -37,8 +37,27 @@ export const SERVER_USER_FIELDS: readonly string[] = [
   "roles",
 ];
 
+/** What nobody may store in a profile. */
+const STORED_CREDENTIALS: readonly string[] = ["password", "passwordHash", "sessionToken"];
+
 /** Fields never sent back to a client, whoever asks. */
 const HIDDEN = new Set(["password", "passwordHash", "authData", "sessionToken"]);
+
+/**
+ * Refuses a credential in a write to `_User`, whoever sends it: the engine keeps none (they are in engine-auth), so it
+ * would stay in the profile as it came, readable by any master access. `keys`: only what this write changes.
+ */
+export function refuseCredentials(data: Doc, keys: Iterable<string> = Object.keys(data)): void {
+  for (const k of keys) {
+    if (!STORED_CREDENTIALS.includes(k) || data[k] === undefined || data[k] === null) continue;
+    throw new ZenithError(
+      ZenithErrorCode.COMMAND_UNAVAILABLE,
+      `${k} is not kept in the _User profile, not even for the master key: create the account with POST /users, and ` +
+        "change its password with POST /account/password or /requestPasswordReset.",
+      501,
+    );
+  }
+}
 
 /** Is `obj` the profile of `caller`, and does its ACL (when the master key set one) allow `perm`? */
 export function isOwnProfile(obj: Doc | null, perm: "r" | "w", caller: Caller): boolean {

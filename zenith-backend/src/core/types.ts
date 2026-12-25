@@ -129,6 +129,8 @@ export interface ZenithConfig {
   readonly files?: import("../traits/storage/upload-policy.ts").FileUploadConfig;
   /** The customer's CDN in front of public files (features.cdn): its URL, how long it keeps them, how to purge it. */
   readonly cdn?: import("../traits/cdn/cdn.trait.ts").CdnConfig;
+  /** Sizes, qualities and limits of image variants (features.images). */
+  readonly images?: import("../traits/images/image-params.ts").ImagesConfig;
   /** Parse-compatible switch for anonymous users. Reserved; the engine does not read it yet. */
   readonly enableAnonymousUsers?: boolean;
   /** Zero-trust mode switch. Reserved; the engine does not read it yet. */
@@ -196,6 +198,12 @@ export interface ZenithConfig {
    * calls `POST /account/resetPassword` or `POST /account/verifyEmail` with them.
    */
   readonly accountLinks?: import("../traits/auth/account-flows.ts").AccountLinks;
+
+  /**
+   * CAPTCHA (features.captcha): provider, sites, and the account routes and Cloud Code functions that ask for it. The
+   * provider's secret is only read from the environment (`ZENITH_CAPTCHA_SECRET`).
+   */
+  readonly captcha?: import("../traits/captcha/captcha.trait.ts").CaptchaConfig;
 
   /**
    * engine-push (zutool): socket and timeout of the daemon that delivers notices to people. Without it,
@@ -409,6 +417,7 @@ export interface ZenithConfig {
     // Activos salvo que se pongan a false
     readonly cache?: boolean; // CacheTrait
     readonly queue?: boolean; // JobQueueTrait
+    readonly images?: boolean; // ImagesTrait (off by default): image files resized and converted on read
     readonly cdn?: boolean; // CdnTrait (off by default): public files behind the customer's CDN
     readonly resilience?: boolean; // CircuitBreakerTrait
     readonly push?: boolean; // PushTrait (desactivado por defecto)

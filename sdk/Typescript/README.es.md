@@ -165,6 +165,9 @@ bundler deja fuera los que no uses.
 await ZenithBatch.run([{ method: "POST", path: "/classes/Todo", body: { title: "x" } }]); // hasta 50; no es transacción
 await ZenithInstallation.save({ deviceType: "web", channels: ["news"] }); // id estable en Zen-Installation-Id
 await ZenithFile.signedUrl("informe.pdf", 600); // URL firmada; setACL(nombre, acl) para compartir
+await new ZenithUpload("video.mp4", blob, { onProgress }).start(); // un archivo grande que aguanta cortes: pause(), resume(), cancel()
+await ZenithFile.list({ limit: 50 }); // lo que subió quien llama; ZenithFile.delete(nombre)
+ZenithFile.imageUrl(url, { width: 256, format: "webp" }); // una imagen a otro tamaño (pieza `images`)
 await ZenithSearch.search("ana", { types: ["Contact"], limit: 10 });
 await ZenithGraphQL.query("{ objects { edges { node { objectId } } } }");
 await ZenithWorkspaces.members(workspaceId); // invite, accept, updateMember, removeMember
@@ -200,6 +203,9 @@ Una consulta que filtra, ordena o recoge con `select` un campo que el CLP (`prot
 
 - **Clases:** `/classes/Todo` solo acepta clases definidas antes con `POST /schemas/Todo` y la master key, salvo
   que la app active `allowClientClassCreation` (ADR-014).
+- **CAPTCHA:** donde el servidor lo pide (código 450), pasa la respuesta del widget: `ZenithUser.logIn(nombre, clave, {
+  captchaToken })`. También en `signUp`, `logInWith`, `requestPasswordReset`, `requestEmailVerification` y
+  `ZenithCloud.run`. Cada respuesta vale una vez.
 - **Usuarios:** el inicio de sesión y el registro necesitan engine-auth configurado en el servidor
   (`engineAuth`); sin él responden 503, y el registro necesita un correo. El restablecimiento de contraseña, la
   verificación de correo y los cambios de cuenta responden 501 hasta que el servidor configura sus correos de cuenta

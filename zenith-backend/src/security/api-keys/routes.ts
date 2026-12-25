@@ -101,12 +101,35 @@ const active = (k: { revokedAt?: string; expiresAt?: string }) =>
 
 /** Who manages keys in this request: the master key, or a `keys:manage` key (its stored record). */
 type Manager =
-  | { kind: "master" }
+  | { kind: "master"; operator?: string }
   | { kind: "key"; rec: Omit<ApiKeyRecord, "hash">; clientIp?: string };
 
-const actorId = (m: Manager) => (m.kind === "master" ? "master" : `key:${m.rec.id}`);
+/** With the name of who used the master access, when the caller said it ({@link operatorOf}). */
+const masterId = (operator?: string) => (operator ? `master:${operator}` : "master");
+const actorId = (m: Manager) => (m.kind === "master" ? masterId(m.operator) : `key:${m.rec.id}`);
 /** `createdBy` of what a manager mints: revoking the manager revokes these (manager.ts, revokeMinted). */
-const mintedBy = (m: Manager) => (m.kind === "master" ? "master" : `manager:${m.rec.id}`);
+const mintedBy = (
+  m: Manager,
+) => (m.kind === "master" ? masterId(m.operator) : `manager:${m.rec.id}`);
+
+/**
+ * `Zen-Operator` (percent-encoded): the person behind a request with master access, as a dashboard knows them. It is
+ * only a name for `createdBy` and the audit log: no permission depends on it, and without master access it
+ * is ignored.
+ */
+function operatorOf(req: Request): string | undefined {
+  const raw = req.headers.get("zen-operator");
+  if (!raw) return undefined;
+  let name = "";
+  try {
+    name = decodeURIComponent(raw).trim();
+  } catch { /* refused below */ }
+  // deno-lint-ignore no-control-regex
+  if (!name || name.length > 100 || /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(name)) {
+    throw bad("Zen-Operator: a percent-encoded name of 1 to 100 characters.");
+  }
+  return name;
+}
 
 /** Metadata fields only the server writes (manager.ts, rotate); a client never sets them. */
 export const INTERNAL_METADATA = ["rotatedFrom"] as const;
@@ -136,7 +159,7 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
 
   /** The manager behind the request, or a 403 (audited when it is an API key). */
   // deno-lint-ignore no-explicit-any
-  const managerOf = async (ctx: any, action: string): Promise<Manager> => {
+  const managerOf = async (req: Request, ctx: any, action: string): Promise<Manager> => {
     if (ctx?.apiKey) {
       const id = String(ctx.apiKey.id);
       const clientIp = ctx.clientIp;
@@ -167,7 +190,7 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       const { hash: _h, ...safe } = rec!;
       return { kind: "key", rec: { ...safe, expiresAt: new Date(until).toISOString() }, clientIp };
     }
-    if (ctx?.masterKey === true) return { kind: "master" };
+    if (ctx?.masterKey === true) return { kind: "master", operator: operatorOf(req) };
     throw forbidden(
       `Managing API keys needs the master key or an API key with ${KEYS_MANAGE_SCOPE}.`,
     );
@@ -247,8 +270,8 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
           "Solo sus hashes. Con la master key, todas; con una key con keys:manage, ella misma y las que creó.",
       },
       // deno-lint-ignore no-explicit-any
-      handler: async (_req: Request, ctx: any) => {
-        const m = await managerOf(ctx, "list");
+      handler: async (req: Request, ctx: any) => {
+        const m = await managerOf(req, ctx, "list");
         const all = await manager.listByApp(appId);
         return json({ results: all.filter((k) => ownedBy(m, k, true)) });
       },
@@ -264,7 +287,7 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       },
       // deno-lint-ignore no-explicit-any
       handler: async (req: Request, ctx: any) => {
-        const m = await managerOf(ctx, "create");
+        const m = await managerOf(req, ctx, "create");
         const b = await bodyOf(req);
         const prefix = (b.prefix ?? "sk") as ApiKeyPrefix;
         const env = (b.env ?? "live") as ApiKeyEnv;
@@ -356,7 +379,7 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       },
       // deno-lint-ignore no-explicit-any
       handler: async (req: Request, ctx: any) => {
-        const m = await managerOf(ctx, "revoke");
+        const m = await managerOf(req, ctx, "revoke");
         const rec = await owned(m, ctx.params?.id, true);
         const b = await bodyOf(req);
         const reason = typeof b.reason === "string" ? b.reason.slice(0, 500) : "";
@@ -376,7 +399,7 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       },
       // deno-lint-ignore no-explicit-any
       handler: async (req: Request, ctx: any) => {
-        const m = await managerOf(ctx, "rotate");
+        const m = await managerOf(req, ctx, "rotate");
         // A manager never rotates itself: that would renew its own lifetime.
         const rec = await owned(m, ctx.params?.id, false);
         const b = await bodyOf(req);

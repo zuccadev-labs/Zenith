@@ -127,6 +127,12 @@ responde sus errores con 400, el campo `error` de RFC 8628 y `error_description`
 | `LDAP_USER_NOT_FOUND`        | 402    | Usuario no encontrado en el LDAP        |
 | `OAUTH_PROVIDER_UNAVAILABLE` | 403    | El proveedor OAuth no responde          |
 
+## Zenith: abuso (450 a 499)
+
+| Nombre           | Código | Significado                                                                                                                         |
+| ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `CAPTCHA_FAILED` | 450    | Falta la respuesta del [CAPTCHA](./51-captcha.md), no vale o no se pudo comprobar (`reason`: `missing`, `rejected` o `unavailable`) |
+
 ## Zenith: composición de traits (500 a 599)
 
 | Nombre                     | Código | Significado                                                                                              |
