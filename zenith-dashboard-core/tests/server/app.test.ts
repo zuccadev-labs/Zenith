@@ -239,6 +239,7 @@ Deno.test("app: the master key is added here, and the browser's own headers do n
     const [got] = seen;
     assertEquals([got.method, got.url, got.body], ["PUT", "/classes/Todo?limit=2", '{"a":1}']);
     assertEquals(got.headers["x-parse-master-key"], MASTER);
+    assertEquals(got.headers["zen-operator"], "admin", "who asks, for createdBy and the audit log");
     for (const h of ["cookie", "x-forwarded-for", "x-parse-session-token", "authorization", "x-dashboard-csrf"]) {
       assertEquals(got.headers[h], undefined, h);
     }

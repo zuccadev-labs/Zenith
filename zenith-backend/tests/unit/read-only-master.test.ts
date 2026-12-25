@@ -247,6 +247,23 @@ Deno.test("read-only: the names of credentials the logs know, and the engine's o
     code: "[redacted]",
     inner: { code: 119, author: "ana" },
   });
+  const failed = { code: "ECONNREFUSED", message: "no answer" };
+  const own = { code: "PLAN_NOT_FOUND", error: "no such plan" };
+  assertEquals(redactSecrets({ failed, own }), { failed, own }, "the code of an error");
+  for (const code of ["4821", "ABCDEF", "WXYZ-ABCD", "PLAN_42", "eConnRefused"]) {
+    assertEquals(redactSecrets({ code, message: "your code" }), {
+      code: "[redacted]",
+      message: "your code",
+    }, code);
+  }
+  assertEquals(
+    redactSecrets({ code: "ECONNREFUSED" }),
+    { code: "[redacted]" },
+    "nothing says it is an error",
+  );
+  assertEquals(redactSecrets({ token: failed }), {
+    token: { code: "[redacted]", message: "[redacted]" },
+  });
   const entry = { name: "apiKey", value: "v", type: "String" };
   const plain = { key: "color", value: "red" };
   const sealed = { name: "ssn", sensitive: true, defaultValue: "v" };
