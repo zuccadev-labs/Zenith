@@ -1,0 +1,1637 @@
+type ACL {
+  public: PublicACL
+  roles: [RoleACL!]
+  users: [UserACL!]
+}
+
+input ACLInput {
+  public: PublicACLInput
+  roles: [RoleACLInput!]
+  users: [UserACLInput!]
+}
+
+scalar Any
+
+union ArrayResult = Author | Category | Element | Person | Post | Role | Sheep | Tag | User
+
+input ArrayWhereInput {
+  containedBy: [Any]
+  contains: [Any]
+  equalTo: Any
+  exists: Boolean
+  greaterThan: Any
+  greaterThanOrEqualTo: Any
+  in: [Any]
+  inQueryKey: SelectInput
+  lessThan: Any
+  lessThanOrEqualTo: Any
+  notEqualTo: Any
+  notIn: [Any]
+  notInQueryKey: SelectInput
+}
+
+type Author implements Node & ParseObject {
+  ACL: ACL!
+  born: Date
+  createdAt: Date!
+  id: ID!
+  name: String!
+  objectId: ID!
+  updatedAt: Date!
+}
+
+type AuthorConnection {
+  count: Int!
+  edges: [AuthorEdge]
+  pageInfo: PageInfo!
+}
+
+type AuthorEdge {
+  cursor: String!
+  node: Author
+}
+
+enum AuthorOrder {
+  ACL_ASC
+  ACL_DESC
+  born_ASC
+  born_DESC
+  createdAt_ASC
+  createdAt_DESC
+  id_ASC
+  id_DESC
+  name_ASC
+  name_DESC
+  objectId_ASC
+  objectId_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+}
+
+input AuthorPointerInput {
+  createAndLink: CreateAuthorFieldsInput
+  link: ID
+}
+
+input AuthorRelationInput {
+  add: [ID!]
+  createAndAdd: [CreateAuthorFieldsInput!]
+  remove: [ID!]
+}
+
+input AuthorRelationWhereInput {
+  exists: Boolean
+  have: AuthorWhereInput
+  haveNot: AuthorWhereInput
+}
+
+input AuthorWhereInput {
+  ACL: ObjectWhereInput
+  AND: [AuthorWhereInput!]
+  NOR: [AuthorWhereInput!]
+  OR: [AuthorWhereInput!]
+  born: DateWhereInput
+  createdAt: DateWhereInput
+  id: IdWhereInput
+  name: StringWhereInput
+  objectId: IdWhereInput
+  updatedAt: DateWhereInput
+}
+
+input BooleanWhereInput {
+  equalTo: Boolean
+  exists: Boolean
+  inQueryKey: SelectInput
+  notEqualTo: Boolean
+  notInQueryKey: SelectInput
+}
+
+input BoxInput {
+  bottomLeft: GeoPointInput!
+  upperRight: GeoPointInput!
+}
+
+scalar Bytes
+
+input BytesWhereInput {
+  equalTo: Bytes
+  exists: Boolean
+  greaterThan: Bytes
+  greaterThanOrEqualTo: Bytes
+  in: [Bytes]
+  inQueryKey: SelectInput
+  lessThan: Bytes
+  lessThanOrEqualTo: Bytes
+  notEqualTo: Bytes
+  notIn: [Bytes]
+  notInQueryKey: SelectInput
+}
+
+input CallCloudCodeInput {
+  clientMutationId: String
+  functionName: CloudCodeFunction!
+  params: Object
+}
+
+type CallCloudCodePayload {
+  clientMutationId: String
+  result: Any
+}
+
+type Category implements Node & ParseObject {
+  ACL: ACL!
+  OR: String
+  createdAt: Date!
+  id: ID!
+  objectId: ID!
+  updatedAt: Date!
+}
+
+type CategoryConnection {
+  count: Int!
+  edges: [CategoryEdge]
+  pageInfo: PageInfo!
+}
+
+type CategoryEdge {
+  cursor: String!
+  node: Category
+}
+
+enum CategoryOrder {
+  ACL_ASC
+  ACL_DESC
+  OR_ASC
+  OR_DESC
+  createdAt_ASC
+  createdAt_DESC
+  id_ASC
+  id_DESC
+  objectId_ASC
+  objectId_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+}
+
+input CategoryPointerInput {
+  createAndLink: CreateCategoryFieldsInput
+  link: ID
+}
+
+input CategoryRelationInput {
+  add: [ID!]
+  createAndAdd: [CreateCategoryFieldsInput!]
+  remove: [ID!]
+}
+
+input CategoryRelationWhereInput {
+  exists: Boolean
+  have: CategoryWhereInput
+  haveNot: CategoryWhereInput
+}
+
+input CategoryWhereInput {
+  ACL: ObjectWhereInput
+  AND: [CategoryWhereInput!]
+  NOR: [CategoryWhereInput!]
+  OR: [CategoryWhereInput!]
+  createdAt: DateWhereInput
+  id: IdWhereInput
+  objectId: IdWhereInput
+  updatedAt: DateWhereInput
+}
+
+input CenterSphereInput {
+  center: GeoPointInput!
+  distance: Float!
+}
+
+input ChallengeInput {
+  authData: Object
+  challengeData: Object
+  clientMutationId: String
+  password: String
+  username: String
+}
+
+type ChallengePayload {
+  challengeData: Object
+  clientMutationId: String
+}
+
+type Class {
+  name: String!
+  schemaFields: [SchemaField!]!
+}
+
+enum CloudCodeFunction {
+  boom
+  hello
+}
+
+type ConfigValue {
+  isMasterKeyOnly: Boolean
+  value: String
+}
+
+input ConfirmResetPasswordInput {
+  clientMutationId: String
+  password: String!
+  token: String!
+  username: String!
+}
+
+type ConfirmResetPasswordPayload {
+  clientMutationId: String
+  ok: Boolean!
+}
+
+input CreateAuthorFieldsInput {
+  ACL: ACLInput
+  born: Date
+  name: String!
+}
+
+input CreateAuthorInput {
+  clientMutationId: String
+  fields: CreateAuthorFieldsInput
+}
+
+type CreateAuthorPayload {
+  author: Author!
+  clientMutationId: String
+}
+
+input CreateCategoryFieldsInput {
+  ACL: ACLInput
+  OR: String
+}
+
+input CreateCategoryInput {
+  clientMutationId: String
+  fields: CreateCategoryFieldsInput
+}
+
+type CreateCategoryPayload {
+  category: Category!
+  clientMutationId: String
+}
+
+input CreateClassInput {
+  clientMutationId: String
+  name: String!
+  schemaFields: SchemaFieldsInput
+}
+
+type CreateClassPayload {
+  class: Class!
+  clientMutationId: String
+}
+
+input CreateFileInput {
+  clientMutationId: String
+  upload: Upload!
+}
+
+type CreateFilePayload {
+  clientMutationId: String
+  fileInfo: FileInfo!
+}
+
+input CreatePersonFieldsInput {
+  ACL: ACLInput
+  boss: PersonPointerInput
+}
+
+input CreatePersonInput {
+  clientMutationId: String
+  fields: CreatePersonFieldsInput
+}
+
+type CreatePersonPayload {
+  clientMutationId: String
+  person: Person!
+}
+
+input CreatePostFieldsInput {
+  ACL: ACLInput
+  area: [GeoPointInput!]
+  at: Date
+  author: AuthorPointerInput
+  fans: UserRelationInput
+  list: [Any]
+  live: Boolean
+  meta: Object
+  owner: UserPointerInput
+  photo: FileInput
+  place: GeoPointInput
+  raw: Bytes
+  score: Float
+  tags: TagRelationInput
+  title: String!
+}
+
+input CreatePostInput {
+  clientMutationId: String
+  fields: CreatePostFieldsInput
+}
+
+type CreatePostPayload {
+  clientMutationId: String
+  post: Post!
+}
+
+input CreateRoleFieldsInput {
+  ACL: ACLInput
+  name: String
+  roles: RoleRelationInput
+  users: UserRelationInput
+}
+
+input CreateRoleInput {
+  clientMutationId: String
+  fields: CreateRoleFieldsInput
+}
+
+type CreateRolePayload {
+  clientMutationId: String
+  role: Role!
+}
+
+input CreateSheepFieldsInput {
+  ACL: ACLInput
+  wool: Float
+}
+
+input CreateSheepInput {
+  clientMutationId: String
+  fields: CreateSheepFieldsInput
+}
+
+type CreateSheepPayload {
+  clientMutationId: String
+  sheep: Sheep!
+}
+
+input CreateTagFieldsInput {
+  ACL: ACLInput
+  label: String
+}
+
+input CreateTagInput {
+  clientMutationId: String
+  fields: CreateTagFieldsInput
+}
+
+type CreateTagPayload {
+  clientMutationId: String
+  tag: Tag!
+}
+
+input CreateUserFieldsInput {
+  ACL: ACLInput
+  authData: Object
+  email: String
+  emailVerified: Boolean
+  password: String
+  username: String
+}
+
+input CreateUserInput {
+  clientMutationId: String
+  fields: CreateUserFieldsInput
+}
+
+type CreateUserPayload {
+  clientMutationId: String
+  user: User!
+}
+
+scalar Date
+
+input DateWhereInput {
+  equalTo: Date
+  exists: Boolean
+  greaterThan: Date
+  greaterThanOrEqualTo: Date
+  in: [Date]
+  inQueryKey: SelectInput
+  lessThan: Date
+  lessThanOrEqualTo: Date
+  notEqualTo: Date
+  notIn: [Date]
+  notInQueryKey: SelectInput
+}
+
+input DeleteAuthorInput {
+  clientMutationId: String
+  id: ID!
+}
+
+type DeleteAuthorPayload {
+  author: Author!
+  clientMutationId: String
+}
+
+input DeleteCategoryInput {
+  clientMutationId: String
+  id: ID!
+}
+
+type DeleteCategoryPayload {
+  category: Category!
+  clientMutationId: String
+}
+
+input DeleteClassInput {
+  clientMutationId: String
+  name: String!
+}
+
+type DeleteClassPayload {
+  class: Class!
+  clientMutationId: String
+}
+
+input DeletePersonInput {
+  clientMutationId: String
+  id: ID!
+}
+
+type DeletePersonPayload {
+  clientMutationId: String
+  person: Person!
+}
+
+input DeletePostInput {
+  clientMutationId: String
+  id: ID!
+}
+
+type DeletePostPayload {
+  clientMutationId: String
+  post: Post!
+}
+
+input DeleteRoleInput {
+  clientMutationId: String
+  id: ID!
+}
+
+type DeleteRolePayload {
+  clientMutationId: String
+  role: Role!
+}
+
+input DeleteSheepInput {
+  clientMutationId: String
+  id: ID!
+}
+
+type DeleteSheepPayload {
+  clientMutationId: String
+  sheep: Sheep!
+}
+
+input DeleteTagInput {
+  clientMutationId: String
+  id: ID!
+}
+
+type DeleteTagPayload {
+  clientMutationId: String
+  tag: Tag!
+}
+
+input DeleteUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+type DeleteUserPayload {
+  clientMutationId: String
+  user: User!
+}
+
+type Element {
+  value: Any!
+}
+
+scalar File
+
+type FileInfo {
+  name: String!
+  url: String!
+}
+
+input FileInput {
+  file: File
+  upload: Upload
+}
+
+input FileWhereInput {
+  equalTo: File
+  exists: Boolean
+  greaterThan: File
+  greaterThanOrEqualTo: File
+  in: [File]
+  inQueryKey: SelectInput
+  lessThan: File
+  lessThanOrEqualTo: File
+  matchesRegex: String
+  notEqualTo: File
+  notIn: [File]
+  notInQueryKey: SelectInput
+  options: String
+}
+
+input GeoIntersectsInput {
+  point: GeoPointInput
+}
+
+type GeoPoint {
+  latitude: Float!
+  longitude: Float!
+}
+
+input GeoPointInput {
+  latitude: Float!
+  longitude: Float!
+}
+
+input GeoPointWhereInput {
+  exists: Boolean
+  geoWithin: GeoWithinInput
+  maxDistance: Float
+  maxDistanceInKilometers: Float
+  maxDistanceInMiles: Float
+  maxDistanceInRadians: Float
+  nearSphere: GeoPointInput
+  within: WithinInput
+}
+
+input GeoWithinInput {
+  centerSphere: CenterSphereInput
+  polygon: [GeoPointInput!]
+}
+
+input IdWhereInput {
+  equalTo: ID
+  exists: Boolean
+  greaterThan: ID
+  greaterThanOrEqualTo: ID
+  in: [ID]
+  inQueryKey: SelectInput
+  lessThan: ID
+  lessThanOrEqualTo: ID
+  notEqualTo: ID
+  notIn: [ID]
+  notInQueryKey: SelectInput
+}
+
+input KeyValueInput {
+  key: String!
+  value: Any!
+}
+
+input LogInInput {
+  authData: Object
+  clientMutationId: String
+  password: String!
+  username: String!
+}
+
+type LogInPayload {
+  clientMutationId: String
+  viewer: Viewer!
+}
+
+input LogInWithInput {
+  authData: Object!
+  clientMutationId: String
+  fields: UserLoginWithInput
+}
+
+type LogInWithPayload {
+  clientMutationId: String
+  viewer: Viewer!
+}
+
+input LogOutInput {
+  clientMutationId: String
+}
+
+type LogOutPayload {
+  clientMutationId: String
+  ok: Boolean!
+}
+
+type Mutation {
+  callCloudCode(input: CallCloudCodeInput!): CallCloudCodePayload
+  challenge(input: ChallengeInput!): ChallengePayload
+  confirmResetPassword(input: ConfirmResetPasswordInput!): ConfirmResetPasswordPayload
+  createAuthor(input: CreateAuthorInput!): CreateAuthorPayload
+  createCategory(input: CreateCategoryInput!): CreateCategoryPayload
+  createClass(input: CreateClassInput!): CreateClassPayload
+  createFile(input: CreateFileInput!): CreateFilePayload
+  createPerson(input: CreatePersonInput!): CreatePersonPayload
+  createPost(input: CreatePostInput!): CreatePostPayload
+  createRole(input: CreateRoleInput!): CreateRolePayload
+  createSheep(input: CreateSheepInput!): CreateSheepPayload
+  createTag(input: CreateTagInput!): CreateTagPayload
+  createUser(input: CreateUserInput!): CreateUserPayload
+  deleteAuthor(input: DeleteAuthorInput!): DeleteAuthorPayload
+  deleteCategory(input: DeleteCategoryInput!): DeleteCategoryPayload
+  deleteClass(input: DeleteClassInput!): DeleteClassPayload
+  deletePerson(input: DeletePersonInput!): DeletePersonPayload
+  deletePost(input: DeletePostInput!): DeletePostPayload
+  deleteRole(input: DeleteRoleInput!): DeleteRolePayload
+  deleteSheep(input: DeleteSheepInput!): DeleteSheepPayload
+  deleteTag(input: DeleteTagInput!): DeleteTagPayload
+  deleteUser(input: DeleteUserInput!): DeleteUserPayload
+  logIn(input: LogInInput!): LogInPayload
+  logInWith(input: LogInWithInput!): LogInWithPayload
+  logOut(input: LogOutInput!): LogOutPayload
+  resetPassword(input: ResetPasswordInput!): ResetPasswordPayload
+  sendVerificationEmail(input: SendVerificationEmailInput!): SendVerificationEmailPayload
+  signUp(input: SignUpInput!): SignUpPayload
+  updateAuthor(input: UpdateAuthorInput!): UpdateAuthorPayload
+  updateCategory(input: UpdateCategoryInput!): UpdateCategoryPayload
+  updateClass(input: UpdateClassInput!): UpdateClassPayload
+  updateCloudConfig(input: UpdateCloudConfigInput!): UpdateCloudConfigPayload
+  updatePerson(input: UpdatePersonInput!): UpdatePersonPayload
+  updatePost(input: UpdatePostInput!): UpdatePostPayload
+  updateRole(input: UpdateRoleInput!): UpdateRolePayload
+  updateSheep(input: UpdateSheepInput!): UpdateSheepPayload
+  updateTag(input: UpdateTagInput!): UpdateTagPayload
+  updateUser(input: UpdateUserInput!): UpdateUserPayload
+}
+
+interface Node {
+  id: ID!
+}
+
+input NumberWhereInput {
+  equalTo: Float
+  exists: Boolean
+  greaterThan: Float
+  greaterThanOrEqualTo: Float
+  in: [Float]
+  inQueryKey: SelectInput
+  lessThan: Float
+  lessThanOrEqualTo: Float
+  notEqualTo: Float
+  notIn: [Float]
+  notInQueryKey: SelectInput
+}
+
+scalar Object
+
+input ObjectWhereInput {
+  equalTo: KeyValueInput
+  exists: Boolean
+  greaterThan: KeyValueInput
+  greaterThanOrEqualTo: KeyValueInput
+  in: [KeyValueInput]
+  inQueryKey: SelectInput
+  lessThan: KeyValueInput
+  lessThanOrEqualTo: KeyValueInput
+  notEqualTo: KeyValueInput
+  notIn: [KeyValueInput]
+  notInQueryKey: SelectInput
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+interface ParseObject {
+  ACL: ACL!
+  createdAt: Date!
+  objectId: ID!
+  updatedAt: Date!
+}
+
+type Person implements Node & ParseObject {
+  ACL: ACL!
+  boss: Person
+  createdAt: Date!
+  id: ID!
+  objectId: ID!
+  updatedAt: Date!
+}
+
+type PersonConnection {
+  count: Int!
+  edges: [PersonEdge]
+  pageInfo: PageInfo!
+}
+
+type PersonEdge {
+  cursor: String!
+  node: Person
+}
+
+enum PersonOrder {
+  ACL_ASC
+  ACL_DESC
+  boss_ASC
+  boss_DESC
+  createdAt_ASC
+  createdAt_DESC
+  id_ASC
+  id_DESC
+  objectId_ASC
+  objectId_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+}
+
+input PersonPointerInput {
+  createAndLink: CreatePersonFieldsInput
+  link: ID
+}
+
+input PersonRelationInput {
+  add: [ID!]
+  createAndAdd: [CreatePersonFieldsInput!]
+  remove: [ID!]
+}
+
+input PersonRelationWhereInput {
+  exists: Boolean
+  have: PersonWhereInput
+  haveNot: PersonWhereInput
+}
+
+input PersonWhereInput {
+  ACL: ObjectWhereInput
+  AND: [PersonWhereInput!]
+  NOR: [PersonWhereInput!]
+  OR: [PersonWhereInput!]
+  boss: PersonRelationWhereInput
+  createdAt: DateWhereInput
+  id: IdWhereInput
+  objectId: IdWhereInput
+  updatedAt: DateWhereInput
+}
+
+input PointerFieldInput {
+  name: String!
+  targetClassName: String!
+}
+
+input PolygonWhereInput {
+  exists: Boolean
+  geoIntersects: GeoIntersectsInput
+}
+
+type Post implements Node & ParseObject {
+  ACL: ACL!
+  area: [GeoPoint!]
+  at: Date
+  author: Author
+  createdAt: Date!
+  fans(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [UserOrder!], skip: Int, where: UserWhereInput): UserConnection!
+  id: ID!
+  list: [ArrayResult]
+  live: Boolean
+  meta: Object
+  objectId: ID!
+  owner: User
+  photo: FileInfo
+  place: GeoPoint
+  raw: Bytes
+  score: Float
+  tags(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [TagOrder!], skip: Int, where: TagWhereInput): TagConnection!
+  title: String!
+  updatedAt: Date!
+}
+
+type PostConnection {
+  count: Int!
+  edges: [PostEdge]
+  pageInfo: PageInfo!
+}
+
+type PostEdge {
+  cursor: String!
+  node: Post
+}
+
+enum PostOrder {
+  ACL_ASC
+  ACL_DESC
+  area_ASC
+  area_DESC
+  at_ASC
+  at_DESC
+  author_ASC
+  author_DESC
+  createdAt_ASC
+  createdAt_DESC
+  fans_ASC
+  fans_DESC
+  id_ASC
+  id_DESC
+  list_ASC
+  list_DESC
+  live_ASC
+  live_DESC
+  meta_ASC
+  meta_DESC
+  objectId_ASC
+  objectId_DESC
+  owner_ASC
+  owner_DESC
+  photo_ASC
+  photo_DESC
+  place_ASC
+  place_DESC
+  raw_ASC
+  raw_DESC
+  score_ASC
+  score_DESC
+  tags_ASC
+  tags_DESC
+  title_ASC
+  title_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+}
+
+input PostPointerInput {
+  createAndLink: CreatePostFieldsInput
+  link: ID
+}
+
+input PostRelationInput {
+  add: [ID!]
+  createAndAdd: [CreatePostFieldsInput!]
+  remove: [ID!]
+}
+
+input PostRelationWhereInput {
+  exists: Boolean
+  have: PostWhereInput
+  haveNot: PostWhereInput
+}
+
+input PostWhereInput {
+  ACL: ObjectWhereInput
+  AND: [PostWhereInput!]
+  NOR: [PostWhereInput!]
+  OR: [PostWhereInput!]
+  area: PolygonWhereInput
+  at: DateWhereInput
+  author: AuthorRelationWhereInput
+  createdAt: DateWhereInput
+  fans: UserRelationWhereInput
+  id: IdWhereInput
+  list: ArrayWhereInput
+  live: BooleanWhereInput
+  meta: ObjectWhereInput
+  objectId: IdWhereInput
+  owner: UserRelationWhereInput
+  photo: FileWhereInput
+  place: GeoPointWhereInput
+  raw: BytesWhereInput
+  score: NumberWhereInput
+  tags: TagRelationWhereInput
+  title: StringWhereInput
+  updatedAt: DateWhereInput
+}
+
+type PublicACL {
+  read: Boolean
+  write: Boolean
+}
+
+input PublicACLInput {
+  read: Boolean!
+  write: Boolean!
+}
+
+type Query {
+  author(id: ID!, options: ReadOptionsInput): Author!
+  authors(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [AuthorOrder!], skip: Int, where: AuthorWhereInput): AuthorConnection!
+  categories(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [CategoryOrder!], skip: Int, where: CategoryWhereInput): CategoryConnection!
+  category(id: ID!, options: ReadOptionsInput): Category!
+  class(name: String!): Class!
+  classes: [Class!]!
+  cloudConfig(paramName: String!): ConfigValue!
+  health: Boolean!
+  node(id: ID!): Node
+  people(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [PersonOrder!], skip: Int, where: PersonWhereInput): PersonConnection!
+  person(id: ID!, options: ReadOptionsInput): Person!
+  post(id: ID!, options: ReadOptionsInput): Post!
+  posts(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [PostOrder!], skip: Int, where: PostWhereInput): PostConnection!
+  role(id: ID!, options: ReadOptionsInput): Role!
+  roles(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [RoleOrder!], skip: Int, where: RoleWhereInput): RoleConnection!
+  sheep(id: ID!, options: ReadOptionsInput): Sheep!
+  tag(id: ID!, options: ReadOptionsInput): Tag!
+  tags(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [TagOrder!], skip: Int, where: TagWhereInput): TagConnection!
+  user(id: ID!, options: ReadOptionsInput): User!
+  users(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [UserOrder!], skip: Int, where: UserWhereInput): UserConnection!
+  viewer: Viewer!
+}
+
+input ReadOptionsInput {
+  includeReadPreference: ReadPreference
+  readPreference: ReadPreference
+  subqueryReadPreference: ReadPreference
+}
+
+enum ReadPreference {
+  NEAREST
+  PRIMARY
+  PRIMARY_PREFERRED
+  SECONDARY
+  SECONDARY_PREFERRED
+}
+
+input RelationFieldInput {
+  name: String!
+  targetClassName: String!
+}
+
+input ResetPasswordInput {
+  clientMutationId: String
+  email: String!
+}
+
+type ResetPasswordPayload {
+  clientMutationId: String
+  ok: Boolean!
+}
+
+type Role implements Node & ParseObject {
+  ACL: ACL!
+  createdAt: Date!
+  id: ID!
+  name: String
+  objectId: ID!
+  roles(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [RoleOrder!], skip: Int, where: RoleWhereInput): RoleConnection!
+  updatedAt: Date!
+  users(after: String, before: String, first: Int, last: Int, options: ReadOptionsInput, order: [UserOrder!], skip: Int, where: UserWhereInput): UserConnection!
+}
+
+type RoleACL {
+  read: Boolean!
+  roleName: ID!
+  write: Boolean!
+}
+
+input RoleACLInput {
+  read: Boolean!
+  roleName: String!
+  write: Boolean!
+}
+
+type RoleConnection {
+  count: Int!
+  edges: [RoleEdge]
+  pageInfo: PageInfo!
+}
+
+type RoleEdge {
+  cursor: String!
+  node: Role
+}
+
+enum RoleOrder {
+  ACL_ASC
+  ACL_DESC
+  createdAt_ASC
+  createdAt_DESC
+  id_ASC
+  id_DESC
+  name_ASC
+  name_DESC
+  objectId_ASC
+  objectId_DESC
+  roles_ASC
+  roles_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+  users_ASC
+  users_DESC
+}
+
+input RolePointerInput {
+  createAndLink: CreateRoleFieldsInput
+  link: ID
+}
+
+input RoleRelationInput {
+  add: [ID!]
+  createAndAdd: [CreateRoleFieldsInput!]
+  remove: [ID!]
+}
+
+input RoleRelationWhereInput {
+  exists: Boolean
+  have: RoleWhereInput
+  haveNot: RoleWhereInput
+}
+
+input RoleWhereInput {
+  ACL: ObjectWhereInput
+  AND: [RoleWhereInput!]
+  NOR: [RoleWhereInput!]
+  OR: [RoleWhereInput!]
+  createdAt: DateWhereInput
+  id: IdWhereInput
+  name: StringWhereInput
+  objectId: IdWhereInput
+  roles: RoleRelationWhereInput
+  updatedAt: DateWhereInput
+  users: UserRelationWhereInput
+}
+
+type SchemaACLField implements SchemaField {
+  name: String!
+}
+
+type SchemaArrayField implements SchemaField {
+  name: String!
+}
+
+input SchemaArrayFieldInput {
+  name: String!
+}
+
+type SchemaBooleanField implements SchemaField {
+  name: String!
+}
+
+input SchemaBooleanFieldInput {
+  name: String!
+}
+
+type SchemaBytesField implements SchemaField {
+  name: String!
+}
+
+input SchemaBytesFieldInput {
+  name: String!
+}
+
+type SchemaDateField implements SchemaField {
+  name: String!
+}
+
+input SchemaDateFieldInput {
+  name: String!
+}
+
+interface SchemaField {
+  name: String!
+}
+
+input SchemaFieldInput {
+  name: String!
+}
+
+input SchemaFieldsInput {
+  addArrays: [SchemaArrayFieldInput!]
+  addBooleans: [SchemaBooleanFieldInput!]
+  addBytes: [SchemaBytesFieldInput!]
+  addDates: [SchemaDateFieldInput!]
+  addFiles: [SchemaFileFieldInput!]
+  addGeoPoint: SchemaGeoPointFieldInput
+  addNumbers: [SchemaNumberFieldInput!]
+  addObjects: [SchemaObjectFieldInput!]
+  addPointers: [PointerFieldInput!]
+  addPolygons: [SchemaPolygonFieldInput!]
+  addRelations: [RelationFieldInput!]
+  addStrings: [SchemaStringFieldInput!]
+  remove: [SchemaFieldInput!]
+}
+
+type SchemaFileField implements SchemaField {
+  name: String!
+}
+
+input SchemaFileFieldInput {
+  name: String!
+}
+
+type SchemaGeoPointField implements SchemaField {
+  name: String!
+}
+
+input SchemaGeoPointFieldInput {
+  name: String!
+}
+
+type SchemaNumberField implements SchemaField {
+  name: String!
+}
+
+input SchemaNumberFieldInput {
+  name: String!
+}
+
+type SchemaObjectField implements SchemaField {
+  name: String!
+}
+
+input SchemaObjectFieldInput {
+  name: String!
+}
+
+type SchemaPointerField implements SchemaField {
+  name: String!
+  targetClassName: String!
+}
+
+type SchemaPolygonField implements SchemaField {
+  name: String!
+}
+
+input SchemaPolygonFieldInput {
+  name: String!
+}
+
+type SchemaRelationField implements SchemaField {
+  name: String!
+  targetClassName: String!
+}
+
+type SchemaStringField implements SchemaField {
+  name: String!
+}
+
+input SchemaStringFieldInput {
+  name: String!
+}
+
+input SearchInput {
+  caseSensitive: Boolean
+  diacriticSensitive: Boolean
+  language: String
+  term: String!
+}
+
+input SelectInput {
+  key: String!
+  query: SubqueryInput!
+}
+
+input SendVerificationEmailInput {
+  clientMutationId: String
+  email: String!
+}
+
+type SendVerificationEmailPayload {
+  clientMutationId: String
+  ok: Boolean!
+}
+
+type Sheep implements Node & ParseObject {
+  ACL: ACL!
+  createdAt: Date!
+  id: ID!
+  objectId: ID!
+  updatedAt: Date!
+  wool: Float
+}
+
+type SheepConnection {
+  count: Int!
+  edges: [SheepEdge]
+  pageInfo: PageInfo!
+}
+
+type SheepEdge {
+  cursor: String!
+  node: Sheep
+}
+
+enum SheepOrder {
+  ACL_ASC
+  ACL_DESC
+  createdAt_ASC
+  createdAt_DESC
+  id_ASC
+  id_DESC
+  objectId_ASC
+  objectId_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+  wool_ASC
+  wool_DESC
+}
+
+input SheepPointerInput {
+  createAndLink: CreateSheepFieldsInput
+  link: ID
+}
+
+input SheepRelationInput {
+  add: [ID!]
+  createAndAdd: [CreateSheepFieldsInput!]
+  remove: [ID!]
+}
+
+input SheepRelationWhereInput {
+  exists: Boolean
+  have: SheepWhereInput
+  haveNot: SheepWhereInput
+}
+
+input SheepWhereInput {
+  ACL: ObjectWhereInput
+  AND: [SheepWhereInput!]
+  NOR: [SheepWhereInput!]
+  OR: [SheepWhereInput!]
+  createdAt: DateWhereInput
+  id: IdWhereInput
+  objectId: IdWhereInput
+  updatedAt: DateWhereInput
+  wool: NumberWhereInput
+}
+
+input SignUpInput {
+  clientMutationId: String
+  fields: CreateUserFieldsInput
+}
+
+type SignUpPayload {
+  clientMutationId: String
+  viewer: Viewer!
+}
+
+input StringWhereInput {
+  equalTo: String
+  exists: Boolean
+  greaterThan: String
+  greaterThanOrEqualTo: String
+  in: [String]
+  inQueryKey: SelectInput
+  lessThan: String
+  lessThanOrEqualTo: String
+  matchesRegex: String
+  notEqualTo: String
+  notIn: [String]
+  notInQueryKey: SelectInput
+  options: String
+  text: TextInput
+}
+
+input SubqueryInput {
+  className: String!
+  where: Object!
+}
+
+type Tag implements Node & ParseObject {
+  ACL: ACL!
+  createdAt: Date!
+  id: ID!
+  label: String
+  objectId: ID!
+  updatedAt: Date!
+}
+
+type TagConnection {
+  count: Int!
+  edges: [TagEdge]
+  pageInfo: PageInfo!
+}
+
+type TagEdge {
+  cursor: String!
+  node: Tag
+}
+
+enum TagOrder {
+  ACL_ASC
+  ACL_DESC
+  createdAt_ASC
+  createdAt_DESC
+  id_ASC
+  id_DESC
+  label_ASC
+  label_DESC
+  objectId_ASC
+  objectId_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+}
+
+input TagPointerInput {
+  createAndLink: CreateTagFieldsInput
+  link: ID
+}
+
+input TagRelationInput {
+  add: [ID!]
+  createAndAdd: [CreateTagFieldsInput!]
+  remove: [ID!]
+}
+
+input TagRelationWhereInput {
+  exists: Boolean
+  have: TagWhereInput
+  haveNot: TagWhereInput
+}
+
+input TagWhereInput {
+  ACL: ObjectWhereInput
+  AND: [TagWhereInput!]
+  NOR: [TagWhereInput!]
+  OR: [TagWhereInput!]
+  createdAt: DateWhereInput
+  id: IdWhereInput
+  label: StringWhereInput
+  objectId: IdWhereInput
+  updatedAt: DateWhereInput
+}
+
+input TextInput {
+  search: SearchInput!
+}
+
+input UpdateAuthorFieldsInput {
+  ACL: ACLInput
+  born: Date
+  name: String
+}
+
+input UpdateAuthorInput {
+  clientMutationId: String
+  fields: UpdateAuthorFieldsInput
+  id: ID!
+}
+
+type UpdateAuthorPayload {
+  author: Author!
+  clientMutationId: String
+}
+
+input UpdateCategoryFieldsInput {
+  ACL: ACLInput
+  OR: String
+}
+
+input UpdateCategoryInput {
+  clientMutationId: String
+  fields: UpdateCategoryFieldsInput
+  id: ID!
+}
+
+type UpdateCategoryPayload {
+  category: Category!
+  clientMutationId: String
+}
+
+input UpdateClassInput {
+  clientMutationId: String
+  name: String!
+  schemaFields: SchemaFieldsInput
+}
+
+type UpdateClassPayload {
+  class: Class!
+  clientMutationId: String
+}
+
+input UpdateCloudConfigInput {
+  clientMutationId: String
+  isMasterKeyOnly: Boolean = false
+  paramName: String!
+  value: String!
+}
+
+type UpdateCloudConfigPayload {
+  clientMutationId: String
+  cloudConfig: ConfigValue!
+}
+
+input UpdatePersonFieldsInput {
+  ACL: ACLInput
+  boss: PersonPointerInput
+}
+
+input UpdatePersonInput {
+  clientMutationId: String
+  fields: UpdatePersonFieldsInput
+  id: ID!
+}
+
+type UpdatePersonPayload {
+  clientMutationId: String
+  person: Person!
+}
+
+input UpdatePostFieldsInput {
+  ACL: ACLInput
+  area: [GeoPointInput!]
+  at: Date
+  author: AuthorPointerInput
+  fans: UserRelationInput
+  list: [Any]
+  live: Boolean
+  meta: Object
+  owner: UserPointerInput
+  photo: FileInput
+  place: GeoPointInput
+  raw: Bytes
+  score: Float
+  tags: TagRelationInput
+  title: String
+}
+
+input UpdatePostInput {
+  clientMutationId: String
+  fields: UpdatePostFieldsInput
+  id: ID!
+}
+
+type UpdatePostPayload {
+  clientMutationId: String
+  post: Post!
+}
+
+input UpdateRoleFieldsInput {
+  ACL: ACLInput
+  name: String
+  roles: RoleRelationInput
+  users: UserRelationInput
+}
+
+input UpdateRoleInput {
+  clientMutationId: String
+  fields: UpdateRoleFieldsInput
+  id: ID!
+}
+
+type UpdateRolePayload {
+  clientMutationId: String
+  role: Role!
+}
+
+input UpdateSheepFieldsInput {
+  ACL: ACLInput
+  wool: Float
+}
+
+input UpdateSheepInput {
+  clientMutationId: String
+  fields: UpdateSheepFieldsInput
+  id: ID!
+}
+
+type UpdateSheepPayload {
+  clientMutationId: String
+  sheep: Sheep!
+}
+
+input UpdateTagFieldsInput {
+  ACL: ACLInput
+  label: String
+}
+
+input UpdateTagInput {
+  clientMutationId: String
+  fields: UpdateTagFieldsInput
+  id: ID!
+}
+
+type UpdateTagPayload {
+  clientMutationId: String
+  tag: Tag!
+}
+
+input UpdateUserFieldsInput {
+  ACL: ACLInput
+  authData: Object
+  email: String
+  emailVerified: Boolean
+  password: String
+  username: String
+}
+
+input UpdateUserInput {
+  clientMutationId: String
+  fields: UpdateUserFieldsInput
+  id: ID!
+}
+
+type UpdateUserPayload {
+  clientMutationId: String
+  user: User!
+}
+
+scalar Upload
+
+type User implements Node & ParseObject {
+  ACL: ACL!
+  authData: Object
+  authDataResponse: Object
+  createdAt: Date!
+  email: String
+  emailVerified: Boolean
+  id: ID!
+  objectId: ID!
+  updatedAt: Date!
+  username: String
+}
+
+type UserACL {
+  read: Boolean!
+  userId: ID!
+  write: Boolean!
+}
+
+input UserACLInput {
+  read: Boolean!
+  userId: ID!
+  write: Boolean!
+}
+
+type UserConnection {
+  count: Int!
+  edges: [UserEdge]
+  pageInfo: PageInfo!
+}
+
+type UserEdge {
+  cursor: String!
+  node: User
+}
+
+input UserLoginWithInput {
+  ACL: ACLInput
+  email: String
+  emailVerified: Boolean
+}
+
+enum UserOrder {
+  ACL_ASC
+  ACL_DESC
+  authData_ASC
+  authData_DESC
+  createdAt_ASC
+  createdAt_DESC
+  emailVerified_ASC
+  emailVerified_DESC
+  email_ASC
+  email_DESC
+  id_ASC
+  id_DESC
+  objectId_ASC
+  objectId_DESC
+  password_ASC
+  password_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+  username_ASC
+  username_DESC
+}
+
+input UserPointerInput {
+  createAndLink: CreateUserFieldsInput
+  link: ID
+}
+
+input UserRelationInput {
+  add: [ID!]
+  createAndAdd: [CreateUserFieldsInput!]
+  remove: [ID!]
+}
+
+input UserRelationWhereInput {
+  exists: Boolean
+  have: UserWhereInput
+  haveNot: UserWhereInput
+}
+
+input UserWhereInput {
+  ACL: ObjectWhereInput
+  AND: [UserWhereInput!]
+  NOR: [UserWhereInput!]
+  OR: [UserWhereInput!]
+  authData: ObjectWhereInput
+  createdAt: DateWhereInput
+  email: StringWhereInput
+  emailVerified: BooleanWhereInput
+  id: IdWhereInput
+  objectId: IdWhereInput
+  password: StringWhereInput
+  updatedAt: DateWhereInput
+  username: StringWhereInput
+}
+
+type Viewer {
+  sessionToken: String!
+  user: User!
+}
+
+input WithinInput {
+  box: BoxInput!
+}

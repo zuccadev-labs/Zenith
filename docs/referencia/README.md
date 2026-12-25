@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 218 son master, 210 son de usuario y 79 son públicas.
+De ellas, 218 son master, 209 son de usuario y 80 son públicas.
 
 ## Errores
 
@@ -53,7 +53,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Hooks de Parse Server](./09-hooks-de-parse-server.md)     | 8     | Hooks de funciones y de triggers que llaman a una URL externa, como en Parse Server.                               |
 | [Webhooks](./10-webhooks.md)                               | 14    | Endpoints de webhook firmados: alta, pausa, reenvío, rotación del secreto e historial de entregas.                 |
 | [LiveQuery](./11-livequery.md)                             | 3     | Suscripciones en tiempo real por WebSocket con el protocolo LiveQuery de Parse.                                    |
-| [GraphQL](./12-graphql.md)                                 | 2     | Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama.                                     |
+| [GraphQL](./12-graphql.md)                                 | 2     | El esquema GraphQL de Parse Server con tus clases, y operaciones genéricas, con los permisos de quien llama.       |
 | [Búsqueda](./13-busqueda.md)                               | 4     | Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.                                 |
 | [Notificaciones](./14-notificaciones.md)                   | 6     | Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.                                 |
 | [Salas de medios](./15-salas-de-medios.md)                 | 1     | Señalización de salas de medios por WebSocket.                                                                     |

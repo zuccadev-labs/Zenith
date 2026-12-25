@@ -168,6 +168,12 @@ export const ServerTrait = createTraitDescriptor({
           obs?.warn?.(`[ZenithServer] Bootstrap key creation failed: ${err.message}`);
         });
 
+        const rateLimit = applyRateLimit(
+          caps["ratelimit"],
+          requestsPerMinute(config.rateLimit?.requestsPerMinute),
+        );
+        const authenticate = resolveAuthentication(caps["authentication"]);
+
         // 3. Definir el Pipeline Funcional (con API key auth + master key fallback)
         const pipeline = [
           extractContext({
@@ -205,12 +211,20 @@ export const ServerTrait = createTraitDescriptor({
             const url = new URL(req.url);
             return router.appIdOptional(req.method, url.pathname);
           }),
-          resolveAuthentication(caps["authentication"]),
-          applyRateLimit(caps["ratelimit"], requestsPerMinute(config.rateLimit?.requestsPerMinute)),
+          authenticate,
+          rateLimit,
         ];
 
         // 3. Crear el Request Handler con Telemetría Global
         const rawDispatch = router.dispatch();
+        // GraphQL's sign-in, files, functions and classes are the REST routes themselves: their requests come back
+        // here with the caller already resolved, and count in the per-address limit of the route they go to.
+        caps["graphql"]?.connect?.({
+          dispatch: async (req: Request, ctx: any) =>
+            await rawDispatch(req, await rateLimit(req, ctx)),
+          authenticate,
+          maxBodyBytes,
+        });
 
         const metered = withUsageMetering(
           rawDispatch,
