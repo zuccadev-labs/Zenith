@@ -97,7 +97,6 @@ export { shutdownOnSignal } from "./core/lifecycle.ts";
 export type { Drainable } from "./core/lifecycle.ts";
 import type { DatabaseLayer } from "./core/database-layer.ts";
 import { assertDatabasesPiece } from "./traits/databases/databases.trait.ts";
-import { embedderFromConfig } from "./traits/vectordb/vectordb.trait.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
 import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
@@ -117,6 +116,8 @@ import {
   setCredentialedOrigins,
 } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
+import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.ts";
+import { mongoPresence } from "./traits/realtime/channel-presence.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
@@ -139,6 +140,7 @@ import {
   ZenAppRegistry,
   zenEventsEngine,
   ZENITH_ENGINE,
+  ZenShell,
 } from "./core/cloud.ts";
 import { EVENT_JOB_TYPE } from "./core/cloud-events.ts";
 import {
@@ -179,7 +181,20 @@ export {
   createOpenAIEmbedProvider,
   embedderFromConfig,
 } from "./traits/vectordb/vectordb.trait.ts";
-export type { EmbedFn, OpenAICompatibleEmbedConfig } from "./traits/vectordb/vectordb.trait.ts";
+export type {
+  EmbedFn,
+  OpenAICompatibleEmbedConfig,
+  VectorCollection,
+  VectorDBApi,
+  VectorDBConfig,
+  VectorDistance,
+  VectorHit,
+  VectorOwnership,
+  VectorQueryOptions,
+} from "./traits/vectordb/vectordb.trait.ts";
+export { createMongoVectorAdapter } from "./adapters/vectordb/mongo.adapter.ts";
+export { createSurrealVectorAdapter } from "./adapters/vectordb/surreal.adapter.ts";
+export type { SurrealVectorConfig } from "./adapters/vectordb/surreal.adapter.ts";
 export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
 export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
 // The rule that decides whether a license change lifts a cap (plans:manage), for engines that write licenses
@@ -191,7 +206,9 @@ export {
   UNDECLARED_LIMIT_CEILING,
 } from "./traits/licenses/licenses.trait.ts";
 export type { ParseConfig } from "./traits/parse-config/parse-config.trait.ts";
-export type { CloudMcpTool } from "./core/cloud.ts";
+export type { CloudMcpTool, ZenChannelsAPI } from "./core/cloud.ts";
+export type { ChannelAccess, ChannelRequest, ChannelRule } from "./core/channel-rules.ts";
+export type { ChannelMember } from "./traits/realtime/channel-presence.ts";
 export type { ZenithPrincipal } from "./core/types.ts";
 export { MCP_PROTOCOL_VERSIONS } from "./traits/mcp/mcp.trait.ts";
 export { SurrealStore } from "./traits/stores/surrealdb.ts";
@@ -654,16 +671,14 @@ export async function createZenithApp(
     );
 
     const allowedCommands = config.allowedShellCommands || ["git", "vault", "kubectl", "lux-db"];
-    if (engine.Plugins && (engine as unknown as Record<string, unknown>).Shell) {
-      optionalCall(
-        (engine as unknown as Record<string, unknown>).Shell,
-        "setAllowedCommands",
-        allowedCommands,
-      );
-      console.log(
-        `[ZenithBoot] 🛡️ Zen.Shell allowlist configured: [${allowedCommands.join(", ")}]`,
-      );
-    }
+    ZenShell.allowCommands(allowedCommands);
+    console.log(`[ZenithBoot] 🛡️ Zen.Shell allowlist configured: [${allowedCommands.join(", ")}]`);
+    (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["runner"]
+      ?.configure?.(config.runner ?? {});
+    // POST /shell/exec: a root that is not a directory stops the boot.
+    await (engine as unknown as Record<string, { configure?: (c: unknown) => Promise<void> }>)[
+      "shell"
+    ]?.configure?.(config.shell ?? {});
 
     // Sensitive fields (fieldEncryption): engine-vault's features open now, so a missing library stops the boot
     // before anything is stored; the database adapter is decorated before it is injected.
@@ -759,6 +774,7 @@ export async function createZenithApp(
       db: engineCaps["database-crud"],
       crud: engineCaps["crud"],
       liveQuery: engineCaps["liveQuery"],
+      channels: engineCaps["realtimeChannels"],
     });
 
     // LiveQuery across replicas: through a capped collection of this app's database, or only in this process.
@@ -780,6 +796,22 @@ export async function createZenithApp(
           : fanout,
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
+    }
+
+    // Channels and presence across replicas, with the same choice.
+    const channels = engineCaps["realtimeChannels"] as ChannelHub | undefined;
+    if (channels) {
+      channels.setLimits(config.liveQuery?.channels ?? {});
+      if (liveQueryFanoutKind(config) === "mongo") {
+        channels.share({
+          fanout: mongoFanout(appDb, {
+            collection: "_ChannelEvent",
+            sizeBytes: 16 * 1024 * 1024,
+            ttlMs: 60_000,
+          }),
+          presence: mongoPresence(appDb, { leaseMs: PRESENCE_LEASE_MS }),
+        });
+      }
     }
 
     // Media rooms across replicas: the same choice as LiveQuery, since both answer "is there more than one replica?".
@@ -1163,6 +1195,9 @@ export async function createZenithApp(
     (engineCaps["cloud"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,
     });
+    (engineCaps["workflow"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
+      appId: config.appId,
+    });
     (engineCaps["mcp"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
       config.mcp ?? {},
     );
@@ -1185,11 +1220,9 @@ export async function createZenithApp(
       const names = await stores.configure(config.stores ?? {});
       if (names.length) console.log(`[ZenithBoot] External stores: ${names.join(", ")}`);
     }
-    const vectordb = engineCaps["vectordb"] as { setEmbedder?: (e: unknown) => void } | undefined;
-    if (vectordb?.setEmbedder) {
-      const embedder = embedderFromConfig(config.vectordb?.embedder);
-      if (embedder) vectordb.setEmbedder(embedder);
-    }
+    (engineCaps["vectordb"] as
+      | { configure?: (o: unknown, app: { appId: string }) => void }
+      | undefined)?.configure?.(config.vectordb, { appId: config.appId });
 
     // Durable events (Zen.Events.emit with durable: true) are jobs of the durable queue; this replica runs them.
     (engineCaps["queue"] as

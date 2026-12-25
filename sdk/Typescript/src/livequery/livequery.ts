@@ -2,6 +2,7 @@ import { Zenith } from "../core/Zenith.js";
 import { ZenithQuery } from "../objects/ZenithQuery.js";
 import { ZenithObject } from "../objects/ZenithObject.js";
 import { ZenithErrorCode } from "../core/ZenithError.js";
+import { type ChannelMessage, ZenithChannel } from "./ZenithChannel.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -93,6 +94,7 @@ let _requestIdCounter = 1;
 export class ZenithLiveQueryClient {
   private _ws: WebSocket | null = null;
   private _subscriptions: Map<number, ZenithLiveQuerySubscription> = new Map();
+  private _channels: Map<string, ZenithChannel> = new Map();
   private _reconnectDelay = 1000;
   private _isConnected = false;
   /**
@@ -151,6 +153,7 @@ export class ZenithLiveQueryClient {
       this._isConnected = false;
       // Notify all subs
       this._subscriptions.forEach(sub => sub._emitLifecycle("close"));
+      this._channels.forEach(channel => channel._closed());
       // close() was called, or the server said not to come back (`reconnect: false`); or it refused this session or
       // customer (4001: session ended, 4003: not allowed here). Reconnecting with the same credentials would be
       // refused again, in a loop. The next subscribe() opens a new socket.
@@ -179,6 +182,7 @@ export class ZenithLiveQueryClient {
         // Every subscription once: the ones made while connecting and, after a reconnection, the old ones.
         // (Before, a subscription made while connecting was in both lists and was sent twice.)
         this._subscriptions.forEach(sub => this._sendSubscribe(sub));
+        this._channels.forEach(channel => channel._join());
         break;
 
       case "subscribed":
@@ -202,18 +206,28 @@ export class ZenithLiveQueryClient {
           this._connectToken === Zenith.sessionToken) {
           void Zenith.endSession("invalid");
         }
+        if (msg.requestId && [...this._channels.values()].some(c => c._failed(msg.requestId!, code, error))) break;
         // Route to specific subscription if requestId given
         if (msg.requestId && this._subscriptions.has(msg.requestId)) {
           this._subscriptions.get(msg.requestId)!._emitError(code, error);
         } else {
           // Global error — notify all
           this._subscriptions.forEach(sub => sub._emitError(code, error));
+          this._channels.forEach(channel => channel._refused(code, error));
           // Only the code goes to the log: the server's text reaches every subscription through its
           // `error` event, and never into the console where it could forge entries.
           console.error(`[ZenithLiveQuery] Error ${Number(code)} (sent to every subscription's error handler)`);
         }
         break;
       }
+
+      case "channel_joined":
+      case "channel_left":
+      case "channel_sent":
+      case "channel_message":
+      case "channel_presence":
+        this._channels.get((msg as unknown as ChannelMessage).channel)?._receive(msg as unknown as ChannelMessage);
+        break;
 
       default:
         // Data events: create, enter, update, leave, delete
@@ -268,6 +282,34 @@ export class ZenithLiveQueryClient {
         requestId: sub.requestId,
       }));
     }
+  }
+
+  /**
+   * Joins a channel (`Zen.Channels.define` on the server says who may) and returns it at once; `joined` comes when the
+   * server lets it in. It joins again by itself after a reconnection. The same name gives the same channel until
+   * `leave()`.
+   */
+  public channel(name: string, options: { state?: unknown } = {}): ZenithChannel {
+    const existing = this._channels.get(name);
+    if (existing) return existing;
+    const channel = new ZenithChannel(name, options.state, {
+      send: (message) => {
+        if (!this._isConnected || this._ws?.readyState !== WebSocket.OPEN) return undefined;
+        const requestId = _requestIdCounter++;
+        this._ws.send(JSON.stringify({ ...message, requestId }));
+        return requestId;
+      },
+      forget: () => {
+        if (this._channels.get(name) === channel) this._channels.delete(name);
+      },
+    });
+    this._channels.set(name, channel);
+    if (!this._ws || this._ws.readyState === WebSocket.CLOSED || this._ws.readyState === WebSocket.CLOSING) {
+      this.open();
+    } else {
+      channel._join();
+    }
+    return channel;
   }
 
   /**

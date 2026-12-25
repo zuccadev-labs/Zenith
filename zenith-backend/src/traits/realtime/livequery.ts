@@ -38,6 +38,9 @@
  * (`connect` with `actAsOperator: true`, or `Zen-Act-As-Operator: 1` on the upgrade request): audited, without that
  * customer's `tenant:<id>` entries, checked again at every recheck.
  *
+ * Channels (channels.ts): messages between clients and presence, with the `channel_*` operations. They are Zenith's own:
+ * a Parse SDK never sends them.
+ *
  * API keys: a key in the upgrade request's headers, with scopes `data:subscribe` and `data:read`, subscribes without
  * a user session; it sees what `/classes` shows a key (objects without an ACL, or whose ACL grants `*` or its
  * customer). A revoked or expired key, like an ended session, closes its socket at the next recheck.
@@ -65,6 +68,7 @@ import {
 } from "../../core/ws.ts";
 import type { ZenithRequestContext } from "../../core/types.ts";
 import { liveQueryWhere, matchesWhere } from "./match.ts";
+import type { ChannelHub } from "./channels.ts";
 import { DATA_SUBSCRIBE_SCOPE, hasScope } from "../../security/api-keys/scopes.ts";
 import { checkProtectedQuery, hideProtectedFields } from "../rest/protected-fields.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
@@ -122,6 +126,8 @@ export interface LiveQueryDeps {
    * ZenithError it throws is the subscription's error (102).
    */
   whereGuard?: (className: string, where: Doc) => Promise<void>;
+  /** The channels of these sockets; without it, their operations are unknown. */
+  channels?: ChannelHub;
   limits?: Partial<LiveQueryLimits>;
   log?: (message: string, error?: unknown) => void;
 }
@@ -497,6 +503,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
           sendError(conn, ZenithErrorCode.OPERATION_FORBIDDEN, NO_LONGER_MEMBER, false, id);
         } else s.caller = c;
       }
+      await deps.channels?.recheck(conn);
     }
   };
 
@@ -737,6 +744,39 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     });
   };
 
+  /** A `channel_*` operation, for whoever may subscribe. */
+  const onChannel = async (conn: Connection, msg: Doc, channels: ChannelHub) => {
+    try {
+      if (!conn.connected) {
+        throw fail(ZenithErrorCode.LIVEQUERY_SUBSCRIPTION_ERROR, "Send connect first.");
+      }
+      if (!isCaller(conn.caller)) {
+        throw conn.caller.apiKey
+          ? fail(
+            ZenithErrorCode.OPERATION_FORBIDDEN,
+            `This API key needs the scopes ${DATA_SUBSCRIBE_SCOPE} and data:read.`,
+          )
+          : fail(ZenithErrorCode.INVALID_SESSION_TOKEN, "Authentication required.");
+      }
+      await channels.handle(conn, msg);
+    } catch (e) {
+      const err = e instanceof ZenithError
+        ? e
+        : fail(ZenithErrorCode.LIVEQUERY_SUBSCRIPTION_ERROR, "The operation failed.");
+      if (!(e instanceof ZenithError)) log(`${msg.op} failed`, e);
+      const id = msg.requestId;
+      sendError(
+        conn,
+        err.code,
+        err.message,
+        true,
+        Number.isSafeInteger(id) ? id as number : undefined,
+      );
+    }
+    // The socket closed while this was being answered: onclose found nothing to leave.
+    if (!connections.has(conn)) channels.drop(conn);
+  };
+
   const onMessage = async (conn: Connection, data: unknown) => {
     const text = conn.guard.accept(data);
     if (text === null) return;
@@ -757,6 +797,9 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       case "unsubscribe":
         return onUnsubscribe(conn, msg);
       default:
+        if (deps.channels && typeof msg.op === "string" && msg.op.startsWith("channel_")) {
+          return await onChannel(conn, msg, deps.channels);
+        }
         return sendError(
           conn,
           ZenithErrorCode.INVALID_JSON,
@@ -918,6 +961,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     socket.onclose = () => {
       clearTimeout(timer);
       conn.subs.clear();
+      deps.channels?.drop(conn);
       const opened = connections.delete(conn);
       stopRecheckIfIdle();
       if (opened) notify("ws_disconnect", conn);

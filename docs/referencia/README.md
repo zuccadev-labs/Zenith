@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 453 rutas con todas las piezas: 302 se montan con las piezas por defecto y 151 son de piezas opcionales, marcadas en su página.
+Documenta 474 rutas con todas las piezas: 311 se montan con las piezas por defecto y 163 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 173 son master, 208 son de usuario y 72 son públicas.
+De ellas, 192 son master, 208 son de usuario y 74 son públicas.
 
 ## Errores
 
@@ -52,7 +52,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Cloud Code](./08-cloud-code.md)                           | 3     | Ejecutar funciones de Cloud Code y encolar jobs.                                                                   |
 | [Hooks de Parse Server](./09-hooks-de-parse-server.md)     | 8     | Hooks de funciones y de triggers que llaman a una URL externa, como en Parse Server.                               |
 | [Webhooks](./10-webhooks.md)                               | 14    | Endpoints de webhook firmados: alta, pausa, reenvío, rotación del secreto e historial de entregas.                 |
-| [LiveQuery](./11-livequery.md)                             | 1     | Suscripciones en tiempo real por WebSocket con el protocolo LiveQuery de Parse.                                    |
+| [LiveQuery](./11-livequery.md)                             | 3     | Suscripciones en tiempo real por WebSocket con el protocolo LiveQuery de Parse.                                    |
 | [GraphQL](./12-graphql.md)                                 | 2     | Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama.                                     |
 | [Búsqueda](./13-busqueda.md)                               | 2     | Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.                                 |
 | [Notificaciones](./14-notificaciones.md)                   | 6     | Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.                                 |
@@ -100,13 +100,14 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Consumo](./56-consumo.md)                                 | 2     | El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar.                       |
 | [MCP](./57-mcp.md)                                         | 5     | El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente.    |
 | [Series temporales](./58-series-temporales.md)             | 3     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                    |
-| [Base vectorial](./59-base-vectorial.md)                   | 3     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                     |
-| [Workflows](./60-workflows.md)                             | 2     | Definir workflows y lanzarlos a mano.                                                                              |
+| [Base vectorial](./59-base-vectorial.md)                   | 6     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                     |
+| [Workflows](./60-workflows.md)                             | 11    | Definir workflows y lanzarlos a mano.                                                                              |
 | [Configuración de la app](./61-configuracion-de-la-app.md) | 3     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
 | [Administración](./62-administracion.md)                   | 36    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
 | [Cifrado de campos](./63-cifrado-de-campos.md)             | 8     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
 | [Device Authorization](./64-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
-| [Jobs](./65-jobs.md)                                       | 8     | Rutas de Jobs.                                                                                                     |
+| [Flags](./65-flags.md)                                     | 7     | Rutas de Flags.                                                                                                    |
+| [Jobs](./66-jobs.md)                                       | 8     | Rutas de Jobs.                                                                                                     |
 
 ## Piezas opcionales
 
@@ -132,5 +133,5 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `push`            | 1     | [Push](./53-push.md)                                                     |
 | `saas`            | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md)                 |
 | `timeseries`      | 3     | [Series temporales](./58-series-temporales.md)                           |
-| `vectordb`        | 3     | [Base vectorial](./59-base-vectorial.md)                                 |
-| `workflow`        | 2     | [Workflows](./60-workflows.md)                                           |
+| `vectordb`        | 6     | [Base vectorial](./59-base-vectorial.md)                                 |
+| `workflow`        | 11    | [Workflows](./60-workflows.md)                                           |

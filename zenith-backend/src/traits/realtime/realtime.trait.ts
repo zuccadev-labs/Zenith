@@ -1,6 +1,6 @@
 /**
  * Realtime/WebSocket layer: the LiveQuery server (`GET /livequery`, Parse LiveQuery protocol, see livequery.ts),
- * plus in-process channel pub/sub and presence for other traits.
+ * the channels and presence of its clients (channels.ts), and in-process pub/sub for other traits.
  *
  * `liveQuery.publish` delivers a write to this replica's sockets and hands it to the fan-out (fanout.ts), which
  * carries it to the other replicas; `liveQuery.useFanout` installs one (the boot does, from `liveQuery.fanout`).
@@ -9,12 +9,15 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { sessionAuthenticator } from "../../core/ws.ts";
 import { createLiveQueryServer, type LiveQueryOp } from "./livequery.ts";
 import { type LiveQueryFanout, localFanout } from "./fanout.ts";
+import { createChannelHub } from "./channels.ts";
+import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
+import { ZenithErrors } from "../../core/errors.ts";
 import { SUPERADMIN } from "../../security/permissions.ts";
 
 /**
  * @barrits-trait ZenithRealtime
  * @barrits-summary ZenithRealtime
- * @barrits-provides realtime-routes, realtime, realtimeServer, liveQuery
+ * @barrits-provides realtime-routes, realtime, realtimeServer, liveQuery, realtimeChannels
  * @barrits-consumes db, schema
  * @barrits-tags uses:events, uses:tenantManager, uses:api-key-manager, uses:field-encryption
  * @barrits-state channels, subscribers
@@ -23,7 +26,7 @@ import { SUPERADMIN } from "../../security/permissions.ts";
  */
 export const RealtimeTrait = createTraitDescriptor({
   name: "ZenithRealtime",
-  provides: ["realtime-routes", "realtime", "realtimeServer", "liveQuery"],
+  provides: ["realtime-routes", "realtime", "realtimeServer", "liveQuery", "realtimeChannels"],
   consumes: ["db", "schema"],
   tags: ["uses:events", "uses:tenantManager", "uses:api-key-manager", "uses:field-encryption"],
   state: ["channels", "subscribers"],
@@ -32,8 +35,10 @@ export const RealtimeTrait = createTraitDescriptor({
     "Realtime/WebSocket layer: LiveQuery over WebSocket (Parse protocol, ACL and CLP on every event), channel pub/sub and presence.",
   create: (deps: Record<string, any>) => {
     const events = deps.traits["events"];
+    const channels = createChannelHub();
     // Read at call time: barrits fills `traits` as the composition goes on.
     const server = createLiveQueryServer({
+      channels,
       schema: { resolve: (c: string) => deps.traits["schema"].resolve(c) },
       // A session limited to a micro-app subscribes only to its app's classes (livequery.ts, classAllowed).
       authenticate: (token: string) =>
@@ -86,6 +91,7 @@ export const RealtimeTrait = createTraitDescriptor({
       /** Closes the sockets and stops the fan-out (shutdown). */
       close: async () => {
         server.closeAll();
+        await channels.stop();
         await fanout.stop();
       },
     };
@@ -133,7 +139,14 @@ export const RealtimeTrait = createTraitDescriptor({
       /** Bus listeners held for channel sockets, for tests and metrics. */
       listenerCount: () => [...listeners.values()].reduce((n, m) => n + m.size, 0),
 
+      /**
+       * Sends to the sockets of `subscribe` (their number is returned) and, as the event `message`, to the clients in
+       * that channel on every replica.
+       */
       broadcast: (channel: string, payload: any) => {
+        channels.broadcast(channel, "message", payload).catch((e) =>
+          console.error("[ZenithRealtime] broadcast failed:", e)
+        );
         const subs = traitApi.channels.get(channel);
         if (!subs) return 0;
         let sent = 0;
@@ -149,6 +162,14 @@ export const RealtimeTrait = createTraitDescriptor({
       presence: (channel: string, userId: string, status: "online" | "offline") => {
         return traitApi.broadcast(`${channel}:presence`, { userId, status, timestamp: Date.now() });
       },
+    };
+
+    const tenantOption = (tenantId: unknown) => {
+      if (tenantId === undefined || tenantId === null) return {};
+      if (typeof tenantId !== "string" || !tenantId) {
+        throw ZenithErrors.invalidRequest("tenantId must be a tenant id.");
+      }
+      return { tenantId };
     };
 
     const realtime_routes = [
@@ -171,6 +192,67 @@ export const RealtimeTrait = createTraitDescriptor({
         },
         handler: (req: Request, ctx: any) => Promise.resolve(server.handleUpgrade(req, ctx)),
       },
+      {
+        method: "POST" as const,
+        path: "/zen/channels/broadcast",
+        access: "master" as const,
+        _openapi: {
+          tag: "LiveQuery",
+          summary: "Manda un mensaje a un canal",
+          description:
+            "Lo reciben los clientes que están en el canal, en todas las réplicas. No se guarda. Con `tenantId`, el canal es el de ese cliente.",
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    channel: { type: "string" },
+                    event: { type: "string" },
+                    payload: {},
+                    tenantId: { type: "string" },
+                  },
+                  required: ["channel", "event"],
+                },
+              },
+            },
+          },
+        },
+        handler: async (req: Request) => {
+          try {
+            const { channel, event, payload, tenantId } = await jsonObject(req);
+            await channels.broadcast(channel, event, payload, tenantOption(tenantId));
+            return jsonRes({ sent: true });
+          } catch (e) {
+            return errRes(e);
+          }
+        },
+      },
+      {
+        method: "GET" as const,
+        path: "/zen/channels/members",
+        access: "master" as const,
+        _openapi: {
+          tag: "LiveQuery",
+          summary: "Lista quién está en un canal",
+          parameters: [
+            { name: "channel", in: "query", required: true, schema: { type: "string" } },
+            { name: "tenantId", in: "query", schema: { type: "string" } },
+          ],
+        },
+        handler: async (req: Request) => {
+          try {
+            const q = new URL(req.url).searchParams;
+            const results = await channels.members(
+              q.get("channel") as string,
+              tenantOption(q.get("tenantId") ?? undefined),
+            );
+            return jsonRes({ results });
+          } catch (e) {
+            return errRes(e);
+          }
+        },
+      },
     ];
 
     return {
@@ -178,6 +260,8 @@ export const RealtimeTrait = createTraitDescriptor({
       "realtime": traitApi,
       "realtimeServer": traitApi,
       "liveQuery": liveQuery,
+      // `closeConnections` runs at shutdown: the other replicas hear at once that this one's members left.
+      "realtimeChannels": { ...channels, closeConnections: () => channels.stop() },
     };
   },
 });

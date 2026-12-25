@@ -34,7 +34,8 @@ curl -X POST http://localhost:1409/zen/automation/rules \
   `contains`, `is` e `isNot`.
 - **`actions`** se ejecutan en orden. Si una falla, las siguientes se ejecutan igual.
 
-Para ejecutar algo a una hora, usa un [job de Cloud Code](./07-cloud-code.md): las reglas no llevan horario.
+Para ejecutar algo a una hora, usa un [job de Cloud Code](./07-cloud-code.md) o un [workflow](./30-workflows.md): las
+reglas no llevan horario.
 
 ## Acciones
 

@@ -18,6 +18,13 @@
 
 import type { CdnApi } from "../traits/cdn/cdn.trait.ts";
 import type {
+  VectorCollection,
+  VectorDBApi,
+  VectorDistance,
+  VectorHit,
+  VectorQueryOptions,
+} from "../traits/vectordb/vectordb.trait.ts";
+import type {
   ZenithAuthContext,
   ZenithObject,
   ZenithPluginsRegistry,
@@ -63,6 +70,9 @@ import { functionScope, hasScope } from "../security/api-keys/scopes.ts";
 import type { ApiKeyScope } from "../security/api-keys/types.ts";
 import { functionAccess } from "../traits/cloud/validator.ts";
 import type { ZenithContext } from "./context.ts";
+import { type ChannelRule, defineChannel } from "./channel-rules.ts";
+import type { ChannelHub } from "../traits/realtime/channels.ts";
+import type { ChannelMember } from "../traits/realtime/channel-presence.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
 
@@ -2952,6 +2962,124 @@ export const ZenCDN: CdnApi = {
   tagHeaders: (tags) => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").tagHeaders(tags),
 };
 
+/** `Zen.Channels`: messages between connected clients, and presence. */
+export interface ZenChannelsAPI {
+  /**
+   * Who may use a channel, or every channel that starts with a prefix (`room:*`). A channel without a rule is closed.
+   *
+   * @example
+   * Zen.Channels.define("lobby", { join: "user" });
+   * Zen.Channels.define("room:*", {
+   *   join: async ({ match, user }) =>
+   *     !!user && !!(await Zen.DB.findOne("Room", { objectId: match, members: user.objectId }, { useMasterKey: true })),
+   * });
+   */
+  define(pattern: string, rule: ChannelRule): void;
+  /** Sends to everybody in the channel, on every replica. Not stored: who is not connected misses it. */
+  broadcast(
+    channel: string,
+    event: string,
+    payload?: unknown,
+    options?: { tenantId?: string; targetAppId?: string },
+  ): Promise<void>;
+  /** Who is in the channel, on every replica. */
+  members(
+    channel: string,
+    options?: { tenantId?: string; targetAppId?: string },
+  ): Promise<ChannelMember[]>;
+}
+
+const channelHub = (options: { targetAppId?: string }): ChannelHub => {
+  const appId = options.targetAppId ?? zenithContext.getStore()?.appId;
+  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  if (!app?.channels) {
+    throw new Error("Zen.Channels: the realtime piece is off, or the engine has not started yet.");
+  }
+  return app.channels;
+};
+
+export const ZenChannels: ZenChannelsAPI = {
+  define: defineChannel,
+  broadcast: async (channel, event, payload, options = {}) =>
+    await channelHub(options).broadcast(channel, event, payload, options),
+  members: async (channel, options = {}) => await channelHub(options).members(channel, options),
+};
+
+/** What a point stored from Cloud Code belongs to ({@link ZenVectorDB.upsert}). */
+export interface ZenVectorOwnership {
+  /** Who may find it. Without it, the request's user; as the server, only the server. */
+  acl?: unknown;
+  /** The customer; without it, the request's. */
+  tenantId?: string | null;
+}
+
+/** Options of {@link ZenVectorDB.search}. */
+export type ZenVectorQuery = Omit<VectorQueryOptions, "caller"> & {
+  /** Searches as the server, over every ACL (and every customer, with `tenantId` or outside a request of one). */
+  useMasterKey?: boolean;
+};
+
+const vectorPiece = () => enginePiece<VectorDBApi>("Zen.VectorDB", "vectordb", "vectordb");
+
+/**
+ * `Zen.VectorDB` (vectordb piece): embeddings and semantic search from Cloud Code. A search runs as the request's
+ * user: only the points of its customer whose ACL lets it read. Creating, storing and deleting are the server's.
+ *
+ * @example
+ * await Zen.VectorDB.createCollection("docs", 1024);
+ * await Zen.VectorDB.upsert("docs", "faq-1", "Returns take 30 days", { kind: "faq" }, { acl: { "*": { read: true } } });
+ * const hits = await Zen.VectorDB.search("docs", "how long do I have to return it?", { topK: 3 });
+ */
+export const ZenVectorDB: {
+  embed(text: string): Promise<number[]>;
+  createCollection(
+    name: string,
+    dimension: number,
+    options?: { distance?: VectorDistance },
+  ): Promise<VectorCollection>;
+  listCollections(): Promise<VectorCollection[]>;
+  dropCollection(name: string): Promise<void>;
+  upsert(
+    collection: string,
+    id: string,
+    vector: number[] | string,
+    metadata?: Record<string, unknown>,
+    ownership?: ZenVectorOwnership,
+  ): Promise<{ upserted: true; id: string }>;
+  search(
+    collection: string,
+    query: number[] | string,
+    options?: ZenVectorQuery,
+  ): Promise<VectorHit[]>;
+  delete(collection: string, id: string, options?: { tenantId?: string | null }): Promise<void>;
+} = {
+  embed: async (text) => await vectorPiece().embed(text),
+  createCollection: async (name, dimension, options) =>
+    await vectorPiece().createCollection(name, dimension, options),
+  listCollections: async () => await vectorPiece().listCollections(),
+  dropCollection: async (name) => await vectorPiece().dropCollection(name),
+  upsert: async (collection, id, vector, metadata, ownership = {}) => {
+    const caller = await zenWriter();
+    const mine = caller.user && !caller.master
+      ? { [caller.user.objectId]: { read: true, write: true } }
+      : undefined;
+    return await vectorPiece().upsert(collection, id, vector, metadata, {
+      acl: ownership.acl ?? mine,
+      tenantId: ownership.tenantId === undefined ? caller.requestTenant : ownership.tenantId,
+    });
+  },
+  search: async (collection, query, { useMasterKey, ...options } = {}) =>
+    await vectorPiece().search(collection, query, {
+      ...options,
+      caller: await zenWriter(useMasterKey),
+    }),
+  delete: async (collection, id, options = {}) => {
+    const { requestTenant } = await zenWriter();
+    const tenantId = options.tenantId === undefined ? requestTenant : options.tenantId;
+    await vectorPiece().delete(collection, id, { tenantId });
+  },
+};
+
 // ─── Configuración Global (Zen.Config) ──────────────────────
 
 interface ParseConfigPiece {
@@ -3000,6 +3128,42 @@ export const ZenConfig: {
       ...(options?.masterKeyOnly ? { masterKeyOnly: options.masterKeyOnly } : {}),
     });
   },
+};
+
+/** Who `Zen.Flags` answers for; the user of the request by default. */
+export interface ZenFlagSubject {
+  userId?: string;
+  /** For someone without a session. */
+  installationId?: string;
+}
+
+/**
+ * The app's feature flags (`/zen/flags`), those hidden from clients included. Without a subject they answer for the
+ * user of the request; in a job, for nobody in particular: only a flag that is on for everybody is on.
+ *
+ * @example
+ * if (await Zen.Flags.isEnabled("new-checkout")) return newCheckout(req);
+ * const flags = await Zen.Flags.all({ userId });
+ */
+export const ZenFlags: {
+  /** Whether the flag is on. One that does not exist is off. */
+  isEnabled(name: string, who?: ZenFlagSubject): Promise<boolean>;
+  /** Every flag, by name. */
+  all(who?: ZenFlagSubject): Promise<Record<string, boolean>>;
+} = {
+  isEnabled: async (name, who) => (await flagsPiece().evaluate(name, flagSubject(who))).enabled,
+  all: async (who) => await flagsPiece().evaluateAll(flagSubject(who)),
+};
+const flagSubject = (who?: ZenFlagSubject): ZenFlagSubject =>
+  who ?? { userId: zenithContext.getStore()?.auth?.userId };
+const flagsPiece = (): {
+  evaluate(name: string, who: ZenFlagSubject): Promise<{ enabled: boolean }>;
+  evaluateAll(who: ZenFlagSubject): Promise<Record<string, boolean>>;
+} => {
+  // deno-lint-ignore no-explicit-any
+  const piece = ZENITH_ENGINE.current?.["featureflags"] as any;
+  if (!piece) throw new Error("Zen.Flags: the engine has not started yet.");
+  return piece;
 };
 
 // ─── Logger Global (OpenTelemetry Parity & File System) ────────────────────────
@@ -3318,8 +3482,11 @@ export const ZenPlugins: ZenithPluginsRegistry = {};
  */
 /** `Zen.Shell`: runs allowlisted host binaries. */
 export interface ZenShellAPI {
-  _allowedCommands: string[];
+  /** `null` until an app sets it. */
+  _allowedCommands: string[] | null;
   setAllowedCommands(commands: string[]): void;
+  /** Adds to the list: each app of the process brings its own. */
+  allowCommands(commands: readonly string[]): void;
   exec(
     command: string,
     args?: string[],
@@ -3328,13 +3495,17 @@ export interface ZenShellAPI {
 }
 
 export const ZenShell: ZenShellAPI = {
-  _allowedCommands: [] as string[],
+  _allowedCommands: null,
 
   /**
    * Configura la lista blanca de binarios permitidos (Military-Grade SecOps).
    */
   setAllowedCommands(commands: string[]): void {
     this._allowedCommands = commands;
+  },
+
+  allowCommands(commands: readonly string[]): void {
+    this._allowedCommands = [...new Set([...(this._allowedCommands ?? []), ...commands])];
   },
 
   /**
@@ -3349,7 +3520,7 @@ export const ZenShell: ZenShellAPI = {
     options?: { cwd?: string; env?: Record<string, string> },
   ): Promise<{ stdout: string; stderr: string; code: number }> => {
     // 1. Military-Grade Allowlist Check
-    if (ZenShell._allowedCommands.length > 0 && !ZenShell._allowedCommands.includes(command)) {
+    if (ZenShell._allowedCommands && !ZenShell._allowedCommands.includes(command)) {
       ZenLogger.error(
         `[Zen.Shell] 🛡️ SecOps Blocked: Attempted to execute unauthorized command '${command}'`,
       );
@@ -3575,6 +3746,8 @@ export const Zen = {
   Stores: ZenStores,
   DB: ZenDB,
   Config: ZenConfig,
+  /** The app's feature flags, for the user of the request or another. */
+  Flags: ZenFlags,
   Keys: ZenKeys,
   /** Customers' members and roles (multiTenant piece), as the server. */
   Tenants: ZenTenants,
@@ -3594,6 +3767,10 @@ export const Zen = {
   Cells: ZenCells,
   /** Purges of the customer's CDN (cdn piece). */
   CDN: ZenCDN,
+  /** Realtime channels: who may use each one, and messages from the server (realtime piece). */
+  Channels: ZenChannels,
+  /** Embeddings and semantic search (vectordb piece). */
+  VectorDB: ZenVectorDB,
   App: (appId: string): ZenAppHandle => ({
     DB: {
       find: (c: string, q: any) => ZenDB.find(c, q, { targetAppId: appId }),

@@ -83,7 +83,7 @@
         "type": "stats",
         "items": [
           {
-            "value": "453",
+            "value": "474",
             "label": "rutas documentadas",
             "icon": "server"
           },

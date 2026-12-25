@@ -39,6 +39,7 @@ export { ZenithQuery } from "./objects/ZenithQuery.js";
 export { ZenithCloud } from "./objects/ZenithCloud.js";
 export { ZenithFile, ZenithAPIKey } from "./objects/ZenithFile.js";
 export { ZenithAppConfig } from "./objects/ZenithAppConfig.js";
+export { ZenithFlags } from "./objects/ZenithFlags.js";
 export { ZenithTenantInvitations } from "./account/ZenithTenantInvitations.js";
 export type { ZenithTenantInvitation } from "./account/ZenithTenantInvitations.js";
 
@@ -115,6 +116,8 @@ export {
   ZenithLiveQuerySubscription,
 } from "./livequery/livequery.js";
 export type { LiveQueryEvent, LiveQueryErrorCallback, SubscriptionCallback } from "./livequery/livequery.js";
+export { ZenithChannel } from "./livequery/ZenithChannel.js";
+export type { ChannelEvents, ChannelMember, ChannelSender } from "./livequery/ZenithChannel.js";
 
 // ─── Media ────────────────────────────────────────────────────────────────────
 export { ZenithMediaRoom } from "./media/media.js";
