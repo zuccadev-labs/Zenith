@@ -79,10 +79,10 @@ El recorrido completo, con lo que el servidor exige antes (clases, usuarios, key
   ella. Con las piezas por defecto, 112 de las 302 rutas son `master`; cuáles están abiertas a usuarios, y por qué,
   está en [Acceso y API keys](docs/users/05-seguridad.md).
 - Los usuarios viven en engine-auth: sin `engineAuth` configurado, las rutas de usuario responden 503.
-- LiveQuery (`/livequery`) llega a los clientes de todas las réplicas solo con `liveQuery.fanout: "mongo"`, lo que
-  vale por defecto en producción ([LiveQuery](docs/users/08-livequery.md)). La sala de medios del SDK de cliente
-  (`/media/:roomId`) vive en un proceso: con varias réplicas, dos participantes solo se encuentran si están
-  conectados a la misma. Lo que falta está en [Lo que falta](docs/development/10-lo-que-falta.md).
+- LiveQuery (`/livequery`) y las salas de medios del SDK de cliente (`/media/:roomId`) funcionan entre réplicas solo
+  con `liveQuery.fanout: "mongo"`, lo que vale por defecto en producción
+  ([LiveQuery](docs/users/08-livequery.md), [salas de medios](docs/users/12-medios-en-tiempo-real.md)). Lo que falta
+  está en [Lo que falta](docs/development/10-lo-que-falta.md).
 
 ## Repositorio
 

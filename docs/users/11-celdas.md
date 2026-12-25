@@ -177,8 +177,12 @@ Las tres rutas de sesiones son `user`: un usuario con sesión puede crear las su
 un agente registrado con `userAccess: true`, y solo en las sesiones que creó él (`ADKSession.userId`). La sesión de
 otro, o la de otro agente, responde 404, así que no se sabe si existe. La master key llega a todas.
 
-```ts
-adkAgents.registerAgent({
+Los agentes propios se registran donde arrancas el motor, en cada réplica. Cloud Code no tiene una función para ello.
+
+```ts title="main.ts"
+const { engine } = await createZenithApp(config);
+
+engine.adkAgents?.registerAgent({
   id: "notes_helper",
   name: "Notes helper",
   description: "Answers about the caller's own notes",

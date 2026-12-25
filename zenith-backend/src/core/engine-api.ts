@@ -227,6 +227,10 @@ export interface EngineAPI {
   "realtime-pubsub"?: RealtimePubSubService;
   /** gRPC service. */
   "grpc"?: GrpcService;
+  /** The business agents (agents piece): `registerAgent` adds one of the project's own on this replica. */
+  "adkAgents"?: {
+    registerAgent: (agent: import("../traits/agents/adk.agents.trait.ts").ADKAgentDef) => void;
+  };
 
   // ─── Flat services (direct method aliases) ──────────────
 
