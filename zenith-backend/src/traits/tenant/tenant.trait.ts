@@ -1224,6 +1224,8 @@ export const TenantTrait = createTraitDescriptor({
           if (!rows.length) break;
           for (const r of rows) if (r.objectId) await db.delete(INVITATION_CLASS, r.objectId);
         }
+        // Their calls end, and their media server goes with their keys: a credential, whatever is kept of their data.
+        await deps.traits["media-sfu"]?.eraseTenant?.(tenantId);
         // Again: another replica may have let a write through until it saw the customer suspended.
         if (by.eraseData) await eraseObjects(tenantId, erased);
         const remaining = by.eraseData ? {} : await countObjects(tenantId);

@@ -56,6 +56,7 @@ export const READABLE_PIECE_CLASSES: ReadonlySet<string> = new Set([
     "ErpOrder",
     "Invoice",
     "Payment",
+    "ErpSeries",
     "Employee",
   ],
   ...[

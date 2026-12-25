@@ -56,6 +56,8 @@ interface Counter {
   ok: number;
   error: number;
   denied: number;
+  /** What the operation measures, when it is not requests (`media:seconds`): never billed as one. */
+  units?: number;
 }
 
 export interface MeteringOptions {
@@ -228,6 +230,14 @@ export const MeteringTrait = createTraitDescriptor({
         Object.fromEntries(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1))
       );
     };
+    /** What was measured besides requests, by operation. */
+    const sumUnits = async (where: Record<string, unknown>): Promise<Record<string, number>> => {
+      const out: Record<string, number> = {};
+      for await (const rows of pages({ ...where, units: { $gt: 0 } })) {
+        for (const r of rows) out[r.operation] = (out[r.operation] ?? 0) + r.units;
+      }
+      return out;
+    };
     /** The billable part of a breakdown by subject: the operator's requests are never billed. */
     const billable = (bySubject: Record<string, Sums>) =>
       Object.entries(bySubject).reduce(
@@ -306,6 +316,7 @@ export const MeteringTrait = createTraitDescriptor({
         ok: { __op: "Increment", amount: c.ok },
         error: { __op: "Increment", amount: c.error },
         denied: { __op: "Increment", amount: c.denied },
+        ...(c.units ? { units: { __op: "Increment", amount: c.units } } : {}),
       };
       if (await db.updateIf(USAGE_DAY_CLASS, id, {}, inc)) return;
       try {
@@ -332,6 +343,7 @@ export const MeteringTrait = createTraitDescriptor({
               again.ok += c.ok;
               again.error += c.error;
               again.denied += c.denied;
+              if (c.units) again.units = (again.units ?? 0) + c.units;
             } else buffer.set(key, c);
             console.warn(`[metering] flush failed: ${(e as Error).message}`);
           }
@@ -501,6 +513,7 @@ export const MeteringTrait = createTraitDescriptor({
       // The operator's requests are counted and shown (bySubject, operator) but never billed.
       totals.billable = billable(bySubject);
       const operator = totals.ok + totals.error - totals.billable;
+      const units = await sumUnits(where);
       return {
         month,
         ...(tenantId ? { tenantId } : {}),
@@ -511,13 +524,15 @@ export const MeteringTrait = createTraitDescriptor({
         bySubject,
         byOperation,
         byDay,
+        // Only when something was measured: a month of requests keeps its shape.
+        ...(Object.keys(units).length ? { units } : {}),
       };
     };
 
     /** The month as CSV, in pieces: a day at a time and each day by pages, so a large month does not fill the memory. */
     const csvParts = async function* (appId: string, month: string): AsyncGenerator<string> {
       await flush();
-      yield "day,tenantId,microApp,subject,operation,ok,error,denied,billable\n";
+      yield "day,tenantId,microApp,subject,operation,ok,error,denied,billable,units\n";
       for (let d = 1; d <= 31; d++) {
         const day = `${month}-${String(d).padStart(2, "0")}`;
         for await (const rows of pages({ appId, day })) {
@@ -533,6 +548,7 @@ export const MeteringTrait = createTraitDescriptor({
               r.error ?? 0,
               r.denied ?? 0,
               isOperatorSubject(String(r.subject ?? "")) ? 0 : (r.ok ?? 0) + (r.error ?? 0),
+              r.units ?? 0,
             ].map(csvCell).join(",") + "\n";
           }
           if (out) yield out;
@@ -665,6 +681,31 @@ export const MeteringTrait = createTraitDescriptor({
       /** Counts one outcome by hand (an MCP tool call reaches functions without a route of its own). */
       record: (g: GateContext, result: GateResult) =>
         gate.after!(g, { status: 200, result, durationMs: 0 }),
+      /** Adds an amount that is not requests (seconds of a call): shown by `usage` and in the CSV, never billed as one. */
+      recordUnits: (
+        u: { appId: string; tenantId?: string; subject: string; operation: string; units: number },
+      ) => {
+        if (!Number.isInteger(u.units) || u.units <= 0) return;
+        const c = {
+          appId: u.appId,
+          tenantId: u.tenantId ?? NONE,
+          microApp: NONE,
+          subject: u.subject,
+          operation: u.operation,
+          day: dayOf(cfg.now()),
+        };
+        const key = JSON.stringify([
+          c.appId,
+          c.tenantId,
+          c.microApp,
+          c.subject,
+          c.operation,
+          c.day,
+        ]);
+        const row = buffer.get(key) ?? { ...c, ok: 0, error: 0, denied: 0 };
+        row.units = (row.units ?? 0) + u.units;
+        buffer.set(key, row);
+      },
       /** The quota check of a request, for callers that run functions outside the router (mcp). */
       check: (g: GateContext) => gate.before!(g),
       flush,

@@ -7,6 +7,7 @@ import { assert, assertEquals, assertThrows } from "@std/assert";
 import { iceServersFrom } from "../../src/traits/media/ice-servers.ts";
 import { createMediaRoomServer, type MediaRoomDeps } from "../../src/traits/media/media-room.ts";
 import type { SocketCaller } from "../../src/core/ws.ts";
+import { Zen } from "../../src/core/cloud.ts";
 import { serve, wsClient } from "./_ws.ts";
 
 const SESSIONS: Record<string, SocketCaller> = {
@@ -314,6 +315,25 @@ Deno.test("media room: onStreamEvent hears join, publish and leave; a failing on
     );
     assertEquals(events[2].type, "offer");
   } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("media room: what Zen.Cloud.beforePublish leaves in request.sdp is what the other member gets", async () => {
+  Zen.Cloud.beforePublish((request) => {
+    request.sdp = { type: "offer", sdp: `${(request.sdp as { sdp: string }).sdp} limited` };
+  });
+  // Without a stand-in for the triggers: Cloud Code gets a copy of the request.
+  const r = rig({ runTrigger: undefined });
+  try {
+    const ana = await r.join("cloud", "t-ana");
+    await ana.nextOf("joined");
+    const bob = await r.join("cloud", "t-bob");
+    await bob.nextOf("joined");
+    ana.send({ type: "offer", target: "bob", sdp: { type: "offer", sdp: "v=0" } });
+    assertEquals((await bob.nextOf("standard_signal")).payload.sdp.sdp, "v=0 limited");
+  } finally {
+    Zen.Cloud.beforePublish(() => {});
     await r.stop();
   }
 });

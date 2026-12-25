@@ -13,6 +13,21 @@
 - **`Zen.Queue`, `Zen.Email` and `Zen.Calendar`** in Cloud Code: register the workers of the queue and the adapters of mail
   and calendar, enqueue a job and read a channel from a scheduled one, with `zen dev` and in the binary of `zen compile`. A
   worker also gets `{ jobId, attempt }`.
+- **Business dashboard: content.** Entries with drafts, languages, versions, dates and a link to share a draft; a library
+  of files; and the types, made without seeing a name of the code. By the `cms:*` permissions, for the project's own
+  content. The panel of the engine (`/zen/cms/panel`) stays, for the editors of a customer.
+- **CMS: a library of files** (`/zen/cms/media`) that the editors of a project, or of a customer, share: a file whoever
+  can write it puts there can be used by the others in their entries, with a title, search and paging. One in use is not
+  deleted. The entries and versions of the project also carry the names of who wrote and published them (`names`).
+- **Calls of more than 16 people:** the `mediaSfu` piece (off by default) sends the rooms of `/media/:roomId` through a
+  LiveKit that the project runs or hires, or through each customer's own. Zenith decides who enters and signs a
+  one-minute token for that room; removing or muting somebody, closing a room, ending a session or a membership takes
+  effect in LiveKit too, on any replica. `Zen.Media`, master routes, moderation from the SDK, signed webhooks and the
+  seconds of each person in `metering` (`units`). Another media server can be plugged in with `SfuProvider`. End-to-end
+  encryption is refused in these rooms.
+- **Client SDK:** rooms with a media server work with the same calls once `@zuccadev-labs/zenith-client/livekit` is
+  imported (`livekit-client` is an optional peer dependency). New: `setRemoteQuality`, `removeParticipant`,
+  `muteParticipant`, `closeRoom`, and the signal `closed`.
 - **The operator's CRM and ERP by permission.** With the `admin` piece on, `/admin/crm/*` (`crm:read`, `crm:manage`)
   and `/admin/erp/*` (`erp:read`, `erp:manage`) open the records of every owner to the operator's team, without the
   master key: contacts, companies, leads, deals and activities; products, stock, suppliers, orders and invoices.
@@ -74,6 +89,13 @@
   companies and activities with their history; orders, invoices, products with their stock, suppliers and employees.
   Search, filters, order and pages are Zenith's; lists go out to CSV, and some come in from it. Each list shows only with
   its permission and its piece on.
+- **ERP: consecutive numbers.** On MongoDB, invoices and orders take the next number of their series (`ErpSeries`:
+  prefix, first number, digits), with no gaps or repeats on several replicas. `GET`/`POST /admin/erp/series` and
+  `PUT /admin/erp/series/:objectId` manage them. Existing numbers do not change; other databases keep the old ones.
+- **ERP: part payments and refunds.** `POST /admin/erp/invoices/:objectId/payment` takes an `amount`; new
+  `POST …/refund` and `GET …/payments`. Invoices answer `paidAmount`, `refundedAmount` and `pendingAmount`. Two payments
+  at once never go over the total, nor a refund over what was paid; each leaves its `Payment` and its `ERP_Audit`.
+- **`GET /admin/erp/products?low=1`:** only the products at or under their minimum, filtered by MongoDB.
 - **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
   `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
   the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
@@ -112,6 +134,16 @@
   customer, which that customer no longer reads.
 - **Queue consumers of cells:** a `Zen.Cells.consume` handler runs as the server in the customer that sent the
   message (`message.tenantId`).
+- **ERP invoices on MongoDB have no number until they are sent.** It used to come with the draft, from the date. A
+  number the caller gives is kept.
+- **ERP `Payment` with the master key** counts towards the invoice: it is paid when its payments reach the total, and one
+  payment over what is pending does not count for more.
+- **CRM pipeline summary:** each stage brings its newest 100 deals; `count` and the totals are still of all of them. The
+  database adds them up, and also pages `/zen/tasks`, which used to be read whole.
+- **Client SDK: `ZenithMediaRoom.join()` settles when the room answers.** It resolves once inside and rejects with the
+  server's reason; it used to resolve when the socket opened. A socket closed because the session ended, the person was
+  taken out or joined from another tab no longer reconnects by itself.
+- **`GET /metering/usage.csv` has a last column, `units`.**
 
 ### Security
 
@@ -133,6 +165,7 @@
   `/cache/:key` decodes the key: one with `/`, `:` or spaces could not be read or deleted.
 - **`/schemas` and GraphQL** show the fields of the classes of `emailSync`, `calendarSync`, `iot` and `automation`: they came
   without their type, and GraphQL left them out.
+- **`Zen.Cloud.beforePublish` changing `request.sdp`** had no effect: the other member got the original description.
 - **Custom objects check what they hold.** The class of a custom object had types Parse does not know (`Currency`, `Select`…), a
   required field was not required and a pointer lost its class: a record with anything in it was accepted. Now the class
   has Parse's types (111 and 142). Creating one over an existing class is refused: it replaced its fields and opened its

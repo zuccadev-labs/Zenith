@@ -266,6 +266,26 @@ Deno.test("metering: API-key requests count per customer, micro-app, subject and
   assertStringIncludes(csv, "day,tenantId,microApp,subject,operation,ok,error,denied,billable");
   assertStringIncludes(csv, `acme,memory,key:${keyId},fn:memory_store,2,1,2,3`);
 
+  // An amount that is not requests (seconds of a call) is shown apart and never billed as one.
+  await e.traits.metering.flush();
+  const { totals } = await e.traits.metering.usage(APP, usage.month, "acme");
+  e.traits.metering.recordUnits({
+    appId: APP,
+    tenantId: "acme",
+    subject: "user:u1",
+    operation: "media:seconds",
+    units: 90,
+  });
+  await e.traits.metering.flush();
+  const later = await e.traits.metering.usage(APP, usage.month, "acme");
+  assertEquals(later.units, { "media:seconds": 90 });
+  assertEquals(later.byOperation["fn:memory_store"], usage.byOperation["fn:memory_store"]);
+  assertEquals(later.totals, totals);
+  assertStringIncludes(
+    await (await e.call("GET", "/metering/usage.csv", MASTER)).text(),
+    "user:u1,media:seconds,0,0,0,0,90",
+  );
+
   // A key of a customer reads only its own usage, whatever it asks for.
   const other =
     await (await e.call("GET", "/metering/usage?tenantId=globex", { headers: bearer(k) })).json();

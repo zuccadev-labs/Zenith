@@ -1,5 +1,5 @@
 ---
-description: "Oportunidades, contactos, empresas, pedidos, facturas, productos, proveedores y empleados en el panel del negocio: quién los ve y qué hace cada paso."
+description: "Oportunidades, contactos, empresas, pedidos, facturas con numeración correlativa, cobros, devoluciones, productos, proveedores y empleados en el panel del negocio: quién los ve y qué hace cada paso."
 tipo: guia
 ---
 
@@ -17,7 +17,7 @@ Las piezas `admin`, `crm` y `erp` encendidas. Si una está apagada, sus listas n
 | `crm:read`         | Ver oportunidades, interesados, contactos, empresas y actividad      |
 | `crm:manage`       | Además, crearlos, cambiarlos, borrarlos y decidir quién los gestiona |
 | `erp:read`         | Ver pedidos, facturas, productos y proveedores                       |
-| `erp:manage`       | Además, crearlos, cambiarlos, mover existencias y cobrar             |
+| `erp:manage`       | Además, crearlos, cambiarlos, mover existencias, cobrar y numerar    |
 | `employees:read`   | Ver los empleados, con su salario                                    |
 | `employees:manage` | Además, darlos de alta y cambiarlos                                  |
 
@@ -44,22 +44,59 @@ relacionado.
 ### Gestión
 
 - **Productos**: las existencias se cambian con «Cambiar existencias», que pide el motivo. Salen marcados los que
-  están por debajo de su mínimo.
+  están en su mínimo o por debajo, y «Mostrar: solo pocas existencias» deja solo esos. Un producto sin mínimo no
+  avisa nunca.
 - **Pedidos**: de venta a una empresa o de compra a un proveedor.
 - **Facturas**: desde cero o desde un pedido de venta aprobado.
 - **Proveedores** y **Empleados**.
+- **Numeración**: las series de facturas y pedidos, para quien tenga `erp:manage`.
 
-| Paso                         | Qué pasa                                                                      |
-| ---------------------------- | ----------------------------------------------------------------------------- |
-| Pedido: aprobar              | Deja de poder editarse; se puede devolver a borrador                          |
-| Pedido: completar la venta   | Salen las unidades de las existencias. Si no hay bastantes, no se completa    |
-| Pedido: recibir la compra    | Entran las unidades                                                           |
-| Factura: marcar como enviada | Deja de poder editarse. **El panel no la envía**: hazlo por tu medio habitual |
-| Factura: registrar el cobro  | Queda cobrada entera, con la forma de pago                                    |
-| Pedido o factura: cancelar   | Se queda en la lista como cancelado y no se reabre. No se borran              |
+| Paso                          | Qué pasa                                                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------------------------- |
+| Pedido: aprobar               | Deja de poder editarse; se puede devolver a borrador                                           |
+| Pedido: completar la venta    | Salen las unidades de las existencias. Si no hay bastantes, no se completa                     |
+| Pedido: recibir la compra     | Entran las unidades                                                                            |
+| Factura: marcar como enviada  | Recibe su número y deja de poder editarse. **El panel no la envía**: hazlo por tu medio        |
+| Factura: registrar un cobro   | Entero o una parte. Al completar el total queda cobrada                                        |
+| Factura: registrar devolución | Hasta lo cobrado, con su motivo. Preguntas si el cliente vuelve a deber ese importe o no       |
+| Pedido o factura: cancelar    | Se queda en la lista como cancelado y no se reabre. Con algo cobrado, antes hay que devolverlo |
 
 Una factura del panel es un registro para tu gestión: comprueba si en tu país necesitas además un programa de
 facturación homologado.
+
+## Cobros y devoluciones
+
+Una factura enviada enseña su total, lo cobrado, lo devuelto y lo pendiente. Cada cobro y cada devolución queda en su
+lista con la fecha, la forma de pago, la referencia y quién lo apuntó. No se editan ni se borran: un cobro mal apuntado
+se corrige con una devolución.
+
+Dos personas pueden cobrar la misma factura a la vez: la segunda recibe un aviso si ya no queda tanto pendiente. Nunca
+se cobra más que el total ni se devuelve más que lo cobrado.
+
+El panel apunta el dinero; no lo mueve. La devolución en la tarjeta o en el banco la haces tú.
+
+## Numeración de facturas y pedidos
+
+En **Numeración** hay tres clases de documento: facturas, pedidos de venta y pedidos de compra. Cada una tiene al menos
+una serie, con su prefijo, su primer número y sus cifras: `2027-` desde el 1 con 5 cifras da `2027-00001`,
+`2027-00002`… La serie marcada como habitual es la que se propone.
+
+- **La factura recibe su número al enviarla**, no en el borrador. Si el número se diera al crearla, cancelar un borrador
+  dejaría un hueco en la serie, y una serie con huecos hay que explicarla. Una factura enviada ya no se borra: cancelada,
+  conserva su número.
+- **El pedido lo recibe al crearlo**, porque un pedido no se borra nunca.
+- Los números son seguidos, sin huecos ni repetidos, también con varias copias del servidor a la vez. Pertenecen al
+  proyecto entero.
+- El prefijo, el primer número y las cifras se pueden cambiar mientras la serie no se haya usado. Después, crea otra:
+  por ejemplo, una por año. Si vienes de otro programa, empieza por el número siguiente al último que usaste.
+- El prefijo no puede acabar en cifra: `2027` y el 1 se leerían como `202700001`.
+- Lo que ya tenía número lo conserva.
+
+Hace falta MongoDB, que es donde Zenith puede impedir que dos documentos tengan el mismo número. Con otra base, el
+número sigue saliendo de la fecha y no es correlativo, y la página lo dice.
+
+Que sean correlativos no significa que cumplan la ley de facturación de tu país: compruébalo con quien lleve tus
+cuentas.
 
 ## Archivos CSV
 
@@ -80,15 +117,17 @@ en `ERP_Audit`, sin el valor del salario. Se consultan desde el [panel de desarr
 
 ## Lo que no hace todavía
 
-- Numerar en serie: el número de pedidos y facturas lo pone Zenith con la fecha y no es correlativo.
-- Filtrar solo los productos con pocas existencias: salen marcados en la lista.
-- Cobros parciales, devoluciones, almacenes e impuestos por país.
+- Almacenes: cada producto tiene unas existencias, no unas por almacén. Zenith tiene las clases `Warehouse` e
+  `Inventory`, pero los pedidos no dicen de qué almacén salen y sus movimientos no las tocan.
+- Facturas rectificativas e impuestos por país.
 - Enviar una factura o sacarla en PDF.
 - Un CRM para cada uno de tus clientes: este es el tuyo.
 
 ## Lo que no he comprobado
 
-- Listas de cientos de miles de registros.
+- Más de 100 000 registros. Con 100 000, el tablero de oportunidades, la lista de tareas y el filtro de pocas
+  existencias responden en menos de 100 ms en un equipo de desarrollo.
+- Cuántos documentos por segundo aguanta una serie: los de una misma serie van de uno en uno.
 - Importar 2000 filas de una vez con el límite de peticiones de un servidor en producción: si Zenith pide esperar, el
   panel espera y sigue.
 - Lectores de pantalla y navegadores distintos de Chrome.

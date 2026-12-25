@@ -477,8 +477,8 @@ export const PANEL_CLIENT = String.raw`
       input.disabled = true;
       try {
         const up = await send("POST", "/files/" + encodeURIComponent(file.name), file);
-        // The file of a public field is for the readers of the site; until it is open the entry cannot go out.
-        if (open) await send("PUT", "/zen/files/" + encodeURIComponent(up.name) + "/acl", { ACL: { "*": { read: true }, [state.me.userId]: { read: true, write: true } } });
+        // In the library, the other editors can use it too. The file of a public field is for the readers of the site.
+        await send("POST", "/zen/cms/media", { name: up.name, public: !!open });
         const v = { __type: "File", name: up.name };
         change(v);
         paint(v, up.url);

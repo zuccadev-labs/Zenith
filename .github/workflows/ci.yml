@@ -231,6 +231,25 @@ jobs:
         run: |
           docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
           until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
+      # The media server of the large calls: its rooms only by order of Zenith, and its webhooks to the test.
+      - name: Start LiveKit
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          secret=$(openssl rand -hex 24)
+          docker run -d --name livekit --network host --memory 768m -e LIVEKIT_CONFIG="port: 17880
+          bind_addresses: ['127.0.0.1']
+          rtc: {tcp_port: 17881, udp_port: 17882, node_ip: 127.0.0.1, use_external_ip: false, enable_loopback_candidate: true, interfaces: {includes: [lo]}}
+          room: {auto_create: false}
+          keys: {zenith-ci: $secret}
+          webhook: {api_key: zenith-ci, urls: ['http://127.0.0.1:17899/']}" \
+            livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+          until curl -sf http://127.0.0.1:17880; do sleep 1; done
+          {
+            echo "ZENITH_TEST_LIVEKIT=ws://127.0.0.1:17880"
+            echo "ZENITH_TEST_LIVEKIT_KEY=zenith-ci"
+            echo "ZENITH_TEST_LIVEKIT_SECRET=$secret"
+            echo "ZENITH_TEST_LIVEKIT_HOOKS=17899"
+          } >> "$GITHUB_ENV"
       # Every integration file that starts engine-auth (tests/integration/_engine_auth_lab.ts); the rest run in the
       # integration job. The tests gated on a newer engine-auth (engineAuthAtLeast) run here.
       - name: End-to-end tests
@@ -247,7 +266,8 @@ jobs:
             tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts \
             tests/integration/engine-auth-identities.test.ts tests/integration/device-cookie-e2e.test.ts \
             tests/integration/native-feature-exit.test.ts tests/integration/parse-mobile-sdks.test.ts \
-            tests/integration/graphql-parse-mongo.test.ts
+            tests/integration/graphql-parse-mongo.test.ts \
+            tests/integration/media-sfu-livekit.test.ts
       # The dashboard's browser tests again, here with users who can sign in and have sessions.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.creds.outputs.ok == 'true'
@@ -266,6 +286,17 @@ jobs:
           npm ci --ignore-scripts
           npm run build
           npm run e2e
+      # Eighteen people in one call, in the runner's Chrome.
+      - name: "Client SDK, large calls: browser, against two Zeniths and LiveKit"
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: sdk/Typescript
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+        run: |
+          npm ci --ignore-scripts
+          npm run e2e:sfu
       # Its people sign in through engine-auth, so its browser tests only run here.
       - name: Business dashboard, in a browser
         if: steps.creds.outputs.ok == 'true'

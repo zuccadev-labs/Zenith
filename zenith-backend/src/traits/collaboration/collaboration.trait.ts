@@ -307,30 +307,21 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
         const order = typeof query.order === "string" && /^-?[A-Za-z]{1,64}$/.test(query.order)
           ? query.order
           : "position";
-        let results: any[];
+        let where = extra;
         if (query.targetClassName !== undefined || query.targetId !== undefined) {
           const t = await requireTarget(query.targetClassName, query.targetId, ctx);
-          results = await db.find("Task", {
-            ...extra,
-            targetClassName: t.className,
-            targetId: t.objectId,
-          });
-        } else if (ctx?.master) {
-          results = await db.find("Task", extra);
-        } else {
+          where = { ...extra, targetClassName: t.className, targetId: t.objectId };
+        } else if (!ctx?.master) {
           const me = userIdOf(ctx)!;
-          const [authored, assigned] = await Promise.all([
-            db.find("Task", { ...extra, "author.objectId": me }),
-            db.find("Task", { ...extra, "assignee.objectId": me }),
-          ]);
-          const byId = new Map<string, any>();
-          for (const t of [...authored, ...assigned]) byId.set(t.objectId, t);
-          results = [...byId.values()];
+          where = { ...extra, $or: [{ "author.objectId": me }, { "assignee.objectId": me }] };
         }
         const { limit, skip } = clientPaging(query.limit ?? 1000, query.skip);
         return {
-          results: sortResults(results, order).slice(skip, skip + limit),
-          ...(query.count === "1" ? { count: results.length } : {}),
+          // By objectId among equals, so that no page repeats or loses a task.
+          results: limit > 0
+            ? await db.find("Task", where, { limit, skip, order: `${order},objectId` })
+            : [],
+          ...(query.count === "1" ? { count: await db.count("Task", where) } : {}),
         };
       },
       async createTask(data: Record<string, any>, ctx: any) {

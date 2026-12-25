@@ -125,7 +125,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].number`, `results[].customer`, `results[].account`, `results[].order`, `results[].currency`, `results[].notes`, `results[].lines`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].status`, `results[].dueDate`, `results[].paidAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].number`, `results[].series`, `results[].seq`, `results[].customer`, `results[].account`, `results[].order`, `results[].currency`, `results[].notes`, `results[].lines`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].status`, `results[].dueDate`, `results[].paidAt`, `results[].paidAmount`, `results[].refundedAmount`, `results[].waivedAmount`, `results[].lastPayment`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].pendingAmount`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -140,29 +140,35 @@ curl "http://localhost:1409/zen/erp/invoices" \
 
 **Acceso:** master key.
 
-El número se autogenera si no se provee. Los totales se calculan automáticamente.
+Nace como borrador, sin número: toma el siguiente de su serie al pasar a sent. Los totales se calculan automáticamente.
 
 **Cuerpo** (`application/json`)
 
-| Nombre     | Tipo                 | Requerido | Descripción           |
-| ---------- | -------------------- | --------- | --------------------- |
-| `number`   | `string`             | No        |                       |
-| `customer` | `object`             | No        | Un puntero a \\_User  |
-| `account`  | `object`             | No        | Un puntero a Account  |
-| `order`    | `object`             | No        | Un puntero a ErpOrder |
-| `currency` | `string`             | No        |                       |
-| `notes`    | `string`             | No        |                       |
-| `lines`    | `unknown[]`          | Sí        |                       |
-| `subtotal` | `number`             | No        |                       |
-| `tax`      | `number`             | No        |                       |
-| `total`    | `number`             | No        |                       |
-| `status`   | `string`             | No        |                       |
-| `dueDate`  | `string (date-time)` | No        |                       |
-| `paidAt`   | `string (date-time)` | No        |                       |
+| Nombre           | Tipo                 | Requerido | Descripción           |
+| ---------------- | -------------------- | --------- | --------------------- |
+| `number`         | `string`             | No        |                       |
+| `series`         | `string`             | No        |                       |
+| `seq`            | `number`             | No        |                       |
+| `customer`       | `object`             | No        | Un puntero a \\_User  |
+| `account`        | `object`             | No        | Un puntero a Account  |
+| `order`          | `object`             | No        | Un puntero a ErpOrder |
+| `currency`       | `string`             | No        |                       |
+| `notes`          | `string`             | No        |                       |
+| `lines`          | `unknown[]`          | Sí        |                       |
+| `subtotal`       | `number`             | No        |                       |
+| `tax`            | `number`             | No        |                       |
+| `total`          | `number`             | No        |                       |
+| `status`         | `string`             | No        |                       |
+| `dueDate`        | `string (date-time)` | No        |                       |
+| `paidAt`         | `string (date-time)` | No        |                       |
+| `paidAmount`     | `number`             | No        |                       |
+| `refundedAmount` | `number`             | No        |                       |
+| `waivedAmount`   | `number`             | No        |                       |
+| `lastPayment`    | `string`             | No        |                       |
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `createdAt`, `updatedAt`, `ACL`, `pendingAmount`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -191,7 +197,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `createdAt`, `updatedAt`, `ACL`, `pendingAmount`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -214,25 +220,31 @@ curl "http://localhost:1409/zen/erp/invoices/xWMyZ4YYGX" \
 
 **Cuerpo** (`application/json`)
 
-| Nombre     | Tipo                 | Requerido | Descripción           |
-| ---------- | -------------------- | --------- | --------------------- |
-| `number`   | `string`             | No        |                       |
-| `customer` | `object`             | No        | Un puntero a \\_User  |
-| `account`  | `object`             | No        | Un puntero a Account  |
-| `order`    | `object`             | No        | Un puntero a ErpOrder |
-| `currency` | `string`             | No        |                       |
-| `notes`    | `string`             | No        |                       |
-| `lines`    | `unknown[]`          | No        |                       |
-| `subtotal` | `number`             | No        |                       |
-| `tax`      | `number`             | No        |                       |
-| `total`    | `number`             | No        |                       |
-| `status`   | `string`             | No        |                       |
-| `dueDate`  | `string (date-time)` | No        |                       |
-| `paidAt`   | `string (date-time)` | No        |                       |
+| Nombre           | Tipo                 | Requerido | Descripción           |
+| ---------------- | -------------------- | --------- | --------------------- |
+| `number`         | `string`             | No        |                       |
+| `series`         | `string`             | No        |                       |
+| `seq`            | `number`             | No        |                       |
+| `customer`       | `object`             | No        | Un puntero a \\_User  |
+| `account`        | `object`             | No        | Un puntero a Account  |
+| `order`          | `object`             | No        | Un puntero a ErpOrder |
+| `currency`       | `string`             | No        |                       |
+| `notes`          | `string`             | No        |                       |
+| `lines`          | `unknown[]`          | No        |                       |
+| `subtotal`       | `number`             | No        |                       |
+| `tax`            | `number`             | No        |                       |
+| `total`          | `number`             | No        |                       |
+| `status`         | `string`             | No        |                       |
+| `dueDate`        | `string (date-time)` | No        |                       |
+| `paidAt`         | `string (date-time)` | No        |                       |
+| `paidAmount`     | `number`             | No        |                       |
+| `refundedAmount` | `number`             | No        |                       |
+| `waivedAmount`   | `number`             | No        |                       |
+| `lastPayment`    | `string`             | No        |                       |
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `createdAt`, `updatedAt`, `ACL`, `pendingAmount`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -255,7 +267,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].account`, `results[].vendor`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].series`, `results[].seq`, `results[].account`, `results[].vendor`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -279,7 +291,7 @@ curl "http://localhost:1409/zen/erp/orders" \
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -308,7 +320,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -338,6 +350,8 @@ curl "http://localhost:1409/zen/erp/orders/xWMyZ4YYGX" \
 | `customer`   | `object`             | No        | Un puntero a \\_User  |
 | `supplier`   | `object`             | No        | Un puntero a \\_User  |
 | `number`     | `string`             | No        |                       |
+| `series`     | `string`             | No        |                       |
+| `seq`        | `number`             | No        |                       |
 | `account`    | `object`             | No        | Un puntero a Account  |
 | `vendor`     | `object`             | No        | Un puntero a Supplier |
 | `currency`   | `string`             | No        |                       |
@@ -350,7 +364,7 @@ curl "http://localhost:1409/zen/erp/orders/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

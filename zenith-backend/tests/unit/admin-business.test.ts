@@ -314,6 +314,56 @@ Deno.test("admin erp: an invoice is paid once, by its own step, with a payment b
   assertEquals((await call(viewer, "POST", `${path}/payment`, { method: "cash" })).status, 403);
 });
 
+Deno.test("admin erp: part payments and refunds ask for the permission, an amount and a reason", async () => {
+  const { db, call } = setup();
+  const company = await db.create("Account", { name: "Aceros" });
+  const made = await call(buyer, "POST", "/admin/erp/invoices", {
+    lines: [{ description: "Horas", qty: 1, price: 100 }],
+    accountId: company.objectId,
+  });
+  assertEquals([made.body.number, made.body.pendingAmount], [undefined, 100]);
+  const path = `/admin/erp/invoices/${made.body.objectId}`;
+  const post = (who: any, step: string, body: Record<string, unknown>) =>
+    call(who, "POST", `${path}/${step}`, body);
+  const sent = await post(buyer, "status", { status: "sent" });
+  assert(/^INV-\d+$/.test(sent.body.number), JSON.stringify(sent.body));
+  const back = { method: "cash", amount: 5, reason: "Devuelto" };
+  for (const who of [viewer, seller, nobody]) {
+    assertEquals((await post(who, "payment", { method: "cash", amount: 5 })).status, 403);
+    assertEquals((await post(who, "refund", back)).status, 403);
+    assertEquals((await call(who, "POST", "/admin/erp/series", {})).status, 403);
+    assertEquals((await call(who, "PUT", "/admin/erp/series/x", {})).status, 403);
+  }
+  assertEquals((await call(nobody, "GET", `${path}/payments`)).status, 403);
+  assertEquals((await call(nobody, "GET", "/admin/erp/series")).status, 403);
+  for (const amount of [0, -5, 0.001, 10.005, 1e13, "5"]) {
+    assertEquals(
+      (await post(buyer, "payment", { method: "cash", amount })).status,
+      400,
+      `${amount}`,
+    );
+  }
+  // Nothing can be written by hand: not the sums, not the number.
+  for (const extra of [{ paidAmount: 100 }, { status: "paid" }, { type: "refund" }]) {
+    assertEquals((await post(buyer, "payment", { method: "cash", ...extra })).status, 400);
+  }
+  assertEquals((await call(buyer, "PUT", path, { number: "1" })).status, 400);
+  assertEquals((await post(buyer, "refund", back)).status, 409, "nothing was paid");
+  const part = await post(buyer, "payment", { method: "cash", amount: 40 });
+  assertEquals([part.body.status, part.body.paidAmount, part.body.pendingAmount], ["sent", 40, 60]);
+  assertEquals((await post(buyer, "payment", { method: "cash", amount: 60.01 })).status, 409);
+  assertEquals((await post(buyer, "status", { status: "cancelled" })).status, 409);
+  assertEquals((await post(buyer, "refund", { method: "cash", amount: 5 })).status, 400);
+  const given = await post(buyer, "refund", { ...back, amount: 40, stillOwed: true });
+  assertEquals([given.body.pendingAmount, given.body.refundedAmount], [100, 40]);
+  assertEquals((await post(buyer, "status", { status: "cancelled" })).body.pendingAmount, 0);
+  const list = (await call(viewer, "GET", `${path}/payments?count=1`)).body;
+  assertEquals([list.count, list.results.map((p: any) => p.type).sort()], [2, [
+    "payment",
+    "refund",
+  ]]);
+});
+
 Deno.test("admin erp: salaries need their own permission: no pattern gives it, and the audit does not keep them", async () => {
   const { db, call } = setup();
   const body = {
