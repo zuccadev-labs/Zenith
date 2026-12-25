@@ -85,7 +85,7 @@ const worker = self as unknown as {
 const ready = initializeImageMagick(wasm);
 worker.onmessage = async (e) => {
   // The process that started this worker has no origin; nobody else writes to it.
-  if (e.origin) return;
+  if (e.origin !== "") return;
   try {
     await ready;
     const result = transform(e.data);
