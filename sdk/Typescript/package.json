@@ -13,6 +13,10 @@
     "./react": {
       "types": "./dist/react/mod.d.ts",
       "import": "./dist/react/mod.js"
+    },
+    "./offline": {
+      "types": "./dist/offline/mod.d.ts",
+      "import": "./dist/offline/mod.js"
     }
   },
   "files": [
@@ -23,18 +27,20 @@
   "scripts": {
     "build": "tsc",
     "test": "tsc && node --test test/",
+    "e2e": "tsc && node --test e2e/offline.e2e.mjs",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
+    "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "typescript": "^7.0.2"
   },
   "author": "Zuccadev Labs",
   "license": "MIT",
   "peerDependencies": {
-    "@types/react": "^19.3.0",
-    "react": "^19.3.1"
+    "@types/react": "^19.0.0",
+    "react": "^19.0.0"
   },
   "peerDependenciesMeta": {
     "react": {

@@ -455,14 +455,15 @@ export class ZenithUser extends ZenithObject {
       : Zenith.sessionToken ?? (await ZenithStorage.getItem(Zenith.tokenKey())) ?? undefined;
     const stored = await ZenithStorage.getItem(Zenith.userKey());
     if (!stored) return null;
-    if (!token) {
+    // Without a connection a cookie session cannot renew its token: the user is still signed in.
+    if (!token && !(Zenith.usesCookieSession && await (await Zenith.cookieSession()).maybeActive())) {
       await ZenithStorage.removeItem(Zenith.userKey());
       return null;
     }
     try {
       const user = new ZenithUser(JSON.parse(stored));
-      user.set("sessionToken", token);
-      if (!Zenith.sessionToken) Zenith.getContext().sessionToken = token;
+      if (token) user.set("sessionToken", token);
+      if (token && !Zenith.sessionToken) Zenith.getContext().sessionToken = token;
       ZenithUser._currentUser = user;
       return user;
     } catch {

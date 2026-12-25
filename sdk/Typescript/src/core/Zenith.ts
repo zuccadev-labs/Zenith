@@ -67,7 +67,8 @@ export type ZenithSessionChange = "signin" | "signout" | "invalid" | "expired" |
 function inBrowser(): boolean {
   return typeof window !== "undefined" && typeof document !== "undefined";
 }
-export type ZenithSessionListener = (reason: ZenithSessionChange) => void;
+/** `Zenith.endSession()` and `ZenithUser.logOut()` wait for the promises their listeners return. */
+export type ZenithSessionListener = (reason: ZenithSessionChange) => void | Promise<void>;
 
 const ZenithAI = new ZenithAIWrapper();
 const ZenithWeb3 = new ZenithWeb3Wrapper();
@@ -246,7 +247,7 @@ class ZenithCore {
       await ZenithStorage.removeItem(this.tokenKey());
       await ZenithStorage.removeItem(this.userKey());
     }
-    this.announce(reason, "signout");
+    await this.announce(reason, "signout");
   }
 
   // Other tabs of the same app: a BroadcastChannel where there is one, else the storage event (localStorage only).
@@ -289,23 +290,27 @@ class ZenithCore {
     this.emit("remote");
   }
 
-  private announce(reason: ZenithSessionChange, kind: "signin" | "signout"): void {
+  private announce(reason: ZenithSessionChange, kind: "signin" | "signout"): Promise<unknown> {
     try {
       this.channel?.postMessage({ kind });
     } catch {
       // A closed channel: other tabs find out on their next request.
     }
-    this.emit(reason);
+    return this.emit(reason);
   }
 
-  private emit(reason: ZenithSessionChange): void {
+  private emit(reason: ZenithSessionChange): Promise<unknown> {
+    const failed = (err: unknown) => console.error("[Zenith] session listener failed:", err);
+    const waiting: Promise<void>[] = [];
     for (const listener of [...this.listeners]) {
       try {
-        listener(reason);
+        const done = listener(reason);
+        if (done instanceof Promise) waiting.push(done.catch(failed));
       } catch (err) {
-        console.error("[Zenith] session listener failed:", err);
+        failed(err);
       }
     }
+    return Promise.all(waiting);
   }
 
   public getConfig(): ZenithConfig {

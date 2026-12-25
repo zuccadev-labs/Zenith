@@ -101,6 +101,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Modelos de IA](./41-modelos-de-ia.md)                         | ¿Cómo uso un modelo de IA en mi app?                                 |
 | [Agentes](./45-agentes.md)                                     | ¿Cómo creo un agente?                                                |
 | [Búsqueda](./44-busqueda.md)                                   | ¿Cómo busco en varias clases a la vez?                               |
+| [Sin conexión](./55-sin-conexion.md)                           | ¿Cómo hago que mi app funcione sin conexión?                         |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un
