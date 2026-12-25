@@ -137,20 +137,20 @@ export const SmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           n: { __op: "Increment", amount: 1 },
         });
       if (await add()) return true;
-      if (await db.read(SMS_USAGE_CLASS, objectId)) return false;
-      try {
-        await db.create(SMS_USAGE_CLASS, {
-          objectId,
-          n: 1,
-          expiresAt: { __type: "Date", iso: new Date(start + 2 * windowMs).toISOString() },
-        });
-        return true;
-      } catch (e) {
-        // Another replica opened the window first: count in its row.
-        if (await add()) return true;
-        if (await db.read(SMS_USAGE_CLASS, objectId)) return false;
-        throw e;
+      if (!await db.read(SMS_USAGE_CLASS, objectId)) {
+        try {
+          await db.create(SMS_USAGE_CLASS, {
+            objectId,
+            n: 1,
+            expiresAt: { __type: "Date", iso: new Date(start + 2 * windowMs).toISOString() },
+          });
+          return true;
+        } catch (e) {
+          if (!await db.read(SMS_USAGE_CLASS, objectId)) throw e;
+        }
       }
+      // The row is there: full, or opened by another request since the first try. Only the update tells.
+      return await add();
     };
 
     const send = async (draft: SmsDraft): Promise<{ id?: string }> => {

@@ -68,6 +68,25 @@ Deno.test("sms: at once and on two replicas, the limits hold exactly", async () 
   assertEquals(a.sent.length + b.sent.length, 7);
 });
 
+Deno.test("sms: a row another request opens between the update and the read is not a full one", async () => {
+  const db = fakeDb();
+  const other = piece({}, db);
+  let first = true;
+  const a = piece({}, {
+    ...db,
+    updateIf: async (...args: Parameters<typeof db.updateIf>) => {
+      const done = await db.updateIf(...args);
+      if (first) {
+        first = false;
+        await other.send(ES);
+      }
+      return done;
+    },
+  });
+  await a.send(ES);
+  assertEquals([a.sent.length, other.sent.length], [1, 1]);
+});
+
 Deno.test("sms: a number or a text that is not valid is refused before counting", async () => {
   const a = piece();
   for (
