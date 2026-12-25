@@ -2852,8 +2852,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/ai/chat",
               "host": [
@@ -2862,6 +2875,33 @@
               "path": [
                 "ai",
                 "chat"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los proveedores de IA configurados, sin sus claves",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai/providers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "providers"
               ]
             }
           },
@@ -2879,8 +2919,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/ai/rag",
               "host": [
@@ -3690,8 +3743,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/events/emit",
               "host": [
@@ -3706,7 +3772,7 @@
           "response": []
         },
         {
-          "name": "Reproduce el registro de eventos",
+          "name": "Lee el registro de eventos",
           "request": {
             "method": "GET",
             "header": [
@@ -5816,7 +5882,7 @@
       "name": "Push",
       "item": [
         {
-          "name": "Envía una notificación push",
+          "name": "Envía o programa una notificación push",
           "request": {
             "method": "POST",
             "header": [
@@ -5836,6 +5902,219 @@
               ],
               "path": [
                 "push"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las audiencias guardadas",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/push_audiences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push_audiences"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guarda una audiencia",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/push_audiences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push_audiences"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee una audiencia",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/push_audiences/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push_audiences",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia una audiencia",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/push_audiences/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push_audiences",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra una audiencia",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/push_audiences/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push_audiences",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los envíos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/push_statuses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push_statuses"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee un envío",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/push_statuses/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push_statuses",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancela un envío programado",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/push_statuses/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push_statuses",
+                ":objectId"
               ]
             }
           },
@@ -7761,8 +8040,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/timeseries/grafana",
               "host": [
@@ -7771,6 +8063,33 @@
               "path": [
                 "timeseries",
                 "grafana"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las métricas que tienen puntos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/timeseries/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "timeseries",
+                "metrics"
               ]
             }
           },
@@ -7788,8 +8107,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/timeseries/query",
               "host": [
@@ -7804,7 +8136,7 @@
           "response": []
         },
         {
-          "name": "Escribe un punto de una serie temporal",
+          "name": "Escribe puntos de series temporales",
           "request": {
             "method": "POST",
             "header": [
@@ -7815,8 +8147,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/timeseries/write",
               "host": [

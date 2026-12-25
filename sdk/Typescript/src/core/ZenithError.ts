@@ -13,7 +13,7 @@ export enum ZenithErrorCode {
   NOT_INITIALIZED            = 109,
   INCORRECT_TYPE             = 111,
   INVALID_CHANNEL_NAME       = 112,
-  PUSH_MISCONFIGURED         = 113,
+  PUSH_MISCONFIGURED         = 115,
   OBJECT_TOO_LARGE           = 116,
   INVALID_LIMIT_ERROR        = 117,
   INVALID_SKIP_ERROR         = 118,

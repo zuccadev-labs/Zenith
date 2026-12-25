@@ -10,6 +10,12 @@
 
 ### Added
 
+- **`push`: scheduled and expiring pushes** (`push_time`, `expiration_time`, `expiration_interval`), kept in
+  `_PushStatus` with their counts and reasons, sent once across replicas and resumed after a restart; `badge` and
+  languages (`alert-es`) as Parse; `/push_audiences` as Parse; and `/push_statuses` to list, read and cancel them.
+- **`workflow`: an HTTP trigger that works** (`POST /workflow-hooks/:path`, with the workflow's own token and
+  `Idempotency-Key`), conditions per step (`when`), `continueOnError`, and routes to list, change, delete and read the
+  history of the workflows.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
   /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
@@ -19,9 +25,6 @@
   search runs as the request's user: only the vectors of its customer whose ACL lets it read.
 - **`vectordb.store`:** the vectors in Qdrant or SurrealDB 3 instead of the project's MongoDB. New routes list and delete
   collections and delete a vector; `upsert` also takes a `text` to embed, an `ACL` and a `tenantId`.
-- **`workflow`: an HTTP trigger that works** (`POST /workflow-hooks/:path`, with the workflow's own token and
-  `Idempotency-Key`), conditions per step (`when`), `continueOnError`, and routes to list, change, delete and read the
-  history of the workflows.
 - **Feature flags** (`/zen/flags`), stored per app and changed at runtime: on or off, a percentage that is stable per
   user, and targeting by user, role, segment or beta channel. `GET /flags` (public) and `ZenithFlags` in the SDK answer
   the caller's, never the rules; `Zen.Flags` reads them in Cloud Code. The fixed list of the `featureflags` piece
@@ -34,17 +37,36 @@
   `iot.alert` and `iot.alert.resolved`, which automations can listen to.
 - **`POST /iot/mqtt/message`** takes telemetry from an MQTT broker's HTTP action. With the `timeseries` piece on, each
   measurement is also a point of a series.
+- **Events go to a real Kafka** with `events: { kafka: { brokers, topic, names, tls, sasl } }`. They wait in `_Event`
+  until the brokers have them, through outages and restarts (at least once). `consume` turns the messages of other
+  topics into `kafka.<topic>` events, read by one replica. Off unless configured.
+- **`Zen.AI`** (`ai` piece): `chat`, `stream`, `run` (runs the tools the model asks for), `rag` and `embed` from Cloud
+  Code, with Claude, OpenAI, Gemini or any server with OpenAI's API. Providers are named in `aiConfig.providers`, with
+  their keys in the environment; a missing key stops the boot. `GET /ai/providers` lists them, and `/ai/chat` streams
+  with `stream: true`.
+- **A limit of model calls per user** (`aiConfig.limits`): 20 per minute by default, and per day if you set it.
 
 ### Changed
 
-- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
-  refuses a step longer than its field (`*/90`): use `every: "90m"`.
+- **`PUSH_MISCONFIGURED` is 115,** as in Parse, in the engine and the SDK; it was 113. A push without `channels`, `where`
+  or another target is refused with it. `_PushStatus` replaces `_PushDelivery`, which is no longer written.
 - **`workflow`: a failed step stops the run,** which is retried from that step up to `retry.maxAttempts` (5); before, the
   rest ran as if nothing had happened. A non-2xx answer is a failure. `defineWorkflow`, `enable` and `disable` are
   asynchronous now, and Cloud Code functions run with the server's access, as jobs do.
+- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
+  refuses a step longer than its field (`*/90`): use `every: "90m"`.
+- **`/ai/chat` answers the same shape for every provider:** `text`, `toolCalls`, `stopReason`, `usage`, `model` and
+  `message`. Before, it returned whatever each provider sent.
 
 ### Fixed
 
+- **`timeseries` reads what every replica wrote, before and after a restart.** Queries only saw the points of their own
+  process. Points now live in a MongoDB time-series collection (`_TimeSeries`), or in ScyllaDB with
+  `timeseries: { uri: "scylla://…" }`, with `retentionDays`. Queries take `interval` and `limit`, writes take up to 5000
+  `points`, and `GET /timeseries/metrics` lists the metrics. A failed write is an error, not a 201; `avg`, `min` and
+  `max` of no points are `null`. The points copied to `_TimeSeriesPoint` by earlier versions are not moved.
+- `createScyllaTimeSeriesAdapter` works on current ScyllaDB (`NetworkTopologyStrategy`), deletes a
+  device's readings for real and reports the errors, and takes `ttlSeconds` and `replicationFactor`. New `scanDay`.
 - **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
   the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
 - **`runner`: a script runs in a process of its own,** with its `memoryMb` and `timeout` enforced. Before, any script
@@ -64,6 +86,19 @@
 - **`iot` keeps its devices in the database.** After a restart, or on another replica, `GET /iot/devices` was empty and
   telemetry failed. A repeated `deviceId` is now a 409 (137), an unknown one a 404, and malformed telemetry a 400.
   In code, `iot.listDevices` and `iot.addAlertRule` are now asynchronous.
+- **`POST /push` without engine-push answers 503** (115); before, it answered `sent: N` with nothing sent. `sent` is now
+  what was delivered to the provider, and `targets` how many installations were tried.
+- **`GET /events/replay` reads the stored log,** from every replica and before a restart, with `limit` and `skip`.
+  Before, it read the memory of the process. The Kafka connection announced in the log was simulated.
+- **`POST /events/emit` fails when the event cannot be stored,** instead of answering `emitted: true`. Fields named
+  like a credential (`token`, `password`, `client_secret`…) are kept in `_Event`, and sent, as `[redacted]`. Logs now
+  redact `accessKey` and `authData` too. `events.retentionDays` deletes old ones.
+- **`grpc` in the topology opens a gRPC server,** on `grpc.port` (50051 by default). Before, the certificates were
+  loaded and nothing listened. `zenith.ZenithFederation/Call` runs any route that answers JSON, with the access rules of
+  HTTP, and `Ping` says the node is alive. Production requires mTLS; without it, development listens only on
+  `127.0.0.1`. **A node that already had `grpc` in its topology now opens that port,** and does not start if it is taken.
+- **The `ai` piece can be configured.** `aiConfig` was never read, so no provider was ever registered; system messages
+  were dropped for Claude and the context of `/ai/rag` was always empty. Without a provider, 501 (code 502).
 
 ### Security
 

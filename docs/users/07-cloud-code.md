@@ -262,7 +262,7 @@ por `[redacted]`, a cualquier profundidad. La función recibe los suyos intactos
 
 - **Siempre**: cualquier clave que contenga `password`, `passwd`, `secret`,
   `token`, `apiKey`, `authorization`, `cookie`, `privateKey`, `privKey`,
-  `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString`, `otp` o `mfa`;
+  `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString`, `accessKey`, `authData`, `otp` o `mfa`;
   las que se llamen exactamente `codeVerifier`, `pwd`, `pass`, `auth`, `dsn`,
   `seed`, `pin`, `cvv`, `cvc`, `cardNumber`, `iban` o `ssn`; y `code` cuando su
   valor es texto (un código de OAuth), no cuando es un número (un código de

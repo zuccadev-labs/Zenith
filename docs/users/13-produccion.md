@@ -91,7 +91,7 @@ Para guardar unas clases en otra base, mira [Varias bases de datos](./25-varias-
 :::caution
 
 La base principal tiene que ser MongoDB: ahí viven las cuentas, las claves y la configuración. Con otra dirección
-(`scylla://`, por ejemplo) Zenith no arranca. ScyllaDB sirve hoy para las series temporales, y SurrealDB como almacén
+(`scylla://`, por ejemplo) Zenith no arranca. ScyllaDB sirve hoy para las [series temporales](./37-series-temporales.md), y SurrealDB como almacén
 aparte de una micro-app.
 
 :::

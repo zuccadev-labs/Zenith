@@ -3,24 +3,25 @@ syntax = "proto3";
 package zenith;
 
 service ZenithFederation {
-  // Enruta un llamado RPC dinámico al clúster (DB, Cloud, AI, Shell)
+  // Runs a route of an app, with the same access as over HTTP. The metadata of the call are its headers.
   rpc Call (RpcRequest) returns (RpcResponse);
-  
-  // Endpoint de latidos de vida (Healthcheck)
+
+  // The node is alive.
   rpc Ping (PingRequest) returns (PingResponse);
 }
 
 message RpcRequest {
   string targetAppId = 1;
-  string action = 2;          // Ej: "db.find", "shell.exec", "ai.agent"
-  string payloadJson = 3;     // Payload JSON para máxima flexibilidad sin romper esquema
+  string action = 2;          // "<METHOD> <path>": "POST /functions/hello", "GET /classes/Post?limit=5"
+  string payloadJson = 3;     // The body, as JSON. Empty in a GET
 }
 
 message RpcResponse {
   bool success = 1;
-  string dataJson = 2;        // Respuesta en JSON
-  string error = 3;           // Mensaje de error si success es falso
-  int32 errorCode = 4;
+  string dataJson = 2;        // The body of the answer
+  string error = 3;           // The error's text when success is false
+  int32 errorCode = 4;        // Its Parse code
+  int32 httpStatus = 5;
 }
 
 message PingRequest {

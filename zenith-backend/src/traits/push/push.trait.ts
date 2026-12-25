@@ -1,13 +1,110 @@
 /**
- * Push notifications: device installation registry, channel-based subscriptions, FCM/APNs adapter, Parse Server-compatible /push endpoint, scheduled delivery.
+ * Push notifications, compatible with Parse Server's `POST /push`: who (`channels`, `where`, a saved audience and, not
+ * in Parse, roles and segments), when (`push_time`) and until when (`expiration_time`, `expiration_interval`).
  *
- * Delivery goes through zutool's engine-push (`enginePush`, by its socket) when it answers: one
- * subscription per installation (owner `zenith:<app>:installation:<id>`, provider `fcm`/`apns`, the
- * device token as target) and `push/send` to it. Without engine-push, `send` records the delivery
- * (`_PushDelivery`) without sending, as before.
+ * Each push is a `_PushStatus` record that one replica at a time works on, a page of installations after another
+ * (core/durable-worker.ts): a scheduled one survives a restart, and one that was halfway goes on from its page.
+ *
+ * Delivery is engine-push's (`enginePush`, by its socket): one subscription per installation (owner
+ * `zenith:<app>:installation:<id>`, provider `fcm`/`apns`, the device token as target) and `push/send` to it. Without
+ * engine-push a push fails, with a 503 (115) and in its `_PushStatus`: nothing is ever counted as sent that was not.
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { durableWorker, type Lease, LostLeaseError } from "../../core/durable-worker.ts";
+import { ZenithErrors } from "../../core/errors.ts";
+import { ensureIndexes } from "../../core/gates.ts";
+import type { OutboxRecord } from "../../core/outbox.ts";
+import {
+  errRes,
+  findPage,
+  jsonObject,
+  jsonRes,
+  parsePage,
+  queryParams,
+} from "../../core/trait-utils.ts";
+import { backoffMs } from "../queue/job.queue.trait.ts";
 import { resolveAudience } from "../users/audience.ts";
+import { audienceQuery, audienceRoutes, audienceUsed } from "./push-audiences.ts";
+import {
+  badgeOf,
+  localized,
+  pushError,
+  type PushRequest,
+  readPushRequest,
+} from "./push-request.ts";
+
+export type { PushRequest } from "./push-request.ts";
+
+export const PUSH_CLASS = "_PushStatus";
+/** Installations read, sent to and written down at a time. */
+const PAGE = 100;
+/** Attempts without any progress before a push is given up: about a quarter of an hour. */
+const MAX_ATTEMPTS = 10;
+/** How long `send` waits for the result of a push that goes now. */
+const WAIT_MS = 10_000;
+/** Deliveries `send` answers one by one. */
+const LOG_MAX = 100;
+const NO_ENGINE = "engine-push does not answer: there is no push delivery on this server.";
+
+/** A `_PushStatus` record: Parse's fields, and where the work is. */
+interface PushRecord extends OutboxRecord {
+  /** `pending` (goes now), `scheduled`, `running`, `succeeded` or `failed`. */
+  status: string;
+  pushTime: string;
+  source: string;
+  /** The query over `_Installation`, as JSON text: `channels` and `where` together. */
+  query: string;
+  roles?: unknown;
+  segments?: unknown;
+  /** `data`, as JSON text. */
+  payload: string;
+  title?: string;
+  /** ms since 1970. */
+  expiry: number | null;
+  /** Installations with a device token that the push is for, when it started. */
+  count: number;
+  numSent: number;
+  numFailed: number;
+  sentPerType: Record<string, number>;
+  failedPerType: Record<string, number>;
+  /** Why deliveries failed, the first reasons only. */
+  errors: { error: string; count: number }[];
+  errorMessage: string | null;
+  /** The `objectId` of the last installation of the last page that ended. */
+  cursor: string | null;
+  /** Installations of the page after it that were already sent to. */
+  done: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One delivery, in the answer of `send`. */
+interface Delivery {
+  installationId: string;
+  pushType: string;
+  deviceToken: string;
+  payload: Record<string, unknown>;
+  ok: boolean;
+  error?: string;
+}
+
+/** What `POST /push` answers. */
+export interface PushOutcome {
+  result: true;
+  pushStatusId: string;
+  /** `scheduled`, `running` (it is taking long), `succeeded` or `failed`. */
+  status: string;
+  /** Installations that were tried. */
+  targets: number;
+  sent: number;
+  /** The same as `sent`: what earlier versions called it. */
+  delivered: number;
+  failed: number;
+  via: "engine-push";
+  errorMessage?: string;
+  /** The first {@link LOG_MAX} deliveries, when this replica made them while the caller waited. */
+  deliveryLog: Delivery[];
+}
 
 /** At most this many engine-push deliveries at once: each one opens Unix-socket connections. */
 const PUSH_CONCURRENCY = 16;
@@ -22,15 +119,14 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
 }
 
 /**
- * Push trait: device installations (stored in `_Installation`, created through `/classes/_Installation` or
- * `registerInstallation`) and the Parse-compatible `/push` endpoint.
- * Delivers through engine-push when it answers; otherwise only records the delivery.
+ * Push trait: device installations (stored in `_Installation`, created through `/installations` or
+ * `registerInstallation`), the Parse-compatible `/push` and `/push_audiences`, and `/push_statuses`.
  *
  * @barrits-trait ZenithPush
  * @barrits-summary ZenithPush
  * @barrits-provides push-routes, push, pushManager
  * @barrits-consumes db
- * @barrits-tags uses:enginePush, uses:segmentation
+ * @barrits-tags uses:enginePush, uses:segmentation, uses:runtime-features
  * @barrits-state installations, pushChannels
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -40,11 +136,11 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
   provides: ["push-routes", "push", "pushManager"],
   consumes: ["db"],
   // Optional: engine-push delivers; segmentation resolves `segments` audiences.
-  tags: ["uses:enginePush", "uses:segmentation"],
+  tags: ["uses:enginePush", "uses:segmentation", "uses:runtime-features"],
   state: ["installations", "pushChannels"],
   runtimes: ["deno"],
   summary:
-    "Push notifications: device installation registry, channel-based subscriptions, FCM/APNs adapter, Parse Server-compatible /push endpoint, scheduled delivery.",
+    "Push notifications compatible with Parse Server's /push: channels, queries, saved audiences, roles and segments; scheduled and expiring pushes that survive a restart, with their result in _PushStatus. Delivered by engine-push.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
 
@@ -80,44 +176,199 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
     const loadInstallation = async (installationId: string): Promise<Installation | null> =>
       toInstallation((await db.find("_Installation", { installationId }))[0] ?? {});
-    /**
-     * Parse semantics: `channels` (any of them) and/or a `where` over `_Installation`. `roles` and `segments` (not
-     * Parse) narrow them to the installations whose `user` holds one of the roles or is in one of the segments; alone,
-     * they target every installation of those users.
-     */
-    const loadTargets = async (
-      data: {
-        channels?: string[];
-        where?: Record<string, unknown>;
-        roles?: unknown;
-        segments?: unknown;
-      },
-    ): Promise<Installation[]> => {
-      const audience = data.roles !== undefined || data.segments !== undefined
-        ? await resolveAudience(db, deps.traits["segmentation"], data.roles, data.segments)
-        : null;
-      if (audience && audience.length === 0) return [];
-      const base = data.where && typeof data.where === "object" ? data.where : undefined;
-      const ofAudience = audience ? { "user.objectId": { $in: audience } } : undefined;
-      const where = ofAudience && base && Object.keys(base).length
-        ? { $and: [base, ofAudience] }
-        : ofAudience ?? base;
-      const found = new Map<string, Installation>();
-      const add = (rows: Record<string, any>[]) => {
-        for (const r of rows) {
-          const inst = toInstallation(r);
-          if (inst) found.set(inst.installationId, inst);
-        }
-      };
-      if (data.channels?.length) {
-        // One query for all the channels: an installation in several comes once.
-        const inChannels = { channels: { $in: [...new Set(data.channels)] } };
-        add(await db.find("_Installation", where ? { $and: [where, inChannels] } : inChannels));
-      } else if (where) {
-        add(await db.find("_Installation", where));
+    const features = deps.traits["runtime-features"];
+    const enabled = () => !features?.isEnabled || features.isEnabled("push");
+    const ready = async (): Promise<boolean> =>
+      (await deps.traits["enginePush"]?.available?.()) === true;
+
+    /** The installations of a push that has started: its query, and its roles and segments as they are now. */
+    const targetsOf = async (p: PushRecord): Promise<Record<string, unknown>> => {
+      const parts: Record<string, unknown>[] = [{ deviceToken: { $ne: null } }];
+      const query = JSON.parse(p.query);
+      if (Object.keys(query).length) parts.push(query);
+      if (p.roles !== undefined || p.segments !== undefined) {
+        const users = await resolveAudience(db, deps.traits["segmentation"], p.roles, p.segments);
+        parts.push({ "user.objectId": { $in: users } });
       }
-      return [...found.values()];
+      return { $and: parts };
     };
+
+    // ── Sending ───────────────────────────────────────────────────────────────
+
+    /** The deliveries `send` is waiting for, by push. */
+    const watched = new Map<string, Delivery[]>();
+
+    /** Sends to one installation. Throws only when engine-push itself is gone. */
+    const deliver = async (p: PushRecord, row: Record<string, any>, data: Record<string, any>) => {
+      const enginePush = deps.traits["enginePush"];
+      const inst = toInstallation(row);
+      const payload = localized(data, row.localeIdentifier);
+      const entry: Delivery = {
+        installationId: String(row.installationId ?? row.objectId),
+        pushType: inst?.pushType ?? String(row.pushType ?? row.deviceType ?? ""),
+        deviceToken: String(row.deviceToken).slice(0, 8) + "...",
+        payload,
+        ok: false,
+      };
+      if (!inst) {
+        entry.error = "no push provider for this device type";
+        return entry;
+      }
+      const badge = badgeOf(data);
+      if (badge) {
+        // Parse keeps each device's badge in its installation.
+        const saved = await db.update("_Installation", { objectId: row.objectId }, {
+          badge: "set" in badge ? badge.set : { __op: "Increment", amount: badge.add },
+        });
+        payload.badge = "set" in badge ? badge.set : saved?.badge ?? badge.add;
+      }
+      const message = enginePush.message({
+        title: payload.title,
+        body: payload.alert ?? payload.body,
+        kind: "zenith-push",
+        urgency: payload.priority === "high" ? "high" : "normal",
+        collapseKey: payload.collapseKey,
+        data: payload,
+        ...(p.expiry ? { ttlS: (p.expiry - Date.now()) / 1000 } : {}),
+      });
+      try {
+        const r = await enginePush.deliver(
+          await enginePush.installationOwner(inst.installationId),
+          inst.pushType,
+          inst.deviceToken,
+          message,
+        );
+        const bad = (r.results ?? []).find((x: { ok: boolean }) => !x.ok);
+        entry.ok = r.delivered > 0 && !bad;
+        if (!entry.ok) entry.error = bad?.error ?? "engine-push has no subscription for it";
+      } catch (e) {
+        if ((e as { code?: unknown }).code === "unavailable" && !(await ready())) throw e;
+        entry.error = (e as Error).message;
+      }
+      return entry;
+    };
+
+    const run = async (p: PushRecord, lease: Lease<PushRecord>): Promise<Partial<PushRecord>> => {
+      const at = {
+        numSent: p.numSent,
+        numFailed: p.numFailed,
+        sentPerType: { ...p.sentPerType },
+        failedPerType: { ...p.failedPerType },
+        errors: p.errors.map((e) => ({ ...e })),
+        cursor: p.cursor,
+        done: [...p.done],
+      };
+      let attempts = p.attempts ?? 0;
+      const over = (patch: Partial<PushRecord> = {}): Partial<PushRecord> => {
+        const ok = at.numSent > 0 || at.numFailed === 0;
+        at.errors.sort((a, b) => b.count - a.count);
+        return {
+          ...at,
+          status: ok ? "succeeded" : "failed",
+          errorMessage: ok ? null : at.errors[0].error,
+          ...patch,
+          done: [],
+          nextAttemptAt: null,
+          updatedAt: new Date().toISOString(),
+        };
+      };
+      const expired = () => p.expiry !== null && p.expiry <= Date.now();
+      const tally = (row: Record<string, any>, entry: Delivery) => {
+        // The type comes from the device: only a plain word becomes a key.
+        const type = /^[a-z0-9_-]{1,32}$/i.test(row.deviceType ?? "") ? row.deviceType : "unknown";
+        const per = entry.ok ? at.sentPerType : at.failedPerType;
+        per[type] = (Object.hasOwn(per, type) ? per[type] : 0) + 1;
+        if (entry.ok) at.numSent++;
+        else {
+          at.numFailed++;
+          const known = at.errors.find((e) => e.error === entry.error);
+          if (known) known.count++;
+          else if (at.errors.length < 10) at.errors.push({ error: entry.error!, count: 1 });
+        }
+        at.done.push(row.objectId);
+        const log = watched.get(p.objectId);
+        if (log && log.length < LOG_MAX) log.push(entry);
+      };
+
+      try {
+        const data = JSON.parse(p.payload);
+        const where = await targetsOf(p);
+        if (p.status !== "running") {
+          await lease.save({ status: "running", count: await db.count("_Installation", where) });
+        }
+        while (true) {
+          if (expired()) {
+            const errorMessage = "The push expired before it was sent to every device.";
+            return over({ status: at.numSent > 0 ? "succeeded" : "failed", errorMessage });
+          }
+          if (lease.stopping) return { ...at, attempts, nextAttemptAt: new Date().toISOString() };
+          if (!(await ready())) throw new Error(NO_ENGINE);
+          const rows: Record<string, any>[] = await db.find(
+            "_Installation",
+            at.cursor ? { $and: [where, { objectId: { $gt: at.cursor } }] } : where,
+            { order: "objectId", limit: PAGE },
+          );
+          const left = rows.filter((r) => !at.done.includes(r.objectId));
+          let gone: unknown;
+          await mapLimit(left, PUSH_CONCURRENCY, async (row) => {
+            if (gone) return;
+            try {
+              tally(row, await deliver(p, row, data));
+            } catch (e) {
+              gone = e;
+            }
+          });
+          if (gone) throw gone;
+          if (rows.length < PAGE) return over();
+          at.cursor = rows[rows.length - 1].objectId;
+          at.done = [];
+          attempts = 0;
+          await lease.save({ ...at, attempts });
+        }
+      } catch (e) {
+        if (e instanceof LostLeaseError) throw e;
+        const errorMessage = (e as Error)?.message ?? String(e);
+        if (attempts >= MAX_ATTEMPTS) return over({ status: "failed", errorMessage });
+        return {
+          ...at,
+          attempts,
+          errorMessage,
+          nextAttemptAt: new Date(Date.now() + backoffMs(Math.max(1, attempts))).toISOString(),
+        };
+      }
+    };
+
+    const worker = durableWorker<PushRecord>({
+      db,
+      cls: PUSH_CLASS,
+      name: "push",
+      statuses: ["pending", "scheduled", "running"],
+      enabled,
+      run,
+    });
+
+    const view = (p: PushRecord) => ({
+      objectId: p.objectId,
+      status: p.status,
+      pushTime: p.pushTime,
+      source: p.source,
+      query: p.query,
+      ...(p.roles !== undefined ? { roles: p.roles } : {}),
+      ...(p.segments !== undefined ? { segments: p.segments } : {}),
+      payload: p.payload,
+      ...(p.title !== undefined ? { title: p.title } : {}),
+      ...(p.expiry ? { expiry: p.expiry } : {}),
+      count: p.count,
+      numSent: p.numSent,
+      numFailed: p.numFailed,
+      sentPerType: p.sentPerType,
+      failedPerType: p.failedPerType,
+      errors: p.errors,
+      errorMessage: p.errorMessage,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    });
+    const isOver = (p: PushRecord) => p.status === "succeeded" || p.status === "failed";
 
     const traitApi: any = {
       installations: new Map<
@@ -171,99 +422,189 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { unsubscribed: true };
       },
 
+      /**
+       * Sends a push, or schedules it with `push_time`. One that goes now is waited for, up to 10 s; past that it goes on
+       * by itself and answers `running`. Throws a 115 for a wrong request, and a 503 (115) when nothing can deliver it.
+       */
       send: async (
-        data: {
-          channels?: string[];
-          where?: any;
-          roles?: string[];
-          segments?: string[];
-          data: Record<string, any>;
-        },
-      ) => {
-        // Targets come from `_Installation`, where Parse SDKs and registerInstallation store them. Before,
-        // only an in-memory map filled by an unreachable route was read, so /push always sent to nobody,
-        // and a restart or a second replica lost every target.
-        const installs = await loadTargets(data);
-        const targets = installs.map((i) => i.installationId);
-        const byId = new Map(installs.map((i) => [i.installationId, i]));
-        const deliveryLog: any[] = [];
-        for (const inst of installs) {
-          const instId = inst.installationId;
-          deliveryLog.push({
-            installationId: instId,
-            pushType: inst.pushType,
-            deviceToken: inst.deviceToken.slice(0, 8) + "...",
-            payload: data.data,
+        request: PushRequest,
+        options: { source?: string } = {},
+      ): Promise<PushOutcome> => {
+        const r = readPushRequest(request, Date.now());
+        const where = r.where ?? (r.audienceId ? await audienceQuery(db, r.audienceId) : {});
+        const inChannels = r.channels && { channels: { $in: [...new Set(r.channels)] } };
+        const query = !inChannels
+          ? where
+          : Object.keys(where).length
+          ? { $and: [where, inChannels] }
+          : inChannels;
+        const record = {
+          pushTime: new Date(r.at).toISOString(),
+          source: options.source ?? "api",
+          query: JSON.stringify(query),
+          ...(r.roles !== undefined ? { roles: r.roles } : {}),
+          ...(r.segments !== undefined ? { segments: r.segments } : {}),
+          payload: JSON.stringify(r.data),
+          ...(typeof r.data.title === "string" ? { title: r.data.title } : {}),
+          expiry: r.expiry,
+          status: r.scheduled ? "scheduled" : "pending",
+          count: 0,
+          numSent: 0,
+          numFailed: 0,
+          sentPerType: {},
+          failedPerType: {},
+          errors: [],
+          errorMessage: null,
+          cursor: null,
+          done: [],
+          attempts: 0,
+          leaseUntil: null,
+          nextAttemptAt: new Date(r.at).toISOString(),
+        };
+        // A query the database refuses, or a segment that does not exist, is known now and not at the time.
+        await db.count("_Installation", await targetsOf(record as unknown as PushRecord));
+        if (!(await ready())) {
+          const p = await db.create(PUSH_CLASS, {
+            ...record,
+            status: "failed",
+            errorMessage: NO_ENGINE,
+            nextAttemptAt: null,
           });
+          throw pushError(NO_ENGINE, 503, { pushStatusId: p.objectId });
         }
-        // engine-push when it answers; otherwise the delivery is only recorded, as before.
-        const enginePush = deps.traits["enginePush"];
-        let via: "engine-push" | "none" = "none";
-        let delivered = 0;
-        if (enginePush && deliveryLog.length && await enginePush.available()) {
-          via = "engine-push";
-          const payload = data.data ?? {};
-          const message = enginePush.message({
-            title: payload.title,
-            body: payload.alert ?? payload.body,
-            kind: "zenith-push",
-            urgency: payload.priority === "high" ? "high" : "normal",
-            collapseKey: payload.collapseKey,
-            data: payload,
-          });
-          await mapLimit(deliveryLog, PUSH_CONCURRENCY, async (entry) => {
-            const inst = byId.get(entry.installationId)!;
-            try {
-              const r = await enginePush.deliver(
-                await enginePush.installationOwner(inst.installationId),
-                inst.pushType,
-                inst.deviceToken,
-                message,
-              );
-              const bad = (r.results ?? []).find((x: { ok: boolean }) => !x.ok);
-              entry.ok = r.delivered > 0 && !bad;
-              if (!entry.ok) entry.error = bad?.error ?? "engine-push has no subscription for it";
-            } catch (e) {
-              entry.ok = false;
-              entry.error = (e as Error).message;
+        let p: PushRecord = await db.create(PUSH_CLASS, record);
+        if (r.audienceId) await audienceUsed(db, r.audienceId);
+        const deliveryLog: Delivery[] = [];
+        if (!r.scheduled) {
+          watched.set(p.objectId, deliveryLog);
+          const deadline = Date.now() + WAIT_MS;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const mine = worker.processDue({ objectId: p.objectId });
+            // Its errors are in the record; the wait must not leave a rejection behind.
+            mine.catch(() => {});
+            await Promise.race([
+              mine,
+              new Promise((ok) => timer = setTimeout(ok, WAIT_MS)),
+            ]);
+            // Another replica may have taken it first.
+            while (true) {
+              p = await db.read(PUSH_CLASS, p.objectId) ?? p;
+              if (isOver(p) || p.errorMessage || Date.now() >= deadline) break;
+              await new Promise((ok) => setTimeout(ok, 100));
             }
-            if (entry.ok) delivered++;
-          });
+          } finally {
+            clearTimeout(timer);
+            watched.delete(p.objectId);
+          }
         }
-        await db.create("_PushDelivery", {
-          targetCount: targets.length,
-          payload: data.data,
-          via,
-          ...(via === "engine-push" ? { delivered } : {}),
-          sentAt: new Date().toISOString(),
-        });
         return {
-          sent: targets.length,
-          deliveryLog,
-          via,
-          ...(via === "engine-push" ? { delivered } : {}),
+          result: true,
+          pushStatusId: p.objectId,
+          status: p.status === "pending" ? "running" : p.status,
+          targets: p.numSent + p.numFailed,
+          sent: p.numSent,
+          delivered: p.numSent,
+          failed: p.numFailed,
+          via: "engine-push",
+          ...(p.errorMessage ? { errorMessage: p.errorMessage } : {}),
+          deliveryLog: [...deliveryLog],
         };
       },
+
+      /** The pushes, the newest first; `status` narrows them. */
+      statuses: async (q: Record<string, any> = {}) => {
+        const where = typeof q.status === "string" && q.status ? { status: q.status } : {};
+        const { results, total } = await findPage(
+          db,
+          PUSH_CLASS,
+          where,
+          "-createdAt",
+          parsePage(q),
+        );
+        return { results: results.map(view), count: total };
+      },
+      status: async (objectId: string) => {
+        const p = await db.read(PUSH_CLASS, objectId);
+        if (!p) throw ZenithErrors.notFound(PUSH_CLASS, objectId);
+        return view(p);
+      },
+      /** Cancels a scheduled push that has not started: its record goes. */
+      cancel: async (objectId: string) => {
+        const free = { status: "scheduled", leaseUntil: null };
+        if (await db.deleteIf(PUSH_CLASS, objectId, free)) return;
+        await traitApi.status(objectId); // 404 when there is none
+        throw pushError("Only a scheduled push that has not started can be cancelled.", 409);
+      },
+      /** Sends what is due, once. The background work does it every second. */
+      processDue: () => worker.processDue(),
+      startBackground: async () => {
+        await ensureIndexes(db, "push", [
+          [PUSH_CLASS, { status: 1, nextAttemptAt: 1 }],
+          [PUSH_CLASS, { createdAt: -1 }],
+        ]);
+        worker.start();
+      },
+      stopBackground: () => worker.stop(),
     };
 
-    const push_routes = [
-      {
-        method: "POST" as const,
-        path: "/push",
-        _openapi: {
-          summary: "Envía una notificación push",
-          description:
-            "Como en Parse: channels y/o where sobre _Installation, y data. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos; solos, envían a todas las instalaciones de esos usuarios. segments necesita la pieza segmentation.",
-        },
-        handler: async (req: Request) => {
-          const body = await req.json();
-          const result = await traitApi.send(body);
-          return new Response(JSON.stringify(result), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        },
+    const route = (
+      method: "GET" | "POST" | "DELETE",
+      path: string,
+      summary: string,
+      description: string,
+      handler: (req: Request, objectId: string) => Promise<Response>,
+    ) => ({
+      method,
+      path,
+      access: "master" as const,
+      _openapi: { summary, description, tags: ["Push"] },
+      handler: async (req: Request, ctx: any) => {
+        try {
+          return await handler(req, ctx?.params?.objectId ?? "");
+        } catch (e) {
+          return errRes(e);
+        }
       },
+    });
+    const push_routes = [
+      route(
+        "POST",
+        "/push",
+        "Envía o programa una notificación push",
+        "Como en Parse: channels y/o where sobre _Installation (o audience_id), data, push_time, y expiration_time o expiration_interval. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos. Responde { result, pushStatusId, status, targets, sent, failed, deliveryLog } y la cabecera X-Parse-Push-Status-Id. Sin engine-push, 503 (115).",
+        async (req) => {
+          const outcome = await traitApi.send(await jsonObject(req), { source: "rest" });
+          const res = jsonRes(outcome);
+          res.headers.set("X-Parse-Push-Status-Id", outcome.pushStatusId);
+          return res;
+        },
+      ),
+      route(
+        "GET",
+        "/push_statuses",
+        "Lista los envíos",
+        "{ results, count }: los _PushStatus, el más nuevo primero. Con status (scheduled, running, succeeded o failed), limit y skip.",
+        async (req) => jsonRes(await traitApi.statuses(queryParams(new URL(req.url)))),
+      ),
+      route(
+        "GET",
+        "/push_statuses/:objectId",
+        "Lee un envío",
+        "Su _PushStatus: a cuántos llegó, cuántos fallaron y por qué.",
+        async (_req, id) => jsonRes(await traitApi.status(id)),
+      ),
+      route(
+        "DELETE",
+        "/push_statuses/:objectId",
+        "Cancela un envío programado",
+        "Solo si no ha empezado; si no, 409 (115).",
+        async (_req, id) => {
+          await traitApi.cancel(id);
+          return jsonRes({});
+        },
+      ),
+      ...audienceRoutes(db, (query) => db.count("_Installation", query)),
     ];
 
     return {

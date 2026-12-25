@@ -7,6 +7,7 @@ import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { composeZenith } from "../../src/core/compose.ts";
 import { fakeDb } from "./_fake_db.ts";
+import { fakeEnginePush } from "./_fake_engine_push.ts";
 import {
   EnginePushClient,
   EnginePushError,
@@ -17,121 +18,6 @@ import {
 import { createEnginePushApi, EnginePushTrait } from "../../src/traits/push/engine-push.trait.ts";
 import { PushTrait } from "../../src/traits/push/push.trait.ts";
 import { NotificationsTrait } from "../../src/traits/notifications/notifications.trait.ts";
-
-type Sub = {
-  subscriptionId: string;
-  owner: string;
-  provider: string;
-  target: string;
-  name: string;
-};
-
-/** An engine-push that answers `push/*` from memory on a temporary Unix socket. */
-async function fakeEnginePush(opts: { failProvider?: string } = {}) {
-  const dir = await Deno.makeTempDir({ prefix: "zenith-push-" });
-  const path = `${dir}/engine-push.sock`;
-  const listener = Deno.listen({ transport: "unix", path });
-  const calls: Array<{ method: string; params: Record<string, any> }> = [];
-  const subs: Sub[] = [];
-  let n = 0;
-  const answer = (method: string, p: Record<string, any>): unknown => {
-    switch (method) {
-      case "engine/status":
-        return { engine: "engine-push" };
-      case "push/list":
-        return subs.filter((s) => s.owner === p.owner).map((s) => ({
-          subscriptionId: s.subscriptionId,
-          provider: s.provider,
-          name: s.name,
-          target: "…",
-        }));
-      case "push/subscribe": {
-        if (p.provider === "nope") {
-          throw { code: -32000, message: "x", data: { code: "bad_provider" } };
-        }
-        const s = {
-          subscriptionId: `s${++n}`,
-          owner: p.owner,
-          provider: p.provider,
-          target: p.target,
-          name: p.name ?? "",
-        };
-        subs.push(s);
-        return { subscriptionId: s.subscriptionId, existing: false };
-      }
-      case "push/unsubscribe": {
-        const i = subs.findIndex((s) => s.owner === p.owner && s.subscriptionId === p.id);
-        if (i < 0) throw { code: -32004, message: "no", data: { code: "not_found" } };
-        subs.splice(i, 1);
-        return { ok: true };
-      }
-      case "push/send": {
-        const mine = subs.filter((s) =>
-          s.owner === p.owner && (!p.providers || p.providers.includes(s.provider))
-        );
-        const results = mine.map((s) =>
-          s.provider === opts.failProvider
-            ? {
-              subscriptionId: s.subscriptionId,
-              provider: s.provider,
-              ok: false,
-              error: "fcm HTTP 404",
-            }
-            : { subscriptionId: s.subscriptionId, provider: s.provider, ok: true }
-        );
-        return {
-          delivered: results.filter((r) => r.ok).length,
-          failed: results.filter((r) => !r.ok).length,
-          results,
-        };
-      }
-      case "push/purge-owner": {
-        const before = subs.length;
-        for (let i = subs.length - 1; i >= 0; i--) if (subs[i].owner === p.owner) subs.splice(i, 1);
-        return { deleted: before - subs.length };
-      }
-    }
-    throw { code: -32601, message: "unknown", data: { code: "unknown_operation" } };
-  };
-  const serve = (async () => {
-    for await (const conn of listener) {
-      (async () => {
-        const buf = new Uint8Array(65536);
-        let pending = "";
-        while (true) {
-          const r = await conn.read(buf).catch(() => null);
-          if (r === null) break;
-          pending += new TextDecoder().decode(buf.subarray(0, r));
-          const nl = pending.indexOf("\n");
-          if (nl < 0) continue;
-          const req = JSON.parse(pending.slice(0, nl));
-          pending = pending.slice(nl + 1);
-          calls.push({ method: req.method, params: req.params });
-          let out: unknown;
-          try {
-            out = { jsonrpc: "2.0", id: req.id, result: answer(req.method, req.params ?? {}) };
-          } catch (e) {
-            out = { jsonrpc: "2.0", id: req.id, error: e };
-          }
-          await conn.write(new TextEncoder().encode(JSON.stringify(out) + "\n")).catch(() => {});
-        }
-        try {
-          conn.close();
-        } catch { /* closed */ }
-      })();
-    }
-  })();
-  return {
-    path,
-    calls,
-    subs,
-    async close() {
-      listener.close();
-      await serve.catch(() => {});
-      await Deno.remove(dir, { recursive: true });
-    },
-  };
-}
 
 function boot(socket: string, opts: { enginePush?: boolean } = {}) {
   const db = fakeDb();
@@ -231,12 +117,13 @@ Deno.test("ZenithPush: /push delivers through engine-push, one subscription per 
       channels: ["news"],
       data: { alert: "Hola", title: "Zenith", badge: 1 },
     });
-    assertEquals([r.sent, r.via, r.delivered], [2, "engine-push", 1]);
-    assertEquals(r.deliveryLog.map((e: any) => [e.installationId, e.ok]), [["i1", true], [
-      "i2",
-      false,
-    ]]);
-    assertEquals(r.deliveryLog[1].error, "fcm HTTP 404");
+    assertEquals([r.targets, r.sent, r.failed, r.via], [2, 1, 1, "engine-push"]);
+    // They go out in parallel: the log is in the order they finished.
+    const log = r.deliveryLog.toSorted((x: any, y: any) =>
+      x.installationId.localeCompare(y.installationId)
+    );
+    assertEquals(log.map((e: any) => [e.installationId, e.ok]), [["i1", true], ["i2", false]]);
+    assertEquals(log[1].error, "fcm HTTP 404");
     assertEquals(
       push.subs.map((s) => [s.owner, s.provider, s.target]).sort(),
       [["zenith:app1:installation:i1", "fcm", "fcm-token-1"], [
@@ -249,7 +136,14 @@ Deno.test("ZenithPush: /push delivers through engine-push, one subscription per 
     assertEquals(send.params.message.title, "Zenith");
     assertEquals(send.params.message.body, "Hola");
     assertEquals(send.params.message.data, { alert: "Hola", badge: "1" });
-    assertEquals(db.rows["_PushDelivery"][0].via, "engine-push");
+    const status = db.rows["_PushStatus"][0];
+    assertEquals([status.status, status.numSent, status.numFailed, status.count], [
+      "succeeded",
+      1,
+      1,
+      2,
+    ]);
+    assertEquals(status.errors, [{ error: "fcm HTTP 404", count: 1 }]);
     // A second send reuses the subscriptions.
     const subscribes = push.calls.filter((c) => c.method === "push/subscribe").length;
     await p.send({ channels: ["news"], data: { alert: "otra" } });
@@ -259,14 +153,20 @@ Deno.test("ZenithPush: /push delivers through engine-push, one subscription per 
   }
 });
 
-Deno.test("ZenithPush: without engine-push the delivery is only recorded, as before", async () => {
+Deno.test("ZenithPush: without engine-push a push fails, and says so", async () => {
   for (const enginePush of [true, false]) {
     const { engine, db } = boot("/nonexistent/engine-push.sock", { enginePush });
     await engine.push.registerInstallation("i1", "fcm-token-1", "fcm", ["news"]);
-    const r = await engine.push.send({ channels: ["news"], data: { alert: "Hola" } });
-    assertEquals([r.sent, r.via, r.delivered], [1, "none", undefined]);
-    assertEquals(r.deliveryLog[0].deviceToken, "fcm-toke...");
-    assertEquals(db.rows["_PushDelivery"].length, 1);
+    const e: any = await assertRejects(() =>
+      engine.push.send({ channels: ["news"], data: { alert: "Hola" } })
+    );
+    assertEquals([e.httpStatus, e.code], [503, 115]);
+    const [status] = db.rows["_PushStatus"];
+    assertEquals([status.objectId, status.status, status.numSent], [
+      e.extra.pushStatusId,
+      "failed",
+      0,
+    ]);
   }
 });
 
@@ -410,7 +310,11 @@ Deno.test("ZenithPush: targets come from _Installation (Parse SDK rows, restarts
     ]]);
     const both = await engine.push.send({ channels: ["news", "sport"], data: { alert: "c" } });
     assertEquals(both.sent, 2);
-    assertEquals((await engine.push.send({ data: { alert: "d" } })).sent, 0);
+    await assertRejects(
+      () => engine.push.send({ data: { alert: "d" } }),
+      Error,
+      "requires channels",
+    );
     await engine.push.subscribe("and-1", "news");
     assertEquals((await engine.push.send({ channels: ["news"], data: { alert: "e" } })).sent, 2);
   } finally {

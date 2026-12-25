@@ -16,6 +16,8 @@ export class LostLeaseError extends Error {}
 export interface Lease<T> {
   /** Keeps the progress. Throws {@link LostLeaseError} when the record is no longer ours: stop there. */
   save(patch: Partial<T>): Promise<void>;
+  /** The process is shutting down: long work saves where it is and leaves the rest to another replica. */
+  readonly stopping: boolean;
 }
 
 export interface DurableWorkerOptions<T extends OutboxRecord> {
@@ -69,7 +71,12 @@ export function durableWorker<T extends OutboxRecord>(o: DurableWorkerOptions<T>
       // Counted before running: work that brings the process down does not come back for ever.
       const attempts = (record.attempts ?? 0) + 1;
       await save({ attempts } as Partial<T>);
-      const outcome = await o.run({ ...record, attempts }, { save });
+      const outcome = await o.run({ ...record, attempts }, {
+        save,
+        get stopping() {
+          return stopping;
+        },
+      });
       clearInterval(heartbeat);
       await write(outcome, null);
     } catch (e) {

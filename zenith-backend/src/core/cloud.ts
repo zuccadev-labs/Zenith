@@ -18,6 +18,15 @@
 
 import type { CdnApi } from "../traits/cdn/cdn.trait.ts";
 import type {
+  AiApi,
+  AiChatOptions,
+  AiRagOptions,
+  AiRunOptions,
+  AiSource,
+} from "../traits/ai/ai.trait.ts";
+import type { AiRunResult } from "../traits/ai/tool-loop.ts";
+import type { AiEvent, AiMessage, AiReply } from "../adapters/ai/types.ts";
+import type {
   VectorCollection,
   VectorDBApi,
   VectorDistance,
@@ -3080,6 +3089,77 @@ export const ZenVectorDB: {
   },
 };
 
+/** What every {@link ZenAI} call takes besides its own options. */
+export interface ZenAIOptions {
+  /** A name of `aiConfig.providers`; without it, the default one. */
+  provider?: string;
+  /** Runs as the server: outside the limit per user and, in `rag`, over every ACL. */
+  useMasterKey?: boolean;
+}
+
+/** `limited` and `caller` are decided here, from `useMasterKey`. */
+type ZenAICall<T> = Omit<T, "limited" | "caller"> & ZenAIOptions;
+
+const aiPiece = () => enginePiece<AiApi>("Zen.AI", "ai", "ai");
+const conversation = (messages: string | AiMessage[]): AiMessage[] =>
+  typeof messages === "string" ? [{ role: "user", content: messages }] : messages;
+
+/**
+ * `Zen.AI` (ai piece): the project's language models from Cloud Code. Each call counts against the limit of the user
+ * who made the request (`aiConfig.limits`).
+ *
+ * @example
+ * const { text } = await Zen.AI.chat("Summarise this in one line: …");
+ *
+ * const { reply } = await Zen.AI.run("What do I have to do today?", {
+ *   tools: [{
+ *     name: "my_tasks",
+ *     description: "The user's pending tasks",
+ *     parameters: { type: "object", properties: {} },
+ *     run: () => Zen.DB.find("Task", { status: "todo" }), // as the request's user
+ *   }],
+ * });
+ */
+export const ZenAI: {
+  /** One reply. A text is a conversation of one user message. */
+  chat(messages: string | AiMessage[], options?: ZenAICall<AiChatOptions>): Promise<AiReply>;
+  /** The reply as it is written: pieces of text, then the whole of it. */
+  stream(
+    messages: string | AiMessage[],
+    options?: ZenAICall<AiChatOptions>,
+  ): AsyncGenerator<AiEvent>;
+  /** A reply with tools that run until the model answers. */
+  run<C = unknown>(
+    messages: string | AiMessage[],
+    options?: ZenAICall<AiRunOptions<C>>,
+  ): Promise<AiRunResult>;
+  /** An answer from a `vectordb` collection, with the passages the request's user may read. */
+  rag(
+    query: string,
+    options?: ZenAICall<AiRagOptions>,
+  ): Promise<AiReply & { sources: AiSource[] }>;
+  /** One vector per text, with the provider that has `embeddingModel`. */
+  embed(texts: string[], options?: { provider?: string; model?: string }): Promise<number[][]>;
+} = {
+  chat: async (messages, { provider, useMasterKey, ...options } = {}) =>
+    await aiPiece().chat(provider, conversation(messages), { ...options, limited: !useMasterKey }),
+  stream: async function* (messages, { provider, useMasterKey, ...options } = {}) {
+    yield* aiPiece().stream(provider, conversation(messages), {
+      ...options,
+      limited: !useMasterKey,
+    });
+  },
+  run: async (messages, { provider, useMasterKey, ...options } = {}) =>
+    await aiPiece().run(provider, conversation(messages), { ...options, limited: !useMasterKey }),
+  rag: async (query, { provider, useMasterKey, ...options } = {}) =>
+    await aiPiece().rag(provider, query, {
+      ...options,
+      limited: !useMasterKey,
+      caller: await zenWriter(useMasterKey),
+    }),
+  embed: async (texts, options) => await aiPiece().embed(texts, options),
+};
+
 // ─── Configuración Global (Zen.Config) ──────────────────────
 
 interface ParseConfigPiece {
@@ -3769,6 +3849,8 @@ export const Zen = {
   CDN: ZenCDN,
   /** Realtime channels: who may use each one, and messages from the server (realtime piece). */
   Channels: ZenChannels,
+  /** Language models: chat, streaming, tools, RAG (ai piece). */
+  AI: ZenAI,
   /** Embeddings and semantic search (vectordb piece). */
   VectorDB: ZenVectorDB,
   App: (appId: string): ZenAppHandle => ({

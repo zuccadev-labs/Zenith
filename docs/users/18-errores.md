@@ -47,7 +47,7 @@ Code, `response.error(código, mensaje)` responde 400 con ese código ([Cloud Co
 | `NOT_INITIALIZED`           | 109    | El SDK no se inicializó antes de usarlo                                                                                                                                                                                                                                                               |
 | `INCORRECT_TYPE`            | 111    | El tipo no coincide con el esquema                                                                                                                                                                                                                                                                    |
 | `INVALID_CHANNEL_NAME`      | 112    | Nombre de canal no válido                                                                                                                                                                                                                                                                             |
-| `PUSH_MISCONFIGURED`        | 113    | Faltan credenciales de push                                                                                                                                                                                                                                                                           |
+| `PUSH_MISCONFIGURED`        | 115    | Un push mal pedido (400), o sin engine-push que lo entregue (503)                                                                                                                                                                                                                                     |
 | `OBJECT_TOO_LARGE`          | 116    | El objeto supera el tamaño máximo                                                                                                                                                                                                                                                                     |
 | `INVALID_LIMIT_ERROR`       | 117    | `limit` no válido                                                                                                                                                                                                                                                                                     |
 | `INVALID_SKIP_ERROR`        | 118    | `skip` no válido                                                                                                                                                                                                                                                                                      |
@@ -147,7 +147,7 @@ responde sus errores con 400, el campo `error` de RFC 8628 y `error_description`
 :::note[Diferente de Parse]
 
 Unos pocos números no significan lo mismo que en Parse. Si tu app compara `error.code` con
-`Parse.Error.PUSH_MISCONFIGURED`, `INVALID_IMAGE_DATA`, `EMAIL_NOT_FOUND` o los de MFA, revísala con esta tabla.
+`Parse.Error.INVALID_IMAGE_DATA`, `EMAIL_NOT_FOUND` o los de MFA, revísala con esta tabla.
 
 :::
 
@@ -157,8 +157,6 @@ Comparado con `ParseError` del SDK de JavaScript de Parse, en el paquete `parse`
 | Código        | En Zenith                                                                                                            | En Parse                                                 |
 | ------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | -1            | No está en el enum; lo emite la fachada de engine-auth con el registro cerrado (403) y en lo que aún no ofrece (501) | `OTHER_CAUSE`                                            |
-| 113           | `PUSH_MISCONFIGURED`                                                                                                 | No existe                                                |
-| 115           | No existe                                                                                                            | `PUSH_MISCONFIGURED`                                     |
 | 117, 118      | `INVALID_LIMIT_ERROR`, `INVALID_SKIP_ERROR`                                                                          | No existen                                               |
 | 143           | `WEBHOOK_ERROR`                                                                                                      | `INVALID_IMAGE_DATA`                                     |
 | 150           | `INVALID_IMAGE_DATA`                                                                                                 | No existe                                                |

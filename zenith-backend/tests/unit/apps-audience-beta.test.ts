@@ -183,23 +183,33 @@ Deno.test("/push: roles and segments narrow the installations to their users", a
   ];
   db.rows["_Role"] = [{ objectId: "r1", name: "beta-tester", users: [ptr("tess")] }];
   const segmentation = { usersInSegments: () => Promise.resolve(["ana"]) };
-  const push = (PushTrait as any).create({ traits: { db, segmentation } }).push;
+  const enginePush = {
+    available: () => Promise.resolve(true),
+    installationOwner: (id: string) => Promise.resolve(id),
+    message: (m: unknown) => m,
+    deliver: () => Promise.resolve({ delivered: 1, failed: 0, results: [] }),
+  };
+  const push = (PushTrait as any).create({ traits: { db, segmentation, enginePush } }).push;
   const ids = (r: any) => r.deliveryLog.map((e: any) => e.installationId).sort();
   assertEquals(ids(await push.send({ roles: ["beta-tester"], data: { alert: "hi" } })), ["i1"]);
-  assertEquals(ids(await push.send({ segments: ["early"], data: {} })), ["i2"]);
+  assertEquals(ids(await push.send({ segments: ["early"], data: { alert: "hi" } })), ["i2"]);
   assertEquals(
     ids(
       await push.send({
         channels: ["news"],
         roles: ["beta-tester"],
         segments: ["early"],
-        data: {},
+        data: { alert: "hi" },
       }),
     ),
     ["i1", "i2"],
   );
-  assertEquals(ids(await push.send({ channels: ["news"], data: {} })), ["i1", "i2", "i3"]);
-  assertEquals((await push.send({ roles: ["nobody"], data: {} })).sent, 0);
+  assertEquals(ids(await push.send({ channels: ["news"], data: { alert: "hi" } })), [
+    "i1",
+    "i2",
+    "i3",
+  ]);
+  assertEquals((await push.send({ roles: ["nobody"], data: { alert: "hi" } })).sent, 0);
 });
 
 Deno.test("beta channel: an explicit beta releaseId reaches only beta testers' computers; the master bypasses", async () => {

@@ -119,7 +119,8 @@ import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.ts";
 import { mongoPresence } from "./traits/realtime/channel-presence.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
-import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
+import type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
+import type { EventsConfig } from "./traits/events/events.trait.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
@@ -133,6 +134,8 @@ import {
 } from "./traits/auth/account-client.ts";
 import { createSesAdapter } from "./adapters/email/ses.adapter.ts";
 import type { EmailAdapter } from "./adapters/email/types.ts";
+import type { GrpcConfig } from "./traits/cluster/grpc.trait.ts";
+import type { GrpcService } from "./core/engine-api.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import {
   _cloudCodeRegistry,
@@ -195,6 +198,28 @@ export type {
 export { createMongoVectorAdapter } from "./adapters/vectordb/mongo.adapter.ts";
 export { createSurrealVectorAdapter } from "./adapters/vectordb/surreal.adapter.ts";
 export type { SurrealVectorConfig } from "./adapters/vectordb/surreal.adapter.ts";
+export type {
+  AiApi,
+  AiChatOptions,
+  AiRagOptions,
+  AiRunOptions,
+  AiSource,
+} from "./traits/ai/ai.trait.ts";
+export type {
+  AiConfig,
+  AiLimits,
+  AiProviderConfig,
+  AiProviderKind,
+} from "./traits/ai/providers.ts";
+export type { AiRunResult, AiToolRun, RunnableTool } from "./traits/ai/tool-loop.ts";
+export type {
+  AiEvent,
+  AiMessage,
+  AiReply,
+  AiStopReason,
+  AiTool,
+  AiToolCall,
+} from "./adapters/ai/types.ts";
 export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
 export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
 // The rule that decides whether a license change lifts a cap (plans:manage), for engines that write licenses
@@ -408,6 +433,9 @@ export type {
   TimeSeriesPoint,
   TimeSeriesQuery,
 } from "./adapters/timeseries/scylla.timeseries.adapter.ts";
+export type { GrpcConfig };
+export type { EventsConfig } from "./traits/events/events.trait.ts";
+export type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
 export type {
   IoTAlert,
   IoTAlertRule,
@@ -1136,9 +1164,10 @@ export async function createZenithApp(
     optionalCall(engine, "injectRustFSPlugin", rustfsPlugin);
 
     if (config.features?.events) {
-      const kafkaPlugin = createKafkaAdapter(config.appId);
-      optionalCall(engine, "injectEventPlugin", kafkaPlugin);
-      await kafkaPlugin.connect(["localhost:9092"]);
+      const events = engine["eventStore"] as
+        | { configure?: (c: EventsConfig, o: { appId: string }) => void }
+        | undefined;
+      events?.configure?.(config.events ?? {}, { appId: config.appId });
     }
 
     if (config.features?.saas) {
@@ -1220,6 +1249,10 @@ export async function createZenithApp(
       const names = await stores.configure(config.stores ?? {});
       if (names.length) console.log(`[ZenithBoot] External stores: ${names.join(", ")}`);
     }
+    const timeseries = engineCaps["timeseries"] as
+      | { configure?: (c: TimeSeriesConfig, d: { mongo: typeof appDb }) => Promise<void> }
+      | undefined;
+    await timeseries?.configure?.(config.timeseries ?? {}, { mongo: appDb });
     (engineCaps["vectordb"] as
       | { configure?: (o: unknown, app: { appId: string }) => void }
       | undefined)?.configure?.(config.vectordb, { appId: config.appId });
@@ -1390,6 +1423,10 @@ export async function createZenithApp(
       if (info?.remoteAddr) peer.__socketAddr ??= info.remoteAddr;
       return route(req);
     });
+
+    // Last: a call can arrive as soon as it listens.
+    const grpc = engineCaps["grpc"] as GrpcService | undefined;
+    await grpc?.listen({ ...config.grpc, appId: config.appId, handler });
 
     return { engine, handler };
   } catch (error) {

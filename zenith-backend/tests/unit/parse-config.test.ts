@@ -126,6 +126,7 @@ Deno.test("serverInfo: master only; says what the pieces that are on can do", as
   const withAll = (await full.call(master, "GET", "/serverInfo")).body;
   assertEquals(withAll.features.hooks.create, true);
   assertEquals(withAll.features.push.immediatePush, true);
+  assertEquals(withAll.features.push.scheduledPush, true);
 });
 
 Deno.test("config: Zen.Config reads and saves through the piece, master-only params included", async () => {

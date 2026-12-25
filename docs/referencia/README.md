@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 474 rutas con todas las piezas: 311 se montan con las piezas por defecto y 163 son de piezas opcionales, marcadas en su página.
+Documenta 484 rutas con todas las piezas: 311 se montan con las piezas por defecto y 173 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 192 son master, 208 son de usuario y 74 son públicas.
+De ellas, 202 son master, 208 son de usuario y 74 son públicas.
 
 ## Errores
 
@@ -86,7 +86,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Automatizaciones](./42-automatizaciones.md)               | 9     | Reglas IF-THEN, sus acciones, sus pruebas y su historial.                                                          |
 | [Agentes ADK](./43-agentes-adk.md)                         | 6     | Agentes de IA disponibles, sus ejecuciones y sus sesiones de conversación.                                         |
 | [Orquestador de agentes](./44-orquestador-de-agentes.md)   | 3     | Registrar agentes y lanzar ejecuciones.                                                                            |
-| [IA](./45-ia.md)                                           | 2     | Completions de chat y generación aumentada con recuperación (RAG).                                                 |
+| [IA](./45-ia.md)                                           | 3     | Completions de chat y generación aumentada con recuperación (RAG).                                                 |
 | [Facturación con Stripe](./46-facturacion-con-stripe.md)   | 3     | Clientes, suscripciones y el webhook de Stripe.                                                                    |
 | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)               | 4     | Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido.                                 |
 | [Cumplimiento](./48-cumplimiento.md)                       | 2     | Registro de auditoría y campos con datos personales.                                                               |
@@ -94,12 +94,12 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Salas SFrame](./50-salas-sframe.md)                       | 3     | Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.                                                     |
 | [Eventos](./51-eventos.md)                                 | 2     | Emitir eventos de dominio y reproducir el registro de eventos.                                                     |
 | [IoT](./52-iot.md)                                         | 12    | Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.                                   |
-| [Push](./53-push.md)                                       | 1     | Enviar notificaciones push.                                                                                        |
+| [Push](./53-push.md)                                       | 9     | Enviar notificaciones push.                                                                                        |
 | [Clientes](./54-clientes.md)                               | 20    | Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.          |
 | [Licencias](./55-licencias.md)                             | 8     | Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.                                  |
 | [Consumo](./56-consumo.md)                                 | 2     | El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar.                       |
 | [MCP](./57-mcp.md)                                         | 5     | El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente.    |
-| [Series temporales](./58-series-temporales.md)             | 3     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                    |
+| [Series temporales](./58-series-temporales.md)             | 4     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                    |
 | [Base vectorial](./59-base-vectorial.md)                   | 6     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                     |
 | [Workflows](./60-workflows.md)                             | 11    | Definir workflows y lanzarlos a mano.                                                                              |
 | [Configuración de la app](./61-configuracion-de-la-app.md) | 3     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
@@ -117,7 +117,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | ----------------- | ----- | ------------------------------------------------------------------------ |
 | `admin`           | 36    | [Administración](./62-administracion.md)                                 |
 | `agents`          | 3     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
-| `ai`              | 2     | [IA](./45-ia.md)                                                         |
+| `ai`              | 3     | [IA](./45-ia.md)                                                         |
 | `cdn`             | 3     | [CDN](./20-cdn.md)                                                       |
 | `cms`             | 26    | [CMS](./35-cms.md)                                                       |
 | `compliance`      | 2     | [Cumplimiento](./48-cumplimiento.md)                                     |
@@ -130,8 +130,8 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `mcp`             | 5     | [MCP](./57-mcp.md)                                                       |
 | `metering`        | 2     | [Consumo](./56-consumo.md)                                               |
 | `multiTenant`     | 20    | [Clientes](./54-clientes.md)                                             |
-| `push`            | 1     | [Push](./53-push.md)                                                     |
+| `push`            | 9     | [Push](./53-push.md)                                                     |
 | `saas`            | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md)                 |
-| `timeseries`      | 3     | [Series temporales](./58-series-temporales.md)                           |
+| `timeseries`      | 4     | [Series temporales](./58-series-temporales.md)                           |
 | `vectordb`        | 6     | [Base vectorial](./59-base-vectorial.md)                                 |
 | `workflow`        | 11    | [Workflows](./60-workflows.md)                                           |
