@@ -1,7 +1,7 @@
 /** Command line of a dashboard server: configuration from file, `ZENITH_DASHBOARD_*` variables and flags. */
 import { parseArgs } from "@std/cli/parse-args";
-import { ConfigError, type DashboardConfig, parseConfig } from "./config.ts";
-import { createDashboard } from "./app.ts";
+import { ConfigError, type DashboardConfig, type Listener, parseConfig } from "./config.ts";
+import { createDashboard, type DashboardHandler } from "./app.ts";
 import { hashPassword } from "./passwords.ts";
 import { loadKeys } from "./proxy.ts";
 import { newTotpSecret, otpauthUrl } from "./totp.ts";
@@ -49,9 +49,12 @@ const SINGLE: Record<string, string> = {
 };
 
 type Env = (name: string) => string | undefined;
+type Parse<T> = (raw: unknown, env: Env) => T;
 
-/** Merges the sources, flags over variables over the file, and checks the result. */
-export async function loadConfig(args: string[], env: Env): Promise<DashboardConfig> {
+/** Merges the sources, flags over variables over the file, and checks the result with `parse`. */
+export async function loadConfig(args: string[], env: Env): Promise<DashboardConfig>;
+export async function loadConfig<T extends Listener>(args: string[], env: Env, parse: Parse<T>): Promise<T>;
+export async function loadConfig(args: string[], env: Env, parse: Parse<Listener> = parseConfig): Promise<Listener> {
   const flags = parseArgs(args, {
     string: [
       "config",
@@ -95,7 +98,7 @@ export async function loadConfig(args: string[], env: Env): Promise<DashboardCon
     const value = pick(key, name);
     if (value !== undefined) raw[key] = value;
   }
-  const config = parseConfig(raw, env);
+  const config = parse(raw, env);
   return file ? { ...config, revokedFile: `${file}.signed-out.json` } : config;
 }
 
@@ -149,6 +152,27 @@ function createMFA(): void {
   tell(JSON.stringify({ mfa }, null, 2));
 }
 
+/** Serves a dashboard where its configuration says. */
+export async function listen(config: Listener, handler: DashboardHandler): Promise<Deno.HttpServer> {
+  const tls = config.sslKey && config.sslCert
+    ? { key: await Deno.readTextFile(config.sslKey), cert: await Deno.readTextFile(config.sslCert) }
+    : {};
+  return Deno.serve({
+    hostname: config.host,
+    port: config.port,
+    ...tls,
+    onListen: ({ hostname, port }) =>
+      console.log(`[dashboard] http${config.sslKey ? "s" : ""}://${hostname}:${port}${config.mountPath}/`),
+  }, (req, info) => handler(req, (info.remoteAddr as Deno.NetAddr).hostname));
+}
+
+/** A configuration error ends the program with what to fix; any other goes on. */
+export function stopOnConfigError(e: unknown): never {
+  if (!(e instanceof ConfigError)) throw e;
+  console.error(`[dashboard] ${e.message}`);
+  Deno.exit(1);
+}
+
 /** Runs the command; the server keeps listening. */
 export async function run(args: string[], distDir: string): Promise<Deno.HttpServer | undefined> {
   try {
@@ -158,19 +182,8 @@ export async function run(args: string[], distDir: string): Promise<Deno.HttpSer
     const config = await loadConfig(args, (name) => Deno.env.get(name));
     await loadKeys(config.apps);
     const handler = createDashboard({ config, distDir });
-    const tls = config.sslKey && config.sslCert
-      ? { key: await Deno.readTextFile(config.sslKey), cert: await Deno.readTextFile(config.sslCert) }
-      : {};
-    return Deno.serve({
-      hostname: config.host,
-      port: config.port,
-      ...tls,
-      onListen: ({ hostname, port }) =>
-        console.log(`[dashboard] http${config.sslKey ? "s" : ""}://${hostname}:${port}${config.mountPath}/`),
-    }, (req, info) => handler(req, (info.remoteAddr as Deno.NetAddr).hostname));
+    return await listen(config, handler);
   } catch (e) {
-    if (!(e instanceof ConfigError)) throw e;
-    console.error(`[dashboard] ${e.message}`);
-    Deno.exit(1);
+    stopOnConfigError(e);
   }
 }

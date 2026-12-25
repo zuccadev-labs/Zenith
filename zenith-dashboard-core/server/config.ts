@@ -50,10 +50,14 @@ export interface DashboardUser {
   apps?: { appId: string; readOnly?: boolean }[];
 }
 
-export interface DashboardConfig {
+export interface DashboardConfig extends Listener {
   apps: DashboardApp[];
   users: DashboardUser[];
   useEncryptedPasswords: boolean;
+}
+
+/** Where a dashboard listens and how it keeps its sessions. */
+export interface Listener {
   trustProxy: boolean;
   iconsFolder?: string;
   host: string;
@@ -83,7 +87,7 @@ export const isLoopbackHost = (host: string): boolean => LOOPBACK.has(host.toLow
 /** The app's address segment: `appNameForURL`, or its name. */
 export const appSlug = (app: DashboardApp): string => app.appNameForURL || app.appName;
 
-type Raw = Record<string, unknown>;
+export type Raw = Record<string, unknown>;
 
 /** Replaces every `"env:NAME"` string by that variable, so a versioned file holds no secret. */
 export function resolveEnv(value: unknown, env: (name: string) => string | undefined): unknown {
@@ -100,14 +104,14 @@ export function resolveEnv(value: unknown, env: (name: string) => string | undef
   return value;
 }
 
-const text = (raw: Raw, key: string, where: string): string | undefined => {
+export const text = (raw: Raw, key: string, where: string): string | undefined => {
   const v = raw[key];
   if (v === undefined || v === null || v === "") return undefined;
   if (typeof v !== "string") throw new ConfigError(`${where}.${key} must be a string.`);
   return v;
 };
 
-const flag = (raw: Raw, key: string, where: string): boolean => {
+export const flag = (raw: Raw, key: string, where: string): boolean => {
   const v = raw[key];
   if (v === undefined || v === null) return false;
   if (typeof v === "boolean") return v;
@@ -123,7 +127,7 @@ const between = (raw: Raw, key: string, where: string, min: number, max: number)
   return n;
 };
 
-const count = (raw: Raw, key: string, where: string): number | undefined => {
+export const count = (raw: Raw, key: string, where: string): number | undefined => {
   const v = raw[key];
   if (v === undefined || v === null || v === "") return undefined;
   const n = Number(v);
@@ -131,19 +135,33 @@ const count = (raw: Raw, key: string, where: string): number | undefined => {
   return n;
 };
 
-const list = (raw: Raw, key: string, where: string): unknown[] | undefined => {
+export const list = (raw: Raw, key: string, where: string): unknown[] | undefined => {
   const v = raw[key];
   if (v === undefined || v === null) return undefined;
   if (!Array.isArray(v)) throw new ConfigError(`${where}.${key} must be a list.`);
   return v;
 };
 
-const record = (raw: Raw, key: string, where: string): Raw | undefined => {
+export const record = (raw: Raw, key: string, where: string): Raw | undefined => {
   const v = raw[key];
   if (v === undefined || v === null) return undefined;
   if (typeof v !== "object" || Array.isArray(v)) throw new ConfigError(`${where}.${key} must be an object.`);
   return v as Raw;
 };
+
+/** An address of Zenith from the configuration: http or https, with nothing hidden in it. */
+export function plainUrl(value: string, where: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new ConfigError(`${where} is not a valid URL.`);
+  }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new ConfigError(`${where} must be a plain http(s) URL, without credentials or query.`);
+  }
+  return url;
+}
 
 function appOf(value: unknown, i: number): DashboardApp {
   const where = `apps[${i}]`;
@@ -153,15 +171,7 @@ function appOf(value: unknown, i: number): DashboardApp {
   const serverURL = text(raw, "serverURL", where);
   if (!appId) throw new ConfigError(`${where}.appId is required.`);
   if (!serverURL) throw new ConfigError(`${where}.serverURL is required.`);
-  let url: URL;
-  try {
-    url = new URL(serverURL);
-  } catch {
-    throw new ConfigError(`${where}.serverURL is not a valid URL.`);
-  }
-  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new ConfigError(`${where}.serverURL must be a plain http(s) URL, without credentials or query.`);
-  }
+  const url = plainUrl(serverURL, `${where}.serverURL`);
   const app: DashboardApp = {
     appId,
     serverURL: url.href.replace(/\/+$/, ""),
@@ -226,6 +236,49 @@ function userOf(value: unknown, i: number): DashboardUser {
   };
 }
 
+/** Two apps cannot have the same address. */
+export function distinctSlugs(apps: DashboardApp[]): void {
+  const slugs = new Set<string>();
+  for (const app of apps) {
+    const slug = appSlug(app);
+    if (slugs.has(slug)) {
+      throw new ConfigError(`Two apps share the name ${slug}: give one an appNameForURL of its own.`);
+    }
+    slugs.add(slug);
+  }
+}
+
+/** The part of the configuration that is the same in every dashboard: where it listens and its sessions. */
+export function listenerOf(raw: Raw, defaultPort: number): Listener {
+  const trustProxy = flag(raw, "trustProxy", "config");
+  const allowInsecureHTTP = flag(raw, "allowInsecureHTTP", "config");
+  const sslKey = text(raw, "sslKey", "config");
+  const sslCert = text(raw, "sslCert", "config");
+  if (!sslKey !== !sslCert) throw new ConfigError("config.sslKey and config.sslCert go together.");
+  const mount = (text(raw, "mountPath", "config") ?? "").replace(/\/+$/, "");
+  if (mount && !/^(\/[A-Za-z0-9._~-]+)+$/.test(mount)) {
+    throw new ConfigError("config.mountPath must look like /dashboard.");
+  }
+  const secret = text(raw, "cookieSessionSecret", "config");
+  if (secret && secret.length < 32) {
+    throw new ConfigError("config.cookieSessionSecret needs at least 32 characters.");
+  }
+  const port = count(raw, "port", "config") ?? defaultPort;
+  if (port > 65535) throw new ConfigError("config.port must be at most 65535.");
+  return {
+    trustProxy,
+    iconsFolder: text(raw, "iconsFolder", "config"),
+    host: text(raw, "host", "config") ?? "127.0.0.1",
+    port,
+    mountPath: mount,
+    allowInsecureHTTP,
+    sslKey,
+    sslCert,
+    cookieSessionSecret: secret,
+    cookieSessionMaxAge: count(raw, "cookieSessionMaxAge", "config"),
+  };
+}
+
 /** Checks a raw configuration (a parsed file merged with variables and flags) and fills the defaults. */
 export function parseConfig(
   input: unknown,
@@ -237,14 +290,7 @@ export function parseConfig(
   const raw = resolveEnv(input, env) as Raw;
   const apps = (list(raw, "apps", "config") ?? []).map(appOf);
   if (!apps.length) throw new ConfigError("The configuration needs at least one app in apps[].");
-  const slugs = new Set<string>();
-  for (const app of apps) {
-    const slug = appSlug(app);
-    if (slugs.has(slug)) {
-      throw new ConfigError(`Two apps share the name ${slug}: give one an appNameForURL of its own.`);
-    }
-    slugs.add(slug);
-  }
+  distinctSlugs(apps);
   const users = (list(raw, "users", "config") ?? []).map(userOf);
   if (new Set(users.map((u) => u.user)).size !== users.length) {
     throw new ConfigError("Two entries of users[] have the same user name.");
@@ -277,13 +323,9 @@ export function parseConfig(
       );
     }
   }
-  const trustProxy = flag(raw, "trustProxy", "config");
-  const allowInsecureHTTP = flag(raw, "allowInsecureHTTP", "config");
-  const sslKey = text(raw, "sslKey", "config");
-  const sslCert = text(raw, "sslCert", "config");
-  if (!sslKey !== !sslCert) throw new ConfigError("config.sslKey and config.sslCert go together.");
+  const listener = listenerOf(raw, 4040);
   // Any of these means that other machines get in, whatever `host` says.
-  const exposed = !isLoopbackHost(host) || trustProxy || allowInsecureHTTP || !!sslKey;
+  const exposed = !isLoopbackHost(host) || listener.trustProxy || listener.allowInsecureHTTP || !!listener.sslKey;
   const plain = users.filter((u) => !isPasswordHash(u.pass)).map((u) => u.user);
   if (plain.length && (useEncryptedPasswords || exposed)) {
     throw new ConfigError(
@@ -297,31 +339,7 @@ export function parseConfig(
   if (!users.length && !isLoopbackHost(host)) {
     throw new ConfigError("Without users[] the dashboard only listens on this machine (host 127.0.0.1).");
   }
-  const mount = (text(raw, "mountPath", "config") ?? "").replace(/\/+$/, "");
-  if (mount && !/^(\/[A-Za-z0-9._~-]+)+$/.test(mount)) {
-    throw new ConfigError("config.mountPath must look like /dashboard.");
-  }
-  const secret = text(raw, "cookieSessionSecret", "config");
-  if (secret && secret.length < 32) {
-    throw new ConfigError("config.cookieSessionSecret needs at least 32 characters.");
-  }
-  const port = count(raw, "port", "config") ?? 4040;
-  if (port > 65535) throw new ConfigError("config.port must be at most 65535.");
-  return {
-    apps,
-    users,
-    useEncryptedPasswords,
-    trustProxy,
-    iconsFolder: text(raw, "iconsFolder", "config"),
-    host,
-    port,
-    mountPath: mount,
-    allowInsecureHTTP,
-    sslKey,
-    sslCert,
-    cookieSessionSecret: secret,
-    cookieSessionMaxAge: count(raw, "cookieSessionMaxAge", "config"),
-  };
+  return { ...listener, apps, users, useEncryptedPasswords };
 }
 
 /** What the browser may know of an app: never `masterKey`, `readOnlyMasterKey` nor `internalTokenKey*`. */

@@ -22,6 +22,7 @@ import {
 import { bodyRefusal, hasOperations, proxyPath, refusal } from "./access.ts";
 import { hashPassword, safeEqual, verifyPassword } from "./passwords.ts";
 import { answer, callZenith, type Credential, ReadOnlyError, UnreachableError } from "./proxy.ts";
+import { type Client, clientOf, fail, readJson, sameOrigin } from "./http.ts";
 import { FailureLimiter } from "./rate-limit.ts";
 import { Revoked } from "./revoked.ts";
 import {
@@ -40,10 +41,8 @@ const SESSION_COOKIE = "zenith_dashboard";
 const AS_COOKIE = "zenith_dashboard_as";
 /** Longest life of "browse as": the user's own session in Zenith may be longer. */
 const AS_SECONDS = 60 * 60;
-const MAX_JSON = 16 * 1024;
 /** The largest `/batch` or `/graphql` body: Zenith's own limit. */
 const MAX_OPERATIONS = 1024 * 1024;
-const PROXY_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
 
 export interface DashboardOptions {
   config: DashboardConfig;
@@ -60,38 +59,6 @@ const MAX_HELD = 100;
 const MAX_HELD_PER_USER = 5;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-interface Client {
-  ip: string;
-  local: boolean;
-  https: boolean;
-}
-
-const fail = (status: number, error: string, extra: Record<string, unknown> = {}, headers?: HeadersInit) =>
-  Response.json({ error, ...extra }, { status, headers });
-
-async function readJson(req: Request, max = MAX_JSON): Promise<Record<string, unknown> | null> {
-  if (!/^application\/json\b/.test(req.headers.get("content-type") ?? "")) return null;
-  const reader = req.body?.getReader();
-  if (!reader) return null;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if ((size += value.length) > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  try {
-    const value = JSON.parse(await new Blob(chunks as BlobPart[]).text());
-    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
 
 export type DashboardHandler = (req: Request, address: string) => Promise<Response>;
 
@@ -117,18 +84,6 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
   // The same work for a user that does not exist, so the answer's time does not tell which ones do.
   const decoy = config.users.length ? hashPassword(crypto.randomUUID()) : null;
 
-  const clientOf = (req: Request, address: string): Client => {
-    let ip = address;
-    let https = new URL(req.url).protocol === "https:";
-    const relayed = PROXY_HEADERS.some((h) => req.headers.has(h));
-    if (config.trustProxy) {
-      // The last hop is the one the trusted proxy wrote; the ones before it are the client's word.
-      ip = req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || address;
-      https ||= req.headers.get("x-forwarded-proto")?.split(",").at(-1)?.trim() === "https";
-    }
-    return { ip, https, local: !relayed && /^(127\.|::1$|::ffff:127\.)/.test(address) };
-  };
-
   const sessionOf = async (req: Request): Promise<{ session: Session; user: DashboardUser | null } | null> => {
     if (!config.users.length) {
       // Only reachable from this machine (config.ts, and the Host check below against DNS rebinding).
@@ -143,20 +98,11 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
 
   /** Another site cannot set this header nor read the token, and its Origin is not ours. */
   const csrfOk = async (req: Request, sid: string): Promise<boolean> =>
-    sameOrigin(req) &&
+    sameOrigin(req, config.trustProxy) &&
     await safeEqual(req.headers.get("x-dashboard-csrf") ?? "", await sealer.digest("csrf", sid));
 
-  const sameOrigin = (req: Request): boolean => {
-    const site = req.headers.get("sec-fetch-site");
-    if (site && site !== "same-origin") return false;
-    const origin = req.headers.get("origin");
-    if (!origin) return true;
-    const host = config.trustProxy && req.headers.get("x-forwarded-host") || req.headers.get("host");
-    return URL.canParse(origin) && new URL(origin).host === (host ?? new URL(req.url).host);
-  };
-
   const login = async (req: Request, client: Client): Promise<Response> => {
-    if (!sameOrigin(req)) return fail(403, "Cross-site request refused.");
+    if (!sameOrigin(req, config.trustProxy)) return fail(403, "Cross-site request refused.");
     const body = await readJson(req);
     const name = body?.user, pass = body?.pass, otp = body?.otp;
     if (typeof name !== "string" || typeof pass !== "string" || pass.length > 1024 || name.length > 256) {
@@ -431,7 +377,7 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
   };
 
   return async (req, address) => {
-    const client = clientOf(req, address);
+    const client = clientOf(req, address, config.trustProxy);
     let res: Response;
     try {
       res = await route(req, client);
