@@ -404,7 +404,8 @@ describe("less than full access", () => {
       await widget.waitFor();
       expect(await go.isDisabled()).toBe(true);
       expect(await dialog().getByRole("alert").count()).toBe(0);
-      const height = () => dialog().locator("iframe").evaluate((e) => e.getBoundingClientRect().height);
+      // Its height in the layout: the dialog may still be growing as it opens.
+      const height = () => dialog().locator("iframe").evaluate((e) => (e as HTMLIFrameElement).offsetHeight);
       expect(await height()).toBe(78);
       await widget.click();
       await expect.poll(height).toBe(300);
