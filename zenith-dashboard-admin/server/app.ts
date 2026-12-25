@@ -6,6 +6,7 @@
  * | `GET /api/apps` | The apps of the configuration: name and address in the dashboard |
  * | `GET /api/apps/:app/session` | Who is signed in to that app |
  * | `GET /api/apps/:app/login` | Whether this Zenith takes passkeys |
+ * | `GET /api/apps/:app/captcha` | The frame with the CAPTCHA of the sign-in, if the app has one |
  * | `POST /api/apps/:app/login`, `/login/mfa`, `/login/mfa/options` | Password and second factor |
  * | `POST /api/apps/:app/login/passkey/options`, `/login/passkey` | Passkey |
  * | `POST /api/apps/:app/logout` | Closes the session, also in Zenith |
@@ -16,6 +17,7 @@
  */
 import { proxyPath } from "../../zenith-dashboard-core/server/access.ts";
 import type { DashboardHandler } from "../../zenith-dashboard-core/server/app.ts";
+import { captchaHeader, captchaPage, captchaRefusal } from "../../zenith-dashboard-core/server/captcha.ts";
 import { appSlug, type DashboardApp } from "../../zenith-dashboard-core/server/config.ts";
 import { type Client, clientOf, fail, readJson, sameOrigin } from "../../zenith-dashboard-core/server/http.ts";
 import { safeEqual } from "../../zenith-dashboard-core/server/passwords.ts";
@@ -110,17 +112,25 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
       headers: { "cache-control": "no-store" },
     });
 
-  const post = (app: DashboardApp, path: string, body: unknown, client: Client, credential: Credential) =>
+  const post = (
+    app: DashboardApp,
+    path: string,
+    body: unknown,
+    client: Client,
+    credential: Credential,
+    headers: Record<string, string> = {},
+  ) =>
     callZenith(app, path, credential, {
       method: "POST",
-      headers: new Headers({ "content-type": "application/json" }),
+      headers: new Headers({ "content-type": "application/json", ...headers }),
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
       clientIp: client.ip,
     });
 
   /** What Zenith answered to a step of the sign-in: a session, a second factor to pass, or why not. */
-  const settle = async (upstream: Response, slug: string, client: Client, event: Record<string, unknown>) => {
+  const settle = async (upstream: Response, app: DashboardApp, client: Client, event: Record<string, unknown>) => {
+    const slug = appSlug(app);
     const data = await upstream.json().catch(() => null) as Record<string, unknown> | null;
     if (upstream.ok && typeof data?.sessionToken === "string") {
       const session: Session = {
@@ -157,6 +167,8 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
       });
     }
     log({ ...event, "event.outcome": "failure", "zenith.code": data?.code });
+    const asked = captchaRefusal(data, app.captcha);
+    if (asked) return asked;
     if (upstream.status === 429) {
       const retryAfter = Number(upstream.headers.get("retry-after")) || 60;
       return fail(429, "Too many attempts.", { reason: "rate_limited", retryAfter });
@@ -220,16 +232,18 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
 
     if (named) {
       byPair.hit(pair);
-      const res = await settle(await post(app, "/login", { username, password }, client, none), slug, client, {
-        ...event,
-        "event.action": "dashboard.login",
-      });
+      const res = await settle(
+        await post(app, "/login", { username, password }, client, none, captchaHeader(body.captcha)),
+        app,
+        client,
+        { ...event, "event.action": "dashboard.login" },
+      );
       if (res.ok) byPair.clear(pair);
       return res;
     }
     if (step === "/login/passkey") {
       const { ceremony, response } = body;
-      return await settle(await post(app, "/login/passkey", { ceremony, response }, client, none), slug, client, {
+      return await settle(await post(app, "/login/passkey", { ceremony, response }, client, none), app, client, {
         ...event,
         "event.action": "dashboard.login.passkey",
       });
@@ -246,12 +260,12 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
     if (options) {
       const upstream = await post(app, "/login/mfa/webauthn/options", { mfaToken }, client, none);
       if (upstream.ok) return await answer(upstream);
-      return await settle(upstream, slug, client, { ...event, "event.action": "dashboard.login.mfa" });
+      return await settle(upstream, app, client, { ...event, "event.action": "dashboard.login.mfa" });
     }
     const { code, recoveryCode, webauthn } = body;
     return await settle(
       await post(app, "/login/mfa", { mfaToken, code, recoveryCode, webauthn }, client, none),
-      slug,
+      app,
       client,
       { ...event, "event.action": "dashboard.login.mfa" },
     );
@@ -277,6 +291,9 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
     if (!route || !app) return fail(404, "Not found.");
     const rest = route[2];
     if (rest === "/login" && isRead(req.method)) return Response.json({ passkeys: await takesPasskeys(app, client) });
+    if (rest === "/captcha" && isRead(req.method) && app.captcha) {
+      return captchaPage(app.captcha, new URL(req.url).searchParams);
+    }
     const steps = ["/login", "/login/mfa", "/login/mfa/options", "/login/passkey", "/login/passkey/options"];
     if (steps.includes(rest)) {
       return req.method === "POST" ? await signIn(req, rest, app, client) : fail(405, "Method not allowed.");

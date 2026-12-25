@@ -11,7 +11,7 @@ export type FieldRule =
   | { type: "string"; max?: number; nullable?: boolean }
   | { type: "enum"; values: readonly string[] }
   | { type: "boolean" }
-  | { type: "number"; min?: number; max?: number; integer?: boolean }
+  | { type: "number"; min?: number; max?: number; integer?: boolean; nullable?: boolean }
   | { type: "date"; nullable?: boolean }
   | { type: "json"; maxBytes?: number }
   | { type: "strings"; max?: number; maxLength?: number };
@@ -61,6 +61,7 @@ function checkRule(name: string, v: unknown, rule: FieldRule): unknown {
       if (typeof v !== "boolean") throw bad("a boolean");
       return v;
     case "number":
+      if (v === null && rule.nullable) return null;
       if (
         typeof v !== "number" || !Number.isFinite(v) || (rule.integer && !Number.isInteger(v)) ||
         (rule.min !== undefined && v < rule.min) || (rule.max !== undefined && v > rule.max)

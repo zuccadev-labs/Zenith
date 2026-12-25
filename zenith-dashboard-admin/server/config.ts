@@ -2,6 +2,7 @@
  * The business dashboard's configuration: `apps[]` with the names parse-dashboard uses, and where it listens. It holds
  * no credential of Zenith and no users of its own: each person signs in with their account of the app.
  */
+import { captchaOf } from "../../zenith-dashboard-core/server/captcha.ts";
 import {
   ConfigError,
   type DashboardApp,
@@ -13,6 +14,7 @@ import {
   listenerOf,
   plainUrl,
   type Raw,
+  record,
   resolveEnv,
   text,
 } from "../../zenith-dashboard-core/server/config.ts";
@@ -49,6 +51,7 @@ function appOf(value: unknown, i: number): DashboardApp {
     appNameForURL: text(raw, "appNameForURL", where),
     production: flag(raw, "production", where),
     iconName: text(raw, "iconName", where),
+    captcha: captchaOf(record(raw, "captcha", where), where),
   };
 }
 

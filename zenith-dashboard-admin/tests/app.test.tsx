@@ -18,7 +18,7 @@ HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
   this.open = true;
 };
 
-type Answer = [status: number, body: unknown];
+type Answer = [status: number, body: unknown | ((query: URLSearchParams) => unknown)];
 let answers: Record<string, Answer>;
 let asked: string[];
 let root: Root;
@@ -29,10 +29,11 @@ const signedIn: Record<string, Answer> = {
   "GET /apps": [200, { apps: [{ slug: "store", appName: "Lumen", production: false }] }],
   "GET /apps/store/session": [200, { userId: "u1", username: "berta", csrf: "c" }],
   "GET /apps/store/z/admin/me": [200, ME],
-  "GET /apps/store/z/admin/tenants": [200, {
-    results: [{ tenantId: "acme", name: "Aceros", status: "active" }, { tenantId: "x", name: "Otra", status: "suspended" }],
-  }],
-  "GET /apps/store/z/admin/licenses": [200, { results: [{ status: "active" }] }],
+  "GET /apps/store/z/admin/tenants": [200, (q: URLSearchParams) => ({
+    results: q.get("limit") === "0" ? [] : [{ tenantId: "acme", name: "Aceros" }, { tenantId: "x", name: "Otra" }],
+    count: q.get("status") === "suspended" ? 1 : 2,
+  })],
+  "GET /apps/store/z/admin/licenses": [200, { results: [], count: 1 }],
   "GET /apps/store/z/admin/usage": [200, {
     month: "2026-12",
     byTenant: { acme: { ok: 30, error: 2, denied: 5 }, "-": { ok: 1, error: 0, denied: 0 } },
@@ -45,10 +46,11 @@ beforeEach(() => {
   answers = { ...signedIn };
   localStorage.setItem("zenith-dashboard:v1:locale", '"en"');
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-    const key = `${init.method ?? "GET"} ${new URL(url, "http://x").pathname.replace(/^\/api/, "")}`;
+    const { pathname, searchParams } = new URL(url, "http://x");
+    const key = `${init.method ?? "GET"} ${pathname.replace(/^\/api/, "")}`;
     asked.push(key);
     const [status, body] = answers[key] ?? [404, { error: "Not found." }];
-    return new Response(JSON.stringify(body), { status });
+    return new Response(JSON.stringify(typeof body === "function" ? body(searchParams) : body), { status });
   });
   screen = document.body.appendChild(document.createElement("div"));
 });
@@ -133,6 +135,35 @@ it("notifications are on the menu, unless this Zenith does not have them", async
   await menu();
   await see(/Home/);
   expect(screen.textContent).not.toMatch(/Notifications/);
+});
+
+const CRM_ME = { ...ME, permissions: ["*:read"], pieces: ["crm", "erp"] };
+const CONTACTS = "GET /apps/store/z/admin/crm/contacts";
+
+it("the menu has the lists of the person's permissions, of the pieces that are on", async () => {
+  answers["GET /apps/store/z/admin/me"] = [200, { ...CRM_ME, pieces: ["erp"] }];
+  await open("/apps/store/");
+  await see(/2 customers/);
+  await act(async () => screen.querySelector<HTMLElement>('[aria-label="Open menu"]')!.click());
+  await see(/Operations.*Orders.*Suppliers/);
+  // The CRM is off, and a pattern does not open the salaries.
+  expect(screen.textContent).not.toMatch(/Contacts|Employees/);
+});
+
+it("who may only read finds no way to change a list, and Zenith's refusal is told", async () => {
+  answers["GET /apps/store/z/admin/me"] = [200, CRM_ME];
+  answers[CONTACTS] = [200, {
+    results: [{ objectId: "c1", name: "Eva", account: { __type: "Pointer", className: "Account", objectId: "a1" } }],
+    count: 1,
+    names: { Account: { a1: "Aceros" } },
+  }];
+  await open("/apps/store/contacts");
+  await see(/Eva.*Aceros/);
+  expect(screen.textContent).not.toMatch(/New contact|objectId|a1/);
+  await act(async () => root.unmount());
+  answers[CONTACTS] = [403, { code: 119, error: "x" }];
+  await open("/apps/store/contacts");
+  await see(/Your role does not allow this/);
 });
 
 it("an address of no app says so and offers the ones there are", async () => {

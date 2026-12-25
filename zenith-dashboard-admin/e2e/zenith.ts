@@ -25,6 +25,20 @@ const ea = await EngineAuth.start({
 const nothing = () => Promise.resolve();
 const nowhere = { sendMail: nothing, sendPasswordResetEmail: nothing, sendVerificationEmail: nothing };
 
+// A CAPTCHA provider of our own, for the widget that the test puts in place of hCaptcha's. Off until a test turns it on.
+Deno.env.set("ZENITH_CAPTCHA_SECRET", "for the double");
+const captcha = {
+  provider: {
+    name: "double",
+    verify: ({ token }: { token: string }) =>
+      Promise.resolve(
+        token.startsWith("solved-") ? { result: "passed", hostname: "localhost" } : { result: "refused", codes: [] },
+      ),
+  },
+  hostnames: ["localhost"],
+  routes: ["login"],
+};
+
 const { handler } = await createZenithApp({
   appId,
   masterKey,
@@ -34,9 +48,10 @@ const { handler } = await createZenithApp({
   cloudCodePath: new URL("./cloud/main.ts", import.meta.url).pathname,
   // The dashboard's server is the proxy in front: the caller's address comes from it.
   trustedProxies: ["127.0.0.1"],
+  captcha,
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"segmentation":true,"featureFlags":true}',
+      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"segmentation":true,"featureFlags":true,"captcha":true}',
   ),
   // Without them the engine does not let anyone change their password: it has to tell them by mail.
   email: { from: "Lumen <no-reply@example.test>", adapter: nowhere },
@@ -98,7 +113,7 @@ const PEOPLE: Record<string, string | null> = {
 async function seed() {
   await call("POST", "/roles", { name: "must-have-code", ACL: {}, permissions: ["users:read"] });
   const ids: Record<string, string> = {};
-  let carla = "";
+  let carla = "", sofia = "";
   for (const [username, role] of Object.entries(PEOPLE)) {
     const { objectId, sessionToken } = await call("POST", "/users", {
       username,
@@ -106,7 +121,7 @@ async function seed() {
       password: PASSWORD,
     }, "");
     ids[username] = objectId;
-    if (username === "sofia") await sales(sessionToken);
+    if (username === "sofia") sofia = sessionToken;
     else if (username === "carla") carla = sessionToken;
     else await call("POST", "/logout", {}, sessionToken);
     if (!role) continue;
@@ -115,6 +130,7 @@ async function seed() {
       users: { __op: "AddRelation", objects: [{ __type: "Pointer", className: "_User", objectId }] },
     });
   }
+  await business(sofia, ids);
   await call("POST", "/tenants", { tenantId: "acme", name: "Aceros del Norte" });
   await call("POST", "/tenants", { tenantId: "globex", name: "Lumen Works" });
   await call("POST", "/tenants", { tenantId: "ribera", name: "Taller Ribera" });
@@ -136,17 +152,148 @@ async function seed() {
   return ids;
 }
 
-/** What sofia has in her CRM. */
-async function sales(token: string) {
-  for (
-    const [title, stage, amount] of [["Shelving for the new hall", "proposal", 12400], [
-      "Lamps, spring order",
-      "negotiation",
-      3150.5,
-    ]]
-  ) {
-    await call("POST", "/zen/crm/deals", { title, stage, amount, currency: "EUR" }, token);
+/** The company's own business, written by sofia with her role as anyone would. */
+async function business(token: string, ids: Record<string, string>) {
+  const add = async (path: string, body: unknown): Promise<string> =>
+    (await call("POST", `/admin/${path}`, body, token)).objectId;
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const norte = await add("crm/accounts", {
+    name: "Aceros del Norte",
+    industry: "Metalworking",
+    email: "compras@acerosnorte.test",
+    phone: "+34 942 555 010",
+    website: "https://acerosnorte.test",
+    size: 84,
+    taxId: "B00000001",
+    address: "Pol. Ind. Raos 14, Santander",
+  });
+  const ribera = await add("crm/accounts", {
+    name: "Taller Ribera",
+    industry: "Joinery",
+    email: "hola@tallerribera.test",
+  });
+  const delta = await add("crm/accounts", { name: "Hotel Delta", industry: "Hospitality", ownerId: ids.andres });
+  const elena = await add("crm/contacts", {
+    name: "Elena Ruiz",
+    email: "elena@acerosnorte.test",
+    phone: "+34 600 555 011",
+    title: "Head of purchasing",
+    accountId: norte,
+    tags: ["purchasing", "trade fair"],
+  });
+  const pablo = await add("crm/contacts", {
+    name: "Pablo Sáez",
+    email: "pablo@tallerribera.test",
+    title: "Owner",
+    accountId: ribera,
+  });
+  const marta = await add("crm/contacts", {
+    name: "Marta Vidal",
+    email: "marta@hoteldelta.test",
+    title: "Operations manager",
+    accountId: delta,
+    ownerId: ids.andres,
+  });
+  // Enough to need a second page.
+  for (let i = 1; i <= 27; i++) {
+    const n = String(i).padStart(2, "0");
+    await add("crm/contacts", {
+      name: `Visitor ${n}`,
+      email: `visitor${n}@fair.test`,
+      source: "campaign",
+      tags: ["trade fair"],
+    });
   }
+  const hall = await add("crm/deals", {
+    title: "Shelving for the new hall",
+    stage: "proposal",
+    amount: 12400,
+    currency: "EUR",
+    accountId: norte,
+    contactId: elena,
+    closeDate: day(20),
+  });
+  for (
+    const [title, stage, amount, currency, accountId, ownerId] of [
+      ["Lamps, spring order", "negotiation", 3150.5, "EUR", ribera, ids.sofia],
+      ["Lighting for 60 rooms", "qualified", 28900, "EUR", delta, ids.andres],
+      ["Workbenches, Porto branch", "proposal", 4200, "USD", norte, ids.sofia],
+      ["Emergency lights", "won", 1890, "EUR", delta, ids.andres],
+    ]
+  ) {
+    await add("crm/deals", { title, stage, amount, currency, accountId, ownerId });
+  }
+  await add("crm/leads", { contactId: pablo, stage: "contacted", value: 5200, currency: "EUR" });
+  await add("crm/leads", { contactId: marta, stage: "new", value: 900, currency: "EUR", ownerId: ids.andres });
+  await add("crm/activities", {
+    type: "meeting",
+    subject: "Visit to measure the hall",
+    notes: "They need it finished before the summer.",
+    date: day(-6),
+    completedAt: day(-6),
+    dealId: hall,
+    accountId: norte,
+    contactId: elena,
+  });
+  await add("crm/activities", {
+    type: "call",
+    subject: "Confirm the delivery date",
+    dueAt: day(-1),
+    dealId: hall,
+    accountId: norte,
+  });
+  const lamp = await add("erp/products", {
+    name: "Pendant lamp Alba",
+    sku: "L-100",
+    salePrice: 89.9,
+    costPrice: 41.25,
+    stockQty: 40,
+    minStockQty: 10,
+    category: "Lamps",
+  });
+  await add("erp/products", {
+    name: "Desk lamp Nido",
+    sku: "L-200",
+    salePrice: 54,
+    costPrice: 22,
+    stockQty: 3,
+    minStockQty: 8,
+    category: "Lamps",
+  });
+  await add("erp/products", {
+    name: "Steel shelf 200",
+    sku: "S-200",
+    salePrice: 129.5,
+    costPrice: 70,
+    stockQty: 120,
+    category: "Shelving",
+  });
+  const maker = await add("erp/suppliers", {
+    name: "Vidrios Levante",
+    contactName: "Rosa Pla",
+    email: "rosa@vidrioslevante.test",
+  });
+  await add("erp/orders", {
+    type: "sale",
+    accountId: ribera,
+    currency: "EUR",
+    items: [{ productId: lamp, qty: 6, price: 89.9, tax: 21 }],
+  });
+  await add("erp/orders", {
+    type: "purchase",
+    vendorId: maker,
+    currency: "EUR",
+    items: [{ productId: lamp, qty: 20, price: 41.25, tax: 21 }],
+  });
+  await add("erp/employees", {
+    name: "Iván Costa",
+    email: "ivan@example.test",
+    role: "Warehouse lead",
+    department: "Warehouse",
+    salary: 31250,
+    currency: "EUR",
+    startDate: "2021-03-01T12:00:00.000Z",
+  });
   await call("POST", "/zen/tasks", { title: "Call Aceros del Norte", status: "todo" }, token);
 }
 
@@ -165,6 +312,8 @@ async function close() {
 for (const s of ["SIGINT", "SIGTERM"] as const) Deno.addSignalListener(s, close);
 
 try {
+  // People sign in while the data is written.
+  await call("PUT", "/zen/features/captcha", { enabled: false });
   const ids = await seed();
   console.log(`ready ${JSON.stringify({ url, appId, masterKey, password: PASSWORD, ids })}`);
 } catch (e) {

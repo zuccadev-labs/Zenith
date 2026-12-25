@@ -118,6 +118,8 @@ export const unreadAtom = resourceAtom<number | null>((get, signal) =>
 export const modulesAtom = atom((get) =>
   MODULES.filter((m) => {
     if (m.id === "notifications") return typeof get(unreadAtom).data === "number";
+    const pieces = get(meAtom)?.pieces;
+    if (m.piece && pieces && !pieces.includes(m.piece)) return false;
     return !m.needs || can(get(permissionsAtom), m.needs);
   })
 );

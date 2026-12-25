@@ -5,10 +5,12 @@ import { Alert, Button, Divider, Field, Input, PasswordInput } from "@zuccadev-l
 import { AuthLayout } from "@zuccadev-labs/zuix/zout";
 import { ApiError } from "@core/api/client";
 import { coreTexts } from "@core/i18n/core";
+import { useCaptcha } from "@core/ui/captcha";
 import { Brand } from "@core/ui/Brand";
 import { PreferenceButtons } from "@core/ui/PreferenceButtons";
 import {
   type AppInfo,
+  captchaPage,
   passkeyOptions,
   passSecondFactor,
   type Proof,
@@ -101,10 +103,15 @@ function FirstStep({ slug, ended, done, more }: {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const passkeys = usePasskeys(slug);
+  const captcha = useCaptcha(captchaPage(slug));
   const enter = useTask(async () => {
-    const answer = await signIn(slug, username.trim(), password);
-    if ("ticket" in answer) more(answer);
-    else done(answer);
+    try {
+      const answer = await signIn(slug, username.trim(), password, captcha.answer);
+      if ("ticket" in answer) more(answer);
+      else done(answer);
+    } catch (e) {
+      if (!captcha.after(e)) throw e;
+    }
   });
   const key = useTask(async () => {
     const asked = await passkeyOptions(slug);
@@ -149,7 +156,8 @@ function FirstStep({ slug, ended, done, more }: {
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
-        <Button type="submit" variant="primary" fullWidth loading={enter.busy}>{c("signIn")}</Button>
+        {captcha.field}
+        <Button type="submit" variant="primary" fullWidth loading={enter.busy} disabled={captcha.waiting}>{c("signIn")}</Button>
       </Form>
       {passkeys
         ? (

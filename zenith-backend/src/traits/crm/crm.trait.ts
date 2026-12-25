@@ -16,6 +16,7 @@ import {
   listOf,
   object,
   results,
+  ruled,
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -35,6 +36,7 @@ import {
   canWrite,
   checkWorkspace,
   isOwner,
+  isTeam,
   listQuery,
   readOnlyRules,
   readQuery,
@@ -48,13 +50,14 @@ import { aclBackfillMigration, aclFor, userIdOf } from "../rest/owned-records-mi
 // ─── Schemas CRM (fuente de verdad única, registrados al crear el Trait) ───────
 
 /** Definición completa de schemas CRM con Smart DB Routing hints */
-const CRM_SCHEMAS = {
+export const CRM_SCHEMAS = {
   Contact: {
     fields: {
       name: { type: "String", required: true },
       email: { type: "String", required: true },
       phone: { type: "String" },
       company: { type: "String" },
+      account: { type: "Pointer", targetClass: "Account" },
       title: { type: "String" },
       tags: { type: "Array", defaultValue: [] },
       source: { type: "String", defaultValue: "manual" }, // manual|web|import|referral|campaign
@@ -82,6 +85,8 @@ const CRM_SCHEMAS = {
     fields: {
       title: { type: "String", required: true },
       contacts: { type: "Relation", targetClass: "Contact" },
+      contact: { type: "Pointer", targetClass: "Contact" }, // the one to talk to
+      account: { type: "Pointer", targetClass: "Account" },
       owner: { type: "Pointer", targetClass: "_User", required: true },
       pipeline: { type: "String", defaultValue: "default" },
       stage: { type: "String", required: true },
@@ -100,6 +105,11 @@ const CRM_SCHEMAS = {
       size: { type: "Number" },
       revenue: { type: "Number" },
       website: { type: "String" },
+      email: { type: "String" },
+      phone: { type: "String" },
+      address: { type: "String" },
+      taxId: { type: "String" },
+      notes: { type: "String" },
       contacts: { type: "Relation", targetClass: "Contact" },
       owner: { type: "Pointer", targetClass: "_User" },
     },
@@ -134,6 +144,7 @@ const CRM_SCHEMAS = {
       contact: { type: "Pointer", targetClass: "Contact" },
       lead: { type: "Pointer", targetClass: "Lead" },
       deal: { type: "Pointer", targetClass: "Deal" },
+      account: { type: "Pointer", targetClass: "Account" },
       owner: { type: "Pointer", targetClass: "_User" },
       date: { type: "Date" }, // when it happened (the system activities set it)
       dueAt: { type: "Date" },
@@ -161,7 +172,7 @@ const CRM_SCHEMAS = {
 const ACL_FIELD = { type: "json", maxBytes: 16 * 1024 } as const;
 const WORKSPACE_FIELD = { type: "string", max: 64, nullable: true } as const;
 const ID_FIELD = { type: "string", max: 64, nullable: true } as const;
-const MONEY = { type: "number", min: 0 } as const;
+const MONEY = { type: "number", min: 0, nullable: true } as const;
 const CURRENCY = { type: "string", max: 8 } as const;
 
 /**
@@ -174,6 +185,7 @@ export const CRM_RULES: Record<CrmClass, FieldRules> = {
     email: { type: "string", max: 320 },
     phone: { type: "string", max: 64, nullable: true },
     company: { type: "string", max: 200, nullable: true },
+    accountId: ID_FIELD,
     title: { type: "string", max: 200, nullable: true },
     tags: { type: "strings", max: 50, maxLength: 100 },
     source: { type: "enum", values: ["manual", "web", "import", "referral", "campaign"] },
@@ -202,9 +214,46 @@ export const CRM_RULES: Record<CrmClass, FieldRules> = {
     amount: MONEY,
     currency: CURRENCY,
     closeDate: { type: "date", nullable: true },
+    contactId: ID_FIELD,
+    accountId: ID_FIELD,
     workspaceId: WORKSPACE_FIELD,
     ACL: ACL_FIELD,
   },
+  Account: {
+    name: { type: "string", max: 200 },
+    industry: { type: "string", max: 200, nullable: true },
+    size: { type: "number", min: 0, integer: true, nullable: true },
+    revenue: MONEY,
+    website: { type: "string", max: 500, nullable: true },
+    email: { type: "string", max: 320, nullable: true },
+    phone: { type: "string", max: 64, nullable: true },
+    address: { type: "string", max: 500, nullable: true },
+    taxId: { type: "string", max: 64, nullable: true },
+    notes: { type: "string", max: 10_000, nullable: true },
+    workspaceId: WORKSPACE_FIELD,
+    ACL: ACL_FIELD,
+  },
+  Activity: {
+    type: { type: "enum", values: ["call", "email", "meeting", "task", "note"] },
+    subject: { type: "string", max: 200 },
+    notes: { type: "string", max: 10_000 },
+    date: { type: "date", nullable: true },
+    dueAt: { type: "date", nullable: true },
+    completedAt: { type: "date", nullable: true },
+    outcome: { type: "string", max: 200, nullable: true },
+    contactId: ID_FIELD,
+    leadId: ID_FIELD,
+    dealId: ID_FIELD,
+    accountId: ID_FIELD,
+  },
+};
+
+/** The body fields that name another record: what class it is, and the pointer the record keeps. */
+const LINKS: Record<string, { field: string; className: CrmClass }> = {
+  contactId: { field: "contact", className: "Contact" },
+  accountId: { field: "account", className: "Account" },
+  leadId: { field: "lead", className: "Lead" },
+  dealId: { field: "deal", className: "Deal" },
 };
 
 /** The master key may also name the owner and write the derived fields. */
@@ -217,12 +266,27 @@ const CRM_MASTER_RULES: Record<CrmClass, FieldRules> = {
     wonAt: { type: "date", nullable: true },
     lostAt: { type: "date", nullable: true },
   },
+  Account: { ...CRM_RULES.Account, ownerId: ID_FIELD },
+  Activity: { ...CRM_RULES.Activity, ownerId: ID_FIELD, ACL: ACL_FIELD },
 };
 
-const CRM_REQUIRED: Record<CrmClass, string[]> = {
+/**
+ * The operator's team, through `/admin/crm` (the admin piece checked the permission): a user's fields, and who owns
+ * the record. Who sees it besides the team (`ACL`, `workspaceId`) stays its owner's to say.
+ */
+export const CRM_TEAM_RULES = Object.fromEntries(
+  Object.entries(CRM_RULES).map(([cls, { ACL: _a, workspaceId: _w, ...rules }]) => [
+    cls,
+    { ...rules, ownerId: { type: "string", max: 64 } },
+  ]),
+) as unknown as Record<CrmClass, FieldRules>;
+
+export const CRM_REQUIRED: Record<CrmClass, string[]> = {
   Contact: ["name", "email"],
   Lead: ["contactId"],
   Deal: ["title", "stage"],
+  Account: ["name"],
+  Activity: ["type", "subject"],
 };
 
 /** What a user may send to convert a lead. */
@@ -234,7 +298,7 @@ const CONVERT_RULES: FieldRules = {
   closeDate: { type: "date", nullable: true },
 };
 
-type CrmClass = "Contact" | "Lead" | "Deal";
+type CrmClass = "Contact" | "Lead" | "Deal" | "Account" | "Activity";
 
 /**
  * Old CRM records get an ACL from their `owner` (read and write); a record without an owner stays the master
@@ -304,14 +368,20 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       Lead: ["email", "contact.email", "workspaceId"],
       Account: ["email", "workspaceId"],
       Deal: ["stage", "workspaceId"],
-      Activity: ["lead.objectId", "workspaceId"],
+      Activity: [
+        "lead.objectId",
+        "contact.objectId",
+        "deal.objectId",
+        "account.objectId",
+        "workspaceId",
+      ],
     });
     // Records written before the routes were open to users get an ACL from their owner.
     deps.traits["migrations"]?.register?.(crmOwnerAclMigration);
 
     // ── Who may do what ───────────────────────────────────────────────────────
     // Routes are open to signed-in users (access user, no scope: an API key is a service, not an owner). Each
-    // Contact, Lead and Deal carries an ACL the server writes: its owner (the session user) reads and writes it,
+    // Contact, Lead, Deal, Account and Activity carries an ACL the server writes: its owner (the session user) reads and writes it,
     // and the owner may add users and roles, or share it to a workspace where it is an active member that can
     // write (admin or member). Members of that workspace read it; admins and members change it. Only the owner
     // (or the master key) changes the ACL, the workspace or the owner. A record without an ACL is the master
@@ -321,17 +391,41 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     const ownerIdOf = (doc: any): string | null => userIdOf(doc ?? {}, "owner") ?? null;
 
     /** The client fields of a write to `cls`, checked against its allowlist. */
-    const fieldsOf = (cls: CrmClass, body: unknown, a: Access, creating: boolean) =>
+    const fieldsOf = (cls: CrmClass, body: unknown, a: Access, ctx: any, creating: boolean) =>
       pickFields(
         body,
-        a.caller.master ? CRM_MASTER_RULES[cls] : CRM_RULES[cls],
+        isTeam(ctx)
+          ? CRM_TEAM_RULES[cls]
+          : a.caller.master
+          ? CRM_MASTER_RULES[cls]
+          : CRM_RULES[cls],
         creating ? CRM_REQUIRED[cls] : [],
       );
 
-    /** The contact a lead points at: one the caller may read (the master key: any id). */
-    const contactPtr = async (contactId: string, a: Access) => {
-      if (!a.caller.master) await recordFor(db, "Contact", contactId, a, "r");
-      return { __type: "Pointer", className: "Contact", objectId: contactId };
+    /**
+     * The `…Id` fields of a write as the pointers the record keeps, each to a record the caller may read (the master
+     * key: any id). Returns the records they name.
+     */
+    const link = async (data: Record<string, any>, a: Access, ctx: any) => {
+      const named: Record<string, any>[] = [];
+      for (const [name, { field, className }] of Object.entries(LINKS)) {
+        const id = data[name];
+        if (id === undefined) continue;
+        delete data[name];
+        if (!id) {
+          data[field] = null;
+          continue;
+        }
+        if (!a.caller.master || isTeam(ctx)) named.push(await recordFor(db, className, id, a, "r"));
+        data[field] = { __type: "Pointer", className, objectId: id };
+      }
+      return named;
+    };
+
+    /** The team gives a record to somebody who has an account. */
+    const checkOwner = async (ownerId: unknown, ctx: any) => {
+      if (typeof ownerId !== "string" || !isTeam(ctx)) return;
+      if (!(await db.read("_User", ownerId))) throw ZenithErrors.notFound("_User", ownerId);
     };
 
     /** `owner`, `ACL` and `workspaceId` of a new record. */
@@ -340,7 +434,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       const owner = a.caller.master
         ? (ownerId ?? (ctx?.user?.objectId ? String(ctx.user.objectId) : null))
         : a.caller.user!.objectId;
-      if (!owner && cls !== "Contact") {
+      if (!owner && !["Contact", "Account", "Activity"].includes(cls)) {
         throw ZenithErrors.validationFailed(`owner is required in a ${cls}.`);
       }
       checkWorkspace(a, workspaceId);
@@ -409,13 +503,21 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     const createOne = async (cls: CrmClass, body: unknown, ctx: any) => {
       const a = await accessOf(db, ctx);
-      const data = fieldsOf(cls, body, a, true);
+      const data = fieldsOf(cls, body, a, ctx, true);
+      await checkOwner(data.ownerId, ctx);
       const { rest, set } = ownership(cls, data, a, ctx);
       const object: Record<string, any> = { ...rest, ...set };
-      if (cls === "Lead") {
-        object.contact = await contactPtr(rest.contactId, a);
-        delete object.contactId;
-        object.stage ??= "new";
+      const named = await link(object, a, ctx);
+      if (cls === "Lead") object.stage ??= "new";
+      if (cls === "Activity") {
+        object.date ??= new Date().toISOString();
+        // Whoever sees what it is about reads it too.
+        for (const about of named) {
+          for (const [who, grant] of Object.entries(about.ACL ?? {})) {
+            if (who !== "*" && (grant as any)?.r) object.ACL[who] ??= { r: true };
+          }
+          if (about.workspaceId) object.workspaceId ??= about.workspaceId;
+        }
       }
       await cloud?.runBeforeSave?.(cls, { object, ...hookCtx(ctx) });
       const created = await createDoc(cls, {
@@ -431,11 +533,18 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     const updateOne = async (cls: CrmClass, objectId: string, body: unknown, ctx: any) => {
       const a = await accessOf(db, ctx);
       const existing = await recordFor(db, cls, objectId, a, "w");
-      const patch = changes(fieldsOf(cls, body, a, false), existing, a);
-      if (cls === "Lead" && patch.contactId !== undefined) {
-        patch.contact = await contactPtr(patch.contactId, a);
-        delete patch.contactId;
+      const data = fieldsOf(cls, body, a, ctx, false);
+      await checkOwner(data.ownerId, ctx);
+      if (cls === "Activity" && Object.keys(LINKS).some((k) => data[k] !== undefined)) {
+        throw ZenithErrors.validationFailed(
+          "An activity stays with the records it was written for.",
+        );
       }
+      if (cls === "Lead" && data.contactId === null) {
+        throw ZenithErrors.validationFailed("contactId is required.");
+      }
+      const patch = changes(data, existing, a);
+      await link(patch, a, ctx);
       await cloud?.runBeforeSave?.(cls, {
         object: { ...existing, ...patch },
         original: existing,
@@ -507,6 +616,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         amount: p.amount ?? lead.value,
         currency: lead.currency ?? "USD",
         closeDate: p.closeDate ?? lead.closeDate,
+        ...(lead.contact ? { contact: lead.contact } : {}),
         ...(lead.ACL ? { ACL: lead.ACL } : {}),
         ...(lead.workspaceId ? { workspaceId: lead.workspaceId } : {}),
         createdAt: new Date().toISOString(),
@@ -525,35 +635,65 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       return { deal, leadId, converted: true };
     };
 
-    /** Deals the caller may read, grouped by stage with their totals. */
-    const pipelineSummary = async (pipelineId: unknown, ctx: any) => {
+    /**
+     * Deals the caller may read, grouped by stage with their totals. `totals` keeps each currency apart;
+     * `totalAmount` and `grandTotal` add the amounts as they come, whatever their currency.
+     */
+    const pipelineSummary = async (pipelineId: unknown, ctx: any, withDeals = true) => {
       const a = await accessOf(db, ctx);
       const rules = await rulesFor("Deal", ctx);
       if (rules) {
-        checkReadOnlyFields("Deal", ["title", "stage", "amount", "pipeline"], rules.fields);
+        checkReadOnlyFields(
+          "Deal",
+          ["title", "stage", "amount", "currency", "pipeline"],
+          rules.fields,
+        );
       }
       const where: Record<string, any> = {};
       if (typeof pipelineId === "string" && pipelineId) where.pipeline = pipelineId;
       const deals = await db.find("Deal", readQuery(where, a));
-      const summary: Record<string, { count: number; totalAmount: number; deals: any[] }> = {};
+      const cents = (n: number) => parseFloat(n.toFixed(2));
+      const add = (to: Map<string, number>, deal: any) => {
+        const currency = String(deal.currency ?? "USD");
+        to.set(currency, (to.get(currency) ?? 0) + (deal.amount ?? 0));
+      };
+      const totalsOf = (m: Map<string, number>) =>
+        [...m].map(([currency, amount]) => ({ currency, amount: cents(amount) }))
+          .sort((x, y) => x.currency.localeCompare(y.currency));
+      const summary = new Map<
+        string,
+        { count: number; totalAmount: number; totals: Map<string, number>; deals: any[] }
+      >();
+      const all = new Map<string, number>();
       for (const deal of deals) {
-        if (!summary[deal.stage]) summary[deal.stage] = { count: 0, totalAmount: 0, deals: [] };
-        summary[deal.stage].count++;
-        summary[deal.stage].totalAmount += deal.amount ?? 0;
-        summary[deal.stage].deals.push({
+        const of = summary.get(deal.stage) ??
+          { count: 0, totalAmount: 0, totals: new Map<string, number>(), deals: [] as any[] };
+        summary.set(deal.stage, of);
+        of.count++;
+        of.totalAmount += deal.amount ?? 0;
+        add(of.totals, deal);
+        add(all, deal);
+        of.deals.push({
           objectId: deal.objectId,
           title: deal.title,
           amount: deal.amount,
+          currency: deal.currency ?? "USD",
         });
       }
-      const stages = Object.entries(summary).map(([stage, data]) => ({
+      const stages = [...summary].map(([stage, data]) => ({
         stage,
         count: data.count,
-        totalAmount: parseFloat(data.totalAmount.toFixed(2)),
-        deals: data.deals,
+        totalAmount: cents(data.totalAmount),
+        totals: totalsOf(data.totals),
+        ...(withDeals ? { deals: data.deals } : {}),
       }));
       const grandTotal = stages.reduce((s, st) => s + st.totalAmount, 0);
-      return { stages, totalDeals: deals.length, grandTotal: parseFloat(grandTotal.toFixed(2)) };
+      return {
+        stages,
+        totalDeals: deals.length,
+        grandTotal: cents(grandTotal),
+        totals: totalsOf(all),
+      };
     };
 
     // Cloud functions: master only through /functions (no validator), as before.
@@ -600,7 +740,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       });
     }
 
-    const traitApi = {
+    const traitApi: Record<string, any> = {
       listContacts: (query: Record<string, any>, ctx: any) => list("Contact", query, ctx),
       getContact: (objectId: string, ctx: any) => getOne("Contact", objectId, ctx),
       createContact: async (data: Record<string, any>, ctx: any) => {
@@ -637,6 +777,16 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         updateOne("Deal", objectId, data, ctx),
       deleteDeal: (objectId: string, ctx: any) => deleteOne("Deal", objectId, ctx),
       pipelineSummary,
+
+      listAccounts: (query: Record<string, any>, ctx: any) => list("Account", query, ctx),
+      listActivities: (query: Record<string, any>, ctx: any) => list("Activity", query, ctx),
+      /** The same five steps for any class, for the operator's team (`/admin/crm`, the admin piece). */
+      list,
+      get: getOne,
+      create: (cls: CrmClass, data: Record<string, any>, ctx: any) =>
+        cls === "Contact" ? traitApi.createContact(data, ctx) : createOne(cls, data, ctx),
+      update: updateOne,
+      delete: deleteOne,
     };
 
     // ─── HTTP routes (thin wrappers over traitApi) ─────────────────────────────
@@ -782,6 +932,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           email: { type: "string" },
           phone: { type: "string" },
           company: { type: "string" },
+          accountId: { type: "string", nullable: true },
           title: { type: "string" },
           tags: { type: "array", items: { type: "string" } },
           source: { type: "string" },
@@ -872,9 +1023,23 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           amount: { type: "number" },
           currency: { type: "string" },
           closeDate: { type: "string", format: "date-time" },
+          contactId: { type: "string", nullable: true },
+          accountId: { type: "string", nullable: true },
           ...sharing,
         },
       }),
+      ...crud(
+        "Account",
+        "accounts",
+        { one: "una empresa", all: "las empresas" },
+        ruled(CRM_RULES.Account, CRM_REQUIRED.Account),
+      ),
+      ...crud(
+        "Activity",
+        "activities",
+        { one: "una actividad", all: "las actividades" },
+        ruled(CRM_RULES.Activity, CRM_REQUIRED.Activity),
+      ),
       {
         access: "user" as const,
         method: "GET" as const,
@@ -882,14 +1047,18 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         readOnly: true,
         _openapi: {
           summary: "Resumen del pipeline (Kanban)",
-          description: "Deals que el usuario puede leer, agrupados por stage con totales.",
+          description:
+            "Deals que el usuario puede leer, agrupados por stage. totals separa cada moneda; totalAmount y grandTotal suman los importes tal cual. Con deals=0, sin la lista de deals.",
           tags: ["CRM"],
-          parameters: [{ name: "pipelineId", in: "query", schema: { type: "string" } }],
+          parameters: [
+            { name: "pipelineId", in: "query", schema: { type: "string" } },
+            { name: "deals", in: "query", schema: { type: "string", enum: ["0", "1"] } },
+          ],
         },
         handler: async (req: Request, ctx: any) => {
           try {
             const q = new URL(req.url).searchParams;
-            return jsonRes(await pipelineSummary(q.get("pipelineId"), ctx));
+            return jsonRes(await pipelineSummary(q.get("pipelineId"), ctx, q.get("deals") !== "0"));
           } catch (e) {
             return errRes(e);
           }
@@ -904,6 +1073,12 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     const contact = stored(CRM_SCHEMAS.Contact.fields);
     const lead = stored(CRM_SCHEMAS.Lead.fields);
     const deal = stored(CRM_SCHEMAS.Deal.fields);
+    const account = stored(CRM_SCHEMAS.Account.fields);
+    const activity = stored(CRM_SCHEMAS.Activity.fields);
+    const totals = listOf(
+      object({ currency: "string!", amount: "number!" }),
+      "Un total por moneda",
+    );
     describeAnswers(crm_routes, {
       "GET /zen/crm/contacts": results(contact, { count: "integer Con count=1" }),
       "GET /zen/crm/contacts/:objectId": contact,
@@ -920,6 +1095,16 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/crm/deals": { 201: deal },
       "PUT /zen/crm/deals/:objectId": deal,
       "DELETE /zen/crm/deals/:objectId": null,
+      "GET /zen/crm/accounts": results(account, { count: "integer Con count=1" }),
+      "GET /zen/crm/accounts/:objectId": account,
+      "POST /zen/crm/accounts": { 201: account },
+      "PUT /zen/crm/accounts/:objectId": account,
+      "DELETE /zen/crm/accounts/:objectId": null,
+      "GET /zen/crm/activities": results(activity, { count: "integer Con count=1" }),
+      "GET /zen/crm/activities/:objectId": activity,
+      "POST /zen/crm/activities": { 201: activity },
+      "PUT /zen/crm/activities/:objectId": activity,
+      "DELETE /zen/crm/activities/:objectId": null,
       "POST /zen/crm/leads/:leadId/qualify": object({
         leadId: "string!",
         score: "number!",
@@ -939,11 +1124,20 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           stage: "string!",
           count: "integer!",
           totalAmount: "number!",
-          deals: listOf(object({ objectId: "string!", title: "string?", amount: "number" })),
-        })),
+          totals,
+          deals: listOf(
+            object({
+              objectId: "string!",
+              title: "string?",
+              amount: "number",
+              currency: "string!",
+            }),
+          ),
+        }, { required: ["totals"] })),
         totalDeals: "integer!",
         grandTotal: "number!",
-      }),
+        totals,
+      }, { required: ["totals"] }),
     });
 
     return {

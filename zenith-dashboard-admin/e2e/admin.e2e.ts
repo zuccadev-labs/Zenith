@@ -133,6 +133,63 @@ describe("signing in", () => {
     await signInButton().waitFor();
   });
 
+  it("solves the CAPTCHA that Zenith asks for, once per attempt, or says that it is not set up", async () => {
+    const piece = async (enabled: boolean) => {
+      const res = await fetch(`${inject("zenith")}/zen/features/captcha`, {
+        method: "PUT",
+        headers: { "X-Parse-Application-Id": inject("appId"), "X-Parse-Master-Key": masterKey, "content-type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      expect(res.status).toBe(200);
+    };
+    await open();
+    // In place of hCaptcha's script: a button that gives a new answer each time.
+    let answers = 0;
+    await context.exposeFunction("nextAnswer", () => `solved-${++answers}`);
+    await context.route("https://js.hcaptcha.com/**", (r) =>
+      r.fulfill({
+        contentType: "text/javascript",
+        body: `window.hcaptcha = { render: (id, o) => {
+          const b = document.createElement("button");
+          b.textContent = "I am human";
+          b.onclick = async () => o.callback(await nextAnswer());
+          document.getElementById(id).append(b);
+        } }; widgetReady();`,
+      }));
+    await piece(true);
+    try {
+      await page.goto(`${url}/apps/lumen/`);
+      await give("vera", "not her password");
+      const widget = page.frameLocator("iframe").getByRole("button", { name: "I am human" });
+      await widget.waitFor();
+      // Being asked is no error, and there is nothing to send until it is solved.
+      expect(await page.getByRole("alert").count()).toBe(0);
+      expect(await signInButton().isDisabled()).toBe(true);
+      await shot("login-captcha");
+      await widget.click();
+      await page.getByText("Check done").waitFor();
+      await signInButton().click();
+      // The wrong password spent the answer: another is needed.
+      await page.getByRole("alert").getByText("not right").waitFor();
+      await widget.waitFor();
+      expect(await signInButton().isDisabled()).toBe(true);
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await widget.click();
+      await page.getByText("Check done").waitFor();
+      await signInButton().click();
+      await home();
+      expect(answers).toBe(2);
+
+      // The other app has no widget configured.
+      await page.goto(`${url}/apps/test/`);
+      await give("vera");
+      await page.getByRole("alert").getByText("has none set up").waitFor();
+      expect(await page.locator("iframe").count()).toBe(0);
+    } finally {
+      await piece(false);
+    }
+  });
+
   it("each app has its own session", async () => {
     await open();
     await enter("vera");
@@ -271,6 +328,253 @@ describe("notifications", () => {
     await page.getByText("New price list").first().waitFor({ state: "detached" });
     expect(JSON.parse((await direct("GET", "/zen/notifications")).text)).toMatchObject({ total: 2, unreadCount: 0 });
   });
+});
+
+describe("sales and operations", () => {
+  const visit = async (path: string, title: string) => {
+    await page.goto(`${url}/apps/lumen/${path}`);
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+  };
+  const rowOf = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const choose = async (label: string, name: string) => {
+    const field = page.getByRole("dialog").getByRole("combobox", { name: label });
+    await field.fill(name);
+    await page.getByRole("option", { name }).click();
+  };
+  const find = async (name: string) => {
+    await page.locator("search input").first().fill(name);
+  };
+
+  it("a contact is created, found, changed and deleted, and the list goes by pages", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Contacts" }).click();
+    await rowOf("Elena Ruiz").getByText("Aceros del Norte").waitFor();
+    await page.getByText(/of 30/).first().waitFor();
+    await shot("contacts-1440-light");
+    await page.getByRole("button", { name: /next/i }).click();
+    await rowOf("Visitor 27").waitFor();
+    // What is searched for is found by the name of the company too.
+    await find("aceros");
+    await rowOf("Elena Ruiz").waitFor();
+    expect(await page.getByRole("row").count()).toBe(2);
+    await page.getByRole("button", { name: "New contact" }).click();
+    const panel = page.getByRole("dialog");
+    await panel.getByRole("button", { name: "Create" }).click();
+    await panel.getByText("Fill in this field.").first().waitFor();
+    expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).name)).toBe("name");
+    await panel.locator("input[name=name]").fill("Lucía Mora");
+    await panel.locator("input[name=email]").fill("lucia@hoteldelta.test");
+    await choose("Company", "Hotel Delta");
+    await shot("contact-form-1440");
+    // Escape does not throw away what was written.
+    await page.keyboard.press("Escape");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Keep editing" }).click();
+    expect(await panel.locator("input[name=name]").inputValue()).toBe("Lucía Mora");
+    await panel.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("heading", { level: 1, name: "Lucía Mora" }).waitFor();
+    await page.getByRole("link", { name: "Hotel Delta" }).waitFor();
+    await page.getByText("Contact added").waitFor();
+    await page.locator("input[name=subject]").fill("Asked for the catalogue");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("link", { name: "Asked for the catalogue" }).waitFor();
+    await page.getByRole("button", { name: "Edit" }).click();
+    await panel.locator("input[name=title]").fill("Reception");
+    await panel.getByRole("button", { name: "Save" }).click();
+    await page.getByText("Reception").waitFor();
+    await page.getByRole("button", { name: "Delete Lucía Mora" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("heading", { level: 1, name: "Contacts" }).waitFor();
+    await find("lucía");
+    await page.getByText("Nothing matches").waitFor();
+  });
+
+  it("an opportunity moves from stage to stage on the board, and Zenith keeps it", async () => {
+    await open();
+    await enter("sofia");
+    await visit("deals", "Opportunities");
+    await page.getByText("Lamps, spring order").waitFor();
+    await page.getByText(/€12,400\.00/).first().waitFor();
+    await shot("board-1440-light");
+    const card = page.locator(".z-kanban__card").filter({ hasText: "Lamps, spring order" });
+    await card.focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Space");
+    await page.getByText("“Lamps, spring order” is now in Won").first().waitFor();
+    await page.reload();
+    await page.getByText("Lamps, spring order").waitFor();
+    await page.getByRole("radio", { name: "List" }).click();
+    await rowOf("Lamps, spring order").getByText("Won").waitFor();
+    await shot("deals-list-1440-light");
+    await page.getByRole("link", { name: "Shelving for the new hall" }).click();
+    await page.getByRole("link", { name: "Visit to measure the hall" }).waitFor();
+    await page.getByRole("button", { name: "Mark as done" }).click();
+    await page.getByRole("button", { name: "Mark as done" }).waitFor({ state: "detached" });
+    await shot("deal-1440-light");
+  });
+
+  it("a lead becomes an opportunity with its contact", async () => {
+    await open();
+    await enter("sofia");
+    await visit("leads", "Leads");
+    await page.getByRole("link", { name: "Pablo Sáez" }).click();
+    await page.getByRole("button", { name: "Turn into an opportunity" }).click();
+    await page.getByRole("dialog").getByText("closed as won").waitFor();
+    await page.locator("input[name=dealTitle]").fill("Tables for the showroom");
+    await page.getByRole("dialog").getByRole("button", { name: "Turn into an opportunity" }).click();
+    await page.getByText("It is now an opportunity").first().waitFor();
+    await page.waitForURL("**/deals/*");
+    await page.getByRole("heading", { level: 1, name: "Tables for the showroom" }).waitFor();
+    await page.getByRole("link", { name: "Pablo Sáez", exact: true }).waitFor();
+  });
+
+  it("a sale takes units out of the stock once, is invoiced and is paid", async () => {
+    await open();
+    await enter("sofia");
+    await visit("products", "Products");
+    await rowOf("Desk lamp Nido").getByText("Low stock").waitFor();
+    await shot("products-1440-light");
+    await page.getByRole("link", { name: "Steel shelf 200" }).click();
+    await page.getByRole("button", { name: "Change the stock" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("There are 120 in stock.").waitFor();
+    await dialog.getByRole("radio", { name: "Units go out" }).click();
+    await dialog.getByLabel("How many").fill("200");
+    await dialog.locator("input[name=reason]").fill("Stock count");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await dialog.getByRole("alert").waitFor();
+    await dialog.getByLabel("How many").fill("20");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await page.getByText("There are now 100 in stock").waitFor();
+
+    await visit("orders", "Orders");
+    await page.getByRole("button", { name: "New order" }).click();
+    await choose("Company", "Taller Ribera");
+    await choose("Product", "Steel shelf 200");
+    await dialog.getByLabel("Quantity").fill("4");
+    await dialog.getByLabel("Tax %").fill("21");
+    await page.keyboard.press("Tab");
+    await dialog.getByText("€626.78").waitFor();
+    await shot("order-form-1440");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Complete the sale" }).click();
+    await dialog.getByRole("button", { name: "Complete the sale" }).click();
+    await page.getByRole("button", { name: "Create its invoice" }).waitFor();
+    await page.getByText("€626.78").first().waitFor();
+    await shot("order-1440-light");
+    const product = JSON.parse((await direct("GET", "/admin/erp/products?where=" + encodeURIComponent('{"sku":"S-200"}'))).text);
+    expect(product.results[0].stockQty).toBe(96);
+
+    await page.getByRole("button", { name: "Create its invoice" }).click();
+    await dialog.getByText("€626.78").waitFor();
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Mark as sent" }).click();
+    await dialog.getByRole("button", { name: "Mark as sent" }).click();
+    await page.getByRole("button", { name: "Record the payment" }).click();
+    await dialog.getByRole("button", { name: "Record the payment" }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.getByText("Paid", { exact: true }).first().waitFor();
+    await shot("invoice-1440-light");
+  });
+
+  it("a list goes out to a file and comes in from another, and a bad row does not stop the rest", async () => {
+    await open();
+    await enter("sofia");
+    await visit("products", "Products");
+    const more = async (name: string) => {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    const [file] = await Promise.all([page.waitForEvent("download"), more("Download as CSV")]);
+    const chunks: Buffer[] = [];
+    for await (const c of await file.createReadStream()) chunks.push(c as Buffer);
+    const text = Buffer.concat(chunks).toString();
+    expect(text).toContain("Name,Reference,Sale price");
+    expect(text).toContain("Pendant lamp Alba,L-100,89.9");
+    await more("Import a CSV file");
+    await page.locator("input[type=file]").setInputFiles({
+      name: "products.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("Name,Reference,Sale price\nBracket,B-1,2.5\nNo price,B-2,\nRepeated,L-100,1\n"),
+    });
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Row 3").waitFor();
+    await shot("import-1440");
+    await dialog.getByRole("button", { name: "Import 2 rows" }).click();
+    await dialog.getByText("Row 4").waitFor();
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await find("B-1");
+    await rowOf("Bracket").waitFor();
+  });
+
+  it("who may read sees the lists and cannot write, not even by calling the server", async () => {
+    await open();
+    await enter("vera");
+    await page.getByRole("link", { name: "Contacts" }).click();
+    await rowOf("Elena Ruiz").waitFor();
+    expect(await page.getByRole("button", { name: "New contact" }).count()).toBe(0);
+    // A salary is not in what a viewer sees, nor is there a way to it.
+    expect(await page.getByRole("link", { name: "Employees" }).count()).toBe(0);
+    const { results } = JSON.parse((await direct("GET", "/admin/crm/contacts?limit=1")).text);
+    const id = results[0].objectId;
+    for (
+      const [method, path, body] of [
+        ["POST", "/admin/crm/contacts", { name: "x", email: "x@x.test" }],
+        ["PUT", `/admin/crm/contacts/${id}`, { name: "x" }],
+        ["DELETE", `/admin/crm/contacts/${id}`],
+        ["GET", "/admin/crm/people"],
+        ["POST", "/admin/erp/products", { name: "x", sku: "x", salePrice: 1 }],
+        ["GET", "/admin/erp/employees"],
+      ] as const
+    ) {
+      expect([method, path, (await direct(method, path, body)).status]).toEqual([method, path, 403]);
+    }
+  });
+
+  it("neither someone without a role nor a customer's administrator reads the business", async () => {
+    await open();
+    for (const who of ["nadia", "carla"]) {
+      await enter(who);
+      for (const path of ["crm/contacts", "crm/deals", "crm/pipeline/summary", "erp/products", "erp/orders", "erp/employees"]) {
+        for (const tenant of ["", "acme", "globex"]) {
+          const answer = await direct("GET", `/admin/${path}`, undefined, tenant ? { "Zen-Tenant-Id": tenant } : {});
+          expect([who, path, tenant, answer.status]).toEqual([who, path, tenant, 403]);
+          expect(answer.text).not.toMatch(/Elena|Aceros|Iván/);
+        }
+      }
+      await signOut(who);
+    }
+  });
+
+  for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
+    it(`fits ${width} px, ${scheme}, ${locale}`, async () => {
+      await open({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: scheme, locale });
+      await page.goto(`${url}/apps/lumen/`);
+      await page.locator("input[name=username]").fill("sofia");
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await page.locator("button[type=submit]").click();
+      await ledger().waitFor();
+      for (const list of ["deals", "contacts", "accounts", "leads", "activities", "products", "suppliers", "orders", "invoices", "employees"]) {
+        await page.goto(`${url}/apps/lumen/${list}`);
+        await page.locator(".screen h1").waitFor();
+        await page.waitForLoadState("networkidle");
+        await shot(`${list}-${width}-${scheme}`);
+        const cut = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll(".screen")].some((s) => s.scrollWidth > s.clientWidth));
+        expect([list, cut]).toEqual([list, false]);
+        const first = page.locator(".book tbody a").first();
+        if (!await first.count()) continue;
+        await first.click();
+        await page.locator(".record").waitFor();
+        await page.waitForLoadState("networkidle");
+        await shot(`${list}-one-${width}-${scheme}`);
+        expect([list, await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)]).toEqual([list, false]);
+      }
+      // What Zenith calls things never reaches the screen.
+      expect(await page.locator("main").innerText()).not.toMatch(/objectId|ErpOrder|__type/);
+    });
+  }
 });
 
 describe("my account", () => {

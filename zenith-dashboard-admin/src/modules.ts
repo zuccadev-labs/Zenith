@@ -4,7 +4,11 @@
  */
 import type { IconName } from "@zuccadev-labs/zuix/zicon/core";
 
-export type ModuleId = "home" | "notifications";
+import { type BookId, BOOKS } from "./books/definitions";
+
+export type ModuleId = "home" | "notifications" | BookId;
+/** What the areas of the menu have in common. */
+export type GroupId = "sales" | "operations";
 
 export interface Module {
   id: ModuleId;
@@ -13,9 +17,23 @@ export interface Module {
   icon: IconName;
   /** The permission of Zenith that opens it. Without it, it is for whoever has signed in. */
   needs?: string;
+  /** The piece of Zenith it needs. */
+  piece?: string;
+  group?: GroupId;
 }
+
+const book = (id: BookId, group: GroupId): Module => ({
+  id,
+  path: id,
+  icon: BOOKS[id].icon,
+  needs: `${BOOKS[id].area}:read`,
+  piece: BOOKS[id].piece,
+  group,
+});
 
 export const MODULES: readonly Module[] = [
   { id: "home", path: "", icon: "home" },
   { id: "notifications", path: "notifications", icon: "bell" },
+  ...(["deals", "leads", "contacts", "accounts", "activities"] as const).map((id) => book(id, "sales")),
+  ...(["orders", "invoices", "products", "suppliers", "employees"] as const).map((id) => book(id, "operations")),
 ];

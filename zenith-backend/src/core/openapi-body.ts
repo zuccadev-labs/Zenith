@@ -87,11 +87,11 @@ function ruleSchema(rule: FieldRule): OpenApiSchema {
     case "boolean":
       return { type: "boolean" };
     case "number":
-      return {
+      return nullable({
         type: rule.integer ? "integer" : "number",
         ...(rule.min !== undefined ? { minimum: rule.min } : {}),
         ...(rule.max !== undefined ? { maximum: rule.max } : {}),
-      };
+      }, rule.nullable);
     case "date":
       return nullable({ type: "string", format: "date-time" }, rule.nullable);
     case "json":

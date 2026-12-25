@@ -339,7 +339,7 @@ curl "http://localhost:1409/zen/notes/<targetClassName>/<targetId>" \
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].body`, `results[].status`, `results[].priority`, `results[].dueAt`, `results[].completedAt`, `results[].assignee`, `results[].author`, `results[].targetClassName`, `results[].targetId`, `results[].position`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].body`, `results[].status`, `results[].priority`, `results[].dueAt`, `results[].completedAt`, `results[].assignee`, `results[].author`, `results[].targetClassName`, `results[].targetId`, `results[].position`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

@@ -25,6 +25,8 @@
  * - **Catalogue and computers.** With the apps and devices pieces on, `/admin/apps…` (`apps:read`/`apps:publish`)
  *   and `/admin/devices…` (`devices:read`/`devices:manage`) run those pieces' own Cloud Code functions with master
  *   rights and the caller as the user; a piece that is off answers 404.
+ * - **CRM and ERP.** `/admin/crm…` (`crm:read`/`crm:manage`) and `/admin/erp…` (`erp:read`/`erp:manage`, and
+ *   `employees:read`/`employees:manage` for payroll) are the operator's own business (admin-business.ts).
  * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome.
  *
  * Each target piece must be on: a route whose piece is off answers 404.
@@ -32,6 +34,7 @@
 import { describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { jsonRes } from "../../core/trait-utils.ts";
 import { ipAllowed } from "../../core/net.ts";
 import {
   can,
@@ -41,6 +44,8 @@ import {
   validPermissions,
 } from "../../security/permissions.ts";
 import { permissionsFor } from "../rbac/rbac.trait.ts";
+import { RUNTIME_FEATURES_CAPABILITY, type RuntimeFeatures } from "../../core/runtime-features.ts";
+import { businessRoutes } from "./admin-business.ts";
 import { grantsUnlimited } from "../licenses/licenses.trait.ts";
 
 export interface AdminConfig {
@@ -242,12 +247,33 @@ export const AdminTrait = createTraitDescriptor({
     "uses:rbac",
     "uses:apps",
     "uses:devices",
+    "uses:crm",
+    "uses:erp",
   ],
   summary:
     "Administración de clientes, licencias, consumo, usuarios y roles con permisos (RBAC, ADR-023)",
   create: (deps: Record<string, any>) => {
     let role = SUPERADMIN;
     let allowedIps: string[] = [];
+
+    /** Whether the piece that gives `capability` is there and on: a piece can be turned off without a restart. */
+    const isOn = (capability: string): boolean => {
+      if (!deps.traits?.[capability]) return false;
+      const features = deps.traits[RUNTIME_FEATURES_CAPABILITY] as RuntimeFeatures | undefined;
+      const id = features?.featureOf(capability);
+      return !id || features!.isEnabled(id);
+    };
+    /** The pieces that are on and have routes: what asking for one of their routes would tell anyone. */
+    const piecesOn = (): string[] => {
+      const features = deps.traits?.[RUNTIME_FEATURES_CAPABILITY] as RuntimeFeatures | undefined;
+      const ids = new Set<string>();
+      for (const capability of Object.keys(deps.traits ?? {})) {
+        if (!capability.includes("routes") || !Array.isArray(deps.traits[capability])) continue;
+        const id = features?.featureOf(capability);
+        if (id && deps.traits[capability].length && features!.isEnabled(id)) ids.add(id);
+      }
+      return [...ids].sort();
+    };
 
     const audit = (fields: Record<string, unknown>) =>
       console.log(JSON.stringify({
@@ -337,9 +363,9 @@ export const AdminTrait = createTraitDescriptor({
           });
           throw e;
         }
-        const list = deps.traits?.[r.target.capability] as any[] | undefined;
+        const list = isOn(r.target.capability) ? deps.traits[r.target.capability] : undefined;
         const target = Array.isArray(list)
-          ? list.find((x) => x.method === r.target.method && x.path === r.target.path)
+          ? list.find((x: any) => x.method === r.target.method && x.path === r.target.path)
           : undefined;
         if (!target) {
           throw deny(404, ZenithErrorCode.SCRIPT_FAILED, `The piece behind ${r.path} is off.`);
@@ -512,8 +538,12 @@ export const AdminTrait = createTraitDescriptor({
             "event.outcome": "success",
             "user.id": who.userId,
             ...auditBase(ctx, req, method),
+            // What was made: its path does not say it.
+            ...(method === "POST" && typeof (out as any)?.objectId === "string"
+              ? { "zenith.object.id": (out as any).objectId }
+              : {}),
           });
-          return Response.json(out, { status });
+          return jsonRes(out, status);
         } catch (e) {
           audit({
             "event.action": action,
@@ -536,7 +566,8 @@ export const AdminTrait = createTraitDescriptor({
       _openapi: {
         tag: "Admin",
         summary: "Quién soy: mis roles y mis permisos efectivos",
-        description: 'Para cualquier sesión de usuario (nunca una API key); superadmin → ["*"].',
+        description:
+          'Para cualquier sesión de usuario (nunca una API key); superadmin → ["*"]. pieces: las piezas encendidas que tienen rutas.',
       },
       handler: async (_req: Request, ctx: any) => {
         const userId: string | undefined = ctx?.auth?.userId;
@@ -563,6 +594,7 @@ export const AdminTrait = createTraitDescriptor({
           email: user.email ?? null,
           roles,
           permissions,
+          pieces: piecesOn(),
         });
       },
     };
@@ -709,7 +741,7 @@ export const AdminTrait = createTraitDescriptor({
     // ── The apps catalogue and the computers (apps and devices pieces): their own Cloud Code functions run with
     // master rights and the caller as the user, so the rules stay in those pieces; the permission is checked here.
     const piece = (cap: string, id: string) => {
-      if (!deps.traits?.[cap] || !deps.traits?.["cloud"]) {
+      if (!isOn(cap) || !deps.traits?.["cloud"]) {
         throw deny(404, ZenithErrorCode.SCRIPT_FAILED, `The ${id} piece is off.`);
       }
     };
@@ -878,6 +910,8 @@ export const AdminTrait = createTraitDescriptor({
       ),
     ];
 
+    const business = businessRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
+
     const channel = oneOf(["stable", "beta"]);
     const app = {
       kind: "string",
@@ -936,7 +970,14 @@ export const AdminTrait = createTraitDescriptor({
         },
         role: () => role,
       },
-      "admin-routes": [...routes, meRoute, ...roleRoutes, ...appRoutes, ...deviceRoutes],
+      "admin-routes": [
+        ...routes,
+        meRoute,
+        ...roleRoutes,
+        ...appRoutes,
+        ...deviceRoutes,
+        ...business,
+      ],
     };
   },
 });

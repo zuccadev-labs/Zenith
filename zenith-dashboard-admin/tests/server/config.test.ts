@@ -20,6 +20,13 @@ Deno.test("config: a master credential or users of its own stop the start, witho
     const e = assertThrows(() => parseAdminConfig({ apps: [{ ...app, [key]: "the-secret" }] }), ConfigError, key);
     assertEquals(e.message.includes("the-secret"), false);
   }
+  const captcha = { provider: "turnstile", siteKey: "0x4AAAAAAA-public" };
+  assertEquals(parseAdminConfig({ apps: [{ ...app, captcha }] }).apps[0].captcha, captcha);
+  assertThrows(
+    () => parseAdminConfig({ apps: [{ ...app, captcha: { provider: "x" } }] }),
+    ConfigError,
+    "captcha.provider",
+  );
   assertThrows(() => parseAdminConfig({ apps: [app], users: [{ user: "a", pass: "b" }] }), ConfigError, "users[]");
 });
 

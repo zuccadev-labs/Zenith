@@ -10,6 +10,19 @@
 
 ### Added
 
+- **The operator's CRM and ERP by permission.** With the `admin` piece on, `/admin/crm/*` (`crm:read`, `crm:manage`)
+  and `/admin/erp/*` (`erp:read`, `erp:manage`) open the records of every owner to the operator's team, without the
+  master key: contacts, companies, leads, deals and activities; products, stock, suppliers, orders and invoices.
+  Employees need `employees:read` or `employees:manage`, that a pattern such as `*:read` does not give. Stock, the
+  state of an order and the payment of an invoice change only through their own route, and each ERP change leaves an
+  `ERP_Audit` record. New installs get these permissions in the base role `admin`; an existing role is not changed,
+  but a role with `*:read` (the base `viewer`) now reads the CRM and the ERP, salaries aside.
+- **CRM**: routes for companies (`/zen/crm/accounts`) and activities (`/zen/crm/activities`), and totals per currency
+  in the pipeline summary (`totals`; `deals=0` leaves the deals out).
+- **ERP**: suppliers, orders linked to a company or a supplier, invoices to a company or an order, `count=1` in the
+  lists. Fulfilling a purchase now adds what was bought to the stock; it used to take it out.
+- **Paging** (`limit`, `skip`, `count=1`) in `/tenants` (also `q` and `status`), `/licenses` and `/zen/tasks`.
+- **`GET /admin/me`** lists the pieces that are on (`pieces`).
 - **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
 - **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
   `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at
@@ -40,6 +53,10 @@
 - **Business dashboard** (`zenith-dashboard-admin/`): the team signs in with their own Zenith account (password, second
   factor, passkeys) and sees customers, licences, usage, people, opportunities, tasks and notifications according to
   their role. There is no master key in it: every request goes as that person and Zenith decides.
+- **Sales and operations in the business dashboard:** opportunities on a board by stage or in a list, leads, contacts,
+  companies and activities with their history; orders, invoices, products with their stock, suppliers and employees.
+  Search, filters, order and pages are Zenith's; lists go out to CSV, and some come in from it. Each list shows only with
+  its permission and its piece on.
 - **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
   `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
   the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
@@ -57,7 +74,8 @@
   `masterKeyTtl`; columns fixed up to the chosen one; the field that stands for a pointer; keyboard shortcuts to change;
   class preferences to export; and colours per app. Its `PARSE_DASHBOARD_*` variables work too. A form with changes asks before it closes.
 - **`apps[].captcha`** in the dashboard (`provider`, `siteKey`): the widget of Turnstile, hCaptcha or reCAPTCHA when Zenith
-  asks for a CAPTCHA to browse as a user. It runs in a frame, the only page whose policy opens to the provider.
+  asks for a CAPTCHA to browse as a user. It runs in a frame, the only page whose policy opens to the provider. The
+  business dashboard takes it too, for its sign-in.
 - **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
   page's policy opens to them only for whoever is signed in and sees that app.
 - **Cells: the same bindings on both providers.** `cells.grants` says what each cell class gets from Zenith: `env.DB`

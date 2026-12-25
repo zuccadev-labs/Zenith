@@ -6,9 +6,10 @@ import type { Resource } from "@core/state/resource";
 import { dateOf, useFormat } from "../format";
 import { known, texts, useDescribe } from "../i18n";
 import { accessAtom, appAtom, permissionsAtom, unreadAtom } from "../state";
+import { useMoney } from "../books/show";
 import { useLinks } from "../ui/links";
 import { Screen } from "../ui/Screen";
-import { customersAtom, licencesAtom, peopleAtom, stagesAtom, tasksAtom, usageAtom } from "./home-data";
+import { customerNamesAtom, customersAtom, licencesAtom, peopleAtom, stagesAtom, tasksAtom, usageAtom } from "./home-data";
 import { listAtom } from "./notifications-data";
 
 type ResourceAtom<T> = WritableAtom<Resource<T>, [], void>;
@@ -28,10 +29,9 @@ function Unread({ error, retry }: { error?: Error; retry: () => void }) {
 /** A line of the ledger: the figure in its column and, next to it, what it counts. */
 function Line<T>({ of, figure, children }: {
   of: ResourceAtom<T | null>;
-  figure: (data: T) => { n: number; more?: boolean };
+  figure: (data: T) => number;
   children: (data: T, n: number) => ReactNode;
 }) {
-  const t = texts.useText();
   const f = useFormat();
   const state = useAtomValue(of);
   const reload = useSetAtom(of);
@@ -40,10 +40,10 @@ function Line<T>({ of, figure, children }: {
   if (state.data === undefined) {
     return <li className="ledger__line" aria-hidden="true"><Skeleton width="100%" height={32} /><Skeleton width="60%" height={20} /></li>;
   }
-  const { n, more } = figure(state.data);
+  const n = figure(state.data);
   return (
     <li className="ledger__line">
-      <span className="ledger__figure">{more ? t("orMore", { n: f.number(n) }) : f.number(n)}</span>{" "}
+      <span className="ledger__figure">{f.number(n)}</span>{" "}
       <span className="ledger__label">{children(state.data, n)}</span>
     </li>
   );
@@ -63,7 +63,7 @@ function Requests() {
   const t = texts.useText();
   const f = useFormat();
   const usage = useAtomValue(usageAtom).data;
-  const names = useAtomValue(customersAtom).data?.names ?? {};
+  const names = useAtomValue(customerNamesAtom).data ?? {};
   if (!usage) return null;
   return (
     <Panel title={t("requestsByCustomer", { month: f.month(usage.month) })}>
@@ -84,6 +84,8 @@ function Requests() {
 }
 
 function Opportunities() {
+  const money = useMoney();
+  const links = useLinks();
   const t = texts.useText();
   const f = useFormat();
   const state = useAtomValue(stagesAtom);
@@ -91,11 +93,12 @@ function Opportunities() {
   if (state.status === "error") return <Panel title={t("opportunities")}><Unread error={state.error} retry={reload} /></Panel>;
   if (!state.data?.length) return null;
   return (
-    <Panel title={t("opportunities")}>
+    <Panel title={t("opportunities")} action={<a className="z-link" {...links.to("deals")}>{t("seeDeals")}</a>}>
       <BarList
         label={t("opportunities")}
         locale={f.locale}
-        items={state.data.map((s) => ({ label: known(t, "stage", s.stage), value: s.count }))}
+        items={state.data.map((s) => ({ label: [known(t, "stage", s.stage), ...s.totals.filter((x) => x.amount).map((x) => money(x.amount, x.currency))].join(", "),
+          value: s.count, }))}
       />
     </Panel>
   );
@@ -167,12 +170,12 @@ export default function Home() {
         )
         : (
           <ul className="ledger" role="list">
-            <Line of={customersAtom} figure={(c) => ({ n: c.total, more: c.more })}>
+            <Line of={customersAtom} figure={(c) => c.total}>
               {(c, n) => c.suspended ? t("customersSuspended", { n, off: c.suspended }) : t("customers", { n })}
             </Line>
-            <Line of={licencesAtom} figure={(l) => ({ n: l.active, more: l.more })}>{(_l, n) => t("licences", { n })}</Line>
-            <Line of={peopleAtom} figure={(n) => ({ n })}>{(_p, n) => t("people", { n })}</Line>
-            <Line of={usageAtom} figure={(u) => ({ n: u.byCustomer.reduce((sum, r) => sum + r.requests, 0) })}>
+            <Line of={licencesAtom} figure={(n) => n}>{(_l, n) => t("licences", { n })}</Line>
+            <Line of={peopleAtom} figure={(n) => n}>{(_p, n) => t("people", { n })}</Line>
+            <Line of={usageAtom} figure={(u) => u.byCustomer.reduce((sum, r) => sum + r.requests, 0)}>
               {(u, n) => t("requests", { n, month: f.month(u.month) })}
             </Line>
           </ul>
