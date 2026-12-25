@@ -73,9 +73,12 @@ export interface KVNamespace {
   list(options?: KVListOptions): Promise<KVListResult>;
 }
 
-const MAX_KEY = 512;
-const MAX_META = 1024;
-const now = () => Math.floor(Date.now() / 1000);
+// Everything from here on also runs in workerd, copied into its project (KV_SOURCE): no imports nor constants of the
+// module, as in portable.ts.
+
+function kvNow(): number {
+  return Math.floor(Date.now() / 1000);
+}
 
 /** The cell behind a KV namespace. Portable: it only uses `ctx.storage`. */
 export class ZenithKVCell {
@@ -92,7 +95,7 @@ export class ZenithKVCell {
     const rows = this.#ctx.storage.sql.exec(
       "SELECT value, expiration, metadata FROM kv WHERE key = ? AND (expiration IS NULL OR expiration > ?)",
       key,
-      now(),
+      kvNow(),
     ).toArray();
     return rows[0];
   }
@@ -101,7 +104,8 @@ export class ZenithKVCell {
     const r = this.#live(key);
     if (!r) return null;
     return {
-      value: r.value as Uint8Array,
+      // workerd gives a BLOB as an ArrayBuffer.
+      value: new Uint8Array(r.value as Uint8Array<ArrayBuffer>),
       metadata: r.metadata === null ? null : JSON.parse(String(r.metadata)),
     };
   }
@@ -134,7 +138,7 @@ export class ZenithKVCell {
     const rows = this.#ctx.storage.sql.exec(
       "SELECT key, expiration, metadata FROM kv WHERE (expiration IS NULL OR expiration > ?)" +
         " AND key > ? AND substr(key, 1, ?) = ? ORDER BY key LIMIT ?",
-      now(),
+      kvNow(),
       cursor ?? "",
       [...prefix].length,
       prefix,
@@ -155,13 +159,13 @@ export class ZenithKVCell {
   /** Removes expired entries and schedules the next expiry. */
   async alarm(): Promise<void> {
     const sql = this.#ctx.storage.sql;
-    sql.exec("DELETE FROM kv WHERE expiration IS NOT NULL AND expiration <= ?", now());
+    sql.exec("DELETE FROM kv WHERE expiration IS NOT NULL AND expiration <= ?", kvNow());
     const next = sql.exec("SELECT min(expiration) AS e FROM kv").one().e as SqlStorageValue;
     if (next !== null) await this.#ctx.storage.setAlarm(Number(next) * 1000);
   }
 }
 
-async function toBytes(
+async function kvBytes(
   value: string | ArrayBuffer | ArrayBufferView | ReadableStream,
 ): Promise<Uint8Array> {
   if (typeof value === "string") return new TextEncoder().encode(value);
@@ -177,7 +181,7 @@ async function toBytes(
   throw new TypeError("KV put() takes a string, an ArrayBuffer, a view or a stream");
 }
 
-function decode(bytes: Uint8Array, type: KVGetType): unknown {
+function kvDecode(bytes: Uint8Array, type: KVGetType): unknown {
   switch (type) {
     case "text":
       return new TextDecoder().decode(bytes);
@@ -192,51 +196,59 @@ function decode(bytes: Uint8Array, type: KVGetType): unknown {
   }
 }
 
-function checkKey(key: string): string {
+function kvKey(key: string): string {
   if (typeof key !== "string" || !key) throw new TypeError("KV keys are non-empty strings");
-  if (new TextEncoder().encode(key).length > MAX_KEY) {
-    throw new RangeError(`KV keys cannot be longer than ${MAX_KEY} bytes`);
+  if (new TextEncoder().encode(key).length > 512) {
+    throw new RangeError("KV keys cannot be longer than 512 bytes");
   }
   return key;
 }
 
-/** The `KVNamespace` binding `name`, served by its cell in `cells` (the `ZenithKV` namespace). */
+/**
+ * The `KVNamespace` binding `name`, served by its cell in `cells` (the `ZenithKV` namespace). Each customer has its
+ * own: `tenant` tells whose work is running, and the entries of one are never seen from another.
+ */
 export function kvNamespace(
   cells: DurableObjectNamespace<ZenithKVCell>,
   name: string,
+  tenant: () => string | undefined = () => undefined,
 ): KVNamespace {
-  const cell = () => cells.getByName(`kv:${name}`);
+  const cell = () => {
+    const customer = tenant();
+    // A customer's id has no colon (TENANT_ID_PATTERN), so these names never meet.
+    return cells.getByName(customer ? `kv@${customer}:${name}` : `kv:${name}`);
+  };
   const typeOf = (t?: KVGetType | { type?: KVGetType }) =>
     (typeof t === "string" ? t : t?.type) ?? "text";
   return {
     async get(key, type) {
-      const r = await cell().read(checkKey(key));
-      return r ? decode(r.value, typeOf(type)) : null;
+      const r = await cell().read(kvKey(key));
+      return r ? kvDecode(r.value, typeOf(type)) : null;
     },
     async getWithMetadata(key, type) {
-      const r = await cell().read(checkKey(key));
+      const r = await cell().read(kvKey(key));
       return r
-        ? { value: decode(r.value, typeOf(type)), metadata: r.metadata }
+        ? { value: kvDecode(r.value, typeOf(type)), metadata: r.metadata }
         : { value: null, metadata: null };
     },
     async put(key, value, options = {}) {
-      checkKey(key);
+      kvKey(key);
       let expiration: number | null = null;
       if (options.expiration !== undefined) expiration = Math.floor(options.expiration);
       if (options.expirationTtl !== undefined) {
-        expiration = now() + Math.floor(options.expirationTtl);
+        expiration = kvNow() + Math.floor(options.expirationTtl);
       }
       let metadata: string | null = null;
       if (options.metadata !== undefined) {
         metadata = JSON.stringify(options.metadata);
-        if (new TextEncoder().encode(metadata).length > MAX_META) {
-          throw new RangeError(`KV metadata cannot be larger than ${MAX_META} bytes`);
+        if (new TextEncoder().encode(metadata).length > 1024) {
+          throw new RangeError("KV metadata cannot be larger than 1024 bytes");
         }
       }
-      await cell().write(key, await toBytes(value), expiration, metadata);
+      await cell().write(key, await kvBytes(value), expiration, metadata);
     },
     async delete(key) {
-      await cell().remove(checkKey(key));
+      await cell().remove(kvKey(key));
     },
     async list(options = {}) {
       const limit = Math.min(Math.max(1, Math.floor(options.limit ?? 1000)), 1000);
@@ -244,3 +256,7 @@ export function kvNamespace(
     },
   };
 }
+
+/** The code of the KV namespaces as JavaScript, for the workerd project. */
+export const KV_SOURCE: string = [kvNow, ZenithKVCell, kvBytes, kvDecode, kvKey, kvNamespace]
+  .map(String).join("\n");

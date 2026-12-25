@@ -13,12 +13,12 @@ Una **celda** atiende un evento a la vez (un actor de un solo hilo), así que no
 la API de los Durable Objects de Cloudflare, la misma que implementa [workerd](https://github.com/cloudflare/workerd),
 de modo que una clase escrita para Zenith corre igual en los tres.
 
-|                                   | Proveedor `local` (por defecto)            | Proveedor `workerd` (experimental)                            |
-| --------------------------------- | ------------------------------------------ | ------------------------------------------------------------- |
-| Dónde corre                       | En el proceso de Zenith                    | En uno o más procesos de workerd                              |
-| Estado                            | Un archivo SQLite por celda en `cells.dir` | Disco del nodo; con varios, un bucket (S3, GCS o Azure)       |
-| Escritor único                    | Por proceso (no compartir `dir`)           | Por clúster, con arriendo y _failover_                        |
-| Capacidades de Zenith en la celda | Sí, por `env` (IA, herramientas…)          | Solo `env` y `vars` (los _service bindings_ están pendientes) |
+|                                   | Proveedor `local` (por defecto)            | Proveedor `workerd` (experimental)                          |
+| --------------------------------- | ------------------------------------------ | ----------------------------------------------------------- |
+| Dónde corre                       | En el proceso de Zenith                    | En uno o más procesos de workerd                            |
+| Estado                            | Un archivo SQLite por celda en `cells.dir` | Disco del nodo; con varios, un bucket (S3, GCS o Azure)     |
+| Escritor único                    | Por proceso (no compartir `dir`)           | Por clúster, con arriendo y _failover_                      |
+| Capacidades de Zenith en la celda | `cells.grants`, en su propio proceso       | `cells.grants`, por HTTP con una credencial de cada llamada |
 
 ## Escribir una celda
 
@@ -72,7 +72,10 @@ También se puede extender `DurableObject`, que Zenith exporta: guarda `this.ctx
   - `get(id)` y `getByName(nombre)`, que devuelven el _stub_.
 - **El _stub_:**
   - `fetch(request)` llega al manejador `fetch()` de la celda;
-  - cualquier otro método público es RPC. Los argumentos y resultados se copian con `structuredClone`;
+  - cualquier otro método público es RPC. Los argumentos y resultados se copian: fechas, bytes, `Map`, `Set` y `bigint`
+    llegan como salieron, igual en los dos proveedores. Una función, un ciclo o una `RegExp` es un `TypeError`;
+  - un error llega como `Error` con el mismo `name`, `message` y `code`. Compara esos campos, no la clase: en workerd
+    `instanceof RangeError` es falso;
   - los métodos que empiezan por `_` no son llamables.
 - **`ctx.storage`:**
   - `get`, `put`, `delete` y `list` (`prefix`, `start`, `startAfter`, `end`, `reverse`, `limit`), y `deleteAll`;
@@ -84,6 +87,7 @@ También se puede extender `DurableObject`, que Zenith exporta: guarda `this.ctx
   - `sync()`.
 - **`ctx.blockConcurrencyWhile(fn)`:** ningún otro evento entra hasta que `fn` termina. Límite: 30 s.
 - **`ctx.waitUntil(promesa)`** y **`ctx.abort()`**.
+- **`ctx.upgradeWebSocket(request)`:** acepta un WebSocket ([abajo](#websockets)).
 - **`alarm({ retryCount, isRetry })`:** si lanza, se reintenta con espera exponencial: 2 s, 4 s… hasta
   `alarmRetries` veces (6 por defecto).
 
@@ -97,6 +101,86 @@ Una celda recibe un evento a la vez:
   Cloudflare.
 - Para que un leer-modificar-escribir abarque una espera, se usa `blockConcurrencyWhile`, o una cola en memoria si
   dura más de 30 s, como hacen las sesiones de agentes.
+
+### ¿Como quién corre una celda?
+
+Cada llamada corre como quien la hizo: la app, el usuario y el cliente de la petición, aunque la celda ya esté
+atendiendo a otro. Una llamada desde un job o fuera de una petición es del servidor.
+
+Una **alarma** corre como el servidor, dentro del cliente de la llamada que la programó. Nunca como el usuario que la
+programó: puede saltar un mes después de que perdiera el acceso.
+
+## Lo que Zenith da a una celda
+
+Una celda pide lo que necesita por su nombre en `env`, y lo recibe solo si la configuración se lo concede. El mismo
+código corre en los dos proveedores con el mismo resultado:
+
+```ts
+// zen.config.ts
+cells: {
+  grants: { // por el binding de cada clase
+    ROOMS: ["db", "ai", "function:notify", "kv:CACHE", "queue:EMAILS"],
+  },
+}
+```
+
+```ts
+export class Room {
+  constructor(private ctx: DurableObjectState, private env: CellEnv) {}
+  async close() {
+    const { text } = await this.env.AI.chat("Resume esta conversación: …");
+    await this.env.DB.insert("Summary", { room: this.ctx.id.name, text });
+    await this.env.FUNCTIONS.run("notify", { room: this.ctx.id.name });
+    await this.env.EMAILS.send({ room: this.ctx.id.name });
+  }
+}
+```
+
+| Concesión           | En `env`                   | Qué hace                                                                                                                              |
+| ------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `db`                | `DB`                       | `find`, `findOne`, `count`, `insert`, `update`, `updateIf`, `increment` y `delete`, como `Zen.DB`: ACL, CLP y triggers de quien llama |
+| `db:server`         | `DB` con `useMasterKey`    | Deja pasar `{ useMasterKey: true }` como última opción de esas llamadas. Sin ella, 119                                                |
+| `ai`                | `AI`                       | `chat`, `run`, `rag` y `embed`, como `Zen.AI`. `run` recibe nombres de herramientas registradas, no funciones. No hay `stream`        |
+| `function:<nombre>` | `FUNCTIONS.run(nombre, …)` | Ejecuta esa Cloud Function como quien llama. Como `Zen.Cloud.run`, no pasa por su validador                                           |
+| `agents`            | `AGENT_RUNTIME`            | Un turno de un agente, para una clase como `AgentSessionCell`                                                                         |
+| `kv:<NOMBRE>`       | `<NOMBRE>`                 | Un `KVNamespace`                                                                                                                      |
+| `queue:<NOMBRE>`    | `<NOMBRE>`                 | Un productor `Queue` sobre la cola de trabajos                                                                                        |
+
+- **Sin concesiones no hay nada.** En `local`, una clase que no aparece en `grants` conserva lo que recibía antes: los
+  espacios de `kv`, las colas de `queues` y los `vars`. En workerd, solo los `vars`. Un nombre mal escrito detiene el
+  arranque.
+- **Un cliente no llega a lo de otro.** En las clases `tenantScoped`, `env.DB` ve y escribe solo las filas del cliente de
+  la llamada, también con `db:server` y en una alarma. Cada cliente tiene su propio espacio KV con las mismas claves, su
+  cuota de IA y sus mensajes: el consumidor corre en el cliente que envió (`message.tenantId`).
+- **Sin cliente** (una app sin `multiTenant`, o una llamada del servidor), una alarma o `db:server` ven todas las filas,
+  como un job.
+- **Clases del motor:** de las que empiezan por `_`, `env.DB` solo llega a `_User` y `_Role`. Para otra, usa una función.
+- **Consultas:** los operadores de `where` de `/classes`; 100 objetos por defecto y 1000 como máximo.
+- **Límite de IA:** cuenta en el del usuario que llama (`aiConfig.limits`), y la celda no puede quitárselo. Una alarma
+  es trabajo del servidor y no cuenta.
+- **Cinco minutos:** la identidad de una llamada caduca a los 5 minutos; después `env` responde 401 (código 212). Le
+  pasa a un WebSocket abierto más tiempo: ciérralo y que el cliente vuelva a entrar, que además vuelve a comprobar
+  quién es.
+
+### WebSockets
+
+```ts
+// En la celda
+async fetch(request: Request) {
+  const { response, socket } = this.ctx.upgradeWebSocket(request);
+  socket.addEventListener("message", (e) => socket.send(`eco: ${e.data}`));
+  return response;
+}
+
+// En Cloud Code
+const r = await Zen.Cells.get("ROOMS", "sala-1").fetch("http://celda/", { headers: { upgrade: "websocket" } });
+r.webSocket.addEventListener("message", (e) => console.log(e.data));
+r.webSocket.accept(); // lo que llegó antes se entrega ahora
+r.webSocket.send("hola");
+```
+
+Los bytes llegan como `ArrayBuffer`. Si la celda contesta otra cosa que un 101, `fetch` devuelve esa respuesta, sin
+`webSocket`. Se cierra con 1000 o un código de 3000 a 4999. Una celda `local` con un WebSocket abierto no hiberna.
 
 ## Configuración
 
@@ -112,6 +196,7 @@ export default {
     hibernateAfterMs: 60_000,
     kv: ["CACHE"], // env.CACHE: KVNamespace (una celda por espacio)
     queues: ["EMAILS"], // env.EMAILS: Queue, sobre la cola de trabajos
+    grants: { ROOMS: ["db", "kv:CACHE"] }, // lo que recibe cada clase
     vars: { REGION: "eu" },
   },
 };
@@ -128,8 +213,9 @@ export default {
 | `alarmRetries`           | 6                                                    | Reintentos de una alarma que lanza                                                                                  |
 | `alarmRetryBaseMs`       | 2000                                                 | Espera antes del primer reintento; se dobla en cada uno                                                             |
 | `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                            |
-| `kv`                     |                                                      | Espacios `KVNamespace` (`local`), cada uno sobre una celda                                                          |
-| `queues`                 |                                                      | Productores `Queue` (`local`), sobre la cola de trabajos                                                            |
+| `grants`                 |                                                      | Lo que recibe cada clase de Zenith ([arriba](#lo-que-zenith-da-a-una-celda))                                        |
+| `kv`                     |                                                      | Espacios `KVNamespace`, cada uno sobre una celda, para Cloud Code y las clases `local` sin `grants`                 |
+| `queues`                 |                                                      | Productores `Queue` para lo mismo, sobre la cola de trabajos                                                        |
 | `workerd.url`            |                                                      | URL del listener de workerd, o del proxy que tenga delante. `https`, o `http` solo hacia localhost                  |
 | `workerd.timeoutMs`      | 30 000                                               | Tope de cada llamada a workerd. Si lo pasa, la ruta responde 504 `timeout`                                          |
 | `workerd.tokenEnv`       | `ZENITH_CELLS_TOKEN`                                 | Variable de entorno con el token                                                                                    |
@@ -154,6 +240,9 @@ llama a `retry()`) vuelven a la cola de trabajos con su espera.
 | `GET /zen/cells/:binding`                    | Celdas de una clase que existen (`local`)                                              |
 | `POST /zen/cells/:binding/:name/rpc/:method` | `{ "args": [...] }`: llama a un método de la celda `:name`                             |
 | `POST /zen/cells/:binding/:name/hibernate`   | Hiberna la celda ya, si está inactiva                                                  |
+
+`POST /zen/cells/bindings` no es de administración: es por donde vuelven las celdas de workerd, y responde 401 a quien
+no trae la [credencial de una llamada](#la-vuelta-a-zenith).
 
 ## Agentes
 
@@ -223,21 +312,31 @@ repositorio se archivó el 2026-12-10 para unirse a workerd ([ADR-025](../invest
      name: "miapp",
      outDir: "./cells-workerd",
      classes: [{ className: "Room", binding: "ROOMS", module: "./cells/room.js" }],
+     grants: { ROOMS: ["db", "ai", "kv:CACHE"] }, // las mismas que en cells.grants
+     zenithURL: "http://127.0.0.1:1409", // cómo llega workerd a Zenith: https, o http solo en loopback
+     agentSessions: true, // si la app usa sesiones de agentes
    });
    ```
 
-   Escribe `wrangler.json`, `zenith-entry.js` (envuelve cada clase como subclase de `DurableObject`, porque workerd
-   solo acepta RPC en esas), `zenith-router.js` y una copia de cada módulo. No cambies `name` ni el nombre de una
+   Escribe `wrangler.json`, `zenith-entry.js` (envuelve cada clase en un `DurableObject`, porque workerd solo acepta RPC
+   en esos), `zenith-router.js`, `zenith-runtime.js` y una copia de cada módulo. Genera el proyecto de nuevo cada vez que
+   actualices Zenith: las dos partes hablan el mismo formato. No cambies `name` ni el nombre de una
    clase con datos: forman parte del id, y las celdas aparecerían vacías.
 
    Los módulos `.js` y `.mjs` corren tal cual. Los de TypeScript, y los que importan otros (`bundle: true`), necesitan
    `esbuild`, que instalas tú: workerd lo busca en `WORKERD_ESBUILD`, en `node_modules` y en el `PATH`.
+
+   Con una concesión que no sea `kv:` escribe además `workerd.capnp`, porque workerd no deja llamar a direcciones
+   privadas y ese archivo abre solo la de Zenith. Ahí los módulos tienen que ser `.js` ya empaquetados
+   (`esbuild --bundle --format=esm`). El estado es el mismo con un archivo que con el otro.
 
 3. **Arrancar workerd** con tu supervisor (systemd, Kubernetes…):
 
    ```bash
    # ZENITH_CELLS_TOKEN llega en el entorno, desde tu gestor de secretos (openssl rand -hex 32)
    "$WORKERD_BIN" serve ./cells-workerd -s http=127.0.0.1:8787 --data-dir /var/lib/zenith-cells
+   # Si el proyecto tiene workerd.capnp:
+   "$WORKERD_BIN" serve ./cells-workerd/workerd.capnp -s http=127.0.0.1:8787 -d do-storage=/var/lib/zenith-cells
    ```
 
    Sin `ZENITH_CELLS_TOKEN` workerd no arranca. El token no se escribe en el proyecto ni va en los argumentos. Una
@@ -259,6 +358,40 @@ repositorio se archivó el 2026-12-10 para unirse a workerd ([ADR-025](../invest
 Para desarrollo, `startWorkerd({ projectDir, port, token })` arranca un nodo en `127.0.0.1`. Comprueba la versión del
 ejecutable (`anyVersion: true` lo evita) y solo le pasa `PATH`, `HOME`, `TMPDIR`, las variables `WORKERD_*` y las que
 le des en `env`, no el resto del entorno de Zenith.
+
+### La vuelta a Zenith
+
+Zenith firma, para cada llamada a una celda, una credencial con la app, el cliente y el usuario, y una firma por cada
+clase con concesiones. Caduca a los 5 minutos y solo vale en `POST /zen/cells/bindings`. No es
+[`Zen-Internal-Token`](./05-seguridad.md#acceso-master-por-red), que da acceso master a todas las rutas.
+
+- **Lo que decide es `cells.grants` de Zenith**, no el proyecto generado: con una concesión solo en el proyecto, la
+  llamada responde 119.
+- **La clave de la firma** sale de la master key de la app, así que todas las réplicas la tienen. Al cambiar la master
+  key, las alarmas programadas antes dejan de poder llamar a Zenith (401) hasta que otra llamada las programe.
+- **Una alarma** no viene de ninguna llamada. La celda guarda la app y el cliente de quien la programó, firmados por
+  Zenith, y el proyecto lo firma además con `ZENITH_CELLS_TOKEN` en el momento, por un minuto. Los relojes de las dos
+  máquinas tienen que ir a la par.
+- **Si se corta:** las llamadas de `DB` y de las colas se repiten hasta 3 veces con el mismo id, y Zenith las hace una
+  sola vez aunque conteste otra réplica. Las de `AI`, `FUNCTIONS` y `AGENT_RUNTIME` no se repiten.
+- **Si Zenith no responde,** la celda recibe un `CellError` con `code` `remote`, o `timeout` a los 30 s (120 s en `AI`,
+  `FUNCTIONS` y `AGENT_RUNTIME`). Una escritura que falla así pudo llegar a hacerse.
+- **`workerd.timeoutMs`** limita la llamada entera a la celda, con lo que ella espere al modelo: con agentes o IA, sube
+  los 30 s por defecto.
+- **Tamaño:** cada llamada lleva como mucho 1 MiB. Los bytes van en base64, así que ocupan un tercio más.
+
+Lo que cuesta, medido en una máquina compartida (Linux x86-64, MongoDB, workerd y Zenith en ella, y un modelo de
+mentira que contesta al instante; mediana y percentil 95):
+
+| Llamada                                 | Mediana | p95    |
+| --------------------------------------- | ------- | ------ |
+| A una celda que no llama a Zenith       | 0,9 ms  | 2,2 ms |
+| A una celda que hace un `DB.findOne`    | 4,7 ms  | 7,3 ms |
+| El mismo `Zen.DB.findOne` en Cloud Code | 0,7 ms  | 1,2 ms |
+| A una celda que hace un `DB.insert`     | 6,8 ms  | 9,7 ms |
+| A una celda que hace un `AI.chat`       | 5,5 ms  | 8,7 ms |
+
+Es decir, una vuelta a Zenith añade entre 2 y 6 ms, según la carga de la máquina, a lo que tarde la base o el modelo.
 
 ### Varios nodos
 
@@ -306,21 +439,24 @@ nodo sirve el proyecto de su disco. El estado que haya en el bucket de celld no 
 - **`sql.exec`:** rechaza `ATTACH`, `VACUUM INTO`, los PRAGMA que no sean de lectura del esquema y las tablas
   `_cf_*`/`_zc_*`.
 - **`deleteAll()`:** no borra la alarma.
+- **`sql.exec` y los bytes:** una columna BLOB sale como `Uint8Array`; en workerd y Cloudflare, como `ArrayBuffer`.
+- **`WebSocketPair`:** no existe. Usa `ctx.upgradeWebSocket`, que funciona en los dos proveedores.
+
+**De los dos proveedores respecto a Cloudflare:**
+
 - **KV:** las lecturas son consistentes (un solo escritor), y `cacheTtl` y el mínimo de 60 s de `expirationTtl` no
   se aplican.
 - **Queue:** lotes de un mensaje, y `attempts` siempre vale 1.
 
 **Del proveedor `workerd`:**
 
-- El RPC viaja como JSON: sin `Map`, `Date` ni binarios.
-- `newUniqueId()` es `newUniqueIdAsync()`.
+- El constructor de la celda corre con la primera llamada que recibe, no antes.
+- Desde Zenith, `newUniqueId()` es `newUniqueIdAsync()`; dentro de una celda es el normal.
 - El id hexadecimal de un nombre lo calcula workerd (`resolveId`).
-- KV y Queue no están cableados.
 - **Escrituras:** cada una espera al disco, y las de una misma celda van en fila. Con un disco saturado, 50 a la vez
   llegaron a pasar de los 30 s de `workerd.timeoutMs`.
-- **WebSockets:** `Zen.Cells` no los abre (501 `unsupported`). Una celda puede aceptarlos con `WebSocketPair`, que el
-  proveedor `local` no tiene, si el cliente se conecta directamente al _router_ con el token. Ese token abre todas las
-  celdas, así que nunca llega a un navegador.
+- **`ZENITH_CELLS_TOKEN`** abre todas las celdas, así que nunca llega a un navegador. Para un WebSocket de un usuario,
+  acéptalo en Zenith y ábrelo desde ahí con la celda.
 - Si workerd no responde, o no alcanza la celda, la ruta contesta 502 `remote`; si tarda más que `workerd.timeoutMs`,
   504 `timeout`. Un token que workerd rechaza también es 502: es un fallo de la configuración del servidor, no de
   quien llama.
@@ -328,6 +464,9 @@ nodo sirve el proyecto de su disco. El estado que haya en el bucket de celld no 
 
 ## Lo que no he comprobado
 
+- workerd y Zenith en máquinas distintas, ni `zenithURL` con `https`: comprobé que workerd acepta esa configuración, no
+  una llamada por ella.
+- `workerd.capnp` en un clúster.
 - El clúster contra S3, R2, GCS o Azure. Con RustFS 1.1.0 sí: el 2026-12-24, con dos nodos en una máquina, maté al
   dueño de una celda y el otro la retomó en 18 s con todas las escrituras confirmadas.
 - Nodos en máquinas distintas, cortes de red entre ellos, más de dos nodos y Kubernetes.

@@ -170,7 +170,10 @@ Deno.test("mfa: /login answers 401 (210) with the mfaToken and opens no session;
   assertEquals([id?.mfa, id?.authTime], [true, s.authAt]);
   assert(typeof s.authAt === "number" && Date.now() - s.authAt < 60_000);
   assert(typeof s.access === "string" && s.access.startsWith("v1."), "access token stored sealed");
-  assert(!JSON.stringify(s).includes("eyJ"), "no token in clear");
+  // The tokens themselves, not just "eyJ": sealed text has those three letters by chance now and then.
+  for (const token of ["eyJhbGciOiJFUzI1NiJ9", '"rt-1"']) {
+    assert(!JSON.stringify(s).includes(token), "no token in clear");
+  }
 
   // A recovery code wins over a code when both come.
   await call("POST", "/login/mfa", { mfaToken: "t", code: "1", recoveryCode: "abcd-efgh" });

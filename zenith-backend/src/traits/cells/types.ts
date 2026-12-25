@@ -10,6 +10,8 @@
  * ADR-019 and fails loudly when called.
  */
 
+import type { CellSocket } from "./portable.ts";
+
 /** A value that can be stored or passed through RPC: anything `structuredClone` accepts. */
 export type CellValue = unknown;
 
@@ -152,6 +154,11 @@ export interface DurableObjectState {
   blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
   /** Keeps the cell resident until `promise` settles. */
   waitUntil(promise: Promise<unknown>): void;
+  /**
+   * Accepts the WebSocket `request` asks for (from `fetch()`): return `response`, and talk through `socket`. Zenith's
+   * own, on both runtimes; Cloudflare has `WebSocketPair` instead, which the `local` provider has not.
+   */
+  upgradeWebSocket(request: Request): { response: Response; socket: CellSocket };
   /** Resets the cell: the in-memory instance is dropped, storage stays. */
   abort(reason?: string): void;
 }

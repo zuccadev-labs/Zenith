@@ -26,6 +26,7 @@ import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts
 import { scan } from "../../core/outbox.ts";
 import { errRes, jsonObject, jsonRes, now, pathParams, ptr } from "../../core/trait-utils.ts";
 import {
+  AGENT_SESSIONS_BINDING,
   type AgentMessage,
   type AgentRuntime,
   AgentSessionCell,
@@ -39,7 +40,10 @@ import { accessOf, readQuery } from "../rest/owned-records.ts";
 import { runAgentTurn } from "./agent-run.ts";
 
 /** Class and binding of the agent session cells. */
-export const AGENT_SESSION_CELL = { className: "ZenithAgentSession", binding: "AGENT_SESSIONS" };
+export const AGENT_SESSION_CELL = {
+  className: "ZenithAgentSession",
+  binding: AGENT_SESSIONS_BINDING,
+};
 
 /** Definition of an ADK agent, built-in or registered with `adkAgents.registerAgent()`. */
 export interface ADKAgentDef {
@@ -380,19 +384,25 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
 
     // ─── Sesiones como celdas ─────────────────────────────────────────────────
 
-    /** El contexto de la petición no cruza la celda (RPC copia los argumentos): viaja una referencia. */
-    const contexts = new Map<
-      string,
-      { ctx: any; request: ReturnType<typeof zenithContext.getStore> }
-    >();
+    /** The turn comes back from the cell in the context of the request that asked for it (`agentRun`). */
     const runtime: AgentRuntime = {
-      async turn(agentId, history, input, contextRef) {
+      async turn(agentId, history, input) {
         const agent = AGENT_REGISTRY.get(agentId);
         if (!agent) throw ZenithErrors.notFound("ADKAgent", agentId);
-        const from = contextRef ? contexts.get(contextRef) : undefined;
-        // The cell runs a turn from its own queue: back into the request, for its limits and its permissions.
-        const turn = () => react(agent, history, input, from?.ctx ?? {});
-        return await (from?.request ? zenithContext.run(from.request, turn) : turn());
+        const store = zenithContext.getStore();
+        if (!store) return await react(agent, history, input, {});
+        // For this turn only: what its tools start is not part of the run.
+        const { agentRun, ...request } = store;
+        const { auth, tenantId, principal, job } = request;
+        // A cell of the project with the `agents` grant: the run is its caller's, without the master key.
+        const own = {
+          user: auth ? { objectId: auth.userId, roles: auth.roles } : undefined,
+          ...{ tenantId, principal, limited: !job },
+        };
+        return await zenithContext.run(
+          request,
+          () => react(agent, history, input, agentRun ?? own),
+        );
       },
     };
     const sessions = cells?.define(AGENT_SESSION_CELL.className, AgentSessionCell, {
@@ -408,31 +418,30 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
 
     async function runInSession(agentId: string, input: string, ctx: any, sessionId: string) {
       if (!AGENT_REGISTRY.has(agentId)) throw ZenithErrors.notFound("ADKAgent", agentId);
-      const ref = crypto.randomUUID();
-      contexts.set(ref, { ctx, request: zenithContext.getStore() });
-      try {
-        const cell = sessionCell(sessionId);
-        const r = await cell.turn(agentId, input, { contextRef: ref });
-        const result = {
-          agentId,
-          sessionId,
-          finalAnswer: r.finalAnswer,
-          iterations: r.iterations,
-          durationMs: r.durationMs,
-          turn: r.turn,
-          backend: "cells" as const,
-        };
-        // Espejo en ADKSession (la API anterior lo lee de ahí).
-        const history = await cell.history();
-        await db.update("ADKSession", { objectId: sessionId }, {
-          messages: history,
-          updatedAt: now(),
-        }).catch(() => {});
-        if (events) events.emit("ADK.agentCompleted", result);
-        return result;
-      } finally {
-        contexts.delete(ref);
-      }
+      // Outside a request it is the server's own work, as Zen.DB takes it.
+      const request = zenithContext.getStore() ?? { appId: "", job: "agents" };
+      const cell = sessionCell(sessionId);
+      const r = await zenithContext.run(
+        { ...request, agentRun: ctx ?? {} },
+        () => cell.turn(agentId, input),
+      );
+      const result = {
+        agentId,
+        sessionId,
+        finalAnswer: r.finalAnswer,
+        iterations: r.iterations,
+        durationMs: r.durationMs,
+        turn: r.turn,
+        backend: "cells" as const,
+      };
+      // Espejo en ADKSession (la API anterior lo lee de ahí).
+      const history = await cell.history();
+      await db.update("ADKSession", { objectId: sessionId }, {
+        messages: history,
+        updatedAt: now(),
+      }).catch(() => {});
+      if (events) events.emit("ADK.agentCompleted", result);
+      return result;
     }
 
     async function executeAgent(

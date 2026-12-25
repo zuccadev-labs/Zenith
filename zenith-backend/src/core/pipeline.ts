@@ -776,6 +776,7 @@ async function isCdn(req: Request): Promise<boolean> {
 export function applyRateLimit(
   rateLimiter: IpRateLimiter | undefined,
   perMinute: number = DEFAULT_REQUESTS_PER_MINUTE,
+  cellGrant?: (req: Request) => Promise<unknown>,
 ): PipelineStep {
   // Sign-in and sign-up: fixed, against brute force.
   const AUTH_MAX = 10;
@@ -803,6 +804,11 @@ export function applyRateLimit(
     if (url.pathname.startsWith("/iot/mqtt/") && await isMqttBroker(req)) return ctx;
     // A CDN asks for every visitor's files from a few addresses: with its secret, public files are not limited.
     if (url.pathname.startsWith(CDN_FILES_PATH) && await isCdn(req)) return ctx;
+    // The cells on workerd call back from one address for every user: a valid grant (cells/grant.ts) is not limited here.
+    if (
+      cellGrant && url.pathname === "/zen/cells/bindings" &&
+      await cellGrant(req).then(() => true, () => false)
+    ) return ctx;
     const limit = isSensitive ? AUTH_MAX : perMinute;
     const bucket = `${isSensitive ? "auth" : "api"}:${identifier}`;
 

@@ -5,11 +5,14 @@
  * own SQLite, and turns run one at a time, in arrival order, without blocking reads of the history.
  * The model and the tools are not in the cell: `env.AGENT_RUNTIME` runs one ReAct turn over the
  * history the cell hands it, so the same class runs wherever that binding exists (in Zenith it is the
- * ADK agents trait; on workerd it would be a service binding back to Zenith, which is pending).
+ * ADK agents trait; on workerd, the `agents` grant).
  *
  * Self-contained on purpose (only type imports): it can be bundled for workerd as it is.
  */
 import type { CellEnv, DurableObjectState } from "./types.ts";
+
+/** The binding of the agents' sessions. */
+export const AGENT_SESSIONS_BINDING = "AGENT_SESSIONS";
 
 /** One message of a conversation. */
 export interface AgentMessage {
@@ -33,7 +36,7 @@ export interface AgentTurnOutput {
 export interface AgentRuntime {
   /**
    * Runs agent `agentId` on `input`, with `history` as the earlier messages of the conversation.
-   * `contextRef` identifies the caller's request context inside the runtime (opaque to the cell).
+   * Zenith's own runtime ignores `contextRef`: the caller's identity travels with the call, not in its arguments.
    */
   turn(
     agentId: string,

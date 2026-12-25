@@ -57,6 +57,10 @@ export interface OnceOptions {
   now?: () => number;
   /** For a new object: what is stored under the `objectId` the request gives it, or null. */
   stored?: (objectId: string) => Promise<Row | null>;
+  /** What a repeat is told of the first answer (by default, its `objectId` and dates). */
+  note?: (answer: unknown) => Row;
+  /** How long it may run before a repeat takes it for lost. As long as the row: a repeat never runs it again. */
+  leaseMs?: number;
 }
 
 const resultOf = (o: unknown): Row => {
@@ -93,7 +97,7 @@ export async function onceRequest<T>(
   const claimed = () => ({
     claim,
     state: "running",
-    lease: now() + IDEMPOTENCY_LEASE_MS,
+    lease: now() + (opts.leaseMs ?? IDEMPOTENCY_LEASE_MS),
     expiresAt: dateOf(now() + (opts.ttlSeconds ?? DEFAULT_IDEMPOTENCY_TTL_SECONDS) * 1000),
   });
   const finish = (result: Row) =>
@@ -149,7 +153,7 @@ export async function onceRequest<T>(
     throw e;
   }
   // The write is done whatever happens to its note: the caller gets its answer.
-  await Promise.resolve(finish(resultOf(answer))).catch((e) =>
+  await Promise.resolve(finish((opts.note ?? resultOf)(answer))).catch((e) =>
     console.warn(`[idempotency] a request was not noted as done: ${(e as Error).message}`)
   );
   return answer;

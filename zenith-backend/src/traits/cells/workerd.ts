@@ -17,12 +17,32 @@
  *    workerd: `bin` or `WORKERD_BIN` names the executable of `WORKERD_VERSION`.
  * 3. **Client** (`WorkerdCellsClient`): a `DurableObjectNamespace` whose stubs reach the cells over HTTP.
  *
- * Limits: a cell module must be self-contained (one JavaScript file; TypeScript or imports need
- * esbuild), RPC arguments and results travel as JSON (no `Map`, `Date` or binary), `newUniqueId()` is
- * asynchronous (`newUniqueIdAsync()`), the client does not open WebSockets, and cells on workerd do not
- * see Zenith's in-process capabilities (AI, db…), only their `env`.
+ * What a cell gets from Zenith (`grants`: `db`, `ai`, functions, agents, queues) goes back over HTTP with the grant of
+ * the call it serves (grant.ts). workerd only lets a Worker reach public addresses, so such a project also has a
+ * `workerd.capnp`, whose one opening is Zenith's own address, and it is that file that is served.
+ *
+ * Limits: a cell module must be self-contained (one JavaScript file; TypeScript or imports need esbuild, which only a
+ * project without calls to Zenith can use) and `newUniqueId()` is asynchronous (`newUniqueIdAsync()`).
  */
+import { AGENT_SESSIONS_BINDING } from "./agent-cell.ts";
+import { type CellCallContext, checkGrants } from "./grant.ts";
+import { KV_CELL_CLASS } from "./kv.ts";
+import {
+  cellDecode,
+  cellEncode,
+  type CellErrorInfo,
+  cellErrorOf,
+  CellSocket,
+  NOT_RPC,
+} from "./portable.ts";
 import { CellError, type DurableObjectId, type DurableObjectNamespace } from "./types.ts";
+import {
+  type CellOutcome,
+  CONTEXT_HEADER,
+  ERROR_HEADER,
+  RUNTIME_SOURCE,
+  type WorkerdCellsProject,
+} from "./workerd-runtime.ts";
 
 /**
  * The workerd release this provider is written for and tested with: the version of the npm package
@@ -63,6 +83,17 @@ export interface WorkerdProjectOptions {
    * module is not `.js` or `.mjs`). workerd looks for esbuild in `WORKERD_ESBUILD`, node_modules or `PATH`.
    */
   bundle?: boolean;
+  /**
+   * What each binding gets from Zenith: the same as `cells.grants` in the app's configuration, which is the one that
+   * decides. Here it says what `env` shows.
+   */
+  grants?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Zenith's URL as workerd reaches it, which the grants other than `kv:` need: `https`, or `http` only to loopback.
+   */
+  zenithURL?: string;
+  /** Adds the class of the agents' sessions (`AGENT_SESSIONS`), for an app with the agents piece. */
+  agentSessions?: boolean;
 }
 
 /** The generated `wrangler.json`. */
@@ -75,6 +106,8 @@ export interface WorkerdWranglerConfig {
   no_bundle?: true;
   /** Compatibility date. */
   compatibility_date: string;
+  /** Compatibility flags: the entry keeps each call's identity in an `AsyncLocalStorage`. */
+  compatibility_flags: string[];
   /** Durable Object bindings. */
   durable_objects: { bindings: Array<{ name: string; class_name: string }> };
   /** The SQLite-class migration. */
@@ -99,11 +132,54 @@ export interface WorkerdProject {
   modules: Record<string, string>;
   /** The configuration written. */
   config: WorkerdWranglerConfig;
+  /** Path of `workerd.capnp`, when the cells call Zenith: `workerd serve` takes it instead of the directory. */
+  capnpPath?: string;
 }
 
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const ENTRY = "zenith-entry.js";
 const ROUTER = "zenith-router.js";
+const RUNTIME = "zenith-runtime.js";
+const CAPNP = "workerd.capnp";
+const KV_BINDING = `__${KV_CELL_CLASS}`;
+
+interface ProjectClass {
+  className: string;
+  binding: string;
+  /** Its module; without one, a class of the runtime. */
+  module?: string;
+}
+
+/** Every class of the project, and what they get from Zenith. */
+function projectOf(options: Omit<WorkerdProjectOptions, "outDir">) {
+  const classes: ProjectClass[] = options.classes.map((c) => ({
+    ...{ className: c.className, binding: c.binding ?? c.className, module: c.module },
+  }));
+  const grants: Record<string, readonly string[]> = { ...(options.grants ?? {}) };
+  if (options.agentSessions) {
+    classes.push({ className: "ZenithAgentSession", binding: AGENT_SESSIONS_BINDING });
+    grants[AGENT_SESSIONS_BINDING] ??= ["agents"];
+  }
+  checkGrants(grants, [...Object.keys(options.vars ?? {}), ...classes.map((c) => c.binding)]);
+  const orphan = Object.keys(grants).find((b) => !classes.some((c) => c.binding === b));
+  if (orphan) throw new CellError("bad_request", `grants.${orphan}: no class has that binding`);
+  const all = Object.values(grants).flat();
+  if (all.some((g) => g.startsWith("kv:"))) {
+    classes.push({ className: KV_CELL_CLASS, binding: KV_BINDING });
+  }
+  const callsZenith = all.some((g) => !g.startsWith("kv:"));
+  let url: string | undefined;
+  if (callsZenith) {
+    if (!options.zenithURL) {
+      throw new CellError("bad_request", "zenithURL: these grants need the URL of Zenith");
+    }
+    url = checkWorkerdUrl(options.zenithURL, "zenithURL");
+  }
+  const project: WorkerdCellsProject = {
+    ...{ url, grants, namespaces: classes.map((c) => c.binding) },
+  };
+  return { classes, project };
+}
 
 /** The `wrangler.json` for `options` (pure; `generateWorkerdProject` writes it). */
 export function workerdWranglerConfig(
@@ -122,6 +198,7 @@ export function workerdWranglerConfig(
     if (bindings.has(b)) throw new CellError("bad_request", `duplicated binding "${b}"`);
     bindings.add(b);
   }
+  const { classes, project } = projectOf(options);
   if (bindings.has(TOKEN) || Object.hasOwn(options.vars ?? {}, TOKEN)) {
     throw new CellError(
       "bad_request",
@@ -129,18 +206,22 @@ export function workerdWranglerConfig(
     );
   }
   const bundle = options.bundle ?? options.classes.some((c) => !/\.m?js$/i.test(c.module));
+  if (bundle && project.url) {
+    throw new CellError(
+      "unsupported",
+      "cells that call Zenith need self-contained .js or .mjs modules: bundle them before (esbuild --bundle)",
+    );
+  }
   const config: WorkerdWranglerConfig = {
     name: options.name,
     main: ENTRY,
     ...(bundle ? {} : { no_bundle: true as const }),
     compatibility_date: options.compatibilityDate ?? "2026-01-01",
+    compatibility_flags: ["nodejs_als"],
     durable_objects: {
-      bindings: options.classes.map((c) => ({
-        name: c.binding ?? c.className,
-        class_name: c.className,
-      })),
+      bindings: classes.map((c) => ({ name: c.binding, class_name: c.className })),
     },
-    migrations: [{ tag: "v1", new_sqlite_classes: options.classes.map((c) => c.className) }],
+    migrations: [{ tag: "v1", new_sqlite_classes: classes.map((c) => c.className) }],
     secrets: { required: [TOKEN] },
   };
   if (options.vars && Object.keys(options.vars).length) config.vars = { ...options.vars };
@@ -150,49 +231,96 @@ export function workerdWranglerConfig(
 /**
  * The entry module. workerd and Cloudflare only accept RPC on classes that extend `DurableObject` from
  * `cloudflare:workers`, which Deno cannot import; so cell modules stay plain classes (portable to the
- * local provider) and the entry wraps each one in a `DurableObject` subclass that forwards every
- * method to an inner instance. A class that already extends `DurableObject` is exported as it is.
+ * local provider) and the entry wraps each one in a `DurableObject` that holds an instance of it, runs each event as
+ * whoever asked for it and gives it its bindings (workerd-runtime.ts). A class without `file` is one of the runtime's.
  */
-export function workerdEntryModule(classes: Array<{ className: string; file: string }>): string {
-  const imports = classes.map((c, i) =>
-    `import { ${c.className} as __Zc${i} } from ${JSON.stringify(`./${c.file}`)};`
-  )
-    .join("\n");
-  const exports = classes.map((c, i) => `export const ${c.className} = zenithCell(__Zc${i});`)
-    .join("\n");
+export function workerdEntryModule(
+  classes: Array<{ className: string; binding?: string; file?: string }>,
+  project: WorkerdCellsProject = {
+    grants: {},
+    namespaces: classes.map((c) => c.binding ?? c.className),
+  },
+): string {
+  const own: Record<string, string> = {
+    [KV_CELL_CLASS]: "ZenithKVCell",
+    ZenithAgentSession: "AgentSessionCell",
+  };
+  const imports = classes.flatMap((c, i) =>
+    c.file ? [`import { ${c.className} as __Zc${i} } from ${JSON.stringify(`./${c.file}`)};`] : []
+  ).join("\n");
+  const exports = classes.map((c, i) =>
+    `export const ${c.className} = cells.wrap(${c.file ? `__Zc${i}` : own[c.className]}, ` +
+    `DurableObject, ${JSON.stringify(c.binding ?? c.className)});`
+  ).join("\n");
   return `// Generated by Zenith (cells, workerd provider). Do not edit: regenerate it.
 import { DurableObject } from "cloudflare:workers";
+import { AsyncLocalStorage } from "node:async_hooks";
 import router from "./${ROUTER}";
+import { AgentSessionCell, workerdCells, ZenithKVCell } from "./${RUNTIME}";
 ${imports}
 
-function zenithCell(Inner) {
-  if (Inner.prototype instanceof DurableObject) return Inner;
-  class Cell extends DurableObject {
-    constructor(ctx, env) {
-      super(ctx, env);
-      this.__zenithInner = new Inner(ctx, env);
-    }
-  }
-  for (let p = Inner.prototype; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
-    for (const key of Object.getOwnPropertyNames(p)) {
-      if (key === "constructor" || Object.prototype.hasOwnProperty.call(Cell.prototype, key)) continue;
-      const d = Object.getOwnPropertyDescriptor(p, key);
-      if (typeof d?.value !== "function") continue;
-      Object.defineProperty(Cell.prototype, key, {
-        configurable: true,
-        writable: true,
-        value: function (...args) {
-          return this.__zenithInner[key](...args);
-        },
-      });
-    }
-  }
-  Object.defineProperty(Cell, "name", { value: Inner.name });
-  return Cell;
-}
-
+const cells = workerdCells(new AsyncLocalStorage(), ${JSON.stringify(project, null, 2)});
 ${exports}
 export default router;
+`;
+}
+
+/** The `workerd.capnp` of a project that calls Zenith: the same Worker and state, and a way out to Zenith alone. */
+function capnpConfig(
+  options: Omit<WorkerdProjectOptions, "outDir">,
+  config: WorkerdWranglerConfig,
+  files: string[],
+  zenithURL: string,
+): string {
+  const q = (v: string) => {
+    // deno-lint-ignore no-control-regex
+    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(v)) {
+      throw new CellError("bad_request", "a control character in a name or a var");
+    }
+    const escaped = v.replace(/[\\"]/g, "\\$&").replaceAll("\n", "\\n").replaceAll("\t", "\\t");
+    return `"${escaped}"`;
+  };
+  const list = (rows: string[]) => `[\n${rows.map((r) => `        ${r},`).join("\n")}\n      ]`;
+  const u = new URL(zenithURL);
+  const tls = u.protocol === "https:";
+  const address = `${u.hostname}:${u.port || (tls ? 443 : 80)}`;
+  const out = tls
+    ? `https = (options = (), tlsOptions = (trustBrowserCas = true), certificateHost = ${
+      q(u.hostname)
+    })`
+    : "http = ()";
+  const classes = config.durable_objects.bindings;
+  return `# Generated by Zenith (cells, workerd provider). Do not edit: regenerate it.
+using Workerd = import "/workerd/workerd.capnp";
+
+const config :Workerd.Config = (
+  services = [
+    (name = ${q(options.name)}, worker = (
+      modules = ${list(files.map((f) => `(name = ${q(f)}, esModule = embed ${q(f)})`))},
+      compatibilityDate = ${q(config.compatibility_date)},
+      compatibilityFlags = [${config.compatibility_flags.map(q).join(", ")}],
+      bindings = ${
+    list([
+      ...classes.map((c) => `(name = ${q(c.name)}, durableObjectNamespace = ${q(c.class_name)})`),
+      ...Object.entries(config.vars ?? {}).map(([k, v]) => `(name = ${q(k)}, text = ${q(v)})`),
+      `(name = ${q(TOKEN)}, fromEnvironment = ${q(TOKEN)})`,
+      `(name = "ZENITH", service = "zenith")`,
+    ])
+  },
+      durableObjectNamespaces = ${
+    list(classes.map((c) =>
+      `(className = ${q(c.class_name)}, uniqueKey = ${
+        q(`${options.name}-${c.class_name}`)
+      }, enableSql = true)`
+    ))
+  },
+      durableObjectStorage = (localDisk = "do-storage"),
+    )),
+    (name = "do-storage", disk = (writable = true)),
+    (name = "zenith", external = (address = ${q(address)}, ${out})),
+  ],
+  sockets = [(name = "http", http = (), service = ${q(options.name)})],
+);
 `;
 }
 
@@ -219,6 +347,22 @@ function idOf(ns, spec) {
 // means the cell was not reached (its node died, or it is overloaded).
 const unreachable = (e) => !e?.remote && Boolean(e?.retryable || e?.overloaded);
 
+// A client cannot read why a WebSocket did not open. Zenith's asks for one of two protocols: with the second one, the
+// first message is the answer of the cell.
+async function opened(r) {
+  const ok = r.status === 101 && r.webSocket;
+  let webSocket = r.webSocket;
+  if (!ok) {
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    server.send(JSON.stringify({ status: r.status, headers: [...r.headers], body: await r.text() }));
+    server.close(1000);
+    webSocket = client;
+  }
+  const headers = { "sec-websocket-protocol": ok ? "zenith-open" : "zenith-refused" };
+  return new Response(null, { status: 101, webSocket, headers });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -238,20 +382,21 @@ export default {
       if (op === "id") return json(200, { id: id.toString(), name: id.name ?? null });
       const stub = ns.get(id);
       if (op === "rpc" && request.method === "POST" && parts[3]) {
-        const { args = [] } = await request.json();
-        try {
-          const value = await stub[parts[3]](...args);
-          return json(200, { ok: true, value: value === undefined ? null : value });
-        } catch (e) {
-          if (unreachable(e)) throw e;
-          return json(200, { ok: false, error: { name: e?.name ?? "Error", message: String(e?.message ?? e) } });
-        }
+        const { args = [], context = null } = await request.json();
+        return json(200, await stub.zenithCall(context, decodeURIComponent(parts[3]), args));
       }
       if (op === "fetch") {
         const headers = new Headers(request.headers);
         headers.delete("authorization");
         const target = new URL("/" + parts.slice(3).join("/") + url.search, url);
-        return await stub.fetch(new Request(target, { method: request.method, headers, body: request.body }));
+        const socket = (headers.get("sec-websocket-protocol") ?? "").startsWith("zenith-open");
+        if (socket) {
+          const own = headers.get("zenith-cells-protocol");
+          headers.delete("zenith-cells-protocol");
+          own ? headers.set("sec-websocket-protocol", own) : headers.delete("sec-websocket-protocol");
+        }
+        const r = await stub.fetch(new Request(target, { method: request.method, headers, body: request.body }));
+        return socket ? await opened(r) : r;
       }
       return json(404, { error: "unknown operation" });
     } catch (e) {
@@ -267,28 +412,47 @@ export async function generateWorkerdProject(
   options: WorkerdProjectOptions,
 ): Promise<WorkerdProject> {
   const config = workerdWranglerConfig(options);
+  const { classes, project } = projectOf(options);
   const dir = options.outDir;
   await Deno.mkdir(`${dir}/cells`, { recursive: true });
-  const files: Array<{ className: string; file: string }> = [];
+  const files: Array<{ className: string; binding: string; file?: string }> = [];
   const copied = new Map<string, string>();
-  for (const c of options.classes) {
-    let file = copied.get(c.module);
-    if (!file) {
-      const base = c.module.split(/[\\/]/).pop()!;
-      file = `cells/${copied.size}-${base}`;
-      await Deno.copyFile(c.module, `${dir}/${file}`);
-      copied.set(c.module, file);
+  for (const { className, binding, module } of classes) {
+    if (!module) {
+      files.push({ className, binding });
+      continue;
     }
-    files.push({ className: c.className, file });
+    let file = copied.get(module);
+    if (!file) {
+      const base = module.split(/[\\/]/).pop()!;
+      file = `cells/${copied.size}-${base}`;
+      await Deno.copyFile(module, `${dir}/${file}`);
+      copied.set(module, file);
+    }
+    files.push({ className, binding, file });
   }
   const wranglerPath = `${dir}/wrangler.json`;
   const entryPath = `${dir}/${ENTRY}`;
   const routerPath = `${dir}/${ROUTER}`;
   await Deno.writeTextFile(wranglerPath, JSON.stringify(config, null, 2) + "\n");
-  await Deno.writeTextFile(entryPath, workerdEntryModule(files));
+  await Deno.writeTextFile(entryPath, workerdEntryModule(files, project));
   await Deno.writeTextFile(routerPath, workerdRouterModule());
+  await Deno.writeTextFile(
+    `${dir}/${RUNTIME}`,
+    `// Generated by Zenith (cells, workerd provider). Do not edit: regenerate it.\n${RUNTIME_SOURCE}\n`,
+  );
   await Deno.writeTextFile(`${dir}/.gitignore`, ".cloudflare/\n");
-  return { dir, wranglerPath, entryPath, routerPath, modules: Object.fromEntries(copied), config };
+  const modules = Object.fromEntries(copied);
+  const written = { dir, wranglerPath, entryPath, routerPath, modules, config };
+  const capnpPath = `${dir}/${CAPNP}`;
+  if (!project.url) {
+    // One of an earlier project here would be served instead of this one.
+    await Deno.remove(capnpPath).catch(() => {});
+    return written;
+  }
+  const embedded = [ENTRY, ROUTER, RUNTIME, ...copied.values()];
+  await Deno.writeTextFile(capnpPath, capnpConfig(options, config, embedded, project.url));
+  return { ...written, capnpPath };
 }
 
 /** Options of `startWorkerd`. */
@@ -384,7 +548,7 @@ async function workerdBin(bin: string | undefined, anyVersion: boolean): Promise
 }
 
 /**
- * Starts `workerd serve <projectDir>` on 127.0.0.1 and waits until the Worker answers. For development
+ * Starts `workerd serve` with the project (its `workerd.capnp` if it has one) on 127.0.0.1 and waits until the Worker answers. For development
  * and tests: in production, run that command under your own supervisor. The token and the cluster key
  * go in the environment, never in the arguments or in a file.
  */
@@ -395,10 +559,15 @@ export async function startWorkerd(options: WorkerdNodeOptions): Promise<Workerd
     throw new CellError("bad_request", "the cluster key needs at least 32 bytes");
   }
   const bin = await workerdBin(options.bin, options.anyVersion ?? false);
-  const args = ["serve", options.projectDir, "-s", `http=127.0.0.1:${options.port}`];
-  if (options.dataDir) {
-    await Deno.mkdir(options.dataDir, { recursive: true });
-    args.push("--data-dir", options.dataDir);
+  const capnp = `${options.projectDir}/${CAPNP}`;
+  const own = await Deno.stat(capnp).then(() => true, () => false);
+  const args = ["serve", own ? capnp : options.projectDir, "-s", `http=127.0.0.1:${options.port}`];
+  // With wrangler.json workerd has a default of its own; with workerd.capnp the directory is always named.
+  const dataDir = options.dataDir ??
+    (own ? `${options.projectDir}/.cloudflare/state/workerd/v1` : undefined);
+  if (dataDir) {
+    await Deno.mkdir(dataDir, { recursive: true });
+    args.push(...(own ? ["-d", `do-storage=${dataDir}`] : ["--data-dir", dataDir]));
   }
   if (cluster) args.push("--experimental", "--cluster-addr", cluster.addr);
   const env: Record<string, string> = {};
@@ -512,6 +681,8 @@ export interface WorkerdClientOptions {
   fetch?: typeof fetch;
   /** Upper bound of one call in ms (default 30 000). */
   timeoutMs?: number;
+  /** The identity each call takes to the cell (grant.ts). Without it, the cells cannot call Zenith. */
+  context?: () => Promise<CellCallContext>;
 }
 
 /** Whether `host` (a URL hostname) is this machine: `localhost`, `*.localhost`, 127.0.0.0/8 or ::1. */
@@ -522,32 +693,37 @@ function isLoopbackHost(host: string): boolean {
 }
 
 /**
- * Checks the workerd URL: `https`, or plain `http` only to loopback, since every call carries the bearer
+ * Checks a URL between Zenith and workerd: `https`, or plain `http` only to loopback, since every call carries the bearer
  * token. Returns it without trailing slashes.
  */
-export function checkWorkerdUrl(url: string): string {
+export function checkWorkerdUrl(url: string, name = "cells.workerd.url"): string {
   let u: URL;
   try {
     u = new URL(url);
   } catch {
-    throw new CellError("bad_request", `cells.workerd.url is not a URL: ${url}`);
+    throw new CellError("bad_request", `${name} is not a URL: ${url}`);
   }
   if (u.protocol === "http:" && !isLoopbackHost(u.hostname)) {
     throw new CellError(
       "bad_request",
-      `cells.workerd.url must use https: the token would travel in clear text to ${u.hostname} ` +
+      `${name} must use https: the token would travel in clear text to ${u.hostname} ` +
         "(plain http is accepted only for localhost and loopback addresses)",
     );
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") {
-    throw new CellError("bad_request", `cells.workerd.url must be https, not ${u.protocol}`);
+    throw new CellError("bad_request", `${name} must be https, not ${u.protocol}`);
   }
   return url.replace(/\/+$/, "");
 }
 
+/** An error the cell threw. `remote` tells it from one of the way there. */
+const remoteError = (info: CellErrorInfo) => Object.assign(cellErrorOf(info), { remote: true });
+
 /** The HTTP client of the cells deployed to workerd. */
 export class WorkerdCellsClient {
-  readonly #o: Required<WorkerdClientOptions>;
+  readonly #o:
+    & Required<Omit<WorkerdClientOptions, "context">>
+    & Pick<WorkerdClientOptions, "context">;
   /** A client of the deployment at `options.url`. */
   constructor(options: WorkerdClientOptions) {
     if (!options.url || !options.token) {
@@ -630,42 +806,113 @@ export class WorkerdCellsClient {
     return ns;
   }
 
+  /** Opens a WebSocket with a cell: its 101, with `webSocket`, or the answer the cell refused it with. */
+  #open(path: string, headers: Headers): Promise<Response> {
+    const { url, token, timeoutMs } = this.#o;
+    const wanted = headers.get("sec-websocket-protocol");
+    if (wanted) headers.set("zenith-cells-protocol", wanted);
+    for (const h of [...headers.keys()]) {
+      if (/^(upgrade|connection|host|content-length|sec-websocket-.*)$/.test(h)) headers.delete(h);
+    }
+    headers.set("authorization", `Bearer ${token}`);
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(
+        `${url.replace(/^http/, "ws")}/__zenith/cells/${path}`,
+        // Deno's own options: the browsers' constructor has no headers.
+        { headers, protocols: ["zenith-open", "zenith-refused"] } as unknown as string[],
+      );
+      ws.binaryType = "arraybuffer";
+      const end = new CellSocket(
+        { send: (data) => ws.send(data), close: (code, reason) => ws.close(code, reason) },
+        (event) => void event(),
+      );
+      const fail = (e: CellError) => {
+        clearTimeout(timer);
+        reject(e);
+      };
+      const timer = setTimeout(() => {
+        fail(new CellError("timeout", `workerd did not answer within ${timeoutMs} ms`));
+        ws.close();
+      }, timeoutMs);
+      let refused = false;
+      ws.onopen = () => {
+        clearTimeout(timer);
+        refused = ws.protocol === "zenith-refused";
+        if (refused) return;
+        // `new Response()` does not take a 101.
+        resolve(Object.defineProperties(new Response(null), {
+          status: { value: 101 },
+          webSocket: { value: end },
+        }));
+      };
+      ws.onmessage = ({ data }) => {
+        if (!refused) return end.receive({ type: "message", data });
+        const answer = JSON.parse(data);
+        const empty = [101, 204, 205, 304].includes(answer.status);
+        resolve(new Response(empty ? null : answer.body, answer));
+        ws.close(1000);
+      };
+      ws.onclose = ({ code, reason }) => {
+        fail(new CellError("remote", "workerd closed the WebSocket before it opened"));
+        end.receive({ type: "close", code, reason });
+      };
+      ws.onerror = () => {
+        fail(
+          new CellError(
+            "remote",
+            "workerd did not open the WebSocket (unreachable, or it refused the token)",
+          ),
+        );
+        end.receive({ type: "error" });
+      };
+    });
+  }
+
   #stub(binding: string, id: RemoteCellId): unknown {
     const base = {
       id,
       name: id.name,
-      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
         const req = new Request(input instanceof URL ? input.href : input, init);
-        if (req.headers.get("upgrade")) {
-          throw new CellError(
-            "unsupported",
-            "the workerd client does not open WebSockets (ADR-025)",
-          );
-        }
         const u = new URL(req.url);
-        return this.#call(`${binding}/${id.spec}/fetch${u.pathname}${u.search}`, {
-          method: req.method,
-          headers: req.headers,
-          body: req.body,
-        });
+        const path = `${binding}/${id.spec}/fetch${u.pathname}${u.search}`;
+        const headers = new Headers(req.headers);
+        // What a client sent under these names is not ours.
+        for (const h of [CONTEXT_HEADER, "zenith-cells-protocol"]) headers.delete(h);
+        const context = await this.#o.context?.();
+        if (context) headers.set(CONTEXT_HEADER, JSON.stringify(context));
+        const socket = headers.get("upgrade")?.toLowerCase() === "websocket";
+        const r = socket
+          ? await this.#open(path, headers)
+          : await this.#call(path, { method: req.method, headers, body: req.body });
+        if (r.headers.has(ERROR_HEADER)) throw remoteError(await r.json());
+        return r;
       },
     };
     return new Proxy(base, {
       get: (t, p) => {
         if (typeof p === "symbol") return undefined;
         if (p in t) return t[p as keyof typeof t];
-        if (p === "then") return undefined;
+        if (NOT_RPC.has(p)) return undefined;
         return async (...args: unknown[]) => {
-          const r = await this.#json(`${binding}/${id.spec}/rpc/${encodeURIComponent(p)}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ args }),
-          });
-          if (r.ok) return r.value;
-          const e = new Error(r.error?.message ?? "remote error");
-          e.name = r.error?.name ?? "Error";
-          (e as Error & { remote: boolean }).remote = true;
-          throw e;
+          let sent: unknown;
+          try {
+            sent = cellEncode(args);
+          } catch (e) {
+            const why = (e as Error).message;
+            throw new CellError("bad_request", `RPC arguments must be cloneable: ${why}`);
+          }
+          const context = await this.#o.context?.();
+          const r: CellOutcome = await this.#json(
+            `${binding}/${id.spec}/rpc/${encodeURIComponent(p)}`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ args: sent, context }),
+            },
+          );
+          if (r.ok) return cellDecode(r.value);
+          throw remoteError(r.error);
         };
       },
     });

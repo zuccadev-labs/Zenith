@@ -134,6 +134,53 @@ Deno.test({
 });
 
 Deno.test({
+  name: "workerd: KV needs no way to Zenith, and a project that gets one keeps the state it had",
+  ignore: !BIN,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "zenith-workerd-it-" });
+    const token = crypto.randomUUID();
+    const start = async (grants: Record<string, string[]>, zenithURL?: string) => {
+      const p = await generateWorkerdProject({
+        ...{ name: "zenith-kv", outDir: `${dir}/project`, grants, zenithURL },
+        classes: [
+          { className: "Counter", binding: "COUNTER", module: `${FIXTURES}counter-cell.js` },
+          { className: "Bound", binding: "BOUND", module: `${FIXTURES}bound-cell.js` },
+        ],
+      });
+      const options = { projectDir: p.dir, port: freePort(), token, dataDir: `${dir}/state` };
+      return { capnp: !!p.capnpPath, node: await startWorkerd(options) };
+    };
+    const bound = (node: WorkerdNode) =>
+      new WorkerdCellsClient({ url: node.url, token, timeoutMs }).namespace<any>("BOUND")
+        .getByName("a") as any;
+    let { node, capnp } = await start({ BOUND: ["kv:CACHE"] });
+    try {
+      assertEquals(capnp, false);
+      await bound(node).use("CACHE", "put", "k", new Uint8Array([1, 2]), { expirationTtl: 60 });
+      const got = await bound(node).use("CACHE", "get", "k", "arrayBuffer");
+      assertEquals(new Uint8Array(got), new Uint8Array([1, 2]));
+      assertEquals(await (cells(node, token).getByName("a") as any).increment(), 1);
+      await node.close();
+      ({ node, capnp } = await start(
+        { BOUND: ["db", "kv:CACHE"] },
+        "https://zenith.example.com:8443",
+      ));
+      assertEquals(capnp, true);
+      assertEquals(await (cells(node, token).getByName("a") as any).increment(), 2);
+      assertEquals((await bound(node).use("CACHE", "list")).keys.length, 1);
+      // A call that Zenith did not make has no identity to call it back with.
+      const e = await bound(node).tryUse("DB", "find", "Note", {});
+      assertEquals([e.name, e.code], ["CellError", "unsupported"]);
+    } finally {
+      await node.close();
+      await Deno.remove(dir, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
   name: "workerd: a missing or wrong token is refused, and the token is not in the project or argv",
   ignore: !BIN,
   sanitizeOps: false,

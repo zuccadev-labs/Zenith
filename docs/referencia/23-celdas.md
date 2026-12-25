@@ -11,12 +11,13 @@ generado: zen generate docs
 
 El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas a sus métodos.
 
-| Operación                                                                | Ruta                                            | Acceso |
-| ------------------------------------------------------------------------ | ----------------------------------------------- | ------ |
-| [Proveedor, clases y contadores de las cells](#get-zen-cells)            | `GET /zen/cells`                                | Master |
-| [Cells existentes de una clase](#get-zen-cells-binding)                  | `GET /zen/cells/{binding}`                      | Master |
-| [Hiberna una cell](#post-zen-cells-binding-name-hibernate)               | `POST /zen/cells/{binding}/{name}/hibernate`    | Master |
-| [Llama a un método de una cell](#post-zen-cells-binding-name-rpc-method) | `POST /zen/cells/{binding}/{name}/rpc/{method}` | Master |
+| Operación                                                                | Ruta                                            | Acceso  |
+| ------------------------------------------------------------------------ | ----------------------------------------------- | ------- |
+| [Proveedor, clases y contadores de las cells](#get-zen-cells)            | `GET /zen/cells`                                | Master  |
+| [Cells existentes de una clase](#get-zen-cells-binding)                  | `GET /zen/cells/{binding}`                      | Master  |
+| [Hiberna una cell](#post-zen-cells-binding-name-hibernate)               | `POST /zen/cells/{binding}/{name}/hibernate`    | Master  |
+| [Llama a un método de una cell](#post-zen-cells-binding-name-rpc-method) | `POST /zen/cells/{binding}/{name}/rpc/{method}` | Master  |
+| [Llamada de una celda de workerd a Zenith](#post-zen-cells-bindings)     | `POST /zen/cells/bindings`                      | Pública |
 
 ## Proveedor, clases y contadores de las cells {#get-zen-cells}
 
@@ -138,3 +139,31 @@ curl -X POST "http://localhost:1409/zen/cells/<binding>/<name>/rpc/<method>" \
 :::info
 La master key solo se acepta desde localhost.
 :::
+
+## Llamada de una celda de workerd a Zenith {#post-zen-cells-bindings}
+
+`POST /zen/cells/bindings`
+
+**Acceso:** pública, sin credenciales.
+
+La hace el proyecto generado, con la cabecera Zen-Cells-Grant que Zenith firmó para esa llamada, esa clase, esa app y ese cliente. Sin ella responde 401.
+
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo        | Requerido | Descripción                                                                 |
+| ------ | ----------- | --------- | --------------------------------------------------------------------------- |
+| `op`   | `string`    | Sí        | La operación: db.find, ai.chat, functions.run, agents.turn, queue.send…     |
+| `args` | `unknown[]` | Sí        | Sus argumentos                                                              |
+| `id`   | `string`    | No        | Id de la llamada: repetida con el mismo, una escritura no se hace dos veces |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `value`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cells/bindings" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"op":"<op>","args":[]}'
+```
