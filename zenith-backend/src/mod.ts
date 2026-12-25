@@ -1511,6 +1511,22 @@ export async function createZenithApp(
       }
     }
 
+    // With the Cloud Code loaded: the names of `captcha.functions` that are no function's, those of `/hooks` included.
+    const gate = engineCaps["captcha"] as
+      | { warnUnknownFunctions(known: readonly string[]): void }
+      | undefined;
+    if (gate) {
+      const cloud = engineCaps["cloud"] as { listFunctions(): string[] } | undefined;
+      const hooks = engineCaps["cloudHooks"] as
+        | { listFunctions(): Promise<Array<{ functionName?: string }>> }
+        | undefined;
+      const hooked = await hooks?.listFunctions().catch(() => []) ?? [];
+      gate.warnUnknownFunctions([
+        ...cloud?.listFunctions() ?? [],
+        ...hooked.map((h) => h.functionName ?? ""),
+      ]);
+    }
+
     // The indexes Cloud Code classes declare (Zen.Cloud.defineSchema): a unique one that cannot be created stops
     // the boot; any other failure is logged.
     const schemaCap = engine["schema"] as

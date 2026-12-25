@@ -47,6 +47,7 @@
   with it, which was refused with 403. It is ignored, and the server sets the new one.
 - **Client SDK in React Native:** `ZenithInstallation` no longer needs `crypto.randomUUID`, which a page without HTTPS
   does not have either.
+- **CAPTCHA:** a name in `captcha.functions` that is no function's protected nothing and nobody knew. The boot now says it.
 
 ## [0.10.0] — 2026-12-25
 
