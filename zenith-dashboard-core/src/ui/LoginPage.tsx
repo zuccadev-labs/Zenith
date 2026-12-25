@@ -20,7 +20,7 @@ export function LoginPage({ name }: { name: string }) {
     try {
       const session = await signIn(user.trim(), password, step === "code" ? otp.trim() : undefined);
       // The page of someone signed in may show the media of the hosts its apps allow: ask for that page.
-      if (session.apps.some((a) => a.mediaHosts.length)) return location.reload();
+      if (session.apps.some((a) => a.mediaHosts.length || a.actionHosts.length)) return location.reload();
       setSession({ status: "signedIn", session });
     } catch (e) {
       if (!(e instanceof ApiError) || e.reason !== "mfa_required") {

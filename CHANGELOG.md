@@ -73,6 +73,10 @@ shape, a failed workflow step stops its run, and `/push` without engine-push ans
   the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
   views from a Cloud Code function, with a text or a file to ask for, a counter, and `Link`, `Image` and `Video` cells;
   charts of the rows on screen, with calculated values and formulas.
+- **The dashboard's import with Parse Dashboard's options** (new ids, skip or refuse rows already there, create the
+  missing columns, stop at the first error) **and its whole information panel:** images, video, audio, buttons, nested
+  panels, styles, several rows at a time, prefetching and automatic scroll. A button calls this app's Zenith or a host of
+  `apps[].actionHosts`; none by default.
 - **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
   page's policy opens to them only for whoever is signed in and sees that app.
 - **A data agent in the dashboard** (`apps[].agent: true`, off by default): the assistant reads rows and proposes changes,

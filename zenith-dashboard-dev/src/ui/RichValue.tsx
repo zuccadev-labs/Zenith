@@ -4,7 +4,8 @@ import { useHref } from "react-router";
 import { fileLabel, toText } from "@core/parse/values";
 import { localeAtom } from "@core/state/preferences";
 import { AppLink } from "./AppLink";
-import { isWeb, Media } from "./Media";
+import { Media } from "./Media";
+import { isWeb } from "./media-hosts";
 import { classPath, useSlug } from "./navigation";
 
 type Typed = { __type?: string } & Record<string, unknown>;

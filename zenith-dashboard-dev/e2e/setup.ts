@@ -48,7 +48,12 @@ async function watch(target: string): Promise<{ server: Server; url: string }> {
   const { hostname, port } = new URL(target);
   const server = createServer((req, res) => {
     // An image on another server, for `mediaHosts`.
-    if (req.url === "/__media.png") return void res.setHeader("content-type", "image/png").end(picture);
+    if (req.url!.startsWith("/__media.png")) return void res.setHeader("content-type", "image/png").end(picture);
+    // Another server's API, for a panel's button.
+    if (req.url === "/__echo") {
+      res.setHeader("access-control-allow-origin", "*").setHeader("access-control-allow-headers", "*");
+      return void res.end(JSON.stringify({ called: req.method, cookie: !!req.headers.cookie }));
+    }
     if (req.url === "/__seen") return void res.end(JSON.stringify(seen.splice(0)));
     seen.push({ path: req.url!, credentials: kinds.filter((k) => k in req.headers) });
     // Always to Zenith: a path such as `//other` must not choose the host.
@@ -116,7 +121,8 @@ export default async function setup(project: TestProject) {
               cloudCodeFunction: "whichField",
             },
           ],
-          infoPanel: [{ title: "Product card", classes: ["Product"], cloudCodeFunction: "productCard" }],
+          infoPanel: [{ title: "Product card", classes: ["Product"], cloudCodeFunction: "productCard", prefetchObjects: 2 }],
+          actionHosts: [new URL(between.url).host],
         },
         // As when Zenith is on another machine: the dashboard signs a token per request.
         { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test", agent: true, columnPreference: { Product: [{ name: "price", filterSortToTop: true }] } },

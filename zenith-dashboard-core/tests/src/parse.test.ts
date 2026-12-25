@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCsv, planCsv, planJson, toCsv } from "../../src/parse/csv";
+import { fieldFor, parseCsv, planCsv, planJson, toCsv } from "../../src/parse/csv";
 import { type Filter, filterFromCell, readFilters, relatedClasses, toWhere, uniqueField } from "../../src/parse/filters";
 import { readFormula } from "../../src/parse/formula";
 import { drawGraph, readGraph } from "../../src/parse/graph";
@@ -190,7 +190,7 @@ describe("CSV and JSON", () => {
     const names = Object.keys(row);
     const plan = planCsv(toCsv([row], names), FIELDS);
     const { objectId, ...data } = row;
-    expect(plan).toEqual({ rows: [{ objectId, data }], problems: [], unknown: [] });
+    expect(plan).toEqual({ rows: [{ objectId, data }], problems: [], unknown: [], creatable: {} });
   });
   it("does not let a spreadsheet run a cell, and gives the text back", () => {
     const text = toCsv([{ objectId: "1", name: "=1+1", price: -5 }], ["name", "price"]);
@@ -214,6 +214,24 @@ describe("CSV and JSON", () => {
     const plan = planCsv("name,price,colour\nx,cheap,red\n", FIELDS);
     expect(plan.problems).toEqual([{ row: 1, field: "price", reason: "number" }]);
     expect(plan.unknown).toEqual(["colour"]);
+    expect(plan.creatable).toEqual({ colour: { type: "String" } });
+  });
+  it.each([
+    ["units", ["1", "-2.5", ""], true, { type: "Number" }],
+    ["code", ["007", "12"], true, { type: "String" }],
+    ["account", ["12345678901234567890"], true, { type: "String" }],
+    ["sold", ["true", "FALSE"], true, { type: "Boolean" }],
+    ["at", ["2026-01-02", "2026-01-02T10:00:00Z"], true, { type: "Date" }],
+    ["at", ["2026-99-99"], true, { type: "String" }],
+    ["mixed", ["1", "x"], true, { type: "String" }],
+    ["mixed", [1, "x"], false, undefined],
+    ["empty", ["", null], true, undefined],
+    ["not a name", ["x"], true, undefined],
+    ["owner", [{ __type: "Pointer", className: "A", objectId: "1" }], false, { type: "Pointer", targetClass: "A" }],
+    ["owner", [{ __type: "Pointer", className: "A", objectId: "1" }, { __type: "Pointer", className: "B", objectId: "1" }], false, undefined],
+    ["tags", [["a"]], false, { type: "Array" }],
+  ])("creates a field for the column %s with %j", (name, values, text, field) => {
+    expect(fieldFor(name, values, text)).toEqual(field);
   });
   it("reads Parse's JSON export with its ids and dates apart", () => {
     const plan = planJson('{"results":[{"objectId":"1","createdAt":"2026-01-01T00:00:00Z","name":"x"}]}', FIELDS);

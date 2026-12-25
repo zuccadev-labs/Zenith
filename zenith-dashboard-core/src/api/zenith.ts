@@ -168,8 +168,8 @@ export class Zenith {
     return this.call(`/classes/${className}/${encodeURIComponent(objectId)}`, { method: "DELETE" });
   }
 
-  /** Any number of operations, in batches. One that fails does not stop the rest, and says which it was. */
-  async batch(operations: BatchOperation[], progress?: (done: number) => void): Promise<BatchResult> {
+  /** Any number of operations, in batches. One that fails does not stop the rest, unless asked, and says which it was. */
+  async batch(operations: BatchOperation[], progress?: (done: number) => void, stop = false): Promise<BatchResult> {
     const out: BatchResult = { done: 0, failed: [] };
     for (let i = 0; i < operations.length; i += BATCH) {
       const answers = await this.call<{ success?: unknown; error?: { error: string } }[]>("/batch", {
@@ -181,39 +181,54 @@ export class Zenith {
         else out.done++;
       });
       progress?.(Math.min(i + BATCH, operations.length));
+      if (stop && out.failed.length) break;
     }
     return out;
   }
 
   /**
-   * Imports rows with their ids and dates: one whose id exists is changed, the others are added. As in Parse, no
-   * trigger runs unless asked. Needs master access and `schemas.exportClass` in `/serverInfo`.
+   * Imports rows with their ids and dates: one whose id exists is changed or, with `insert`, fails; the others are
+   * added. As in Parse, no trigger runs unless asked. With `stop`, nothing goes after the group of 50 with a failure.
+   * Needs master access and `schemas.exportClass` in `/serverInfo`.
    */
   async import(
     className: string,
     rows: readonly ImportRow[],
-    triggers: boolean,
+    { triggers, insert, stop }: { triggers?: boolean; insert?: boolean; stop?: boolean } = {},
     progress?: (done: number) => void,
   ): Promise<BatchResult> {
     const out: BatchResult = { done: 0, failed: [] };
+    const most = stop ? BATCH : IMPORT_ROWS;
     const lines = rows.map((r) => JSON.stringify({ ...r.data, ...r.dates, objectId: r.objectId }));
-    for (let i = 0; i < lines.length;) {
+    for (let i = 0; i < lines.length && !(stop && out.failed.length);) {
       let end = i, size = 0;
-      while (end < lines.length && end - i < IMPORT_ROWS && (end === i || size + lines[end]!.length < IMPORT_SIZE)) {
+      while (end < lines.length && end - i < most && (end === i || size + lines[end]!.length < IMPORT_SIZE)) {
         size += lines[end++]!.length;
       }
       const { results } = await this.call<{ results: { success?: unknown; error?: { error: string } }[] }>(
         `/zen/import/${className}`,
         {
           method: "POST",
-          query: { mode: "overwrite", triggers: triggers ? "true" : undefined },
+          query: { mode: insert ? "insert" : "overwrite", triggers: triggers ? "true" : undefined },
           body: new Blob([lines.slice(i, end).join("\n")], { type: "application/x-ndjson" }),
         },
       );
       results.forEach((a, j) => a.error ? out.failed.push({ index: i + j, error: a.error.error }) : out.done++);
-      progress?.(i = end);
+      i = end;
+      progress?.(i);
     }
     return out;
+  }
+
+  /** The ids of a list that are already in the class. */
+  async existing(className: string, ids: readonly string[]): Promise<Set<string>> {
+    const found = new Set<string>();
+    for (let i = 0; i < ids.length; i += BATCH) {
+      const some = ids.slice(i, i + BATCH);
+      const { results } = await this.find(className, { where: { objectId: { $in: some } }, keys: ["objectId"], limit: some.length });
+      for (const r of results) found.add(r.objectId);
+    }
+    return found;
   }
 
   /** Creates an account: Zenith keeps passwords in engine-auth, so a user is signed up, not written as a row. */

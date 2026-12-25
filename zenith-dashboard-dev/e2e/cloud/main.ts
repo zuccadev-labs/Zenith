@@ -11,6 +11,8 @@ Zen.Cloud.define("restock", async (req) => {
   const row = await Zen.DB.findOne(className, { where: { objectId } }, { useMasterKey: true });
   return { restocked: row?.name };
 });
+/** The server in front of Zenith in these tests, that also answers as if it were another one. */
+const witness = (req: { headers: Record<string, string> }) => `http://${req.headers.host}`;
 Zen.Cloud.define("productCard", (req) => ({
   panel: {
     segments: [{
@@ -18,9 +20,30 @@ Zen.Cloud.define("productCard", (req) => ({
       items: [
         { type: "keyValue", key: "Product", value: req.params.object.objectId },
         { type: "keyValue", key: "Unsafe", value: "no link", url: "javascript:alert(1)" },
+        {
+          type: "keyValue",
+          key: "See",
+          value: "suppliers",
+          url: "browser/Supplier",
+          isRelativeUrl: true,
+          values: [{ value: "and tags", url: "browser/Tag", isRelativeUrl: true }],
+        },
+        { type: "text", text: "Marked", style: { fontWeight: "bold", position: "fixed", backgroundImage: "url(https://x.example/a)" } },
+        { type: "image", url: `${witness(req)}/__media.png?card=${req.params.object.objectId}`, text: "Its photo" },
+        { type: "button", text: "Call out", action: { url: `${witness(req)}/__echo`, method: "POST", body: { a: 1 } } },
+        { type: "button", text: "Call elsewhere", action: { url: "https://not-allowed.example/", method: "POST" } },
+        {
+          type: "button",
+          text: "Ask Zenith",
+          action: { url: `${witness(req)}/functions/whichField`, method: "POST", body: { selectedField: "a button" } },
+        },
+        { type: "panel", title: "More", cloudCodeFunction: "productMore" },
       ],
     }],
   },
+}));
+Zen.Cloud.define("productMore", (req) => ({
+  panel: { segments: [{ items: [{ type: "text", text: `Only when opened: ${req.params.object.objectId}` }] }] },
 }));
 Zen.Cloud.define("whichField", (req) => `asked on ${req.params.selectedField}`);
 Zen.Cloud.define("priceForm", (req) => ({

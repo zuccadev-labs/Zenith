@@ -167,7 +167,7 @@ export function Grid() {
 
   const inspect = (e: SyntheticEvent) => {
     const id = (e.target as Element).closest("tr")?.getAttribute("data-row-key");
-    if (id) store.set(inspectedAtom, (now) => (now?.objectId === id && now.className === className ? now : { className, objectId: id }));
+    if (id) store.set(inspectedAtom, className, id);
   };
 
   /** zuix's grid opens a cell's editor with the keyboard only: a double click presses F2 on it. */

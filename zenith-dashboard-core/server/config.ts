@@ -38,6 +38,8 @@ export interface DashboardApp {
   agent?: boolean;
   /** Hosts whose images, video and audio the panel may show in views and information panels. None by default. */
   mediaHosts?: string[];
+  /** Hosts the buttons of an information panel may call, from the browser. None by default. */
+  actionHosts?: string[];
 }
 
 /** One dashboard user. `apps` limits which apps it sees; without it, all of them. */
@@ -196,6 +198,7 @@ function appOf(value: unknown, i: number): DashboardApp {
     infoPanel: list(raw, "infoPanel", where),
     agent: flag(raw, "agent", where),
     mediaHosts: hosts(raw, "mediaHosts", where),
+    actionHosts: hosts(raw, "actionHosts", where),
   };
   if (app.readOnlyMasterKey && app.readOnlyMasterKey === app.masterKey) {
     throw new ConfigError(`${where}.readOnlyMasterKey must not be the master key.`);
@@ -357,6 +360,7 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
     infoPanel: app.infoPanel ?? [],
     agent: !!app.agent && !readOnly,
     mediaHosts: app.mediaHosts ?? [],
+    actionHosts: readOnly ? [] : app.actionHosts ?? [],
     readOnly,
   };
 }

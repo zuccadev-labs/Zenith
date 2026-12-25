@@ -274,6 +274,30 @@ describe("the class browser", () => {
     await page.getByText("3 rows", { exact: true }).waitFor();
     await page.locator("tbody tr").filter({ hasText: "neverHere1" }).filter({ hasText: "2020" }).waitFor();
 
+    // With other choices: a new column, and the row that is already here stays as it was.
+    const choose = async (label: string, option: string) => {
+      await dialog.getByRole("combobox", { name: label }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await more("Import data");
+    await dialog.locator("input[type=file]").setInputFiles(file("objectId,title,shade\nneverHere1,changed,red\nneverHere2,new,blue\n"));
+    await choose("Columns the class does not have", "Create them");
+    await dialog.getByText("shade (String)").waitFor();
+    await choose("Rows whose id is already here", "Import nothing");
+    await shot("import-options");
+    await dialog.getByRole("button", { name: "Import 2 rows" }).click();
+    await dialog.getByText("1 id is already here, so nothing was imported: neverHere1").waitFor();
+    await choose("Rows whose id is already here", "Skip them");
+    await dialog.getByRole("button", { name: "Import 2 rows" }).click();
+    await page.getByText("4 rows", { exact: true }).waitFor();
+    await page.locator("tbody tr").filter({ hasText: "neverHere2" }).filter({ hasText: "blue" }).waitFor();
+    expect(await page.locator("tbody tr").filter({ hasText: "changed" }).count()).toBe(0);
+    await more("Import data");
+    await dialog.locator("input[type=file]").setInputFiles(file("objectId,title\nneverHere1,copy\n"));
+    await choose("Ids", "Give new ones");
+    await dialog.getByRole("button", { name: "Import 1 row" }).click();
+    await page.getByText("5 rows", { exact: true }).waitFor();
+
     await more("Delete class");
     await dialog.getByRole("textbox").fill("Invented");
     await dialog.getByRole("button", { name: "Delete class" }).click();
@@ -754,8 +778,49 @@ describe("views, scripts and the assistant", () => {
     const info = page.getByRole("complementary", { name: "Information" });
     await info.getByRole("heading", { name: "Product card" }).waitFor();
     await info.getByText("no link").waitFor();
-    expect(await info.getByRole("link").count()).toBe(0);
+    expect(await info.getByRole("link").allTextContents()).toEqual(["suppliers", "and tags"]);
+    expect(await info.getByRole("link").first().getAttribute("href")).toBe("/apps/Shop/browser/Supplier");
+    const marked = info.getByText("Marked");
+    expect(await marked.evaluate((e) => [getComputedStyle(e).fontWeight, getComputedStyle(e).position, getComputedStyle(e).backgroundImage])).toEqual(["700", "static", "none"]);
+    const photo = info.getByRole("img", { name: "Its photo" });
+    await expect.poll(() => photo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(10);
+
+    // A button calls the server allowed without this page's cookies, Zenith as the operator, and no other.
+    await info.getByRole("button", { name: "Call out" }).click();
+    await info.getByText('"cookie": false').waitFor();
+    await info.getByRole("button", { name: "Ask Zenith" }).click();
+    await info.getByText("asked on a button").waitFor();
+    await info.getByRole("button", { name: "Call elsewhere" }).click();
+    await info.getByText("not-allowed.example is not in this app's actionHosts.").waitFor();
+    expect(await info.getByText("Only when opened").count()).toBe(0);
+    await info.getByRole("button", { name: "More", exact: true }).click();
+    await info.getByText("Only when opened").waitFor();
     await shot("info-panel");
+
+    // Going down row by row, the panel of the next ones is asked for before they are on screen.
+    const asked: string[] = [];
+    page.on("request", (r) => r.url().includes("/functions/productCard") && asked.push(r.postDataJSON().object.objectId));
+    const ids = await page.locator("tbody tr[data-row-key]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-row-key")));
+    await cell(1, "name").click();
+    await cell(2, "name").click();
+    await expect.poll(() => asked).toEqual(expect.arrayContaining([ids[3], ids[4]]));
+    await info.getByText(ids[2]!).first().waitFor();
+
+    await info.getByRole("combobox", { name: "Rows at a time" }).click();
+    await page.getByRole("option", { name: "2 rows" }).click();
+    await info.getByText(ids[3]!, { exact: true }).first().waitFor();
+    await shot("info-panel-rows");
+
+    await page.setViewportSize({ width: 1440, height: 420 });
+    const top = () => info.evaluate((e) => e.scrollTop);
+    await info.getByRole("button", { name: "Auto-scroll" }).click();
+    await cell(2, "name").focus();
+    await expect.poll(top, { timeout: 6000 }).toBeGreaterThan(50);
+    await page.keyboard.press("Escape");
+    expect(await info.getByRole("button", { name: "Auto-scroll" }).getAttribute("aria-pressed")).toBe("false");
+    await info.getByRole("combobox", { name: "Rows at a time" }).click();
+    await page.getByRole("option", { name: "1 row" }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await cell(0, "name").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Restock" }).click();
     await dialog().getByRole("button", { name: "Run" }).click();

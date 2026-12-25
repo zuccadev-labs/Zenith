@@ -1,7 +1,5 @@
 import { atom } from "jotai";
 import { pointer } from "@core/parse/types";
-import { resourceAtom } from "@core/state/resource";
-import { readPreference, writePreference } from "@core/state/storage";
 import { appAtom, canWriteAtom } from "./location";
 import { classNameAtom } from "./schemas";
 import { operatorAtom } from "./tools";
@@ -113,43 +111,3 @@ export async function inBatches<T, R>(items: readonly T[], size: number, one: (i
   for (let i = 0; i < items.length; i += size) out.push(...await Promise.allSettled(items.slice(i, i + size).map(one)));
   return out;
 }
-
-// The information panel
-
-const isBoolean = (v: unknown): v is boolean => typeof v === "boolean";
-const shown = atom(readPreference("info-panel", isBoolean) ?? false);
-export const infoOpenAtom = atom((get) => get(shown), (_get, set, open: boolean) => {
-  set(shown, open);
-  writePreference("info-panel", open);
-});
-/** The row the panel is about: the last one the operator touched. */
-export const inspectedAtom = atom<{ className: string; objectId: string } | null>(null);
-
-export interface PanelItem {
-  type: string;
-  text?: string;
-  key?: string;
-  value?: unknown;
-  url?: string;
-  columns?: { name: string; type?: string }[];
-  rows?: Record<string, unknown>[];
-}
-export interface Panel {
-  title: string;
-  segments: { title?: string; items: PanelItem[] }[];
-}
-export const panelDataAtom = resourceAtom(async (get, signal): Promise<Panel[]> => {
-  const zenith = get(operatorAtom);
-  const row = get(inspectedAtom);
-  const panels = get(panelsAtom);
-  if (!zenith || !row || row.className !== get(classNameAtom) || !get(infoOpenAtom)) return [];
-  return await Promise.all(panels.map(async (p) => {
-    const { result } = await zenith.call<{ result?: { panel?: Partial<Panel> } }>(`/functions/${encodeURIComponent(p.cloudCodeFunction)}`, {
-      method: "POST",
-      body: { object: pointer(row.className, row.objectId) },
-      signal,
-    });
-    const segments = result?.panel?.segments;
-    return { title: p.title, segments: Array.isArray(segments) ? segments : [] };
-  }));
-}, (get) => JSON.stringify(get(inspectedAtom)));

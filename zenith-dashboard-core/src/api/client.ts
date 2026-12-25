@@ -26,6 +26,8 @@ export interface AppInfo {
   agent: boolean;
   /** Hosts whose images, video and audio may be shown. */
   mediaHosts: string[];
+  /** Hosts the buttons of an information panel may call. */
+  actionHosts: string[];
   readOnly: boolean;
 }
 

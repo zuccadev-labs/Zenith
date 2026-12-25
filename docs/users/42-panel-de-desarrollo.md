@@ -63,6 +63,7 @@ Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté 
 | `apps[].agent`                                         | Deja que el asistente lea filas y proponga cambios (abajo)                     |
 | `apps[].scripts`, `infoPanel`                          | Tus funciones de Cloud Code sobre las filas (abajo)                            |
 | `apps[].mediaHosts`                                    | De qué servidores puede mostrar imágenes, vídeo y audio (abajo)                |
+| `apps[].actionHosts`                                   | A qué servidores pueden llamar los botones del panel de información (abajo)    |
 | `apps[].production`, `iconName`, `iconsFolder`         | Marca de producción y logotipo                                                 |
 | `users[].readOnly`, `users[].apps`                     | Quién solo mira, y qué apps ve cada cual                                       |
 | `host`, `port`, `mountPath`                            | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
@@ -112,7 +113,8 @@ no lo hace, y entonces esos usuarios no ven nada. Quien solo mira no abre archiv
 - **Seguir punteros y relaciones**, y añadir o quitar objetos de una relación.
 - **Añadir, clonar y borrar** filas; cambiar un campo o borrar en todas las seleccionadas.
 - **Exportar e importar** en CSV o JSON. La importación conserva los ids y las fechas: una fila cuyo `objectId` existe
-  cambia ese objeto y las demás se añaden. No corre los triggers de Cloud Code salvo que lo marques. Con un Zenith que
+  cambia ese objeto y las demás se añaden. Puedes pedir ids nuevos, saltar las filas que ya están o no importar nada si
+  hay alguna, crear las columnas que falten y parar en el primer error. No corre los triggers de Cloud Code salvo que lo marques. Con un Zenith que
   aún no tiene `POST /zen/import`, y siempre en `_User`, las filas se guardan una a una y las fechas no se conservan.
 - **Editar el esquema**: crear y borrar clases y campos, marcar campos obligatorios y sus valores por defecto, vaciar
   una clase.
@@ -235,8 +237,29 @@ el puntero de la fila en `params.object`:
   `form.cloudCodeFunction` por cada fila (`{ object, payload, formData }`). Los elementos son `dropDown`, `checkbox`,
   `toggle` y `textInput`, como en Parse Dashboard.
 
-La función del panel responde `{ panel: { segments: [{ title, items }] } }`. Corren con acceso master y no salen para
-quien solo mira.
+El **panel de información** pregunta a su función por la fila en la que estás, o por dos o tres a la vez. La función
+responde `{ panel: { segments: [{ title, items }] } }`, con los mismos elementos que en Parse Dashboard:
+
+| `type`                    | Qué enseña                                                                                           |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `text`, `table`           | Un texto, o `columns` y `rows`                                                                       |
+| `keyValue`                | Una pareja, con más valores en `values`; cada uno puede llevar `url` e `isRelativeUrl`               |
+| `image`, `video`, `audio` | La de `url`, si su servidor está en `mediaHosts`; si no, el enlace                                   |
+| `button`                  | Un botón que hace la petición de `action` (`url`, `method`, `headers`, `body`) y enseña la respuesta |
+| `panel`                   | Otro panel dentro, que llama a su `cloudCodeFunction` al abrirlo                                     |
+
+- `style` y `titleStyle` aceptan color, texto, borde, espacio y tamaño. Lo que sacaría un elemento de su sitio o
+  cargaría una dirección no se aplica.
+- Un botón que llama a tu Zenith (la `serverURL` de la app) va por el servidor del panel con tu acceso. A otro servidor
+  la petición sale del navegador, sin cookies: ponlo en `"actionHosts": ["api.example.com"]` y haz que acepte CORS. **No
+  pongas claves en `headers`**: quien ve el panel las ve.
+- `prefetchObjects` pide por adelantado las filas siguientes cuando bajas de una en una (o a saltos iguales);
+  `prefetchStale` dice a los cuántos segundos caducan, y `prefetchImage`, `prefetchVideo` y `prefetchAudio` si trae
+  también los archivos.
+- «Desplazar solo» mueve el panel sin manos. Para fijar el ritmo, desplázalo con Comando o Control pulsado y suelta tras
+  la espera que quieras; Escape lo para.
+
+Scripts y paneles corren con acceso master y no salen para quien solo mira.
 
 ### El agente de datos
 
@@ -296,8 +319,8 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 - Un usuario nuevo de `_User` se registra con correo y contraseña, porque las cuentas viven en engine-auth.
 - Los permisos de clase por puntero no se muestran si tu Zenith no los tiene.
 - Los colores de fondo por app (`primaryBackgroundColor`) no se usan: distínguelas con `iconName` y `production`.
-- El panel de información muestra textos, pares y tablas. De una imagen, un vídeo o un audio da el enlace, y no ejecuta
-  botones ni subpaneles.
+- Los botones del panel de información solo llaman a tu Zenith y a los servidores de `actionHosts`, y las imágenes, el
+  vídeo y el audio solo se cargan de `mediaHosts`.
 - Los gráficos usan los colores del tema, no los que elijas por serie, y la media de un valor calculado es la de todos
   sus valores, no la suma repartida entre los campos.
 - La consola de JavaScript no sube archivos: hazlo desde la clase.

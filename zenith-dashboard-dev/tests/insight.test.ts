@@ -1,7 +1,7 @@
 import { createStore } from "jotai";
 import { beforeEach, expect, it } from "vitest";
 import { groupable, inBatches, pipelineOf, readForm, readScripts, type SavedView, scriptsFor, startOf, viewsAtom } from "../src/state";
-import { isAllowed } from "../src/ui/Media";
+import { isAllowed } from "../src/ui/media-hosts";
 import { linkOf } from "../src/ui/RichValue";
 
 beforeEach(() => localStorage.clear());

@@ -16,11 +16,13 @@ const TYPES: Record<string, string> = {
 
 /**
  * No inline script or style, nothing from another origin, never inside a frame. `media` are the hosts whose images,
- * video and audio the operator allows (`mediaHosts`): always over HTTPS, except on this machine.
+ * video and audio the operator allows (`mediaHosts`), and `actions` the ones a panel's button may call (`actionHosts`):
+ * always over HTTPS, except on this machine.
  */
-export const policy = (media: readonly string[] = []): string => {
-  const more = [...new Set(media)].map((h) => ` ${/^(localhost|127\.0\.0\.1)(:|$)/.test(h) ? "http" : "https"}://${h}`)
-    .join("");
+export const policy = (media: readonly string[] = [], actions: readonly string[] = []): string => {
+  const sources = (hosts: readonly string[]) =>
+    [...new Set(hosts)].map((h) => ` ${/^(localhost|127\.0\.0\.1)(:|$)/.test(h) ? "http" : "https"}://${h}`).join("");
+  const more = sources(media);
   return [
     "default-src 'none'",
     "script-src 'self'",
@@ -28,7 +30,7 @@ export const policy = (media: readonly string[] = []): string => {
     `img-src 'self' data: blob:${more}`,
     `media-src 'self' blob:${more}`,
     "font-src 'self'",
-    "connect-src 'self'",
+    `connect-src 'self'${sources(actions)}`,
     "frame-src 'self'",
     "form-action 'self'",
     "base-uri 'self'",

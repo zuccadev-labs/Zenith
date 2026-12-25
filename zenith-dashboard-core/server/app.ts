@@ -431,8 +431,11 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
     const page = await indexPage(distDir, config.mountPath);
     // Only whoever is signed in learns the hosts of the apps it sees, and only its page opens to them.
     const who = await sessionOf(req);
-    const media = who ? appsFor(config, who.user).flatMap(({ app }) => app.mediaHosts ?? []) : [];
-    if (media.length) page.headers.set("content-security-policy", policy(media));
+    const apps = who ? appsFor(config, who.user) : [];
+    const media = apps.flatMap(({ app }) => app.mediaHosts ?? []);
+    // A panel's buttons are not for who only looks.
+    const actions = apps.flatMap(({ app, readOnly }) => (readOnly ? [] : app.actionHosts ?? []));
+    if (media.length || actions.length) page.headers.set("content-security-policy", policy(media, actions));
     return page;
   };
 
