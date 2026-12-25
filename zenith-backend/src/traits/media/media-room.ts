@@ -9,11 +9,12 @@
  * - The client sends `{type: "join", sessionToken?, username?, e2eeMode?}` first. The session can also come in the
  *   URL (`?sessionToken=`) or the session header; the master key only through the headers. Without a valid session
  *   the socket is closed: the participant id is the user's objectId, never something the client picks.
- * - The server answers `{type: "joined", participantId, participants}` and sends `{type: "peer_joined",
+ * - The server answers `{type: "joined", participantId, participants, iceServers?}` and sends `{type: "peer_joined",
  *   participantId, username}` to the others, who then send their offers.
  * - `{type: "offer" | "answer" | "candidate", target, sdp | candidate}` is relayed only to `target`, in the same
- *   room, as `{type: "standard_signal" | "e2ee_signal", senderId, payload: {type, sdp, candidate, username}}`
- *   (`e2ee_signal` when the sender joined with `e2eeMode: "strict_sframe"`).
+ *   room, as `{type: "standard_signal" | "e2ee_signal", senderId, payload: {type, sdp, candidate, offer, username}}`
+ *   (`e2ee_signal` when the sender joined with `e2eeMode: "strict_sframe"`). `offer` is a number the client gives its
+ *   offer; the answer repeats it, so that nobody takes an answer to an offer that no longer stands.
  * - When a member leaves, the others get `{type: "peer_left", participantId}`. A user who joins again (another tab, a
  *   reconnection) replaces their previous socket.
  *
@@ -34,6 +35,7 @@
  * the app's MongoDB (`useRegistry`), and then members connected to different replicas meet in the same room.
  */
 import { ZenithErrorCode } from "../../core/errors.ts";
+import type { IceServer } from "./ice-servers.ts";
 import {
   localRoomRegistry,
   type MediaRoomRegistry,
@@ -113,6 +115,8 @@ export interface MediaRoomServer {
   closeAll(): void;
   /** Replaces the registry; call it before any socket opens. */
   useRegistry(next: MediaRoomRegistry): Promise<void>;
+  /** Gives these STUN and TURN servers to everyone who enters a room (ice-servers.ts). */
+  useIceServers(of: (userId: string) => Promise<IceServer[]>): void;
   registryKind(): MediaRoomRegistry["kind"];
   /** Closes the sockets, waits for the rooms to know, and stops the registry. */
   stop(): Promise<void>;
@@ -130,6 +134,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
   const log = deps.log ?? ((m: string, e?: unknown) => console.error(`[MediaRoom] ${m}`, e ?? ""));
   const rooms = new Map<string, Room>();
   let registry: MediaRoomRegistry = localRoomRegistry();
+  let iceServersOf: ((userId: string) => Promise<IceServer[]>) | undefined;
   let renewing: ReturnType<typeof setInterval> | undefined;
   const inFlight = new Set<Promise<unknown>>();
 
@@ -392,6 +397,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         guard,
         caller,
       };
+      const iceServers = await iceServersOf?.(participantId);
       const waiting: Record<string, unknown>[] = [];
       room.pending.set(member, waiting);
       let state: Awaited<ReturnType<typeof enter>>;
@@ -432,6 +438,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         type: "joined",
         participantId,
         participants: others.filter((e) => e.seq < mine.seq).map(show),
+        ...(iceServers ? { iceServers } : {}),
       });
       for (const e of others) {
         if (e.seq > mine.seq) guard.send({ type: "peer_joined", ...show(e) });
@@ -495,6 +502,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           type: msg.type,
           ...(sdp !== undefined ? { sdp } : {}),
           ...(msg.candidate !== undefined ? { candidate: msg.candidate } : {}),
+          ...(Number.isSafeInteger(msg.offer) ? { offer: msg.offer } : {}),
           ...(me.username ? { username: me.username } : {}),
         },
       };
@@ -582,6 +590,9 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     }),
     closeAll,
     registryKind: () => registry.kind,
+    useIceServers: (of) => {
+      iceServersOf = of;
+    },
     useRegistry: async (next) => {
       clearInterval(renewing);
       await registry.stop();

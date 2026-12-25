@@ -2,7 +2,9 @@
  * The media room signaling server over real WebSockets, with fake sessions: join, relay only to the target,
  * peer_left, sessions, beforeWatch and limits. The path through `createZenithApp` is in realtime-e2e.test.ts.
  */
-import { assert, assertEquals } from "@std/assert";
+import { createHmac } from "node:crypto";
+import { assert, assertEquals, assertThrows } from "@std/assert";
+import { iceServersFrom } from "../../src/traits/media/ice-servers.ts";
 import { createMediaRoomServer, type MediaRoomDeps } from "../../src/traits/media/media-room.ts";
 import type { SocketCaller } from "../../src/core/ws.ts";
 import { serve, wsClient } from "./_ws.ts";
@@ -40,6 +42,49 @@ function rig(extra: Partial<MediaRoomDeps> = {}) {
   };
 }
 
+Deno.test("media room: whoever enters gets the TURN server with a credential of their own", async () => {
+  const r = rig();
+  r.rooms.useIceServers(
+    iceServersFrom({
+      iceServers: [{ urls: "stun:stun.example.com:3478" }],
+      turn: { urls: ["turn:turn.example.com:3478"], secret: "north-wind-and-sun", ttlSeconds: 600 },
+    }, () => 1_700_000_000_000)!,
+  );
+  try {
+    const ana = await r.join("room-1", "t-ana", "Ana");
+    assertEquals((await ana.nextOf("joined")).iceServers, [
+      { urls: "stun:stun.example.com:3478" },
+      {
+        urls: ["turn:turn.example.com:3478"],
+        username: "1700000600:ana",
+        // As coturn computes it, here with another implementation.
+        credential: createHmac("sha1", "north-wind-and-sun").update("1700000600:ana").digest(
+          "base64",
+        ),
+      },
+    ]);
+    const nobody = await r.join("room-1", "t-nobody");
+    assertEquals((await nobody.next()).iceServers, undefined, "nothing without a session");
+  } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("media config: a bad address, a short secret or an odd lifetime stop the boot", () => {
+  const turn = { urls: ["turn:t.example.com"], secret: "north-wind-and-sun" };
+  assertEquals(iceServersFrom(undefined), undefined);
+  assertEquals(iceServersFrom({}), undefined);
+  for (
+    const bad of [
+      { iceServers: [{ urls: "https://t.example.com" }] },
+      { turn: { ...turn, urls: ["stun:t.example.com"] } },
+      { turn: { ...turn, urls: [] } },
+      { turn: { ...turn, secret: "short" } },
+      { turn: { ...turn, ttlSeconds: 60 } },
+    ]
+  ) assertThrows(() => iceServersFrom(bad), Error, "media.");
+});
+
 Deno.test("media room: join, peer_joined, relay only to the target, peer_left", async () => {
   const r = rig();
   try {
@@ -61,12 +106,13 @@ Deno.test("media room: join, peer_joined, relay only to the target, peer_left", 
     await bob.nextOf("peer_joined");
 
     // Ana offers to Bob: only Bob receives it, wrapped, with Ana as the sender.
-    ana.send({ type: "offer", target: "bob", sdp: { type: "offer", sdp: "v=0" } });
+    ana.send({ type: "offer", target: "bob", offer: 7, sdp: { type: "offer", sdp: "v=0" } });
     const sig = await bob.nextOf("standard_signal");
     assertEquals(sig.senderId, "ana");
     assertEquals(sig.payload, {
       type: "offer",
       sdp: { type: "offer", sdp: "v=0" },
+      offer: 7,
       username: "Ana",
     });
     assert(await eve.silent(), "Eve must not see a signal meant for Bob");

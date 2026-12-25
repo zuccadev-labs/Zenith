@@ -23,6 +23,7 @@ Deno.test({
         serverURL: "http://localhost:1/parse",
         port: 1,
         databaseURI: `${MONGO}/${appId}?directConnection=true`,
+        liveQuery: { fanout: "mongo" },
       } as any);
       return engine as any;
     };
@@ -63,6 +64,21 @@ Deno.test({
       await until("no runs", async () => await db.count("_AutomationRun", {}) === 0);
       assertEquals(ran.map((r) => r.slice(2)).sort(), [...ids].sort());
       assertEquals((await db.read("AutomationRule", many.objectId)).runCount, 40);
+
+      // A change made in one replica counts in the other at once, not when its copy of the rules expires.
+      await new Promise((r) => setTimeout(r, 1000)); // both listen
+      await b.events.emit("Warm.up", { objectId: "w" }); // b holds a copy of the rules
+      const fresh = await rule("Fresh.sent", "mark");
+      await new Promise((r) => setTimeout(r, 700));
+      ran.length = 0;
+      await b.events.emit("Fresh.sent", { objectId: "f1" });
+      await until("the new rule in b", async () => (await logs(fresh.objectId)).length === 1);
+      assertEquals(ran, ["b:f1"]);
+      await a.automation.update(fresh.objectId, { isActive: false }, {});
+      await new Promise((r) => setTimeout(r, 700));
+      await b.events.emit("Fresh.sent", { objectId: "f2" });
+      await new Promise((r) => setTimeout(r, 300));
+      assertEquals(ran, ["b:f1"], "switched off in a, so off in b");
 
       // The background work of either replica retries what failed.
       const retried = await rule("Bill.sent", "mark", "flaky");

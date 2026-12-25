@@ -352,6 +352,7 @@ Deno.test({
       assertEquals(g1.loc, { type: "Point", coordinates: [-3.7, 40.4] });
       assertEquals(g1.photo, { __type: "File", name: "f1_photo.png" });
       assertEquals(g1.ACL, { "*": { r: true } });
+      assertEquals(g1.friends, { __type: "Relation", className: "_User" });
       assert(g1.createdAt instanceof Date && g1.when instanceof Date);
       assertEquals(r.classes.find((c) => c.className === "GameScore")?.withoutAcl, 1);
 

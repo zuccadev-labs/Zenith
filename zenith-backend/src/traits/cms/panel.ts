@@ -42,11 +42,11 @@ const pageHeaders = () =>
     ].join("; "),
   }))();
 
-/** The page, for the app `appId`. */
-export async function panelPage(appId: string): Promise<Response> {
+/** The page, for the app `appId`; `passkeys`, when the app lets people sign in with one. */
+export async function panelPage(appId: string, passkeys = false): Promise<Response> {
   return new Response(
     `<!DOCTYPE html>
-<html lang="es" data-app="${attribute(appId)}">
+<html lang="es" data-app="${attribute(appId)}"${passkeys ? ' data-passkeys="on"' : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -17,6 +17,7 @@
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
  */
+import type { LiveQueryFanout } from "../realtime/fanout.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -784,17 +785,32 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
     // ── Conectar al bus de eventos ────────────────────────────────────────────
 
     // The active rules, read again after a while: every write emits an event, and reading them each time would add a
-    // query to every write. A change made here counts at once; one made by another replica, within RULES_TTL_MS.
+    // query to every write. A change counts at once here, and in the other replicas as soon as `ruleBus` tells them;
+    // without a bus, or if a message is lost, within RULES_TTL_MS.
     let cached: { rules: Promise<any[]>; until: number } | undefined;
     const forgetRules = () => {
       cached = undefined;
+    };
+    let ruleBus: LiveQueryFanout | undefined;
+    let listening = false;
+    /** The rules changed here: read them again, everywhere. */
+    const rulesChanged = async () => {
+      forgetRules();
+      await ruleBus?.publish({ op: "update", className: "_AutomationSignal", object: {} })
+        .catch((e: unknown) => console.warn(`[automation] rule change not announced: ${e}`));
+    };
+    /** Opens the bus the first time the piece is on: an app that does not use rules keeps no cursor open. */
+    const listen = async () => {
+      if (!ruleBus || listening || !enabled()) return;
+      listening = true;
+      await ruleBus.start(forgetRules);
     };
     /** A write to the rules, after which they are read again. */
     const changed = async <T>(write: Promise<T>): Promise<T> => {
       try {
         return await write;
       } finally {
-        forgetRules();
+        await rulesChanged();
       }
     };
     const activeRules = (): Promise<any[]> => {
@@ -847,7 +863,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // Every event of the bus. The rules run after the emitter goes on: it does not wait for them.
     events?.on?.("*", (e: { event?: string; payload?: unknown }) => {
-      if (e?.event?.startsWith("AutomationRule.")) forgetRules();
+      if (e?.event?.startsWith("AutomationRule.")) void rulesChanged();
       if (!e?.event || !enabled() || typeof e.payload !== "object" || e.payload === null) return;
       const { event, payload } = e;
       void Promise.resolve().then(() => dispatchEvent(event, payload as Record<string, unknown>))
@@ -930,9 +946,19 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       /** Runs what is due now: retries, and runs another process left halfway. The background work does it. */
       processDue,
+      /** How a change to the rules reaches the other replicas; the boot gives it when there may be several. */
+      useRuleBus(bus: LiveQueryFanout) {
+        ruleBus = bus;
+      },
       startBackground() {
         if (timer !== null) return;
         stopping = false;
+        const hear = () =>
+          void listen().catch((e) => {
+            listening = false;
+            console.warn(`[automation] rule changes of other replicas: ${(e as Error).message}`);
+          });
+        hear();
         void ensureIndexes(db, "automation", [
           ["AutomationLog", { ruleId: 1, createdAt: -1, _id: 1 }],
           [RUN_CLASS, { status: 1, nextAttemptAt: 1 }],
@@ -940,6 +966,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         timer = setInterval(async () => {
           if (polling) return;
           polling = true;
+          hear();
           try {
             await processDue();
           } catch (e) {
@@ -955,6 +982,8 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         stopping = true;
         if (timer !== null) clearInterval(timer);
         timer = null;
+        if (listening) await ruleBus?.stop();
+        listening = false;
         await Promise.all(active);
       },
 

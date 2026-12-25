@@ -6,6 +6,36 @@
 
 ---
 
+## Unreleased
+
+## [0.9.0] — 2026-12-25
+
+### Added
+
+- **`cms`: the panel defines content types** (create, change and delete, for whoever holds `cms:types`) and **signs in
+  with a passkey**, also as the second factor, when `engineAuth.passkeys` is on.
+- **`media`: STUN and TURN servers for the rooms** (`media.iceServers`, `media.turn`). Each person who enters gets a TURN
+  credential of their own that expires, signed with the secret shared with the TURN server (coturn's
+  `use-auth-secret`). They arrive in `iceServers`, in the room's `joined` message.
+- **SDK 0.7.0:** `ZenithMediaRoom` uses those servers by itself, and takes an `iceServers` option.
+
+- **Queries on a Relation by its members**, as Parse has them: `equalTo("likes", user)`, `$in`, `$ne` and `$nin` with
+  pointers. The caller can only name members it may read; before, they matched nothing.
+
+### Changed
+
+- **`automation`: a rule changed in one replica counts at once in the others** when LiveQuery's fan-out is `mongo`;
+  before, within 5 seconds.
+
+### Fixed
+
+- **`zen parse import` keeps the Relation fields of each object.** Parse Server does not store them, so imported
+  objects did not show theirs. Checked against a database written by Parse Server 9.11.0.
+- **SDK: calls between three or more people.** When several people entered at the same moment, someone could be left
+  without seeing anybody; reconnecting or changing the camera broke the connection. Each pair now negotiates once, and
+  when two offers cross one side gives way. An answer to an offer that no longer
+  stands is dropped (the room relays a new `offer` number). Older SDKs can still be in the same room.
+
 ## [0.8.0] — 2026-12-24
 
 ### Added

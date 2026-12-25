@@ -35,6 +35,7 @@ function setup(extra: Record<string, Doc[]> = {}) {
     Comment: { fields: {} },
     Author: { fields: {} },
     Tagged: { fields: { tags: { type: "Relation", targetClass: "Comment" } } },
+    Liked: { fields: { likes: { type: "Relation", targetClass: "_User" } } },
   });
   const { crud } = (RestCrudTrait as any).create({
     traits: { db, schema, cloud: cloudStub() },
@@ -140,6 +141,48 @@ Deno.test("$relatedTo: the members the caller may read, through an owner it may 
     (await crud.listClass("Comment", { ...q("p1"), count: "1", limit: "0" }, ana)).count,
     1,
   );
+});
+
+Deno.test("a Relation is queried by its members, only those the caller may read", async () => {
+  const { crud } = setup({
+    Tagged: ["t1", "t2", "t3"].map((objectId) => ({ objectId })),
+    "_Join:tags:Tagged": [
+      { objectId: "j1", owningId: "t1", relatedId: "c1" },
+      { objectId: "j2", owningId: "t2", relatedId: "c2" },
+      { objectId: "j3", owningId: "t2", relatedId: "c3" },
+    ],
+  });
+  const find = async (tags: unknown, who: unknown = ana) =>
+    ids(await crud.listClass("Tagged", { where: { tags } }, who));
+  const [c1, c2, c3] = ["c1", "c2", "c3"].map((id) => ptr("Comment", id));
+  assertEquals(await find(c1), ["t1"]);
+  assertEquals(await find(c2), ["t2"]);
+  assertEquals(await find(c3), [], "ben's comment: as if it did not exist");
+  assertEquals(await find(ptr("Comment", "none")), []);
+  assertEquals(await find({ $in: [c1, c2] }), ["t1", "t2"]);
+  assertEquals(await find({ $ne: c1 }), ["t2", "t3"]);
+  assertEquals(await find({ $nin: [c1, c2] }), ["t3"]);
+  assertEquals(await find(c3, ben), ["t2"]);
+  assertEquals(await find(c3, { master: true }), ["t2"]);
+  assertEquals(
+    ids(await crud.listClass("Tagged", { where: { $or: [{ tags: c1 }, { tags: c2 }] } }, ana)),
+    ["t1", "t2"],
+  );
+});
+
+Deno.test("a Relation of users: a signed-in user only asks about itself", async () => {
+  const { crud } = setup({
+    Liked: [{ objectId: "l1" }, { objectId: "l2" }],
+    "_Join:likes:Liked": [
+      { objectId: "j1", owningId: "l1", relatedId: "u1" },
+      { objectId: "j2", owningId: "l2", relatedId: "u2" },
+    ],
+  });
+  const find = async (id: string, who: unknown) =>
+    ids(await crud.listClass("Liked", { where: { likes: ptr("_User", id) } }, who));
+  assertEquals(await find("u1", ana), ["l1"]);
+  assertEquals(await find("u2", ana), []);
+  assertEquals(await find("u2", { master: true }), ["l2"]);
 });
 
 Deno.test("$relatedTo and relation ops are validated in shape", () => {

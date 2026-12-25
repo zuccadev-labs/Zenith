@@ -78,6 +78,8 @@ reintenta y **hace de verdad** lo que dice la regla.
 
 ## Límites
 
+- Con varias réplicas y `liveQuery.fanout: "mongo"` (lo normal en producción), un cambio en una regla llega a todas al
+  momento. Sin eso, o si se pierde el aviso, tarda hasta 5 segundos.
 - Los datos del evento se guardan en la base hasta que la ejecución termina. Los campos sensibles quedan
   [cifrados](./22-cifrado-de-campos.md) si el evento es de una clase que los tiene.
 - Si la base no responde en el momento del evento, la ejecución no se puede guardar y se pierde, con un aviso en el log.

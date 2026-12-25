@@ -100,6 +100,7 @@ import {
 } from "./traits/realtime/fanout.ts";
 import type { MediaRoomServer } from "./traits/media/media-room.ts";
 import { mongoRoomRegistry } from "./traits/media/room-registry.ts";
+import { iceServersFrom } from "./traits/media/ice-servers.ts";
 import {
   type FieldEncryptionBoot,
   fieldEncryptionBootChecks,
@@ -721,6 +722,18 @@ export async function createZenithApp(
       await mediaRooms.useRegistry(mongoRoomRegistry(appDb));
       console.log("[ZenithBoot] Media rooms: shared between replicas");
     }
+    const iceServers = iceServersFrom(config.media);
+    if (iceServers) mediaRooms?.useIceServers(iceServers);
+
+    // Automation rules across replicas: a change in one is read by the others at once, not when their copy expires.
+    const automation = engineCaps["automation"] as
+      | { useRuleBus?: (bus: LiveQueryFanout) => void }
+      | undefined;
+    if (automation?.useRuleBus && liveQueryFanoutKind(config) === "mongo") {
+      automation.useRuleBus(
+        mongoFanout(appDb, { collection: "_AutomationSignal", sizeBytes: 1024 * 1024 }),
+      );
+    }
 
     // Request limits (per IP and per API key): in this process, or in this app's database for every replica. A
     // MongoDB that fails or is slow never refuses requests: they count in memory meanwhile (fail open, logged).
@@ -1096,9 +1109,8 @@ export async function createZenithApp(
     (engineCaps["devices"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
       config.devices ?? {},
     );
-    (engineCaps["cms"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
-      config.cms ?? {},
-    );
+    (engineCaps["cms"] as { configure?: (o: unknown, auth: unknown) => void } | undefined)
+      ?.configure?.(config.cms ?? {}, { passkeys: config.engineAuth?.passkeys });
     const stores = engineCaps["external-stores"] as
       | { configure?: (s: unknown) => Promise<string[]> }
       | undefined;

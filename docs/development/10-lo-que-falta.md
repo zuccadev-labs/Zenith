@@ -17,15 +17,12 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. En l
 `marketplace` solo apuntaba instalaciones (el market del ecosistema es syncbin), `edge` corría WebAssembly sin límite
 de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir sesión. Esto es lo que sigue faltando:
 
-- **CMS:** desde la 0.8.0 tiene panel, búsqueda por palabras y enlaces de vista previa
-  ([CMS](../users/26-cms.md)). El panel no define tipos de contenido ni deja entrar con passkey.
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
   `workerd`, experimental y sin probar contra un bucket real
   ([Celdas](../users/11-celdas.md#lo-que-no-he-comprobado)).
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
-- **`automation`:** con varias réplicas, un cambio en una regla tarda hasta 5 segundos en llegar a las demás.
 
 ## Lo que espera a engine-auth
 
@@ -107,17 +104,16 @@ con lo que hay detrás en el código:
 
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
 
-- **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith, y `zen parse import` contra una
-  escrita por un Parse Server de verdad (la prueba siembra una con su forma). Su `--accounts` lo prueba un socket
-  falso en el CI; contra engine-auth 0.1.13 real, `account/import` con nombre de usuario y hash bcrypt tiene su prueba
-  de integración (`tests/integration/engine-auth.test.ts`), y el comando entero lo probé a mano una vez.
+- **Parse Server:** una base de producción. El 2026-12-25 importé una escrita por Parse Server 9.11.0 (1201 objetos con
+  todos los tipos, relaciones, roles, CLP, ACL y cuentas) y comparé las respuestas de los dos servidores: los objetos
+  salen iguales salvo la dirección de los archivos, y cada usuario entra con su contraseña y lee lo mismo. Faltan los
+  proveedores de `authData` con cuentas de verdad y una base servida sin importar.
 - **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno y en Chrome (headless, la página en otro origen que
   la API). Faltan Firefox y Safari, y React Native.
-- **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
-  conexión están pensados, no medidos con muchas conexiones; el fan-out de MongoDB con mucho tráfico de escritura
+- **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); el fan-out de MongoDB con mucho tráfico de escritura
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
-- **Medios:** una llamada real entre navegadores (las pruebas comprueban la señalización con WebSockets reales, no
-  WebRTC) y las salas SFrame con la pieza encendida.
+- **Medios:** Safari, redes distintas y las salas SFrame con la pieza encendida. Las
+  llamadas entre Chrome y Firefox en una máquina, sí ([Medios](../users/12-medios-en-tiempo-real.md#límites)).
 - **`zen`:** `zen deploy --target docker` y `--target k8s` contra un registro y un clúster reales; la instalación con
   el nombre `zenith` desde JSR (`zenith-cli/mod.ts` es la entrada `.` y se presenta como `zenith`).
 - **Stripe y ScyllaDB:** ver [arriba](#probar-contra-servicios-reales).

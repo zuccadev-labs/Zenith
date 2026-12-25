@@ -7,6 +7,7 @@
  * deben usar estos tipos compartidos del core para mantener el desacoplamiento.
  */
 
+import type { MediaConfig } from "../traits/media/ice-servers.ts";
 import type {
   TransitKeyInfo,
   TransitKeyType,
@@ -232,6 +233,9 @@ export interface ZenithConfig {
      */
     readonly requestsPerMinute?: number;
   };
+
+  /** STUN and TURN servers of the media rooms (traits/media/ice-servers.ts). */
+  readonly media?: MediaConfig;
 
   /** Media LiveQuery (Zenith only): classes streamed as media rooms, optionally recorded. */
   readonly mediaLiveQuery?: {

@@ -92,6 +92,25 @@ export const PANEL_CLIENT = String.raw`
   };
 
   // ── Signing in ──
+  const canPasskey = document.documentElement.dataset.passkeys === "on" && typeof PublicKeyCredential === "function" && !!PublicKeyCredential.parseRequestOptionsFromJSON;
+  /** Asks the browser for a passkey: { ceremony, response }, or null when the person closes its dialog. */
+  const askPasskey = async (path, body) => {
+    const { ceremony, options } = await send("POST", path, body, { signing: true, tenant: false });
+    const json = options.publicKey || options;
+    let got;
+    try {
+      got = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(json) });
+    } catch (e) {
+      if (e.name === "NotAllowedError" || e.name === "AbortError") return null;
+      throw new Error(t("Este equipo no puede usar esa llave de acceso aquí.", "This device cannot use that passkey here."));
+    }
+    return { ceremony, response: got.toJSON(), rpId: json.rpId };
+  };
+  /** The server does not know this passkey: the password manager may stop offering it. */
+  const forgetPasskey = async (key) => {
+    if (!PublicKeyCredential.signalUnknownCredential || !key.rpId) return;
+    try { await PublicKeyCredential.signalUnknownCredential({ rpId: key.rpId, credentialId: key.response.id }); } catch (_e) { /* only a hint */ }
+  };
   const enter = (why, mfaToken) => {
     state.me = null;
     state.entry = null;
@@ -129,6 +148,27 @@ export const PANEL_CLIENT = String.raw`
         (codeInput || user).focus();
       }
     };
+    const withPasskey = canPasskey && button(t("Usar una llave de acceso", "Use a passkey"), async () => {
+      withPasskey.disabled = true;
+      problem.textContent = "";
+      let key;
+      try {
+        key = mfaToken ? await askPasskey("/login/mfa/webauthn/options", { mfaToken }) : await askPasskey("/login/passkey/options", {});
+        if (key) {
+          const proof = { ceremony: key.ceremony, response: key.response };
+          const answer = mfaToken
+            ? await send("POST", "/login/mfa", { mfaToken, webauthn: proof }, { signing: true, tenant: false })
+            : await send("POST", "/login/passkey", proof, { signing: true, tenant: false });
+          keep({ token: answer.sessionToken });
+          return await start();
+        }
+      } catch (e) {
+        if (key && !mfaToken && e.status === 404) await forgetPasskey(key);
+        problem.textContent = e.message;
+      }
+      withPasskey.disabled = false;
+      withPasskey.focus();
+    });
     root.replaceChildren(el("main", { class: "enter" },
       el("h1", {}, t("Entra para editar el contenido", "Sign in to edit content")),
       el("form", { method: "post", onsubmit: submit },
@@ -139,7 +179,7 @@ export const PANEL_CLIENT = String.raw`
             el("div", { class: "field" }, el("div", { class: "bar" }, el("label", { for: pass }, t("Contraseña", "Password")), show), word),
           ],
         problem,
-        el("div", { class: "bar" }, go, mfaToken && button(t("Volver", "Back"), () => enter(), "plain")))));
+        el("div", { class: "bar" }, go, withPasskey, mfaToken && button(t("Volver", "Back"), () => enter(), "plain")))));
     (codeInput || user).focus();
   };
   const leave = async () => {
@@ -660,7 +700,8 @@ export const PANEL_CLIENT = String.raw`
     if (!e) {
       page.replaceChildren(el("div", { class: "empty" },
         el("h1", {}, state.type ? nameOf(state.type) : t("No hay tipos de contenido", "There are no content types")),
-        el("p", { class: "soft" }, state.type ? state.type.description || t("Elige una entrada de la lista para editarla.", "Choose an entry in the list to edit it.") : t("Quien desarrolla el proyecto los define con la API; después aparecen aquí.", "The project's developers define them through the API; then they show up here.")),
+        el("p", { class: "soft" }, state.type ? state.type.description || t("Elige una entrada de la lista para editarla.", "Choose an entry in the list to edit it.") : state.me.types ? t("Crea el primero: dice qué campos tienen sus entradas.", "Create the first one: it says which fields its entries have.") : t("Los crea quien tiene el permiso cms:types; después aparecen aquí.", "Whoever holds the permission cms:types creates them; then they show up here.")),
+        !state.type && state.me.types && button(t("Crear tipo", "Create type"), () => go("#/new-type"), "main"),
         state.type && state.me.edit && button(t("Crear entrada", "Create entry"), () => go("#/new/" + state.type.name), "main")));
       return;
     }
@@ -710,6 +751,141 @@ export const PANEL_CLIENT = String.raw`
     paintState();
   };
 
+  // ── Content types ──
+  const KINDS = [
+    ["String", t("Texto corto", "Short text")], ["Text", t("Texto largo", "Long text")], ["RichText", t("Texto con formato", "Formatted text")],
+    ["Number", t("Número", "Number")], ["Boolean", t("Sí o no", "Yes or no")], ["Date", t("Fecha", "Date")], ["DateTime", t("Fecha y hora", "Date and time")],
+    ["Email", t("Correo", "Email")], ["URL", t("Enlace", "Link")], ["File", t("Archivo", "File")],
+    ["Select", t("Una opción de una lista", "One choice from a list")], ["MultiSelect", t("Varias opciones de una lista", "Several choices from a list")],
+    ["Array", t("Lista de textos", "List of texts")], ["Pointer", t("Otra entrada", "Another entry")], ["Relation", t("Varias entradas", "Several entries")], ["JSON", "JSON"],
+  ];
+  const showTypes = () => shell(
+    el("div", { class: "head" }, el("h1", { tabindex: "-1" }, t("Tipos de contenido", "Content types")),
+      el("p", { class: "soft" }, t("Cada tipo dice qué campos tienen sus entradas. Son los mismos para todos los clientes.", "Each type says which fields its entries have. They are the same for every customer.")),
+      el("div", { class: "bar" }, button(t("Crear tipo", "Create type"), () => go("#/new-type"), "main"), el("a", { href: "#/" }, t("Volver al contenido", "Back to the content")))),
+    state.types.length
+      ? el("ul", { class: "rows" }, state.types.map((x) => el("li", {}, el("a", { href: "#/edit-type/" + x.name },
+        el("span", { class: "mark " + (x.public ? "published" : ""), "aria-hidden": "true" }), el("span", { class: "name" }, nameOf(x)),
+        el("span", { class: "soft small" }, [x.name, x.fields.length + (x.fields.length === 1 ? t(" campo", " field") : t(" campos", " fields")), x.public ? t("lo lee cualquiera", "anyone can read it") : t("solo editores", "editors only")].join(", "))))))
+      : el("p", { class: "soft" }, t("Todavía no hay ninguno.", "There are none yet.")));
+
+  const typeForm = async (name) => {
+    const was = name ? await send("GET", "/zen/cms/types/" + encodeURIComponent(name)) : null;
+    // With entries, what they already hold fixes part of the definition: the server refuses it, so it is not offered.
+    const used = !!was && (await send("GET", "/zen/cms/entries?limit=1&count=1&type=" + encodeURIComponent(name))).count > 0;
+    const type = was ? JSON.parse(JSON.stringify(was)) : { name: "", fields: [{ name: "title", type: "String", required: true, isNew: true }], locales: [spanish ? "es" : "en"], defaultLocale: spanish ? "es" : "en", public: false, singleton: false, slug: true, slugFrom: "title" };
+    const changed = () => { dirty = dirty || { fields: new Map(), slugs: new Set() }; };
+    const input = (label, props, help) => {
+      const id = newId(), note = help && newId();
+      const { tag, oninput, ...rest } = props;
+      const control = el(tag || "input", { id, "aria-describedby": note || undefined, ...rest });
+      control.addEventListener("input", () => { changed(); oninput(control.value); });
+      return el("div", { class: "field" }, el("label", { for: id }, label), help && el("p", { id: note, class: "soft small" }, help), control);
+    };
+    const check = (label, on, set, props = {}) => {
+      const id = newId();
+      const box = el("input", { id, type: "checkbox", checked: on, ...props, onchange: () => { changed(); set(box.checked); } });
+      return el("div", { class: "check" }, box, el("label", { for: id }, label));
+    };
+    const choose = (label, value, choices, set, props = {}, help) => {
+      const id = newId(), note = help && newId();
+      const s = el("select", { id, "aria-describedby": note || undefined, ...props, onchange: () => { changed(); set(s.value); } }, choices.map(([v, text]) => el("option", { value: v }, text)));
+      s.value = value;
+      return el("div", { class: "field" }, el("label", { for: id }, label), help && el("p", { id: note, class: "soft small" }, help), s);
+    };
+    const main = el("span", {}, type.defaultLocale);
+    const list = el("div", { class: "stack" });
+    const from = el("div");
+    const paintFrom = () => {
+      const can = type.fields.filter((f) => f.type === "String" && !f.private && f.name);
+      if (!can.some((f) => f.name === type.slugFrom)) delete type.slugFrom;
+      from.replaceChildren(type.slug ? choose(t("Hacer la dirección a partir de", "Make the address from"), type.slugFrom || "", [["", t("Nada: se escribe a mano", "Nothing: it is typed")], ...can.map((f) => [f.name, f.label || f.name])], (v) => { if (v) type.slugFrom = v; else delete type.slugFrom; }) : "");
+    };
+    const card = (f, i) => {
+      const set = (key, v) => { if (v === "" || v === false || v === undefined) delete f[key]; else f[key] = v; };
+      const old = !f.isNew;
+      const title = el("h3", {}, f.label || f.name || t("Campo nuevo", "New field"));
+      const retitle = () => { title.textContent = f.label || f.name || t("Campo nuevo", "New field"); paintFrom(); };
+      const what = f.label || f.name || t("campo nuevo", "new field");
+      const move = (by) => () => { type.fields.splice(i + by, 0, type.fields.splice(i, 1)[0]); changed(); paintList(i + by, by < 0 ? "up" : "down"); };
+      return el("section", { class: "card", "data-field": i },
+        el("div", { class: "bar" }, title,
+          button("↑", move(-1), "plain up", { disabled: i === 0, "aria-label": t("Subir ", "Move up ") + what }),
+          button("↓", move(1), "plain down", { disabled: i === type.fields.length - 1, "aria-label": t("Bajar ", "Move down ") + what }),
+          button(t("Quitar", "Remove"), async () => {
+            if (old && used && !(await confirmed(t("Quitar este campo", "Remove this field"), t("Al guardar el tipo, las entradas dejan de mostrarlo, también las publicadas.", "When you save the type, its entries stop showing it, the published ones too."), t("Quitar", "Remove"), "wrong"))) return;
+            type.fields.splice(i, 1); changed(); paintList(Math.min(i, type.fields.length - 1), "remove");
+          }, "plain remove", { disabled: type.fields.length === 1, "aria-label": t("Quitar ", "Remove ") + what })),
+        el("div", { class: "pair" },
+          input(t("Título", "Label"), { value: f.label || "", maxlength: 200, oninput: (v) => { set("label", v.trim()); retitle(); } }),
+          input(t("Nombre en la API", "Name in the API"), { value: f.name || "", required: true, maxlength: 64, disabled: old, pattern: "[A-Za-z][A-Za-z0-9_]*", autocapitalize: "none", spellcheck: "false", oninput: (v) => { const was = f.name; f.name = v.trim(); if (type.slugFrom && type.slugFrom === was) type.slugFrom = f.name; retitle(); } })),
+        choose(t("Qué guarda", "What it holds"), f.type, KINDS, (v) => { f.type = v; for (const k of ["options", "targetClass", "maxLength"]) delete f[k]; if (v === "Pointer" || v === "Relation") f.targetClass = type.name || (state.types[0] || {}).name; paintList(i, "kind"); }, { disabled: old && used, class: "kind" }),
+        (f.type === "Select" || f.type === "MultiSelect") && input(t("Opciones, una por línea", "Choices, one per line"), { tag: "textarea", required: true, value: (f.options || []).map((o) => o.label && o.label !== o.value ? o.value + " | " + o.label : o.value).join("\n"), oninput: (v) => { f.options = v.split("\n").map((x) => x.trim()).filter(Boolean).map((x) => { const [value, ...rest] = x.split("|"); const label = rest.join("|").trim(); return { value: value.trim(), ...(label ? { label } : {}) }; }); } }, t("Para que se lea otra cosa: valor | texto.", "To show something else: value | text.")),
+        (f.type === "Pointer" || f.type === "Relation") && choose(t("De qué tipo", "Of which type"), f.targetClass || "", [...new Set([...state.types.map((x) => x.name), ...(type.name ? [type.name] : [])])].map((x) => [x, typeOf(x) ? nameOf(typeOf(x)) : x]), (v) => { f.targetClass = v; }, { disabled: old && used }),
+        (f.type === "String" || f.type === "Text") && input(t("Longitud máxima", "Longest"), { type: "number", min: 1, max: f.type === "String" ? 1000 : 100000, value: f.maxLength || "", oninput: (v) => set("maxLength", v ? Number(v) : undefined) }, t("Si no pones nada, ", "Left empty, ") + (f.type === "String" ? 1000 : 100000) + "."),
+        input(t("Ayuda para quien edita", "Help for the editor"), { value: f.description || "", maxlength: 1000, oninput: (v) => set("description", v.trim()) }),
+        el("div", { class: "bar" },
+          check(t("Obligatorio", "Required"), f.required, (v) => set("required", v)),
+          check(t("Distinto en cada idioma", "Different in each language"), f.localized, (v) => set("localized", v), { disabled: old && used }),
+          check(t("Solo lo ven los editores", "Only editors see it"), f.private, (v) => { set("private", v); paintFrom(); })));
+    };
+    const paintList = (at, what) => {
+      list.replaceChildren(...type.fields.map(card));
+      paintFrom();
+      if (at === undefined) return;
+      const c = list.children[at];
+      const b = what && c.querySelector("." + what);
+      (b && !b.disabled ? b : c.querySelector("input:not(:disabled)")).focus();
+    };
+    const problem = el("p", { class: "trouble", role: "alert" });
+    const saveType = doing(async () => {
+      problem.textContent = "";
+      const body = { ...type, fields: type.fields.map(({ isNew, ...f }) => f) };
+      for (const k of ["createdAt", "updatedAt"]) delete body[k];
+      try {
+        const got = was ? await send("PUT", "/zen/cms/types/" + encodeURIComponent(name), body) : await send("POST", "/zen/cms/types", body);
+        state.types = [...state.types.filter((x) => x.name !== got.name), got].sort((a, b) => (a.name < b.name ? -1 : 1));
+        dirty = null;
+        state.type = null;
+        go("#/types");
+        say(t("Tipo guardado.", "Type saved."));
+      } catch (e) {
+        problem.textContent = e.status === 409 && was ? t("Otra persona cambió este tipo mientras lo editabas. Vuelve a abrirlo para ver lo último.", "Somebody else changed this type while you were editing it. Open it again to see the latest.") : e.message;
+        problem.scrollIntoView({ block: "center" });
+      }
+    });
+    const saver = el("button", { class: "main" }, t("Guardar el tipo", "Save the type"));
+    paintList();
+    shell(
+      el("div", { class: "head" }, el("a", { href: "#/types" }, t("Todos los tipos", "All types")), el("h1", { tabindex: "-1" }, was ? nameOf(was) : t("Tipo nuevo", "New type")),
+        used && el("p", { class: "soft" }, t("Ya tiene entradas: no cambian lo que guarda cada campo, los idiomas de los campos ni el idioma principal.", "It already has entries: what each field holds, which fields are translated and the main language stay as they are."))),
+      el("form", { class: "fields", onsubmit: (e) => { e.preventDefault(); saveType({ currentTarget: saver }); } },
+        el("div", { class: "pair" },
+          input(t("Título", "Label"), { value: type.label || "", maxlength: 200, oninput: (v) => { if (v.trim()) type.label = v.trim(); else delete type.label; } }),
+          input(t("Nombre en la API", "Name in the API"), { value: type.name, required: true, maxlength: 64, disabled: !!was, pattern: "[a-z][a-z0-9]*(-[a-z0-9]+)*", autocapitalize: "none", spellcheck: "false", placeholder: "blog-post", oninput: (v) => { type.name = v.trim(); } })),
+        input(t("Descripción", "Description"), { value: type.description || "", maxlength: 1000, oninput: (v) => { if (v.trim()) type.description = v.trim(); else delete type.description; } }),
+        el("div", { class: "pair" },
+          input(t("Idiomas", "Languages"), { value: type.locales.join(", "), required: true, autocapitalize: "none", spellcheck: "false", oninput: (v) => { type.locales = v.split(/[\s,]+/).filter(Boolean); if (!used && !type.locales.includes(type.defaultLocale)) type.defaultLocale = type.locales[0]; main.textContent = type.defaultLocale || ""; } }, t("Códigos separados por comas: es, en, pt-BR.", "Codes separated by commas: es, en, pt-BR.")),
+          el("div", { class: "field" }, el("strong", {}, t("Idioma principal", "Main language")), el("p", { class: "soft small" }, used ? t("El que sale si falta una traducción.", "The one shown when a translation is missing.") : t("El primero de la lista. Sale si falta una traducción.", "The first one. Shown when a translation is missing.")), main)),
+        el("fieldset", {}, el("legend", {}, t("Entradas", "Entries")),
+          check(t("Cualquiera puede leer lo publicado, sin cuenta", "Anyone can read what is published, without an account"), type.public, (v) => { type.public = v; }),
+          check(t("Una sola entrada, como los ajustes de una web", "A single entry, such as a site's settings"), type.singleton, (v) => { type.singleton = v; }, { disabled: used }),
+          check(t("Con dirección propia en la web", "With its own web address"), type.slug, (v) => { type.slug = v; paintFrom(); }, { disabled: used }), from),
+        el("h2", {}, t("Campos", "Fields")), list,
+        el("div", {}, button(t("Añadir un campo", "Add a field"), () => { type.fields.push({ name: "", type: "String", isNew: true }); changed(); paintList(type.fields.length - 1); })),
+        problem,
+        el("div", { class: "bar" }, saver, button(t("Cancelar", "Cancel"), () => go("#/types"), "plain"),
+          was && !used && button(t("Borrar el tipo", "Delete the type"), doing(async () => {
+            if (!(await confirmed(t("Borrar este tipo", "Delete this type"), t("No tiene entradas. No se puede recuperar.", "It has no entries. It cannot be recovered."), t("Borrar para siempre", "Delete for good"), "wrong"))) return;
+            await send("DELETE", "/zen/cms/types/" + encodeURIComponent(name));
+            state.types = state.types.filter((x) => x.name !== name);
+            dirty = null;
+            state.type = null;
+            go("#/types");
+            say(t("Tipo borrado.", "Type deleted."));
+          }), "wrong"))));
+  };
+
   // ── The list ──
   const query = (skip) => "/zen/cms/entries?limit=30&skip=" + skip + "&type=" + encodeURIComponent(state.type.name) + (state.search ? "&q=" + encodeURIComponent(state.search) : "") + (state.status ? "&status=" + state.status : "");
   let listTurn = 0;
@@ -733,16 +909,9 @@ export const PANEL_CLIENT = String.raw`
         : el("p", { class: "soft" }, state.search || state.status ? t("Ninguna entrada coincide. Prueba con menos palabras.", "No entry matches. Try fewer words.") : t("Todavía no hay entradas.", "There are no entries yet.")),
       state.more ? button(t("Ver más", "Show more"), doing(() => load(true))) : "");
   };
-  const frame = () => {
-    const search = newId(), status = newId(), type = newId(), tenant = newId();
-    let wait;
-    const input = el("input", { id: search, type: "search", value: state.search, maxlength: 200, enterkeyhint: "search", autocapitalize: "none" });
-    input.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(() => { state.search = input.value.trim(); load().catch((e) => say(e.message)); }, 300); });
-    const by = el("select", { id: status, onchange: () => { state.status = by.value; load().catch((e) => say(e.message)); } },
-      [["", t("Todas", "All")], ["draft", t("Borradores", "Drafts")], ["published", t("Publicadas", "Published")], ["scheduled", t("Programadas", "Scheduled")]].map(([v, text]) => el("option", { value: v }, text)));
-    by.value = state.status;
-    const kinds = el("select", { id: type, onchange: () => { const to = kinds.value; kinds.value = state.type.name; go("#/type/" + to); } }, state.types.map((x) => el("option", { value: x.name }, nameOf(x))));
-    if (state.type) kinds.value = state.type.name;
+  /** The header, with what goes under it. */
+  const page = (...under) => {
+    const tenant = newId();
     const places = state.me.places;
     const place = places.length > 1 ? el("select", { id: tenant, onchange: async () => {
       const to = place.value;
@@ -757,7 +926,22 @@ export const PANEL_CLIENT = String.raw`
     root.replaceChildren(
       el("header", { class: "top" }, el("strong", {}, places.length === 1 && places[0].name ? places[0].name : "Zenith CMS"),
         place && el("label", {}, t("Contenido de", "Content of"), place),
-        el("span", { class: "soft" }, state.me.username || ""), button(t("Salir", "Sign out"), leave, "plain")),
+        el("span", { class: "soft" }, state.me.username || ""), state.me.types && el("a", { href: "#/types" }, t("Tipos de contenido", "Content types")), button(t("Salir", "Sign out"), leave, "plain")),
+      ...under);
+  };
+  /** A page without the list of entries. */
+  const shell = (...content) => page(el("main", { class: "page alone" }, content));
+  const frame = () => {
+    const search = newId(), status = newId(), type = newId();
+    let wait;
+    const input = el("input", { id: search, type: "search", value: state.search, maxlength: 200, enterkeyhint: "search", autocapitalize: "none" });
+    input.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(() => { state.search = input.value.trim(); load().catch((e) => say(e.message)); }, 300); });
+    const by = el("select", { id: status, onchange: () => { state.status = by.value; load().catch((e) => say(e.message)); } },
+      [["", t("Todas", "All")], ["draft", t("Borradores", "Drafts")], ["published", t("Publicadas", "Published")], ["scheduled", t("Programadas", "Scheduled")]].map(([v, text]) => el("option", { value: v }, text)));
+    by.value = state.status;
+    const kinds = el("select", { id: type, onchange: () => { const to = kinds.value; kinds.value = state.type.name; go("#/type/" + to); } }, state.types.map((x) => el("option", { value: x.name }, nameOf(x))));
+    if (state.type) kinds.value = state.type.name;
+    page(
       el("div", { class: "desk" + (state.entry ? " open" : "") },
         el("nav", { class: "shelf", "aria-label": t("Entradas", "Entries") },
           state.type && el("div", { class: "tools" },
@@ -771,7 +955,7 @@ export const PANEL_CLIENT = String.raw`
     paintEntry();
   };
 
-  // ── Where we are: #/type/<name>, #/new/<name>, #/entry/<id> ──
+  // ── Where we are: #/type/<name>, #/new/<name>, #/entry/<id>, #/types, #/edit-type/<name>, #/new-type ──
   let here = "";
   const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
   const showEntry = async (id) => {
@@ -796,7 +980,9 @@ export const PANEL_CLIENT = String.raw`
       here = location.hash;
       const [, kind, ref] = here.split("/");
       try {
-        if (kind === "entry" && ref) await showEntry(decodeURIComponent(ref));
+        if (state.me.types && kind === "types") { state.entry = null; dirty = null; showTypes(); }
+        else if (state.me.types && (kind === "new-type" || (kind === "edit-type" && ref))) { state.entry = null; dirty = null; await typeForm(kind === "new-type" ? null : decodeURIComponent(ref)); }
+        else if (kind === "entry" && ref) await showEntry(decodeURIComponent(ref));
         else if (kind === "new" && typeOf(ref) && state.me.edit) {
           state.entry = { type: ref, fields: {}, slug: {}, status: "draft" };
           dirty = { fields: new Map(), slugs: new Set() };
@@ -804,12 +990,12 @@ export const PANEL_CLIENT = String.raw`
           else frame();
         } else { state.entry = null; await showType(kind === "type" ? ref : saved.type || ""); }
         if (state.type) keep({ type: state.type.name });
-        const h = state.entry && document.querySelector(".page h1");
+        const h = (state.entry || /type/.test(kind || "")) && document.querySelector(".page h1[tabindex]");
         if (h) h.focus({ preventScroll: true });
         if (state.entry) scrollTo(0, 0);
       } catch (e) {
         say(e.message);
-        if (state.me && !document.querySelector(".desk")) { state.entry = null; await showType(""); }
+        if (state.me && !document.querySelector(".page")) { state.entry = null; await showType(""); }
       }
     }).catch((e) => say(e.message));
     return routing;

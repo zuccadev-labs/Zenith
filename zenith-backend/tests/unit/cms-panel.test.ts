@@ -50,6 +50,8 @@ Deno.test("cms panel - the app id cannot break out of the page, and the script w
   );
   assertMatch(PANEL_CLIENT, /textContent/);
   new Function(PANEL_CLIENT); // it parses
+  assert(!html.includes("data-passkeys"), "no passkey button unless the app has them");
+  assert((await (await panelPage("a", true)).text()).includes('data-app="a" data-passkeys="on"'));
 });
 
 Deno.test("cms me - what each editor can do, and the customers they can read", async () => {

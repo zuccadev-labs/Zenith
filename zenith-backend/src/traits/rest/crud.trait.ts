@@ -404,8 +404,83 @@ export const RestCrudTrait = createTraitDescriptor({
       return rows.map((r) => String(r.relatedId));
     };
 
-    /** Join collections whose unique index this process has already ensured. */
+    /** Join collections whose indexes this process has already ensured: one row per pair, and by member. */
     const indexedJoins = new Set<string>();
+    const indexJoin = async (join: string) => {
+      if (indexedJoins.has(join) || typeof db.createIndex !== "function") return;
+      if (typeof db.supports !== "function" || db.supports("createIndex")) {
+        await db.createIndex(join, { owningId: 1, relatedId: 1 }, { unique: true });
+        await db.createIndex(join, { relatedId: 1 });
+      }
+      indexedJoins.add(join);
+    };
+
+    /**
+     * A condition on the Relation `key` of `className` by its members, as Parse has it (`equalTo("likes", user)`,
+     * `$in`, `$ne`, `$nin`), as a condition on the objectId; undefined when `v` is not one. The caller can only name
+     * members it may read, as with `$relatedTo`: for a user, of `_User`, itself. Any other matches nothing, whether
+     * it exists or not.
+     */
+    const relationCondition = async (
+      className: string,
+      key: string,
+      v: unknown,
+      caller: Caller,
+      budget: { left: number },
+    ): Promise<Doc | undefined> => {
+      if (!v || typeof v !== "object" || Array.isArray(v) || (v as Doc).__type === "Relation") {
+        return undefined;
+      }
+      const ops: Doc = isPointer(v) ? { $eq: v } : v as Doc;
+      const names = Object.keys(ops);
+      const members = names.flatMap((op) => ops[op]);
+      if (
+        !names.length || !names.every((op) => ["$eq", "$ne", "$in", "$nin"].includes(op)) ||
+        !members.every(isPointer) ||
+        (await schema.resolve(className))?.fields?.[key]?.type !== "Relation"
+      ) return undefined;
+      const join = joinClass(key, className);
+      const out: Doc[] = [];
+      for (const op of names) {
+        if (--budget.left < 0) {
+          throw ZenithErrors.invalidQuery(`At most ${MAX_SUBQUERIES} subqueries per query.`);
+        }
+        const wanted = new Map<string, Set<string>>();
+        for (const p of [ops[op]].flat() as Doc[]) {
+          wanted.set(p.className, (wanted.get(p.className) ?? new Set()).add(String(p.objectId)));
+        }
+        const ids: string[] = [];
+        for (const [target, some] of wanted) {
+          if (caller.master) ids.push(...some);
+          else if (target === USER) {
+            if (caller.user && some.has(caller.user.objectId)) ids.push(caller.user.objectId);
+          } else {
+            await classFor(target, "get", caller);
+            const rows: Doc[] = await db.find(
+              target,
+              readFilter(target, { objectId: { $in: [...some] } }, caller),
+              { limit: some.size },
+            );
+            ids.push(
+              ...rows.filter((r) => rowReadable(target, r, caller)).map((r) => String(r.objectId)),
+            );
+          }
+        }
+        let owners: Doc[] = [];
+        if (ids.length) {
+          await indexJoin(join);
+          owners = await db.find(join, { relatedId: { $in: ids } }, { limit: MAX_RELATED + 1 });
+        }
+        if (owners.length > MAX_RELATED) {
+          throw ZenithErrors.invalidQuery(
+            `More than ${MAX_RELATED} objects have those members in ${key}; narrow the query.`,
+          );
+        }
+        const found = [...new Set(owners.map((r) => String(r.owningId)))];
+        out.push({ objectId: { [op === "$ne" || op === "$nin" ? "$nin" : "$in"]: found } });
+      }
+      return out.length === 1 ? out[0] : { $and: out };
+    };
 
     /**
      * Checks a write's Relation changes before it is stored: every object added must exist and be readable by the
@@ -443,12 +518,7 @@ export const RestCrudTrait = createTraitDescriptor({
     ) => {
       for (const r of relations) {
         const join = joinClass(r.key, className);
-        if (!indexedJoins.has(join) && typeof db.createIndex === "function") {
-          if (typeof db.supports !== "function" || db.supports("createIndex")) {
-            await db.createIndex(join, { owningId: 1, relatedId: 1 }, { unique: true });
-          }
-          indexedJoins.add(join);
-        }
+        await indexJoin(join);
         for (const relatedId of new Set(r.add)) {
           if (await db.findOne(join, { owningId: objectId, relatedId })) continue;
           try {
@@ -541,6 +611,7 @@ export const RestCrudTrait = createTraitDescriptor({
      * `$nin` would let hidden objects through.
      */
     const resolveSubqueries = async (
+      className: string,
       where: Doc,
       caller: Caller,
       budget = { left: MAX_SUBQUERIES },
@@ -550,7 +621,7 @@ export const RestCrudTrait = createTraitDescriptor({
       for (const [k, v] of Object.entries(where)) {
         if ((k === "$or" || k === "$and" || k === "$nor") && Array.isArray(v)) {
           const subs: Doc[] = [];
-          for (const sub of v) subs.push(await resolveSubqueries(sub, caller, budget));
+          for (const sub of v) subs.push(await resolveSubqueries(className, sub, caller, budget));
           out[k] = subs;
           continue;
         }
@@ -588,7 +659,9 @@ export const RestCrudTrait = createTraitDescriptor({
           }
           continue;
         }
-        out[k] = v;
+        const members = await relationCondition(className, k, v, caller, budget);
+        if (members) extra.push(members);
+        else out[k] = v;
       }
       if (extra.length) out.$and = [...(out.$and ?? []), ...extra];
       return out;
@@ -617,7 +690,11 @@ export const RestCrudTrait = createTraitDescriptor({
         undefined,
         selectKey ? [selectKey] : [],
       );
-      const filter = readFilter(className, await resolveSubqueries(inner, caller, budget), caller);
+      const filter = readFilter(
+        className,
+        await resolveSubqueries(className, inner, caller, budget),
+        caller,
+      );
       const rows: Doc[] = await db.find(className, filter, { limit: MAX_SUBQUERY_RESULTS + 1 });
       if (rows.length > MAX_SUBQUERY_RESULTS) {
         throw ZenithErrors.invalidQuery(
@@ -983,7 +1060,11 @@ export const RestCrudTrait = createTraitDescriptor({
           ...hooks(caller),
         });
 
-        const filter = readFilter(className, await resolveSubqueries(where, caller), caller);
+        const filter = readFilter(
+          className,
+          await resolveSubqueries(className, where, caller),
+          caller,
+        );
         let results: Doc[] = limit === 0
           ? []
           : await db.find(className, filter, { limit, skip, order });

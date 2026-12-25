@@ -181,6 +181,7 @@ después con `zen fields encrypt` ([Cifrado de campos](./22-cifrado-de-campos.md
 | Un `File` (el nombre)                                                          | `{"__type": "File", "name": …}`                                          |
 | Un `Polygon` y unos `Bytes`                                                    | Sus valores de Parse (`{"__type": "Polygon"}`, `{"__type": "Bytes"}`)    |
 | Las fechas, números, textos, listas y objetos                                  | Igual                                                                    |
+| Un campo relación (Parse no lo guarda en el objeto)                            | Su marca, `{"__type": "Relation", "className": …}`                       |
 | `_Join:<campo>:<Clase>` (relaciones, también `users` y `roles` de `_Role`)     | Igual, `{owningId, relatedId}`                                           |
 | La entrada de `_SCHEMA` de una clase tuya: campos, CLP, índices y obligatorios | Su entrada en `_SCHEMA`, con los tipos de la API de Parse (`"Pointer"`…) |
 | `_User` y `_Role`                                                              | Sus objetos; el esquema lo pone el motor                                 |
