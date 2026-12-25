@@ -51,6 +51,7 @@ export interface Crud {
   ): Promise<string>;
   dropIndex?(collection: string, name: string): Promise<void>;
   dropClass?(collection: string): Promise<void>;
+  unsetField?(collection: string, field: string): Promise<void>;
   distinct?(collection: string, field: string, where?: Where): Promise<unknown[]>;
   aggregate?(collection: string, pipeline: Doc[]): Promise<Doc[]>;
   normalizeStoredValues?(): Promise<{ collections: number }>;
@@ -183,6 +184,11 @@ export function createDb(crud: () => Crud) {
       const x = c();
       if (!x.dropClass) throw unsupported("dropClass");
       return x.dropClass(cls);
+    },
+    unsetField: (cls: string, field: string) => {
+      const x = c();
+      if (!x.unsetField) throw unsupported("unsetField");
+      return x.unsetField(cls, field);
     },
     distinct: (cls: string, field: string, where: Where = {}) => {
       const x = c();

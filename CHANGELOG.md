@@ -8,6 +8,20 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`GET /schemas` lists every stored class.** After a restart, or on another replica, a class made through the API was
+  missing until something used it, and a dropped one could remain.
+- **`POST /schemas/<Class>` no longer replaces a class that exists:** it answers 103, as Parse does. Changing a field's
+  type answers 255.
+- **Dropping a field also removes its values** (and a Relation's rows), as in Parse; before, adding it again brought
+  them back.
+
+### Security
+
+- **`_GlobalConfig` is no longer readable through `/classes` and `/aggregate`,** not even with master access. The app's
+  parameters are in `/config`.
+
 ### Changed
 
 - **syncbin-ffi 0.3.2** keeps the engines' libraries mapped until the process ends, so Zenith's own workaround for the

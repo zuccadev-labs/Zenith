@@ -45,6 +45,8 @@ export interface MongoExtras {
   dropIndex(collection: string, name: string): Promise<void>;
   /** Drops the collection, if it exists. */
   dropClass(collection: string): Promise<void>;
+  /** Removes `field` from every object of `collection`. */
+  unsetField(collection: string, field: string): Promise<void>;
   distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
   aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
   /** Migration 002, on the collections `only` accepts (all by default): see normalizeStoredValues. */
@@ -387,6 +389,15 @@ export function createMongoAdapter(
       if (exists) await db.collection(collection).drop();
     },
 
+    unsetField: async (collection, field) => {
+      if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(field) || field === "objectId") {
+        throw new Error(`invalid field: ${field}`);
+      }
+      await db.collection(collection).updateMany({ [field]: { $exists: true } }, {
+        $unset: { [field]: "" },
+      });
+    },
+
     distinct: async (collection, field, where = {}) => {
       const filter = filterOf(where);
       const values = await timed(() =>
@@ -572,6 +583,7 @@ export const DatabaseMongoTrait = createTraitDescriptor({
         ) => adapter!.createIndex!(col, spec, options),
         dropIndex: (col: string, name: string) => adapter!.dropIndex!(col, name),
         dropClass: (col: string) => adapter!.dropClass!(col),
+        unsetField: (col: string, field: string) => adapter!.unsetField!(col, field),
         distinct: (col: string, field: string, where?: Record<string, unknown>) =>
           adapter!.distinct!(col, field, where),
         aggregate: (col: string, pipeline: Record<string, unknown>[]) =>

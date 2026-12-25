@@ -72,6 +72,13 @@ export function clientClassName(name: unknown): string {
   if (typeof name !== "string" || !CLASS_NAME.test(name)) {
     throw fail(ZenithErrorCode.INVALID_CLASS_NAME, `Invalid class name: ${JSON.stringify(name)}.`);
   }
+  // It can hold the private key that signs Zen-Internal-Token (security/app-keys.ts).
+  if (name === "_GlobalConfig") {
+    throw fail(
+      ZenithErrorCode.OPERATION_FORBIDDEN,
+      "_GlobalConfig is internal: the app's parameters are in /config.",
+    );
+  }
   return name;
 }
 

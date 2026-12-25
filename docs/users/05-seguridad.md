@@ -164,6 +164,8 @@ deja, la respuesta es 403 con el código 119.
   ([Cloud Code](./07-cloud-code.md)).
 - `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas; `protectedFields`, si lo mandas, se
   sustituye entero ([Campos protegidos](#campos-protegidos)).
+- `POST /schemas/<Clase>` solo crea: si la clase ya existe responde 103, y se cambia con `PUT`. Cambiar el tipo de un
+  campo responde 255; borrarlo (`{"__op": "Delete"}`) borra también sus valores en todos los objetos.
 - Con `addField: {}`, quien no es la master key solo guarda los campos declarados en el esquema: un campo nuevo es
   403 con el código 119, también al cambiar un objeto. Sin regla `addField`, el campo se guarda (como en Parse),
   pero no se añade al esquema.

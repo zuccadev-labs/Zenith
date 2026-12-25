@@ -879,6 +879,36 @@ export const SchemaManagementTrait = createTraitDescriptor({
       ],
 
       /**
+       * Every class, read from _SCHEMA: also those another instance, or a previous run of this one, defined. A class
+       * dropped elsewhere is forgotten here.
+       */
+      loadSchemas: async (): Promise<any[]> => {
+        const known = new Set<string>(traitApi.schemas.keys());
+        const stored = new Map<string, any>();
+        for (let skip = 0;; skip += 1000) {
+          const page: any[] = await db.find("_SCHEMA", {}, {
+            limit: 1000,
+            skip,
+            sort: { objectId: 1 },
+          });
+          for (const s of page) if (s?.className) stored.set(s.className, s);
+          if (page.length < 1000) break;
+        }
+        const at = Date.now();
+        for (const [className, schema] of stored) {
+          traitApi.schemas.set(className, schema);
+          loaded.set(className, { at, schema });
+        }
+        // Only what was here before the read: a class defined meanwhile stays.
+        for (const className of known) {
+          if (stored.has(className)) continue;
+          traitApi.schemas.delete(className);
+          loaded.delete(className);
+        }
+        return traitApi.listSchemas();
+      },
+
+      /**
        * The class as this instance may change it: a class only Cloud Code defines is copied here first (a column
        * or CLP added through /schemas is then stored in _SCHEMA, which takes precedence from then on).
        */
@@ -1004,14 +1034,21 @@ export const SchemaManagementTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/schemas/:className",
         _openapi: {
-          summary: "Crea o sustituye el esquema de una clase",
-          description: "Campos, classLevelPermissions e índices.",
+          summary: "Crea el esquema de una clase",
+          description:
+            "Campos, classLevelPermissions e índices. Responde 103 si la clase ya tiene esquema: se cambia con PUT.",
           parameters: classParam,
           requestBody: schemaBody,
         },
         handler: async (req: Request, ctx: any) => {
           const className = classOf(req, ctx);
           const body = await bodyOf(req);
+          if (await db.findOne("_SCHEMA", { className })) {
+            throw schemaError(
+              ZenithErrorCode.INVALID_CLASS_NAME,
+              `Class ${className} already exists.`,
+            );
+          }
           const schema = await traitApi.defineClass(className, body.fields ?? {}, {
             clp: clpOf(body),
             indexes: body.indexes,
@@ -1039,7 +1076,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/schemas",
         _openapi: { summary: "Lista los esquemas" },
-        handler: async () => json({ results: traitApi.listSchemas().map(parseSchema) }),
+        handler: async () => json({ results: (await traitApi.loadSchemas()).map(parseSchema) }),
       },
       {
         method: "PUT" as const,
@@ -1063,10 +1100,28 @@ export const SchemaManagementTrait = createTraitDescriptor({
           }
           const specs = indexSpecs(body.indexes);
           const clp = clpOf(body);
+          const current = traitApi.own(className).fields ?? {};
+          for (const [name, def] of Object.entries<any>(body.fields ?? {})) {
+            const old = Object.hasOwn(current, name) ? current[name] : undefined;
+            if (!old || def?.__op === "Delete" || typeof def?.type !== "string") continue;
+            if (old.type !== def.type || (old.targetClass ?? null) !== (def.targetClass ?? null)) {
+              throw schemaError(
+                ZenithErrorCode.CLASS_NOT_EMPTY,
+                `Field ${name} exists as ${old.type}, cannot change its type. Delete it first.`,
+              );
+            }
+          }
           if (clp) await traitApi.setCLP(className, clp, body.fields ?? {});
           for (const [fieldName, fieldDef] of Object.entries<any>(body.fields ?? {})) {
-            if (fieldDef?.__op === "Delete") await traitApi.deleteColumn(className, fieldName);
-            else if (typeof fieldDef?.type !== "string") {
+            if (fieldDef?.__op === "Delete") {
+              const relation = current[fieldName]?.type === "Relation";
+              await traitApi.deleteColumn(className, fieldName);
+              // Its values go too, as in Parse: a field added again with that name starts empty.
+              if (typeof db.supports !== "function" || db.supports("unsetField")) {
+                await db.unsetField?.(className, fieldName);
+                if (relation) await db.dropClass?.(`_Join:${fieldName}:${className}`);
+              }
+            } else if (typeof fieldDef?.type !== "string") {
               throw schemaError(ZenithErrorCode.INCORRECT_TYPE, `Field ${fieldName} needs a type.`);
             } else await traitApi.addColumn(className, fieldName, fieldDef.type, fieldDef);
           }
