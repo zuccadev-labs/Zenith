@@ -18,11 +18,18 @@
  * - **Limits:** `maxResidentCells` (the least recently used idle cell hibernates to make room, or the
  *   call fails with `CellError("capacity")`) and `maxStorageBytesPerCell` (a write over it fails with
  *   `CellError("storage_limit")` and is rolled back).
- * - **RPC:** arguments and results are copied with `structuredClone`, as they would cross an isolate.
+ * - **RPC:** arguments and results are copied with the codec of the workerd provider (portable.ts), so a value arrives
+ *   the same on both.
+ * - **Identity:** each event runs in the context of its caller (app, user, customer), whatever event ran before it in
+ *   the cell. An alarm runs as the server, in the customer of the call that armed it.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers";
 import { CellId, CellIdFactory } from "./ids.ts";
+import { zenithContext } from "../../core/context.ts";
+import { alarmContext, cellDeadline, GRANT_TTL_MS } from "./grant.ts";
+import { cellDecode, cellEncode, CellSocket, NOT_RPC } from "./portable.ts";
 import { CellStorage } from "./storage.ts";
 import {
   type AlarmInvocationInfo,
@@ -57,6 +64,10 @@ export interface LocalCellsOptions {
   alarmRetryBaseMs?: number;
   /** Variables every cell receives in `env`. */
   vars?: Record<string, unknown>;
+  /** The app the alarms run for (default: none, the first of the process). */
+  appId?: string;
+  /** Changes the `env` of the class of `binding` before its cells get it. */
+  bindings?: (binding: string, env: CellEnv) => CellEnv;
 }
 
 /** How a cell class is registered. */
@@ -100,7 +111,6 @@ interface ClassEntry {
 }
 
 const CLASS_NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,127}$/;
-const NOT_RPC = new Set(["constructor", "fetch", "alarm", "then", "webSocketMessage"]);
 
 /** One resident cell. */
 class Host {
@@ -111,6 +121,8 @@ class Host {
   instance: (CellHandlers & Record<string, unknown>) | null = null;
   readonly queue: Item[] = [];
   readonly waits = new Set<Promise<unknown>>();
+  /** The cell's end of its open WebSockets: they keep it in memory. */
+  readonly sockets = new Set<CellSocket>();
   inflight = 0;
   gate = 0;
   scheduled = false;
@@ -124,7 +136,7 @@ class Host {
   }
   get idle(): boolean {
     return this.inflight === 0 && this.queue.length === 0 && this.gate === 0 &&
-      this.waits.size === 0;
+      this.waits.size === 0 && this.sockets.size === 0;
   }
 }
 
@@ -132,7 +144,9 @@ class Host {
 export class LocalCellsProvider {
   /** Provider kind. */
   readonly kind = "local" as const;
-  readonly #o: Required<Omit<LocalCellsOptions, "vars">> & { vars: Record<string, unknown> };
+  readonly #o:
+    & Required<Omit<LocalCellsOptions, "bindings">>
+    & Pick<LocalCellsOptions, "bindings">;
   readonly #classes = new Map<string, ClassEntry>();
   readonly #bindings = new Map<string, ClassEntry>();
   readonly #resident = new Map<string, Host>();
@@ -157,6 +171,8 @@ export class LocalCellsProvider {
       alarmRetries: options.alarmRetries ?? 6,
       alarmRetryBaseMs: options.alarmRetryBaseMs ?? 2000,
       vars: options.vars ?? {}, // kept by reference: the caller may add bindings later
+      appId: options.appId ?? "",
+      bindings: options.bindings,
     };
   }
 
@@ -210,8 +226,10 @@ export class LocalCellsProvider {
   env(className?: string): CellEnv {
     const env: CellEnv = { ...this.#o.vars };
     for (const [b, e] of this.#bindings) env[b] = e.ns;
-    if (className) Object.assign(env, this.#classes.get(className)?.env ?? {});
-    return env;
+    const entry = className ? this.#classes.get(className) : undefined;
+    if (!entry) return env;
+    Object.assign(env, entry.env);
+    return this.#o.bindings?.(entry.binding, env) ?? env;
   }
 
   /** Counters for the admin API and the tests. */
@@ -299,10 +317,14 @@ export class LocalCellsProvider {
     db.exec(
       "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;" +
         "CREATE TABLE IF NOT EXISTS alarms (cls TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL," +
-        " retry INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (cls, id)) WITHOUT ROWID;" +
+        " retry INTEGER NOT NULL DEFAULT 0, tenant TEXT, PRIMARY KEY (cls, id)) WITHOUT ROWID;" +
         "CREATE TABLE IF NOT EXISTS cells (cls TEXT NOT NULL, id TEXT NOT NULL, name TEXT," +
         " created INTEGER NOT NULL, PRIMARY KEY (cls, id)) WITHOUT ROWID;",
     );
+    const columns = db.prepare("PRAGMA table_info(alarms)").all() as SqlRow[];
+    if (!columns.some((c) => c.name === "tenant")) {
+      db.exec("ALTER TABLE alarms ADD COLUMN tenant TEXT"); // an index of 0.10 or older
+    }
     this.#index = db;
     const hib = this.#o.hibernateAfterMs;
     if (hib > 0) {
@@ -358,7 +380,7 @@ export class LocalCellsProvider {
   async #rpc(className: string, id: CellId, method: string, args: unknown[]): Promise<unknown> {
     let copy: unknown[];
     try {
-      copy = structuredClone(args);
+      copy = cellDecode(cellEncode(args)) as unknown[];
     } catch (e) {
       throw new CellError(
         "bad_request",
@@ -377,18 +399,23 @@ export class LocalCellsProvider {
       return (fn as (...a: unknown[]) => unknown).apply(inst, copy);
     });
     try {
-      return structuredClone(r);
+      return cellDecode(cellEncode(r));
     } catch (e) {
       throw new CellError("bad_request", `RPC results must be cloneable: ${(e as Error).message}`);
     }
   }
 
-  /** Queues `fn` on the cell, activating it if needed. */
+  /**
+   * Queues `fn` on the cell, activating it if needed. It runs in the caller's context: the cell takes it from its queue
+   * later, in the context of whoever woke the queue.
+   */
   #deliver(className: string, id: CellId, fn: EventFn): Promise<unknown> {
+    const until = cellDeadline.getStore() ?? Date.now() + GRANT_TTL_MS;
+    const bound = cellDeadline.run(until, () => AsyncLocalStorage.bind(fn));
     return new Promise((resolve, reject) => {
       try {
-        const h = this.#host(className, id);
-        h.queue.push({ fn, resolve, reject });
+        const h = cellDeadline.run(until, () => this.#host(className, id));
+        h.queue.push({ fn: bound, resolve, reject });
         this.#schedule(h);
       } catch (e) {
         reject(e);
@@ -509,7 +536,40 @@ export class LocalCellsProvider {
         });
       },
       abort: (reason) => this.#reset(h, reason ?? "aborted"),
+      upgradeWebSocket: (request) => this.#upgrade(h, request),
     };
+  }
+
+  /** The two ends of a WebSocket: `socket` for the cell, and `response.webSocket` for whoever called its `fetch()`. */
+  #upgrade(h: Host, request: Request): { response: Response; socket: CellSocket } {
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      throw new TypeError("ctx.upgradeWebSocket() needs a request with Upgrade: websocket");
+    }
+    // A frame is copied when it is sent, and arrives in a later turn, as over the network.
+    const to = (end: () => CellSocket) => ({
+      send: (data: string | ArrayBuffer) =>
+        void queueMicrotask(() => end().receive({ type: "message", data })),
+      close: (code: number, reason: string) => {
+        h.sockets.delete(socket);
+        queueMicrotask(() => end().receive({ type: "close", code, reason }));
+      },
+    });
+    // The cell hears it as one more event of its queue, as the caller that opened it.
+    const context = AsyncLocalStorage.snapshot();
+    const socket: CellSocket = new CellSocket(to(() => client), (event) => {
+      if (h.closed) return;
+      context(() => this.#deliver(h.entry.className, h.id, (now) => now === h ? event() : null))
+        .catch(() => {});
+    });
+    const client: CellSocket = new CellSocket(to(() => socket), (event) => void event());
+    h.sockets.add(socket);
+    socket.accept();
+    // `new Response()` does not take a 101.
+    const response = Object.defineProperties(new Response(null), {
+      status: { value: 101 },
+      webSocket: { value: client },
+    });
+    return { response, socket };
   }
 
   async #block<T>(h: Host, cb: () => Promise<T>): Promise<T> {
@@ -550,6 +610,7 @@ export class LocalCellsProvider {
     this.#resident.delete(h.key);
     this.#hibernations++;
     h.instance = null;
+    for (const s of [...h.sockets]) s.close(3001, "the cell was reset");
     h.storage.close();
   }
 
@@ -561,9 +622,9 @@ export class LocalCellsProvider {
       this.#index.prepare("DELETE FROM alarms WHERE cls = ? AND id = ?").run(cls, id);
     } else {
       this.#index.prepare(
-        "INSERT INTO alarms (cls, id, at, retry) VALUES (?, ?, ?, 0) " +
-          "ON CONFLICT(cls, id) DO UPDATE SET at = excluded.at, retry = 0",
-      ).run(cls, id, at);
+        "INSERT INTO alarms (cls, id, at, retry, tenant) VALUES (?, ?, ?, 0, ?) " +
+          "ON CONFLICT(cls, id) DO UPDATE SET at = excluded.at, retry = 0, tenant = excluded.tenant",
+      ).run(cls, id, at, zenithContext.getStore()?.tenantId ?? null);
     }
     this.#armTimer();
   }
@@ -587,7 +648,7 @@ export class LocalCellsProvider {
     this.#timer = null;
     if (!this.#index || this.#closed) return;
     const due = this.#index.prepare(
-      "SELECT cls, id, retry FROM alarms WHERE at <= ? ORDER BY at",
+      "SELECT cls, id, retry, tenant FROM alarms WHERE at <= ? ORDER BY at",
     ).all(Date.now()) as SqlRow[];
     for (const row of due) {
       const cls = String(row.cls), hex = String(row.id), key = `${cls}:${hex}`;
@@ -601,7 +662,15 @@ export class LocalCellsProvider {
         continue;
       }
       this.#firing.add(key);
-      this.#deliver(cls, id, (h) => this.#runAlarm(h, Number(row.retry)))
+      // Not in the context of whoever armed the timer: it could be a user, and of another customer.
+      zenithContext.run(
+        alarmContext(this.#o.appId, entry.binding, row.tenant),
+        () =>
+          cellDeadline.run(
+            Date.now() + GRANT_TTL_MS,
+            () => this.#deliver(cls, id, (h) => this.#runAlarm(h, Number(row.retry))),
+          ),
+      )
         .catch((e) => console.error(`[cells] alarm of ${cls} ${hex} failed:`, e))
         .finally(() => {
           this.#firing.delete(key);

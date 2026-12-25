@@ -1866,7 +1866,7 @@ async function withPointers(
  * request, in a job, with the master key or useMasterKey), else the request's user with its roles, its customer and
  * that customer's `tenant:<id>` entries. A request without a user or an API key is anonymous, as on /classes.
  */
-async function zenWriter(useMasterKey?: boolean): Promise<Caller> {
+export async function zenWriter(useMasterKey?: boolean): Promise<Caller> {
   const store = zenithContext.getStore();
   const master = zenServer(useMasterKey);
   const userId = store?.auth?.userId;
@@ -2067,7 +2067,7 @@ function zenStampTenant(
 }
 
 /** Whether a Zen.DB call runs as the server: outside a request (jobs, timers), with the master key or useMasterKey. */
-function zenServer(useMasterKey?: boolean): boolean {
+export function zenServer(useMasterKey?: boolean): boolean {
   const store = zenithContext.getStore();
   return !store || !!store.job || useMasterKey === true || store.masterKey === true;
 }

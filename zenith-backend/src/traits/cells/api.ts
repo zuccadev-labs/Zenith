@@ -6,6 +6,20 @@
  * registrations are kept, so `configure()` can switch the provider after composition (mod.ts does it
  * with the app's config) and they are applied again.
  */
+import { zenithContext } from "../../core/context.ts";
+import { ZenithErrors } from "../../core/errors.ts";
+import { AGENT_SESSIONS_BINDING, type AgentRuntime } from "./agent-cell.ts";
+import { type BindingDeps, opError, runCellOp } from "./bindings.ts";
+import {
+  cellDeadline,
+  checkGrants,
+  GRANT_HEADER,
+  type GrantedCall,
+  grantKey,
+  mintContext,
+  verifyGrant,
+} from "./grant.ts";
+import { cellDecode, cellEncode, cellErrorOf, zenithBindings } from "./portable.ts";
 import { KV_CELL_CLASS, type KVNamespace, kvNamespace, ZenithKVCell } from "./kv.ts";
 import { type CellClassOptions, type CellsStats, LocalCellsProvider } from "./local.ts";
 import {
@@ -47,10 +61,17 @@ export interface CellsConfig {
   readonly alarmRetryBaseMs?: number;
   /** Variables every cell receives in `env`. */
   readonly vars?: Record<string, unknown>;
-  /** KV namespace bindings to create (local), each one backed by a cell. */
+  /** KV namespaces, each one backed by a cell. On `local`, also in the `env` of every class without `grants`. */
   readonly kv?: readonly string[];
-  /** Queue producer bindings to create (local), over the `queue` capability. */
+  /** Queue producers over the `queue` capability (`local`), in the `env` of every class without `grants`. */
   readonly queues?: readonly string[];
+  /**
+   * What each cell class (by its binding) gets from Zenith in its `env`, the same on both providers: `db` (`env.DB`),
+   * `db:server` (its `useMasterKey`), `ai` (`env.AI`), `function:<name>` (`env.FUNCTIONS`), `agents`
+   * (`env.AGENT_RUNTIME`), `kv:<NAME>` and `queue:<NAME>` (`env.<NAME>`). On workerd, a class that is not here gets
+   * none.
+   */
+  readonly grants?: Readonly<Record<string, readonly string[]>>;
   /** The workerd deployment (provider `workerd`; see `generateWorkerdProject`). */
   readonly workerd?: {
     /** URL of the Worker listener, or of the proxy in front of it: `https`, or plain `http` only to localhost/loopback. */
@@ -66,10 +87,18 @@ export interface CellsConfig {
   };
 }
 
+/** `config.cells`, with what the app adds. */
+export type CellsAppConfig = CellsConfig & {
+  /** The app. */
+  appId?: string;
+  /** Its master key: the grants of the workerd cells are signed with a key derived from it. */
+  masterKey?: string;
+};
+
 /** What the `cells` capability gives other traits and Cloud Code. */
 export interface CellsApi extends CellsHandle {
   /** Applies `config.cells` (closes the previous provider; class registrations stay). */
-  configure(config: CellsConfig & { appId?: string }): void;
+  configure(config: CellsAppConfig): void;
   /** The active provider kind. */
   readonly provider: "local" | "workerd";
   /** Starts the provider now (the local one arms the pending alarms). Otherwise it starts on first use. */
@@ -84,7 +113,7 @@ export interface CellsApi extends CellsHandle {
   namespace<T = unknown>(binding: string): DurableObjectNamespace<T>;
   /** The env cells receive (namespaces, KV, queues, variables). */
   env(className?: string): CellEnv;
-  /** A KV namespace binding (local provider). */
+  /** The KV namespace `binding`: the entries of the customer whose request is running. */
   kv(binding: string): KVNamespace;
   /** A Queue producer binding (needs the `queue` capability). */
   queue<Body = unknown>(binding: string): Queue<Body>;
@@ -94,6 +123,13 @@ export interface CellsApi extends CellsHandle {
   stats(): CellsStats | { provider: "workerd"; url: string; classes: string[] };
   /** The local provider, when it is the active one (admin, tests). */
   local(): LocalCellsProvider | null;
+  /**
+   * The call back a request of a workerd cell may make, by its `Zen-Cells-Grant`. A 404 when this app has no cells on
+   * workerd with grants; a 401 when the grant is not valid.
+   */
+  grantOf(req: Request): Promise<GrantedCall>;
+  /** Runs an operation of a cell for the call `granted`, in its context. Throws what the cell gets. */
+  runOp(granted: GrantedCall, op: string, args: unknown[], requestId?: string): Promise<unknown>;
   /** Closes the provider. */
   close(): Promise<void>;
 }
@@ -102,6 +138,10 @@ export interface CellsApi extends CellsHandle {
 export interface CellsDeps {
   /** The job queue for Queue bindings, when the `queue` capability is there. */
   jobs?: () => JobQueueLike | undefined;
+  /** The app's database, for the writes of workerd cells that must run once. */
+  db?: BindingDeps["db"];
+  /** The `ai` piece, for `env.AI`. */
+  ai?: BindingDeps["ai"];
 }
 
 /**
@@ -131,10 +171,10 @@ const defaultDir = (appId: string) =>
 
 /** Creates the `cells` capability. Nothing touches the disk until a cell runs. */
 export function createCellsApi(
-  initial: CellsConfig & { appId?: string } = {},
+  initial: CellsAppConfig = {},
   deps: CellsDeps = {},
 ): CellsApi {
-  let config: CellsConfig & { appId?: string } = initial;
+  let config: CellsAppConfig = initial;
   let appId = initial.appId ?? "zenith";
   const defs = new Map<string, { cls: CellClass; options: CellClassOptions }>();
   let local: LocalCellsProvider | null = null;
@@ -149,6 +189,60 @@ export function createCellsApi(
 
   const kind = () => config.provider ?? "local";
 
+  /** The grants of the class of `binding`; undefined when there are none declared. */
+  const grantsOf = (binding: string): readonly string[] | undefined =>
+    config.grants && Object.hasOwn(config.grants, binding)
+      ? config.grants[binding]
+      // The engine's own class, when a project of workerd has it (`agentSessions`).
+      : binding === AGENT_SESSIONS_BINDING && kind() === "workerd"
+      ? ["agents"]
+      : undefined;
+  const granted = () =>
+    [...new Set([...Object.keys(config.grants ?? {}), AGENT_SESSIONS_BINDING])]
+      .filter((b) => grantsOf(b)?.length);
+  const bindingDeps: BindingDeps = {
+    ...{ db: deps.db, ai: deps.ai, jobs },
+    agents: () => {
+      for (const d of defs.values()) {
+        const runtime = d.options.env?.AGENT_RUNTIME;
+        if (runtime) return runtime as AgentRuntime;
+      }
+    },
+  };
+  const tenant = () => zenithContext.getStore()?.tenantId;
+
+  /** The `env` of a local class with grants: the same as on workerd, and the operations run here. */
+  const localEnv = (binding: string, env: CellEnv): CellEnv => {
+    const grants = grantsOf(binding);
+    if (!grants) return env;
+    const out = { ...env };
+    for (const name of [...(config.kv ?? []), ...(config.queues ?? [])]) delete out[name];
+    const call = async (op: string, args: unknown[]) => {
+      if ((cellDeadline.getStore() ?? Infinity) < Date.now()) {
+        throw cellErrorOf(opError(ZenithErrors.unauthorized("the cell's grant has expired")));
+      }
+      const copy = cellDecode(cellEncode(args)) as unknown[];
+      const context = zenithContext.getStore() ?? { appId, job: "cells" };
+      try {
+        return cellDecode(cellEncode(await api.runOp({ cls: binding, context }, op, copy)));
+      } catch (e) {
+        throw cellErrorOf(opError(e));
+      }
+    };
+    return Object.assign(out, zenithBindings(grants, call, (name) => kv(name)));
+  };
+  const kvNames = () =>
+    new Set([
+      ...(config.kv ?? []),
+      ...Object.values(config.grants ?? {}).flat().flatMap((g) => /^kv:(.+)$/.exec(g)?.[1] ?? []),
+    ]);
+  const kv = (name: string): KVNamespace =>
+    kvNamespace(
+      (kind() === "workerd" ? workerd() : localProvider()).namespace(`__${KV_CELL_CLASS}`),
+      name,
+      tenant,
+    );
+
   const localProvider = (): LocalCellsProvider => {
     if (local) return local;
     const vars: Record<string, unknown> = { ...(config.vars ?? {}) };
@@ -162,10 +256,12 @@ export function createCellsApi(
       alarmRetries: config.alarmRetries,
       alarmRetryBaseMs: config.alarmRetryBaseMs,
       vars,
+      appId,
+      bindings: localEnv,
     });
-    if (config.kv?.length) {
+    if (kvNames().size) {
       const ns = p.define(KV_CELL_CLASS, ZenithKVCell, { binding: `__${KV_CELL_CLASS}` });
-      for (const name of config.kv) vars[name] = kvNamespace(ns, name);
+      for (const name of config.kv ?? []) vars[name] = kvNamespace(ns, name, tenant);
     }
     for (const name of config.queues ?? []) vars[name] = api.queue(name);
     // The vars object is shared with the provider, so the bindings above are in every env.
@@ -185,13 +281,33 @@ export function createCellsApi(
     }
     const token = c.token ?? Deno.env.get(c.tokenEnv ?? "ZENITH_CELLS_TOKEN");
     if (!token) throw new CellError("bad_request", "cells.workerd needs a token (tokenEnv)");
-    remote = new WorkerdCellsClient({ url: c.url, token, timeoutMs: c.timeoutMs });
+    const classes = granted();
+    if (classes.length && !config.masterKey && Object.keys(config.grants ?? {}).length) {
+      throw new CellError("bad_request", "cells.grants on workerd needs the app's masterKey");
+    }
+    const { masterKey } = config;
+    remote = new WorkerdCellsClient({
+      ...{ url: c.url, token, timeoutMs: c.timeoutMs },
+      ...(masterKey
+        ? { context: async () => await mintContext(await signingKey(masterKey), appId, classes) }
+        : {}),
+    });
+    deployToken = token;
     return remote;
+  };
+  let deployToken = "";
+  let derived: { from: string; key: Promise<Uint8Array> } | undefined;
+  const signingKey = (masterKey: string) => {
+    if (derived?.from !== masterKey + appId) {
+      derived = { from: masterKey + appId, key: grantKey(masterKey, appId) };
+    }
+    return derived.key;
   };
 
   const api: CellsApi = {
     configure(c) {
       checkProvider(c);
+      checkGrants(c.grants, Object.keys(c.vars ?? {}));
       const old = local;
       local = null;
       remote = null;
@@ -236,17 +352,17 @@ export function createCellsApi(
           const b = d.options.binding ?? name;
           env[b] = workerd().namespace(b);
         }
+        for (const name of kvNames()) env[name] = kv(name);
+        for (const name of config.queues ?? []) env[name] = api.queue(name);
         return env;
       }
       return localProvider().env(className);
     },
     kv(binding) {
-      if (kind() === "workerd") {
-        throw new CellError("unsupported", "KV bindings over workerd are not wired yet (ADR-025)");
+      if (!kvNames().has(binding)) {
+        throw new CellError("not_found", `no KV binding "${binding}" (cells.kv)`);
       }
-      const v = localProvider().env()[binding];
-      if (!v) throw new CellError("not_found", `no KV binding "${binding}" (cells.kv)`);
-      return v as KVNamespace;
+      return kv(binding);
     },
     queue<Body = unknown>(binding: string) {
       let q = queues.get(binding);
@@ -257,7 +373,9 @@ export function createCellsApi(
       return q as Queue<Body>;
     },
     consume(queue, consumer) {
-      registerQueueConsumer(jobs(), queue, consumer as QueueConsumer, () => api.env());
+      registerQueueConsumer(
+        ...[jobs(), queue, consumer as QueueConsumer, () => api.env(), () => appId] as const,
+      );
     },
     stats() {
       if (kind() === "workerd") {
@@ -266,6 +384,19 @@ export function createCellsApi(
       return localProvider().stats();
     },
     local: () => (kind() === "local" ? localProvider() : null),
+    async grantOf(req) {
+      if (kind() !== "workerd" || !config.masterKey || !granted().length) {
+        throw ZenithErrors.notFound("cells.grants");
+      }
+      workerd();
+      const key = await signingKey(config.masterKey);
+      return await verifyGrant(req.headers.get(GRANT_HEADER), { key, appId, token: deployToken });
+    },
+    runOp: ({ cls, context }, op, args, requestId) =>
+      zenithContext.run(context, () => {
+        const grants = grantsOf(cls) ?? [];
+        return runCellOp(bindingDeps, { ...{ cls, grants, op, args, requestId } });
+      }),
     async close() {
       off();
       offConsumers();
@@ -298,7 +429,7 @@ export function createCellsApi(
       }
       return;
     }
-    registerQueueConsumer(j, queue, consumer, () => api.env());
+    registerQueueConsumer(j, queue, consumer, () => api.env(), () => appId);
     wiredConsumers.set(queue, consumer);
   };
   function wireDeclaredConsumers(warn: boolean) {

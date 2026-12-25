@@ -772,6 +772,8 @@ un solo cliente agotaría el límite de todos.
 La master key y `Zen-Internal-Token` no tienen límite. Una petición con una API key válida cuenta en el límite de su
 key, no en el de su IP; `/login` y `POST /users` cuentan además por IP, para que una `pk_` dentro de una app no
 levante la protección contra fuerza bruta.
+Las llamadas de las celdas de workerd a Zenith (`Zen-Cells-Grant`, [Celdas](./11-celdas.md#la-vuelta-a-zenith)) tampoco
+cuentan en el límite por IP, porque llegan todas desde la misma; sin una credencial válida, sí.
 
 Los contadores usan ventanas fijas de un minuto, así que justo en el cambio de minuto pueden pasar hasta el doble.
 Las respuestas no llevan cabeceras `X-RateLimit-*`.

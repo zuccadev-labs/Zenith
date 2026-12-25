@@ -1,0 +1,657 @@
+/**
+ * The same cells, with everything `cells.grants` gives them, on the local provider and on workerd: one suite, one set
+ * of expected answers. Two engines of the app share the database and take turns to answer the calls of workerd.
+ *
+ * - `ZENITH_TEST_MONGO`: MongoDB. Without it everything here is skipped.
+ * - `WORKERD_BIN`: the workerd executable of `WORKERD_VERSION`. Without it the workerd half is skipped.
+ */
+import { assert, assertEquals, assertRejects } from "@std/assert";
+import { MongoClient } from "mongodb";
+import { createZenithApp, Zen } from "../../src/mod.ts";
+import { defineSchema } from "../../src/core/cloud-schema.ts";
+import { type ZenithContext, zenithContext } from "../../src/core/context.ts";
+import { grantKey, mintContext } from "../../src/traits/cells/grant.ts";
+import {
+  generateWorkerdProject,
+  startWorkerd,
+  type WorkerdNode,
+} from "../../src/traits/cells/workerd.ts";
+import { fakeLlm } from "../unit/_fake_llm.ts";
+import { Bound, Peer, Server } from "../fixtures/cells/bound-cell.js";
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
+const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
+const BIN = Deno.env.get("WORKERD_BIN");
+const MODULE = new URL("../fixtures/cells/bound-cell.js", import.meta.url).pathname;
+if (!MONGO) console.warn("[skip] cells-parity: set ZENITH_TEST_MONGO");
+else if (!BIN) console.warn("[skip] cells-parity, workerd: set WORKERD_BIN");
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until<T>(what: () => Promise<T | undefined>, ms = 20_000): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await what();
+    if (v) return v;
+    await sleep(50);
+  }
+  throw new Error("timed out waiting");
+}
+function freePort(): number {
+  const l = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+  const { port } = l.addr as Deno.NetAddr;
+  l.close();
+  return port;
+}
+
+const GRANTS = {
+  BOUND: ["db", "ai", "function:whoami", "kv:CACHE", "queue:MAIL"],
+  SERVER: ["db", "db:server", "function:whoami"],
+  PEER: ["function:whoami"],
+};
+const say = (content: string) => ({
+  model: "m",
+  choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+  usage: { prompt_tokens: 1, completion_tokens: 1 },
+});
+
+const CLP = Object.fromEntries(
+  ["find", "count", "get", "create", "update", "delete", "addField"].map((
+    o,
+  ) => [o, { requiresAuthentication: true }]),
+);
+// One customer's rows, a class that is nobody's, and one the caller may not write.
+defineSchema("CellNote", {}, { tenantScoped: true, clp: CLP } as Any);
+defineSchema("CellClosed", {}, { clp: { ...CLP, create: {} } } as Any);
+
+/** What the consumer of MAIL got, and how many times each trigger and function ran. */
+const mail: Any[] = [];
+let saves = 0;
+
+function cloudCode() {
+  Zen.Cells.define("Bound", Bound as Any, { binding: "BOUND" });
+  Zen.Cells.define("Server", Server as Any, { binding: "SERVER" });
+  Zen.Cells.define("Peer", Peer as Any, { binding: "PEER" });
+  Zen.Cloud.define("whoami", (r: Any) => {
+    const store = zenithContext.getStore();
+    const who = r.user?.objectId ?? (store?.job ? "server" : "nobody");
+    return Promise.resolve(`${who}@${store?.tenantId ?? "-"}`);
+  }, { requireUser: false } as Any);
+  Zen.Cloud.define("notGranted", () => Promise.resolve("never"));
+  Zen.Cloud.beforeSave("CellNote", (r: Any) => {
+    saves++;
+    if (r.object?.title === "bad") throw new Error("the trigger said no");
+  });
+  Zen.Cells.consume("MAIL", (batch: Any) => {
+    const store = zenithContext.getStore();
+    mail.push({ body: batch.messages[0].body, tenantId: store?.tenantId, job: !!store?.job });
+  });
+}
+
+/** Each replica loads its Cloud Code. */
+const registerAgent = () =>
+  Zen.Agents.registerAgent({
+    ...{ id: "parity", name: "Parity", description: "", systemPrompt: "Help.", isBuiltin: false },
+    userAccess: true,
+    tools: [{
+      ...{ name: "whoami", description: "Who asks", parameters: {} },
+      handler: (_i: unknown, ctx: Any) =>
+        Promise.resolve({
+          user: ctx.user?.objectId,
+          store: zenithContext.getStore()?.auth?.userId,
+        }),
+    }],
+  } as Any);
+
+interface World {
+  appId: string;
+  masterKey: string;
+  llm: ReturnType<typeof fakeLlm>;
+  db: ReturnType<MongoClient["db"]>;
+  /** Cloud Code of `userId` in `tenantId`. */
+  as(userId: string | null, tenantId: string | null, fn: () => Promise<Any>): Promise<Any>;
+  cell(binding: string, name: string): Any;
+  /** One request to an engine, as the network brings it. */
+  http(path: string, init: RequestInit): Promise<Response>;
+  /** What happens to each call of workerd to Zenith before an engine gets it (`null`: nothing). */
+  onCall: { way: null | ((next: () => Promise<Response>, req: Request) => Promise<Response>) };
+  calls: Request[];
+  node?: WorkerdNode;
+}
+
+async function withWorld(provider: "local" | "workerd", test: (w: World) => Promise<void>) {
+  await using llm = fakeLlm();
+  const dir = await Deno.makeTempDir({ prefix: "zenith-cells-parity-" });
+  const appId = `cells${provider}${Date.now()}`;
+  const masterKey = crypto.randomUUID() + crypto.randomUUID();
+  const token = crypto.randomUUID();
+  const zenithPort = freePort();
+  const workerdPort = freePort();
+  mail.length = 0;
+  saves = 0;
+  cloudCode();
+  const handlers: Array<(r: Request) => Promise<Response>> = [];
+  const onCall: World["onCall"] = { way: null };
+  const calls: Request[] = [];
+  let turn = 0;
+  const http = (path: string, init: RequestInit) => {
+    const req = new Request(`http://zenith.test${path}`, init);
+    (req as Any).__socketAddr = { transport: "tcp", hostname: "10.1.2.3", port: 9 };
+    return handlers[turn++ % handlers.length](req);
+  };
+  const server = Deno.serve({ hostname: "127.0.0.1", port: zenithPort, onListen() {} }, (req) => {
+    calls.push(req);
+    const next = async () => {
+      const { pathname } = new URL(req.url);
+      return await http(pathname, {
+        method: req.method,
+        headers: req.headers,
+        body: await req.bytes(),
+      });
+    };
+    return onCall.way ? onCall.way(next, req) : next();
+  });
+  const close: Array<() => Promise<unknown>> = [];
+  try {
+    let node: WorkerdNode | undefined;
+    if (provider === "workerd") {
+      const project = await generateWorkerdProject({
+        name: "zenith-parity",
+        outDir: `${dir}/project`,
+        classes: ["Bound", "Server", "Peer"].map((className) => ({
+          ...{ className, binding: className.toUpperCase(), module: MODULE },
+        })),
+        ...{ grants: GRANTS, zenithURL: `http://127.0.0.1:${zenithPort}` },
+        vars: { REGION: 'e"u\\' },
+        agentSessions: true,
+      });
+      node = await startWorkerd({ projectDir: project.dir, port: workerdPort, token });
+      close.push(node.close);
+    }
+    for (const n of [1, 2]) {
+      const app = await createZenithApp({
+        ...{ appId, masterKey, port: 1, serverURL: "http://localhost:1/parse" },
+        databaseURI: `${MONGO}/${appId}?directConnection=true`,
+        rateLimit: { store: "mongo" },
+        features: { ai: true, agents: true, cells: true, queue: true },
+        cells: {
+          provider,
+          ...{ dir: `${dir}/cells-${n}`, grants: GRANTS, vars: { REGION: 'e"u\\' } },
+          workerd: { url: `http://127.0.0.1:${workerdPort}`, token, experimental: true },
+        },
+        aiConfig: {
+          providers: {
+            local: { kind: "openai-compatible", baseURL: `${llm.url}/v1`, model: "m" },
+          },
+          limits: { perUserPerDay: 2 },
+        },
+      } as Any);
+      handlers.push(app.handler as Any);
+      registerAgent();
+    }
+    const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+    close.push(async () => {
+      await client.db(appId).dropDatabase();
+      await client.close();
+    });
+    await test({
+      ...{ appId, masterKey, llm, http, onCall, calls, node, db: client.db(appId) },
+      as: (userId, tenantId, fn) =>
+        zenithContext.run({
+          appId,
+          ...(userId ? { auth: { userId, roles: [] } } : {}),
+          ...(userId
+            ? { principal: { kind: "user", userId, roles: [], ...(tenantId ? { tenantId } : {}) } }
+            : {}),
+          ...(tenantId ? { tenantId } : {}),
+        } as ZenithContext, fn),
+      cell: (binding, name) => Zen.Cells.get(binding, name, appId),
+    });
+  } finally {
+    for (const c of close) await c();
+    await server.shutdown();
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+const both = (name: string, test: (w: World) => Promise<void>) => {
+  for (const provider of ["local", "workerd"] as const) {
+    Deno.test({
+      name: `cells on ${provider}: ${name}`,
+      ignore: !MONGO || (provider === "workerd" && !BIN),
+      sanitizeOps: false,
+      sanitizeResources: false,
+      fn: () => withWorld(provider, test),
+    });
+  }
+};
+const onWorkerd = (name: string, test: (w: World) => Promise<void>) =>
+  Deno.test({
+    name: `cells on workerd: ${name}`,
+    ignore: !MONGO || !BIN,
+    sanitizeOps: false,
+    sanitizeResources: false,
+    fn: () => withWorld("workerd", test),
+  });
+
+const ACL_ANA = { ana: { read: true, write: true } };
+
+both("env.DB is Zen.DB: ACL, CLP, triggers, customers and reserved classes", async (w) => {
+  const ana = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+  const c = w.cell("BOUND", "a"), server = w.cell("SERVER", "a");
+  const when = new Date("2026-01-02T03:04:05.678Z");
+  const made = await ana(() =>
+    c.use("DB", "insert", "CellNote", { title: "one", when, n: 1, ACL: ACL_ANA })
+  );
+  assertEquals([made.title, made.tenantId, typeof made.objectId], ["one", "acme", "string"]);
+  assertEquals(saves, 1);
+  const id = made.objectId;
+  const read = (who: string, tenant: string | null) =>
+    w.as(who, tenant, () => c.use("DB", "find", "CellNote", { where: { title: "one" } }));
+  // Exactly what Zen.DB answers, dates included.
+  const direct = await ana(() => Zen.DB.find("CellNote", { where: { title: "one" }, limit: 100 }));
+  assertEquals(await read("ana", "acme"), direct);
+  assertEquals((await read("bob", "acme")).length, 0); // the ACL
+  assertEquals((await read("ana", "other")).length, 0); // the customer
+  assertEquals((await read("ana", null)).length, 0);
+  assertEquals(await ana(() => c.use("DB", "count", "CellNote", {})), 1);
+  assertEquals(await ana(() => c.use("DB", "increment", "CellNote", id, "n", 2)), 3);
+  assertEquals(
+    (await ana(() => c.use("DB", "update", "CellNote", id, { title: "two" }))).title,
+    "two",
+  );
+  assertEquals(await ana(() => c.use("DB", "updateIf", "CellNote", id, { n: 1 }, { n: 9 })), null);
+  assertEquals((await ana(() => c.use("DB", "updateIf", "CellNote", id, { n: 3 }, { n: 9 }))).n, 9);
+  assertEquals(
+    (await ana(() => c.use("DB", "findOne", "CellNote", { where: { n: 9 } }))).objectId,
+    id,
+  );
+
+  const fails = (cell: Any, who: string, ...args: unknown[]) =>
+    w.as(who, "acme", async () => {
+      const e = await cell.tryUse("DB", ...args);
+      return [e.name, e.code, e.httpStatus];
+    });
+  assertEquals(await fails(c, "ana", "insert", "CellClosed", { a: 1 }), ["ZenithError", 119, 403]);
+  assertEquals(await fails(c, "bob", "update", "CellNote", id, { title: "x" }), [
+    "ZenithError",
+    101,
+    404,
+  ]);
+  assertEquals(await fails(c, "bob", "delete", "CellNote", id), ["ZenithError", 101, 404]);
+  for (const reserved of ["_Job", "_Session", "_GlobalConfig"]) {
+    assertEquals(await fails(server, "ana", "find", reserved, {}, { useMasterKey: true }), [
+      ...["ZenithError", 119, 403],
+    ]);
+  }
+  // The master key of a call is a grant of its own.
+  assertEquals(await fails(c, "ana", "find", "CellNote", {}, { useMasterKey: true }), [
+    ...["ZenithError", 119, 403],
+  ]);
+  const denied = await ana(() => w.cell("PEER", "a").keys());
+  assert(!denied.includes("DB") && !denied.includes("AI") && !denied.includes("CACHE"));
+  const trigger = await ana(() => c.tryUse("DB", "insert", "CellNote", { title: "bad" }));
+  assert(trigger.message.includes("the trigger said no"), JSON.stringify(trigger));
+  await ana(() => c.use("DB", "delete", "CellNote", id));
+  assertEquals(await ana(() => c.use("DB", "count", "CellNote", {})), 0);
+
+  // As the server it sees every row of its customer, and none of another's.
+  const S = { useMasterKey: true };
+  await w.as("bob", "acme", () => c.use("DB", "insert", "CellNote", { title: "bob", ACL: {} }));
+  const theirs = await w.as(
+    "eve",
+    "other",
+    () => c.use("DB", "insert", "CellNote", { title: "eve" }),
+  );
+  const all = await ana(() => server.use("DB", "find", "CellNote", {}, S));
+  assertEquals(all.map((r: Any) => r.title), ["bob"]);
+  assertEquals(
+    await fails(server, "ana", "update", "CellNote", theirs.objectId, { title: "x" }, S),
+    [
+      ...["ZenithError", 101, 404],
+    ],
+  );
+  assertEquals(await fails(server, "ana", "delete", "CellNote", theirs.objectId, S), [
+    ...["ZenithError", 101, 404],
+  ]);
+  assertEquals(await fails(server, "ana", "insert", "CellNote", { tenantId: "other" }, S), [
+    ...["ZenithError", 119, 403],
+  ]);
+});
+
+both("env.AI counts against the user and the customer of the call", async (w) => {
+  const c = w.cell("BOUND", "ai");
+  w.llm.answer(say("one"), say("two"), say("three"), say("four"));
+  const chat = (who: string, tenant: string) =>
+    w.as(who, tenant, () => c.tryUse("AI", "chat", "hi", { maxTokens: 5 }));
+  assertEquals((await chat("ana", "acme")).value.text, "one");
+  assertEquals((await chat("ana", "acme")).value.text, "two");
+  const over = await chat("ana", "acme");
+  assertEquals([over.name, over.code, over.httpStatus], ["ZenithError", 155, 429]);
+  assertEquals((await chat("bob", "acme")).value.text, "three");
+  assertEquals((await chat("ana", "other")).value.text, "four");
+  // A cell does not lift the limit itself.
+  for (const o of [{ limited: false }, { useMasterKey: true }, { caller: { master: true } }]) {
+    const e = await w.as("ana", "acme", () => c.tryUse("AI", "chat", "hi", o));
+    assertEquals([e.code, e.httpStatus], [142, 400], JSON.stringify(e));
+  }
+});
+
+both("values and errors arrive the same", async (w) => {
+  await w.as("ana", "acme", async () => {
+    const c = w.cell("BOUND", "v");
+    const pointer = { __type: "Pointer", className: "_User", objectId: "ana" };
+    const values: Array<[unknown, string]> = [
+      [new Date(5), "[object Date]"],
+      [new Uint8Array([0, 255]), "[object Uint8Array]"],
+      [new Float32Array([1.5]), "[object Float32Array]"],
+      [new Uint8Array([7]).buffer, "[object ArrayBuffer]"],
+      [new Map<unknown, unknown>([["a", new Set([1n])]]), "[object Map]"],
+      [undefined, "[object Undefined]"],
+      [NaN, "[object Number]"],
+      [-0, "[object Number]"],
+      [{ pointer, "é ": ["ñ", null, { __z: "date", v: 1 }] }, "[object Object]"],
+    ];
+    for (const [value, type] of values) {
+      assertEquals(await c.seen(value), type);
+      assertEquals(await c.echo(value), value);
+    }
+    const errorOf = async (fn: () => Promise<unknown>) => {
+      const e = await assertRejects(fn) as Any;
+      return [e.name, e.message, e.code];
+    };
+    assertEquals(await errorOf(() => c.throws()), ["RangeError", "on purpose", 1234]);
+    assertEquals(await errorOf(() => c.fetch("http://c/throws")), [
+      "RangeError",
+      "on purpose",
+      1234,
+    ]);
+    for (const name of ["nope", "_private"]) {
+      assertEquals(await errorOf(() => c[name]()), [
+        "TypeError",
+        `The RPC receiver does not implement the method "${name}".`,
+        undefined,
+      ]);
+    }
+    const [name, message, code] = await errorOf(() => c.unclonable());
+    assertEquals([name, code], ["CellError", "bad_request"]);
+    assert(String(message).startsWith("RPC results must be cloneable"));
+    assertEquals((await errorOf(() => c.echo(() => 1)))[2], "bad_request");
+    // From one cell to another, and to the database and back.
+    assertEquals(await errorOf(() => c.peer("throws")), ["RangeError", "on purpose", 1234]);
+    assertEquals(await c.peer("echo", new Date(7)), new Date(7));
+    const e = await c.tryUse("DB", "find", "CellNote", { nope: 1 });
+    assertEquals([e.name, e.httpStatus], ["ZenithError", 400]);
+    assertEquals((await c.fetch("http://c/")).status, 426);
+    assertEquals(await w.cell("PEER", "v").keys(), [
+      "AGENT_SESSIONS",
+      "BOUND",
+      "FUNCTIONS",
+      "PEER",
+      "REGION",
+      "SERVER",
+    ]);
+  });
+});
+
+both("each event runs as its caller, and an alarm as the server in its customer", async (w) => {
+  const c = w.cell("BOUND", "who");
+  // At the same time, in one cell: the first one to arrive does not lend its identity to the others.
+  const who = (user: string, tenant: string, ms: number) => w.as(user, tenant, () => c.whoSlow(ms));
+  assertEquals(
+    await Promise.all([who("ana", "acme", 60), who("bob", "other", 30), who("eve", "acme", 0)]),
+    ["ana@acme", "bob@other", "eve@acme"],
+  );
+  // Through another cell, the user is the same and the grants are the other's.
+  assertEquals(await w.as("bob", "acme", () => c.peer("whoSlow", 0)), "bob@acme");
+  const missing = await w.as("ana", "acme", () => c.tryUse("FUNCTIONS", "run", "notGranted"));
+  assertEquals([missing.code, missing.httpStatus], [119, 403]);
+  // What the constructor waits for is there in the first call, on behalf of who made it.
+  assertEquals(await w.as("ana", "acme", () => w.cell("BOUND", "warm").started()), "ana@acme");
+
+  await w.as("eve", "other", () => c.use("DB", "insert", "CellNote", { title: "theirs" }));
+  await w.as("ana", "acme", () => w.cell("BOUND", "alarm").arm({ title: "alarm" }));
+  const row = await until(async () =>
+    await w.db.collection("CellNote").findOne({ title: "alarm" }) ?? undefined
+  );
+  // Of its customer it sees every row (none yet), and it writes there; the user who armed it is gone.
+  assertEquals([row.who, row.tenantId, row.seen], ["server@acme", "acme", 0]);
+});
+
+both("env.<KV>: one space per customer", async (w) => {
+  const c = w.cell("BOUND", "kv");
+  const kv = (tenant: string | null, ...args: unknown[]) =>
+    w.as("ana", tenant, () => c.use("CACHE", ...args));
+  await kv("acme", "put", "k", "acme's", { metadata: { a: 1 } });
+  await kv(null, "put", "k", new Uint8Array([1, 2]));
+  assertEquals(await kv("acme", "get", "k"), "acme's");
+  assertEquals(await kv("other", "get", "k"), null);
+  assertEquals(new Uint8Array(await kv(null, "get", "k", "arrayBuffer")), new Uint8Array([1, 2]));
+  assertEquals((await kv("acme", "list")).keys.map((k: Any) => [k.name, k.metadata]), [["k", {
+    a: 1,
+  }]]);
+  assertEquals((await kv("other", "list")).keys, []);
+  // Cloud Code sees the same entries.
+  const own = Zen.Cells.env(w.appId).CACHE as Any;
+  if (own) assertEquals(await w.as("ana", "acme", () => own.get("k")), "acme's");
+  await kv("acme", "delete", "k");
+  assertEquals(await kv("acme", "get", "k"), null);
+});
+
+both("env.<QUEUE>: the consumer gets the message as it was, in its customer", async (w) => {
+  const c = w.cell("BOUND", "q");
+  const body = { at: new Date(9), bytes: new Uint8Array([3]) };
+  await w.as("ana", "acme", () => c.use("MAIL", "send", body));
+  await until(() => Promise.resolve(mail.length || undefined));
+  assertEquals(mail, [{ body, tenantId: "acme", job: true }]);
+  await w.as("ana", "other", () => c.use("MAIL", "sendBatch", [{ body: 1 }, { body: 2 }]));
+  await until(() => Promise.resolve(mail.length === 3 || undefined));
+  assertEquals(mail.slice(1).map((m) => m.tenantId), ["other", "other"]);
+});
+
+both("WebSockets from Zen.Cells: text, bytes, the caller, a refusal and the end", async (w) => {
+  await w.as("ana", "acme", async () => {
+    const headers = { upgrade: "websocket" };
+    const c = w.cell("BOUND", "ws");
+    const r = await c.fetch("http://c/chat", { headers });
+    assertEquals(r.status, 101);
+    const got: unknown[] = [];
+    let closed: unknown;
+    r.webSocket.addEventListener("message", (e: Any) => got.push(e.data));
+    r.webSocket.addEventListener("close", (e: Any) => closed = [e.code, e.reason]);
+    r.webSocket.accept();
+    r.webSocket.send("hi");
+    r.webSocket.send(new Uint8Array([1, 2, 3]));
+    await until(() => Promise.resolve(got.length === 3 || undefined));
+    assertEquals(got[0], "hello");
+    assertEquals(
+      new Set(
+        got.map((g) => typeof g === "string" ? g : [...new Uint8Array(g as ArrayBuffer)].join()),
+      ),
+      new Set(["hello", "hi from ana@acme", "1,2,3"]),
+    );
+    r.webSocket.send("bye");
+    await until(() => Promise.resolve(closed));
+    assertEquals(closed, [4001, "bye"]);
+    const no = await c.fetch("http://c/no", { headers });
+    assertEquals([no.status, await no.text(), no.webSocket], [403, "not you", undefined]);
+  });
+});
+
+both("an agent's session keeps the conversation and its user", async (w) => {
+  const made = await w.db.collection("ADKSession").insertOne({
+    _id: "session0001" as Any,
+    agentId: "parity",
+    userId: { __type: "Pointer", className: "_User", objectId: "ana" },
+  } as Any);
+  assert(made.acknowledged);
+  const run = () =>
+    w.as("ana", "acme", () => Zen.Agents.run("parity", "hi", { sessionId: "session0001" }));
+  w.llm.answer({
+    model: "m",
+    choices: [{
+      index: 0,
+      finish_reason: "tool_calls",
+      message: {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: "c1", type: "function", function: { name: "whoami", arguments: "{}" } }],
+      },
+    }],
+  }, say("hello ana"));
+  assertEquals((await run()).finalAnswer, "hello ana");
+  const tool = w.llm.received.at(-1)!.body.messages.at(-1);
+  assertEquals(JSON.parse(tool.content), { user: "ana", store: "ana" });
+  // The run had two model calls, and two a day is the limit.
+  await assertRejects(run, Error, "Too many requests");
+});
+
+onWorkerd(
+  "a call that is cut is asked again and done once, whichever engine answers",
+  async (w) => {
+    const c = w.cell("BOUND", "cut");
+    let cut = 0;
+    // The engine does it, and its answer never arrives.
+    w.onCall.way = async (next) => {
+      const r = await next();
+      if (cut++ % 2 === 0) {
+        await r.body?.cancel();
+        return new Response("bad gateway", { status: 502 });
+      }
+      return r;
+    };
+    const ana = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+    const made = await ana(() => c.use("DB", "insert", "CellNote", { title: "once", n: 0 }));
+    assertEquals([made.title, cut], ["once", 2]);
+    assertEquals(await ana(() => c.use("DB", "increment", "CellNote", made.objectId, "n")), 1);
+    await ana(() => c.use("MAIL", "send", "once"));
+    const refused = await ana(() => c.tryUse("DB", "insert", "CellNote", { title: "bad" }));
+    assert(refused.message.includes("the trigger said no"));
+    await ana(() => c.use("DB", "delete", "CellNote", made.objectId));
+    assertEquals(cut, 10);
+    assertEquals(await w.db.collection("CellNote").countDocuments({}), 0);
+    assertEquals(await w.db.collection("_Job").countDocuments({}), 1);
+    // One per insert: neither the increment nor the delete runs beforeSave.
+    assertEquals(saves, 2);
+    // A model is not asked twice: the answer was lost and the cell hears it.
+    w.llm.answer(say("lost"));
+    cut = 0;
+    const lost = await ana(() => c.tryUse("AI", "chat", "hi"));
+    assertEquals([lost.name, lost.code, w.llm.received.length], ["CellError", "remote", 1]);
+  },
+);
+
+onWorkerd(
+  "Zenith unreachable is a clear error, in time",
+  async (w) => {
+    const c = w.cell("BOUND", "down");
+    w.onCall.way = () => Promise.resolve(new Response("down", { status: 503 }));
+    const start = performance.now();
+    const e = await w.as("ana", "acme", () => c.tryUse("DB", "find", "CellNote", {}));
+    assertEquals([e.name, e.code], ["CellError", "remote"]);
+    assert(e.message.startsWith("Zenith is unreachable (db.find): HTTP 503"), e.message);
+    assert(performance.now() - start < 10_000);
+    assertEquals(w.calls.length, 3);
+  },
+);
+
+onWorkerd(
+  "the route is closed to whoever has no grant for that class, app and moment",
+  async (w) => {
+    const key = await grantKey(w.masterKey, w.appId);
+    const mint = (k = key, app = w.appId) =>
+      w.as("ana", "acme", () => mintContext(k, app, ["BOUND", "PEER"]));
+    const ask = async (
+      grant: string | null,
+      op = "db.count",
+      args: unknown[] = ["CellNote", {}],
+      size = 0,
+    ) => {
+      const r = await w.http("/zen/cells/bindings", {
+        method: "POST",
+        headers: {
+          "zen-application-id": w.appId,
+          ...(grant ? { "zen-cells-grant": grant } : {}),
+        },
+        body: JSON.stringify({ op, args, pad: "x".repeat(size) }),
+      });
+      return [r.status, (await r.json()).code];
+    };
+    const { p, m, t } = await mint();
+    const good = `zc1.${p}.BOUND.${m!.BOUND}`;
+    assertEquals(await ask(good), [200, undefined]);
+    assertEquals(await ask(null), [401, 212]);
+    assertEquals(await ask(`zc1.${p}.SERVER.${m!.BOUND}`), [401, 212]);
+    assertEquals(await ask(`zc1.${p}x.BOUND.${m!.BOUND}`), [401, 212]);
+    const other = await mint(await grantKey("another master key", w.appId));
+    assertEquals(await ask(`zc1.${other.p}.BOUND.${other.m!.BOUND}`), [401, 212]);
+    const otherApp = await mint(key, "otherapp");
+    assertEquals(await ask(`zc1.${otherApp.p}.BOUND.${otherApp.m!.BOUND}`), [401, 212]);
+    // The class of a grant reaches what `cells.grants` gives it, whatever it asks for.
+    for (
+      const [op, ...args] of [
+        ["db.find", "CellNote", {}],
+        ["ai.chat", "hi"],
+        ["functions.run", "notGranted"],
+        ["agents.turn", "parity", [], "hi"],
+        ["queue.send", "MAIL", [{ body: 1 }]],
+      ]
+    ) assertEquals(await ask(`zc1.${p}.PEER.${m!.PEER}`, op as string, args), [403, 119]);
+    // The ticket of an alarm opens nothing without the deployment's token.
+    assertEquals(await ask(t), [401, 212]);
+    assertEquals(await ask(good, "db.count", ["CellNote", {}], 1024 * 1024 + 1), [
+      413,
+      (await ask(good, "db.count", ["CellNote", {}], 1024 * 1024 + 1))[1],
+    ]);
+    // The master key is not a grant.
+    const master = await w.http("/zen/cells/bindings", {
+      method: "POST",
+      headers: { "zen-application-id": w.appId, "x-parse-master-key": w.masterKey },
+      body: "{}",
+    });
+    assert(master.status === 401 || master.status === 403, String(master.status));
+    await master.body?.cancel();
+    // The cells of every user call from one address: past the limit per address, with a grant they go on.
+    for (let i = 0; i < 110; i++) assertEquals((await ask(good))[0], 200);
+    const statuses = new Set<unknown>();
+    for (let i = 0; i < 110; i++) statuses.add((await ask(null))[0]);
+    assert(statuses.has(429), "without one, the limit per address holds");
+  },
+);
+
+onWorkerd("what one call costs", async (w) => {
+  const c = w.cell("BOUND", "cost");
+  const ms = async (n: number, fn: () => Promise<unknown>) => {
+    const all: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const start = performance.now();
+      await fn();
+      all.push(performance.now() - start);
+    }
+    all.sort((a, b) => a - b);
+    return `${all[n >> 1].toFixed(1)} ms (p95 ${all[Math.floor(n * 0.95)].toFixed(1)})`;
+  };
+  const note = await w.as("ana", "acme", () => c.use("DB", "insert", "CellNote", { title: "x" }));
+  const where = { where: { objectId: note.objectId } };
+  const as = (fn: () => Promise<unknown>) => () => w.as("ana", "acme", fn);
+  await as(() => c.echo(1))();
+  console.log("[cells-parity] a call to the cell:", await ms(200, as(() => c.echo(1))));
+  console.log(
+    "[cells-parity] with one env.DB.findOne:",
+    await ms(200, as(() => c.use("DB", "findOne", "CellNote", where))),
+  );
+  console.log(
+    "[cells-parity] the same Zen.DB.findOne here:",
+    await ms(200, as(() => Zen.DB.findOne("CellNote", where))),
+  );
+  console.log(
+    "[cells-parity] with one env.DB.insert:",
+    await ms(200, as(() => c.use("DB", "insert", "CellNote", { a: 1 }))),
+  );
+  let n = 0;
+  w.llm.answer(...Array.from({ length: 100 }, () => say("x")));
+  console.log(
+    "[cells-parity] with one env.AI.chat:",
+    await ms(100, () => w.as(`u${n++}`, "acme", () => c.use("AI", "chat", "hi"))),
+  );
+});

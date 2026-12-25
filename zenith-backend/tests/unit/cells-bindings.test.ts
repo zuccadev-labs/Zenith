@@ -175,7 +175,9 @@ Deno.test("cells admin routes: stats, listing, RPC and hibernate (master only)",
   try {
     z.engine.cells.define("Greeter", Greeter, { binding: "G" });
     const routes = z.engine["cells-routes"] as any[];
-    assert(routes.every((r) => r.access === undefined), "admin routes stay master-only");
+    // The only other one is for the cells on workerd, which show a grant (cells-grants.test.ts).
+    const open = routes.filter((r) => r.access !== undefined).map((r) => r.path);
+    assertEquals(open, ["/zen/cells/bindings"], "admin routes stay master-only");
     const route = (m: string, p: string) => routes.find((r) => r.method === m && r.path === p);
     const rpc = await route("POST", "/zen/cells/:binding/:name/rpc/:method").handler(
       new Request("http://z/zen/cells/G/bob/rpc/greet", {

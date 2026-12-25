@@ -54,6 +54,27 @@
   class preferences to export; and colours per app. Its `PARSE_DASHBOARD_*` variables work too. A form with changes asks before it closes.
 - **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
   page's policy opens to them only for whoever is signed in and sees that app.
+- **Cells: the same bindings on both providers.** `cells.grants` says what each cell class gets from Zenith: `env.DB`
+  (`Zen.DB` as the caller), `env.AI`, `env.FUNCTIONS`, `env.AGENT_RUNTIME`, KV and queues. On workerd they come back to
+  Zenith through `POST /zen/cells/bindings`, with a credential signed for one call, class, customer and user, and a write
+  that is asked again is done once. `generateWorkerdProject` takes `grants`, `zenithURL` and `agentSessions`.
+- **WebSockets with a cell** from `Zen.Cells`, on both providers: `ctx.upgradeWebSocket(request)` in the cell, and
+  `response.webSocket` for the caller.
+
+### Changed
+
+- **Cells on workerd:** generate the project again. RPC now carries dates, bytes, `Map`, `Set` and `bigint`, and the code
+  of an error.
+- **Cells KV has one space per customer.** Entries that a request of a customer wrote before are in the space without a
+  customer, which that customer no longer reads.
+- **Queue consumers of cells:** a `Zen.Cells.consume` handler runs as the server in the customer that sent the
+  message (`message.tenantId`).
+
+### Security
+
+- **Cells ran as somebody else.** On the `local` provider, calls that reached a cell together all ran as the user of the
+  first one, and an alarm ran as the user who set it. Each call now runs as its caller, and an alarm as the server in the
+  customer of the call that set it.
 
 ### Fixed
 

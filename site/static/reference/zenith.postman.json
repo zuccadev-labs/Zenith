@@ -12239,6 +12239,43 @@
           "response": []
         },
         {
+          "name": "Llamada de una celda de workerd a Zenith",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/cells/bindings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cells",
+                "bindings"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Cells existentes de una clase",
           "request": {
             "method": "GET",

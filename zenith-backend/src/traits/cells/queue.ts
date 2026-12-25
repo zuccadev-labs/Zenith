@@ -9,7 +9,11 @@
  *
  * Differences from Cloudflare: batches have one message (`max_batch_size: 1`), `attempts` is not known
  * to the consumer (always 1), and `contentType` other than JSON-compatible values is not supported.
+ *
+ * A message remembers the customer it was sent for: its consumer runs as the server in that customer's context.
  */
+import { zenithContext } from "../../core/context.ts";
+import { cellDecode, cellEncode } from "./portable.ts";
 
 /** Options of `send()`. */
 export interface QueueSendOptions {
@@ -38,6 +42,8 @@ export interface QueueMessage<Body = unknown> {
   readonly body: Body;
   /** Delivery attempts (always 1 on this binding). */
   readonly attempts: number;
+  /** The customer it was sent for, if any. */
+  readonly tenantId?: string;
   /** Marks it as processed. */
   ack(): void;
   /** Asks for a later redelivery. */
@@ -65,7 +71,11 @@ export type QueueConsumer<Body = unknown> = (
 /** The part of the `queue` capability (ZenithJobQueue) a binding uses. */
 export interface JobQueueLike {
   /** Enqueues a job. */
-  enqueue(type: string, data: unknown, opts?: { delayMs?: number }): Promise<unknown>;
+  enqueue(
+    type: string,
+    data: unknown,
+    opts?: { delayMs?: number; idempotencyKey?: string },
+  ): Promise<unknown>;
   /** Registers who processes a job type. */
   registerWorker(type: string, handler: (data: any) => unknown | Promise<unknown>): unknown;
 }
@@ -73,20 +83,43 @@ export interface JobQueueLike {
 /** The job type of queue `name`. */
 export const queueJobType = (name: string): string => `cells.queue:${name}`;
 
+/**
+ * Enqueues messages for the customer whose work is running. With `once`, the same call made again enqueues nothing
+ * new.
+ */
+export async function sendToQueue(
+  jobs: JobQueueLike,
+  name: string,
+  messages: ReadonlyArray<{ body: unknown; delaySeconds?: number }>,
+  once?: string,
+): Promise<void> {
+  const type = queueJobType(name);
+  const tenantId = zenithContext.getStore()?.tenantId;
+  // All of them first: a body that cannot be stored fails here, not in the consumer, and sends none.
+  const bodies = messages.map((m) => cellEncode(m.body));
+  for (const [i, body] of bodies.entries()) {
+    const { delaySeconds } = messages[i];
+    await jobs.enqueue(type, { body, sentAt: Date.now(), ...(tenantId ? { tenantId } : {}) }, {
+      delayMs: delaySeconds ? Math.max(0, delaySeconds * 1000) : undefined,
+      ...(once ? { idempotencyKey: `${once}:${i}` } : {}),
+    });
+  }
+}
+
 /** The producer binding of queue `name`. */
 export function queueBinding<Body = unknown>(jobs: JobQueueLike, name: string): Queue<Body> {
-  const type = queueJobType(name);
-  const send = async (body: Body, delaySeconds?: number) => {
-    structuredClone(body); // fails here, not in the consumer, when the body cannot be stored
-    await jobs.enqueue(type, { body, sentAt: Date.now() }, {
-      delayMs: delaySeconds ? Math.max(0, delaySeconds * 1000) : undefined,
-    });
-  };
   return {
-    send: (body, options) => send(body, options?.delaySeconds),
-    async sendBatch(messages, options) {
-      for (const m of messages) await send(m.body, m.delaySeconds ?? options?.delaySeconds);
-    },
+    send: (body, options) =>
+      sendToQueue(jobs, name, [{ body, delaySeconds: options?.delaySeconds }]),
+    sendBatch: (messages, options) =>
+      sendToQueue(
+        jobs,
+        name,
+        Array.from(messages, (m) => ({
+          body: m.body,
+          delaySeconds: m.delaySeconds ?? options?.delaySeconds,
+        })),
+      ),
   };
 }
 
@@ -96,14 +129,18 @@ export function registerQueueConsumer<Body = unknown>(
   name: string,
   consumer: QueueConsumer<Body>,
   env: () => Record<string, unknown>,
+  appId?: () => string,
 ): void {
-  jobs.registerWorker(queueJobType(name), async (data: { body: Body; sentAt?: number }) => {
+  type Data = { body: Body; sentAt?: number; tenantId?: string };
+  jobs.registerWorker(queueJobType(name), async (data: Data) => {
+    const tenantId = data?.tenantId;
     const done = { state: "pending" as "pending" | "ack" | "retry" };
     const message: QueueMessage<Body> = {
       id: crypto.randomUUID(),
       timestamp: new Date(data?.sentAt ?? Date.now()),
-      body: data?.body,
+      body: cellDecode(data?.body) as Body,
       attempts: 1,
+      ...(tenantId ? { tenantId } : {}),
       ack: () => {
         if (done.state === "pending") done.state = "ack";
       },
@@ -117,7 +154,13 @@ export function registerQueueConsumer<Body = unknown>(
       ackAll: () => message.ack(),
       retryAll: () => message.retry(),
     };
-    await consumer(batch, env());
+    const run = async () => await consumer(batch, env());
+    await (appId
+      ? zenithContext.run(
+        { appId: appId(), job: queueJobType(name), ...(tenantId ? { tenantId } : {}) },
+        run,
+      )
+      : run());
     if (done.state === "retry") {
       throw new Error(`queue ${name}: message ${message.id} asked for a retry`);
     }

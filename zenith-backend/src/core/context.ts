@@ -42,6 +42,11 @@ export interface ZenithContext {
    * micro-app, so `Zen.Events.emit` knows who emits and refuses another app's event names.
    */
   microApp?: string;
+  /**
+   * The agent run a session's turn belongs to: what its tools get as `ctx`. It travels with the context because the
+   * session is a cell, in this process or on workerd, and the turn comes back from there.
+   */
+  agentRun?: Readonly<Record<string, unknown>>;
 }
 
 export const zenithContext = new AsyncLocalStorage<ZenithContext>();

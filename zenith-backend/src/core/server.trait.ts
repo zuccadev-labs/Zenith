@@ -206,7 +206,11 @@ export const ServerTrait = createTraitDescriptor({
             return router.appIdOptional(req.method, url.pathname);
           }),
           resolveAuthentication(caps["authentication"]),
-          applyRateLimit(caps["ratelimit"], requestsPerMinute(config.rateLimit?.requestsPerMinute)),
+          applyRateLimit(
+            caps["ratelimit"],
+            requestsPerMinute(config.rateLimit?.requestsPerMinute),
+            caps["cells"]?.grantOf,
+          ),
         ];
 
         // 3. Crear el Request Handler con Telemetría Global

@@ -54,6 +54,7 @@ cd zenith-backend && TMPDIR=$HOME/.cache/zutool-tmp deno test -A --no-check --un
 | `cells-local`    | Ids, puerta de entrada, `blockConcurrencyWhile`, hibernación, alarmas, almacenamiento, SQL, transacciones y límites |
 | `cells-bindings` | KV, Queue, `Zen.Cells` y las rutas de administración                                                                |
 | `cells-agents`   | Agentes sobre celdas                                                                                                |
+| `cells-grants`   | Credenciales de vuelta, identidad de cada evento y de las alarmas, valores que cruzan y `cells.grants`              |
 | `cells-workerd`  | Proyecto generado, router, cliente HTTP, comprobaciones del arranque y una configuración que aún nombra celld       |
 
 `tests/integration/cells-workerd.test.ts` corre el workerd real y se omite, con un aviso, si falta lo que necesita:
@@ -62,6 +63,10 @@ cd zenith-backend && TMPDIR=$HOME/.cache/zutool-tmp deno test -A --no-check --un
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `WORKERD_BIN`                                    | El ejecutable de workerd ([cómo se instala](../users/11-celdas.md#proveedor-workerd-experimental)). Sin él se omite todo |
 | `ZENITH_TEST_WORKERD_BUCKET` y las `AWS_*` suyas | `s3://NOMBRE[/PREFIJO]` para la prueba de dos nodos, que tarda medio minuto y deja sus objetos en el bucket              |
+
+`tests/integration/cells-parity.test.ts` corre las mismas celdas y las mismas comprobaciones en los dos proveedores, con
+MongoDB (`ZENITH_TEST_MONGO`) y dos réplicas de la app que se turnan para contestar a workerd. Sin `WORKERD_BIN` corre
+solo la mitad de `local`. Su última prueba escribe lo que cuesta cada llamada.
 
 ## Todo en local
 

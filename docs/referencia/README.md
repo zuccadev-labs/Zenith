@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 507 rutas con todas las piezas: 333 se montan con las piezas por defecto y 174 son de piezas opcionales, marcadas en su página.
+Documenta 508 rutas con todas las piezas: 334 se montan con las piezas por defecto y 174 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 218 son master, 210 son de usuario y 79 son públicas.
+De ellas, 218 son master, 210 son de usuario y 80 son públicas.
 
 ## Errores
 
@@ -64,7 +64,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [CDN](./20-cdn.md)                                         | 3     | Archivos públicos detrás de la CDN del cliente y su purga (pieza cdn).                                             |
 | [Caché](./21-cache.md)                                     | 2     | Leer e invalidar valores de la caché.                                                                              |
 | [Cola de jobs](./22-cola-de-jobs.md)                       | 3     | Encolar jobs, listarlos por estado y reintentar los fallidos.                                                      |
-| [Celdas](./23-celdas.md)                                   | 4     | El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas a sus métodos.                      |
+| [Celdas](./23-celdas.md)                                   | 5     | El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas a sus métodos.                      |
 | [Criptografía](./24-criptografia.md)                       | 2     | Hash de contraseñas con Argon2id y firmas HMAC.                                                                    |
 | [Ejecución de scripts](./25-ejecucion-de-scripts.md)       | 2     | Ejecutar un script en un sandbox y ver las ejecuciones activas.                                                    |
 | [Shell](./26-shell.md)                                     | 2     | Ejecutar comandos de una lista permitida y consultar el historial.                                                 |

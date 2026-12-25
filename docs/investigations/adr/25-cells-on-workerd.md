@@ -54,8 +54,13 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
 - workerd no es un _sandbox_ reforzado, según su propio README: las celdas siguen siendo código de confianza.
 - El listener no tiene TLS: loopback, o un proxy con `https` delante. El tráfico entre nodos va sin cifrar: red
   privada.
-- Siguen pendientes, como en ADR-019, los _service bindings_ de vuelta a Zenith, KV y Queue en este proveedor y los
-  WebSockets desde `Zen.Cells`.
+- Quedaron pendientes los _service bindings_ de vuelta a Zenith, KV y Queue en este proveedor y los WebSockets desde
+  `Zen.Cells`. Desde el 2026-12-25 están ([Celdas](../../users/11-celdas.md#la-vuelta-a-zenith)). Decidí tres cosas:
+  - una credencial propia por llamada, y no `Zen-Internal-Token`, que es la master key de la app en todas las rutas;
+  - un solo código para los dos proveedores: las funciones de `portable.ts` y `kv.ts` corren en Zenith y se copian al
+    proyecto generado, así que un binding no puede comportarse distinto en cada uno;
+  - `workerd.capnp` en lugar de `wrangler.json` cuando las celdas llaman a Zenith, porque con `wrangler.json` workerd
+    rechaza las direcciones privadas y no hay forma de abrir solo una.
 
 ## Verificación
 

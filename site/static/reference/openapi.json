@@ -39862,6 +39862,123 @@
         ]
       }
     },
+    "/zen/cells/bindings": {
+      "post": {
+        "operationId": "post_zen_cells_bindings",
+        "summary": "Llamada de una celda de workerd a Zenith",
+        "description": "La hace el proyecto generado, con la cabecera Zen-Cells-Grant que Zenith firmó para esa llamada, esa clase, esa app y ese cliente. Sin ella responde 401.",
+        "tags": [
+          "Cells"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "description": "La operación: db.find, ai.chat, functions.run, agents.turn, queue.send…"
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {},
+                    "description": "Sus argumentos"
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "Id de la llamada: repetida con el mismo, una escritura no se hace dos veces"
+                  }
+                },
+                "required": [
+                  "op",
+                  "args"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "description": "Lo que devuelve la operación"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/zen/cells/{binding}": {
       "get": {
         "operationId": "get_zen_cells_By_binding",

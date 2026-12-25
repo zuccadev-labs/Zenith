@@ -1125,7 +1125,11 @@ export async function createZenithApp(
       string,
       { configure?: (c: unknown) => void; start?: () => void }
     >)["cells"];
-    cells?.configure?.({ appId: config.appId, ...(config.cells ?? {}) });
+    cells?.configure?.({
+      ...(config.cells ?? {}),
+      appId: config.appId,
+      masterKey: config.masterKey,
+    });
     cells?.start?.();
 
     // The cache piece on Redis/LuxDB when the app names one (cacheURI, REDIS_URI in apps.config.ts):
