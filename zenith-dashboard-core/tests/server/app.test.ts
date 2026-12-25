@@ -1,0 +1,660 @@
+/** The dashboard server through its handler, over real HTTP to a stand-in Zenith that reports what it received. */
+import { assert, assertEquals, assertMatch, assertNotEquals, assertRejects } from "@std/assert";
+import { generateKeyPairSync } from "node:crypto";
+import { verifyInternalToken } from "../../../zenith-backend/src/security/internal-token.ts";
+import { createDashboard } from "../../server/app.ts";
+import { parseConfig } from "../../server/config.ts";
+import { hashPassword } from "../../server/passwords.ts";
+import { totpAt } from "../../server/totp.ts";
+
+const MASTER = "master-key-that-must-never-travel";
+const TOKEN = `r:${"5e55107e".repeat(8)}`;
+const READ_ONLY = "read-only-key-that-must-never-travel";
+const SEALED = `v1.${"x".repeat(80)}`;
+const MFA = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+const KEYS = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+});
+const PASS = await hashPassword("a long password");
+
+interface Seen {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+async function withServer(
+  fn: (t: {
+    call: (path: string, init?: RequestInit & { ip?: string }) => Promise<Response>;
+    signIn: (user?: string, extra?: Record<string, unknown>) => Promise<{ cookie: string; csrf: string }>;
+    seen: Seen[];
+    audit: Record<string, unknown>[];
+    waits: number[];
+  }) => Promise<void>,
+  over: Record<string, unknown> = {},
+  appOver: Record<string, unknown> = {},
+  { revokedFile, limits = () => true, wait }: {
+    revokedFile?: string;
+    limits?: () => boolean;
+    wait?: (ms: number) => Promise<void>;
+  } = {},
+) {
+  const seen: Seen[] = [];
+  const zenith = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
+    const url = new URL(req.url);
+    const headers = Object.fromEntries(req.headers);
+    const body = await req.text();
+    if (url.pathname === "/zen/logs") {
+      // An engine older than read-only access answers this as it would to the full master.
+      return limits()
+        ? Response.json({ code: 119, error: "read-only masterKey isn't allowed…" }, { status: 403 })
+        : Response.json({ lines: [] });
+    }
+    seen.push({ method: req.method, url: url.pathname + url.search, headers, body });
+    if (url.pathname === "/login") {
+      const { password } = JSON.parse(body);
+      if (password !== "zenith password") return Response.json({ code: 101, error: "Invalid login." }, { status: 404 });
+      return Response.json({ objectId: "u1", username: "ana", sessionToken: TOKEN });
+    }
+    if (url.pathname === "/classes/_Session") {
+      return Response.json({
+        results: [{
+          objectId: "s1",
+          sessionToken: TOKEN,
+          refresh: SEALED,
+          access: "public",
+          nested: { sessionToken: TOKEN },
+        }],
+      });
+    }
+    if (url.pathname === "/aggregate/Todo") {
+      return Response.json({ results: [{ objectId: TOKEN, all: [TOKEN, { a: SEALED }], note: `was ${TOKEN}.` }] });
+    }
+    if (url.pathname === "/zen/export/Todo") {
+      const lines = `{"objectId":"1","note":"${TOKEN}"}\n{"objectId":"2"}\n`;
+      return new Response(lines, { headers: { "content-type": "application/x-ndjson" } });
+    }
+    if (url.pathname === "/zen/csv/export/Todo") {
+      const lines = `objectId,note\n1,${TOKEN}\n2,plain`;
+      const parts = [lines.slice(0, 30), lines.slice(30, 60), lines.slice(60)].map((p) => new TextEncoder().encode(p));
+      return new Response(ReadableStream.from(parts), { headers: { "content-type": "text/csv" } });
+    }
+    if (url.pathname === "/away") return Response.redirect("https://example.test/", 302);
+    if (url.pathname === "/files/x.html") {
+      return new Response("<script>1</script>", { headers: { "content-type": "text/html", "set-cookie": "a=b" } });
+    }
+    return Response.json({ results: [], ok: true }, { headers: { "x-internal": "1" } });
+  });
+  const base = `http://127.0.0.1:${(zenith.addr as Deno.NetAddr).port}`;
+  const audit: Record<string, unknown>[] = [];
+  const waits: number[] = [];
+  const build = () =>
+    createDashboard({
+      config: {
+        revokedFile,
+        ...parseConfig({
+          host: "127.0.0.1",
+          cookieSessionSecret: "x".repeat(40),
+          apps: [
+            {
+              appId: "a",
+              appName: "shop",
+              serverURL: base,
+              masterKey: MASTER,
+              readOnlyMasterKey: READ_ONLY,
+              ...appOver,
+            },
+            { appId: "b", appName: "other", serverURL: base, masterKey: MASTER, readOnlyMasterKey: READ_ONLY },
+          ],
+          users: [
+            { user: "admin", pass: PASS },
+            { user: "viewer", pass: PASS, readOnly: true },
+            { user: "partial", pass: PASS, apps: [{ appId: "a", readOnly: true }] },
+            { user: "careful", pass: PASS, mfa: MFA },
+          ],
+          ...over,
+        }),
+      },
+      distDir: "/nonexistent",
+      audit: (l) => audit.push(l),
+      wait: (ms) => (waits.push(ms), wait?.(ms) ?? Promise.resolve()),
+    });
+  let handler: ReturnType<typeof build>;
+  const call = async (path: string, init: RequestInit & { ip?: string } = {}) => {
+    const { ip = "127.0.0.1", ...rest } = init;
+    const res = await handler(new Request(`http://localhost:4040${path}`, rest), ip);
+    // Whatever is asked, the credentials stay on the server.
+    const wire = JSON.stringify([...res.headers]) + await res.clone().text();
+    assert([MASTER, TOKEN, READ_ONLY].every((c) => !wire.includes(c)), `a credential left the server: ${path}`);
+    return res;
+  };
+  const signIn = async (user = "admin", extra = {}) => {
+    const res = await call("/api/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ user, pass: "a long password", ...extra }),
+    });
+    assertEquals(res.status, 200, await res.clone().text());
+    return { cookie: res.headers.get("set-cookie")!.split(";")[0], csrf: (await res.json()).csrf };
+  };
+  try {
+    handler = build();
+    await fn({ call, signIn, seen, audit, waits });
+  } finally {
+    await zenith.shutdown();
+  }
+}
+
+const json = (s: { cookie: string; csrf: string }) => ({
+  cookie: s.cookie,
+  "x-dashboard-csrf": s.csrf,
+  "content-type": "application/json",
+});
+
+Deno.test("app: nothing under /api answers without a session", () =>
+  withServer(async ({ call, seen }) => {
+    for (const path of ["/api/session", "/api/apps/shop/z/classes/Todo", "/api/apps/shop/as-user"]) {
+      assertEquals((await call(path)).status, 401, path);
+    }
+    assertEquals((await call("/api/session", { headers: { cookie: "zenith_dashboard=abc" } })).status, 401);
+    assertEquals(seen.length, 0);
+  }));
+
+Deno.test("app: the session cookie is HttpOnly, SameSite=Strict, and Secure over HTTPS", () =>
+  withServer(async ({ call }) => {
+    const res = await call("/api/login", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9" },
+      body: JSON.stringify({ user: "admin", pass: "a long password" }),
+    });
+    const cookie = res.headers.get("set-cookie")!;
+    for (const part of ["HttpOnly", "SameSite=Strict", "Secure", "Max-Age=600"]) assertMatch(cookie, RegExp(part));
+    assertMatch(res.headers.get("content-security-policy")!, /style-src 'self';/);
+    assertMatch(res.headers.get("strict-transport-security")!, /max-age/);
+  }, { trustProxy: true, cookieSessionMaxAge: 600 }));
+
+Deno.test("app: wrong passwords and unknown users answer alike and are limited", () =>
+  withServer(async ({ call }) => {
+    const attempt = (user: string, pass = "wrong", ip = "127.0.0.1") =>
+      call("/api/login", {
+        method: "POST",
+        ip,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ user, pass }),
+      });
+    const [a, b] = [await attempt("admin"), await attempt("nobody")];
+    assertEquals([a.status, await a.text()], [b.status, await b.text()]);
+    for (let i = 0; i < 4; i++) await attempt("admin");
+    const limited = await attempt("admin", "a long password");
+    assertEquals(limited.status, 429);
+    assert(Number(limited.headers.get("retry-after")) > 0);
+    // From another address the real user still gets in.
+    assertEquals((await attempt("admin", "a long password", "127.0.0.2")).status, 200);
+  }));
+
+Deno.test("app: the second factor is asked for, checked, and works once", () =>
+  withServer(async ({ call }) => {
+    const attempt = async (otp?: string) => {
+      const res = await call("/api/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ user: "careful", pass: "a long password", otp }),
+      });
+      return [res.status, (await res.json()).reason];
+    };
+    const code = await totpAt(MFA, Math.floor(Date.now() / 30_000));
+    assertEquals(await attempt(), [401, "mfa_required"]);
+    assertEquals(await attempt(code === "000000" ? "111111" : "000000"), [401, "bad_otp"]);
+    assertEquals(await attempt(code), [200, undefined]);
+    assertEquals(await attempt(code), [401, "bad_otp"]);
+  }));
+
+Deno.test("app: a write needs the CSRF token of its session and our own origin", () =>
+  withServer(async ({ call, signIn, seen }) => {
+    const s = await signIn(), other = await signIn();
+    const write = (headers: Record<string, string>) =>
+      call("/api/apps/shop/z/classes/Todo", { method: "POST", headers, body: "{}" });
+    const good = json(s);
+    assertEquals((await write({ cookie: s.cookie })).status, 403);
+    assertEquals((await write({ ...good, "x-dashboard-csrf": other.csrf })).status, 403);
+    assertEquals((await write({ ...good, origin: "https://evil.example" })).status, 403);
+    assertEquals((await write({ ...good, "sec-fetch-site": "cross-site" })).status, 403);
+    assertEquals(seen.length, 0);
+    assertEquals((await write({ ...good, origin: "http://localhost:4040" })).status, 200);
+  }));
+
+Deno.test("app: the master key is added here, and the browser's own headers do not pass", () =>
+  withServer(async ({ call, signIn, seen, audit }) => {
+    const s = await signIn();
+    const res = await call("/api/apps/shop/z/classes/Todo?limit=2", {
+      method: "PUT",
+      headers: { ...json(s), "x-forwarded-for": "1.2.3.4", "x-parse-session-token": "mine", authorization: "Bearer x" },
+      body: '{"a":1}',
+    });
+    assertEquals(res.headers.get("x-internal"), null);
+    const [got] = seen;
+    assertEquals([got.method, got.url, got.body], ["PUT", "/classes/Todo?limit=2", '{"a":1}']);
+    assertEquals(got.headers["x-parse-master-key"], MASTER);
+    for (const h of ["cookie", "x-forwarded-for", "x-parse-session-token", "authorization", "x-dashboard-csrf"]) {
+      assertEquals(got.headers[h], undefined, h);
+    }
+    const line = audit.at(-1)!;
+    assertEquals([line["user.name"], line["url.path"]], ["admin", "/classes/Todo"]);
+  }, { allowInsecureHTTP: true }));
+
+Deno.test("app: with a signing key every request carries its own short internal token", async () => {
+  await withServer(
+    async ({ call, signIn, seen }) => {
+      const s = await signIn();
+      for (let i = 0; i < 2; i++) await call("/api/apps/shop/z/schemas", { headers: { cookie: s.cookie } });
+      const tokens = seen.map((r) => r.headers["zen-internal-token"]);
+      assertNotEquals(tokens[0], tokens[1]);
+      const checked = verifyInternalToken(tokens[0], KEYS.publicKey, { appId: "a" });
+      assert(checked.ok);
+      assertEquals(checked.claims.sub, "dashboard:admin");
+      assert(checked.claims.exp - checked.claims.iat <= 300);
+      assertEquals(seen[0].headers["x-parse-master-key"], undefined);
+    },
+    {},
+    { internalTokenKey: KEYS.privateKey },
+  );
+});
+
+Deno.test("app: a read-only user reads, and every kind of write is refused here", () =>
+  withServer(async ({ call, signIn, seen }) => {
+    for (const user of ["viewer", "partial"]) {
+      const s = await signIn(user);
+      const at = (path: string, method = "GET") =>
+        call(`/api/apps/shop/z${path}`, { method, headers: json(s), body: method === "GET" ? undefined : "{}" });
+      assertEquals((await at("/classes/Todo")).status, 200);
+      const before = seen.length;
+      for (
+        const [method, path] of [
+          ["POST", "/classes/Todo"],
+          ["PUT", "/classes/Todo/1"],
+          ["DELETE", "/classes/Todo/1"],
+          ["DELETE", "/purge/Todo"],
+          ["POST", "/batch"],
+          ["POST", "/graphql"],
+          ["GET", "/graphql"],
+          ["POST", "/functions/x"],
+          ["PUT", "/schemas/Todo"],
+          ["PUT", "/config"],
+          ["POST", "/push"],
+          ["GET", "/unknown/route"],
+        ]
+      ) assertEquals((await at(path, method)).status, 403, `${method} ${path}`);
+      assertEquals(seen.length, before);
+    }
+  }));
+
+Deno.test("app: a read-only user never travels with the full master credential", async () => {
+  const read = (path: string) => async ({ call, signIn, seen }: Parameters<Parameters<typeof withServer>[0]>[0]) => {
+    for (const user of ["viewer", "partial"]) {
+      const s = await signIn(user);
+      assertEquals((await call(`/api/apps/shop/z${path}`, { headers: { cookie: s.cookie } })).status, 200);
+    }
+    assertEquals(seen.length, 2);
+    for (const { headers } of seen) {
+      if (headers["x-parse-master-key"]) assertEquals(headers["x-parse-master-key"], READ_ONLY);
+      else {
+        const checked = verifyInternalToken(headers["zen-internal-token"], KEYS.publicKey, { appId: "a" });
+        assert(checked.ok);
+        assertEquals(checked.claims.readonly, true);
+      }
+    }
+  };
+  await withServer(read("/aggregate/Todo"));
+  // With only the signing key, the token says so.
+  await withServer(read("/aggregate/Todo"), {}, {
+    masterKey: undefined,
+    readOnlyMasterKey: undefined,
+    internalTokenKey: KEYS.privateKey,
+  });
+});
+
+Deno.test("app: a Zenith that does not limit read-only access gives a read-only user nothing", () =>
+  withServer(
+    async ({ call, signIn, seen }) => {
+      const get = async (user: string) =>
+        await call("/api/apps/shop/z/classes/Todo", { headers: { cookie: (await signIn(user)).cookie } });
+      const res = await get("viewer");
+      assertEquals([res.status, (await res.json()).reason], [502, "read_only_unsupported"]);
+      assertEquals(seen.length, 0);
+      assertEquals((await get("admin")).status, 200);
+    },
+    {},
+    {},
+    { limits: () => false },
+  ));
+
+Deno.test("app: read-only access has no files, logs, views nor the admin panel", () =>
+  withServer(async ({ call, signIn, seen }) => {
+    const { cookie } = await signIn("viewer");
+    for (
+      const path of [
+        "/files/a.png",
+        "/scriptlog",
+        "/zen/api-keys",
+        "/zen/cloud-code/files",
+        "/zen/cloud-code/file?path=cloud/main.ts",
+        "/zen/logs",
+        "/zen/logs/stream",
+        "/zen/views",
+        "/zen/views/x",
+        "/admin/me",
+      ]
+    ) {
+      assertEquals((await call(`/api/apps/shop/z${path}`, { headers: { cookie } })).status, 403, path);
+    }
+    assertEquals(seen.length, 0);
+  }));
+
+Deno.test("app: sessions are read as rows only, and nobody filters or sorts by a token", () =>
+  withServer(async ({ call, signIn, seen }) => {
+    const q = (o: Record<string, unknown>) =>
+      new URLSearchParams(Object.entries(o).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)]));
+    const like = { sessionToken: { $regex: "^r:5" } };
+    const inside = { user: { $inQuery: { className: "_Session", where: like } } };
+    for (const user of ["admin", "viewer"]) {
+      const s = await signIn(user);
+      for (
+        const path of [
+          `/aggregate/_Session?${q({ $project: { x: "$sessionToken" } })}`,
+          `/aggregate/Todo?${q({ pipeline: [{ $lookup: { from: "_Session", as: "s" } }] })}`,
+          "/classes/_Session?distinct=user",
+          "/zen/csv/export/_Session",
+          "/zen/export/_Session",
+          `/zen/export/Todo?${q({ where: inside })}`,
+          `/classes/_Session?${q({ where: like })}`,
+          `/classes/_Session?${q({ where: '{"session\\u0054oken":{"$exists":true}}' })}`,
+          `/classes/_Session?${q({ where: { $or: [{ tokenHash: "x" }] } })}`,
+          "/classes/_Session?order=-sessionToken",
+          "/classes/_Session?keys=user,sessionToken",
+          `/classes/Todo?${q({ where: inside })}`,
+        ]
+      ) assertEquals((await call(`/api/apps/shop/z${path}`, { headers: { cookie: s.cookie } })).status, 403, path);
+    }
+    const s = await signIn();
+    const batch = await call("/api/apps/shop/z/batch", {
+      method: "POST",
+      headers: json(s),
+      body: JSON.stringify({ requests: [{ method: "GET", path: "/classes/_Session", body: { where: like } }] }),
+    });
+    assertEquals(batch.status, 403);
+    assertEquals(seen.length, 0);
+    // What the dashboard itself asks for still works.
+    const rows = `/classes/_Session?${
+      q({ where: { user: { __type: "Pointer", className: "_User", objectId: "u" } } })
+    }`;
+    assertEquals((await call(`/api/apps/shop/z${rows}`, { headers: { cookie: s.cookie } })).status, 200);
+  }));
+
+Deno.test("app: a value with the shape of a token is masked under any name, in arrays and in CSV", () =>
+  withServer(async ({ call, signIn }) => {
+    const { cookie } = await signIn();
+    const get = (path: string) => call(`/api/apps/shop/z${path}`, { headers: { cookie } });
+    assertEquals(await (await get("/aggregate/Todo?x=1")).json(), {
+      results: [{ objectId: "[hidden]", all: ["[hidden]", { a: "[hidden]" }], note: "was [hidden]." }],
+    });
+    // The token arrives cut between two pieces.
+    assertEquals(await (await get("/zen/csv/export/Todo")).text(), "objectId,note\n1,[hidden]\n2,plain");
+    assertEquals(
+      await (await get("/zen/export/Todo")).text(),
+      '{"objectId":"1","note":"[hidden]"}\n{"objectId":"2"}\n',
+    );
+  }));
+
+Deno.test("app: Zenith's own classes are not written, neither directly nor inside a batch", () =>
+  withServer(
+    async ({ call, signIn, seen }) => {
+      const s = await signIn();
+      const send = async (method: string, path: string, body: unknown = {}) =>
+        (await call(`/api/apps/shop/z${path}`, { method, headers: json(s), body: JSON.stringify(body) })).status;
+      const inBatch = (method: string, path: string) =>
+        send("POST", "/batch", { requests: [{ method, path, body: {} }] });
+      for (const name of ["_SCHEMA", "_GlobalConfig", "_Join:users:_Role", "%5FSCHEMA"]) {
+        assertEquals(await send("POST", `/classes/${name}`), 403, name);
+        assertEquals(await send("PUT", `/classes/${name}/x`), 403, name);
+        assertEquals(await inBatch("POST", `/classes/${name}`), 403, name);
+        assertEquals(await inBatch("DELETE", `/parse/classes/${name}/x`), 403, name);
+        assertEquals(await inBatch("GET", `/classes/${name}`), 403, name);
+      }
+      assertEquals(await inBatch("PUT", "/schemas/Todo"), 403);
+      assertEquals(await send("POST", "/batch", { requests: "x" }), 403);
+      assertEquals(seen.length, 0);
+      assertEquals(await inBatch("POST", "/classes/Todo"), 200);
+      assertEquals(JSON.parse(seen[0].body), { requests: [{ method: "POST", path: "/classes/Todo", body: {} }] });
+    },
+    {},
+    { preventSchemaEdits: true },
+  ));
+
+Deno.test("app: many failures from many addresses slow a user down and never lock it out", () =>
+  withServer(async ({ call, waits }) => {
+    const attempt = async (pass: string, ip: string) =>
+      (await call("/api/login", {
+        method: "POST",
+        ip,
+        headers: { "content-type": "application/json", "x-forwarded-proto": "https" },
+        body: JSON.stringify({ user: "careful", pass, otp: await totpAt(MFA, Math.floor(Date.now() / 30_000)) }),
+      })).status;
+    for (let i = 0; i < 26; i++) await attempt("wrong", `127.0.1.${i}`);
+    assert(waits.length === 6 && waits.every((ms) => ms > 0 && ms <= 10_000), String(waits.length));
+    assertEquals(await attempt("a long password", "127.0.0.9"), 200);
+  }));
+
+Deno.test("app: few sign-ins wait at once, the rest get a 429, and the right password still gets in", async () => {
+  const gate = Promise.withResolvers<void>();
+  await withServer(
+    async ({ call, waits }) => {
+      const attempt = (pass: string, ip: string) =>
+        call("/api/login", {
+          method: "POST",
+          ip,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ user: "admin", pass }),
+        });
+      for (let i = 0; i < 20; i++) assertEquals((await attempt("wrong", `127.0.1.${i}`)).status, 401);
+      const waiting = Array.from({ length: 5 }, (_, i) => attempt("wrong", `127.0.2.${i}`));
+      while (waits.length < 5) await new Promise((r) => setTimeout(r, 5));
+      const over = await attempt("wrong", "127.0.3.1");
+      assertEquals([over.status, waits.length], [429, 5]);
+      assert(Number(over.headers.get("retry-after")) > 0);
+      assertEquals((await attempt("a long password", "127.0.3.2")).status, 200);
+      gate.resolve();
+      assertEquals((await Promise.all(waiting)).map((r) => r.status), [401, 401, 401, 401, 401]);
+    },
+    {},
+    {},
+    { wait: () => gate.promise },
+  );
+});
+
+Deno.test("app: an engine that stops limiting read-only access is noticed in minutes", async () => {
+  let limits = true;
+  await withServer(
+    async ({ call, signIn, seen }) => {
+      const { cookie } = await signIn("viewer");
+      const read = async () => (await call("/api/apps/shop/z/classes/Todo", { headers: { cookie } })).status;
+      assertEquals(await read(), 200);
+      limits = false;
+      const real = Date.now;
+      try {
+        Date.now = () => real() + 6 * 60_000;
+        const before = seen.length;
+        assertEquals([await read(), seen.length], [502, before]);
+        limits = true;
+        assertEquals(await read(), 200);
+      } finally {
+        Date.now = real;
+      }
+    },
+    {},
+    {},
+    { limits: () => limits },
+  );
+});
+
+Deno.test("app: an empty file of signed-out sessions starts, and a broken one does not", async () => {
+  const revokedFile = await Deno.makeTempFile();
+  const start = () => withServer(async ({ signIn }) => void await signIn(), {}, {}, { revokedFile });
+  try {
+    await start();
+    await Deno.writeTextFile(revokedFile, '{"half');
+    await assertRejects(start, Error, "cannot be read");
+  } finally {
+    await Deno.remove(revokedFile);
+  }
+});
+
+Deno.test("app: signing out outlives a restart when there is a file for it", async () => {
+  const folder = await Deno.makeTempDir();
+  const revokedFile = `${folder}/dashboard.json.signed-out.json`;
+  let cookie = "";
+  try {
+    await withServer(
+      async ({ call, signIn }) => {
+        const s = await signIn();
+        cookie = s.cookie;
+        assertEquals((await call("/api/logout", { method: "POST", headers: json(s) })).status, 200);
+      },
+      {},
+      {},
+      { revokedFile },
+    );
+    assertEquals((await Deno.stat(revokedFile)).mode! & 0o777, 0o600);
+    await withServer(
+      async ({ call, signIn }) => {
+        assertEquals((await call("/api/session", { headers: { cookie } })).status, 401);
+        assertEquals((await call("/api/session", { headers: { cookie: (await signIn()).cookie } })).status, 200);
+      },
+      {},
+      {},
+      { revokedFile },
+    );
+  } finally {
+    await Deno.remove(folder, { recursive: true });
+  }
+});
+
+Deno.test("app: a user sees and reaches only its own apps", () =>
+  withServer(async ({ call, signIn }) => {
+    const s = await signIn("partial");
+    const { apps } = await (await call("/api/session", { headers: { cookie: s.cookie } })).json();
+    assertEquals(apps.map((a: { slug: string }) => a.slug), ["shop"]);
+    assertEquals((await call("/api/apps/other/z/classes/Todo", { headers: { cookie: s.cookie } })).status, 404);
+  }));
+
+Deno.test("app: commands, sign-in routes and disguised paths never reach Zenith", () =>
+  withServer(async ({ call, signIn, seen }) => {
+    const s = await signIn();
+    for (
+      const path of [
+        "/shell/exec",
+        "/runner/execute",
+        "/login",
+        "/session/refresh",
+        "/classes/%2e%2e%2fshell/exec",
+        "/classes//Todo",
+        "/classes/a%5cb",
+        "/%73hell/exec",
+      ]
+    ) {
+      const res = await call(`/api/apps/shop/z${path}`, { method: "POST", headers: json(s), body: "{}" });
+      assert([400, 403].includes(res.status), `${path}: ${res.status}`);
+    }
+    assertEquals(seen.length, 0);
+  }));
+
+Deno.test("app: preventSchemaEdits and preventDataExport are enforced here", () =>
+  withServer(
+    async ({ call, signIn }) => {
+      const s = await signIn();
+      const at = async (path: string, method: string) =>
+        (await call(`/api/apps/shop/z${path}`, { method, headers: json(s), body: method === "GET" ? undefined : "{}" }))
+          .status;
+      assertEquals(await at("/schemas/Todo", "PUT"), 403);
+      assertEquals(await at("/zen/csv/export/Todo", "GET"), 403);
+      assertEquals(await at("/zen/export/Todo", "GET"), 403);
+      assertEquals(await at("/schemas", "GET"), 200);
+    },
+    {},
+    { preventSchemaEdits: true, preventDataExport: true },
+  ));
+
+Deno.test("app: browsing as a user sends its session and no master, and never falls back to master", () =>
+  withServer(async ({ call, signIn, seen }) => {
+    const s = await signIn();
+    const start = (password: string) =>
+      call("/api/apps/shop/as-user", {
+        method: "POST",
+        headers: json(s),
+        body: JSON.stringify({ username: "ana", password }),
+      });
+    assertEquals((await start("bad")).status, 400);
+    const res = await start("zenith password");
+    assertEquals(await res.json(), { app: "shop", username: "ana", objectId: "u1" });
+    assert(seen.every((r) => !r.headers["x-parse-master-key"]));
+    const as = res.headers.get("set-cookie")!.split(";")[0];
+    const read = (cookie: string, app = "shop") =>
+      call(`/api/apps/${app}/z/classes/Todo`, { headers: { cookie, "x-dashboard-as-user": "1" } });
+    assertEquals((await read(`${s.cookie}; ${as}`)).status, 200);
+    assertEquals(seen.at(-1)!.headers["x-parse-session-token"], TOKEN);
+    assertEquals(seen.at(-1)!.headers["x-parse-master-key"], undefined);
+    const count = seen.length;
+    assertEquals((await read(s.cookie)).status, 409);
+    assertEquals((await read(`${s.cookie}; ${as}`, "other")).status, 409);
+    // The cookie of another dashboard session does not serve this one.
+    assertEquals((await read(`${(await signIn()).cookie}; ${as}`)).status, 409);
+    assertEquals(seen.length, count);
+  }));
+
+Deno.test("app: session tokens are taken out of Zenith's answers", () =>
+  withServer(async ({ call, signIn }) => {
+    const s = await signIn();
+    const res = await call("/api/apps/shop/z/classes/_Session", { headers: { cookie: s.cookie } });
+    assertEquals(await res.json(), { results: [{ objectId: "s1", access: "public", nested: {} }] });
+  }));
+
+Deno.test("app: a document from Zenith is inert, its cookies stay out and redirects are not followed", () =>
+  withServer(async ({ call, signIn }) => {
+    const s = await signIn();
+    const doc = await call("/api/apps/shop/z/files/x.html", { headers: { cookie: s.cookie } });
+    assertMatch(doc.headers.get("content-security-policy")!, /sandbox/);
+    assertEquals(doc.headers.get("set-cookie"), null);
+    assertEquals((await call("/api/apps/shop/z/away", { headers: { cookie: s.cookie } })).status, 502);
+  }));
+
+Deno.test("app: signing out ends the session even if its cookie was copied", () =>
+  withServer(async ({ call, signIn }) => {
+    const s = await signIn();
+    assertEquals((await call("/api/logout", { method: "POST", headers: json(s) })).status, 200);
+    assertEquals((await call("/api/session", { headers: { cookie: s.cookie } })).status, 401);
+  }));
+
+Deno.test("app: without users only this machine gets in, by its own name", () =>
+  withServer(async ({ call }) => {
+    assertEquals((await call("/api/session")).status, 200);
+    assertEquals((await call("/api/session", { ip: "203.0.113.9" })).status, 403);
+    assertEquals((await call("/api/session", { headers: { "x-forwarded-for": "203.0.113.9" } })).status, 403);
+  }, { users: [] }));
+
+Deno.test("app: plain HTTP from another machine is refused", () =>
+  withServer(async ({ call }) => {
+    assertEquals((await call("/api/session", { ip: "203.0.113.9" })).status, 403);
+  }));
+
+Deno.test("app: under mountPath, only that path answers and the cookie is limited to it", () =>
+  withServer(async ({ call }) => {
+    assertEquals((await call("/api/session")).status, 404);
+    const res = await call("/panel/api/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ user: "admin", pass: "a long password" }),
+    });
+    assertMatch(res.headers.get("set-cookie")!, /Path=\/panel;/);
+  }, { mountPath: "/panel" }));

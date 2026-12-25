@@ -177,3 +177,7 @@ tfplan
 
 # Local agent worktrees (Claude Code)
 /.claude/worktrees/
+
+# A dashboard's own configuration (it holds hashes and may hold keys) and its list of signed-out sessions
+/zenith-dashboard-*/dashboard.json
+/zenith-dashboard-*/*.signed-out.json

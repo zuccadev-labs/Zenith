@@ -1,0 +1,14 @@
+{
+  "name": "@zuccadev-labs/zenith-dashboard-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "What Zenith's dashboards share: the server that holds the credentials, the client of Parse's formats and the common interface.",
+  "license": "MIT",
+  "peerDependencies": {
+    "@zuccadev-labs/zuix": "^0.6.1",
+    "jotai": "^3.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

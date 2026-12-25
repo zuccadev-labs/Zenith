@@ -6,7 +6,8 @@ de tu caso en [Recetas](docs/agents/01-recetas.md).
 
 - **Monorepo:** `zenith-backend/` (el motor, `@zuccadev-labs/zenith` en JSR), `zenith-cli/` (`zen`,
   `@zuccadev-labs/zenith-cli` en JSR), `sdk/Typescript/` (`@zuccadev-labs/zenith-client` en npm) y `create-zenith/`
-  (npm). `sdk/arduino/` tiene una librería MQTT y un ejemplo para ESP32; las demás carpetas de `sdk/` solo tienen
+  (npm). `zenith-dashboard-dev/` (el panel para quien desarrolla: Vite, React y zuix) y
+  `zenith-dashboard-core/` (su servidor en Deno y lo que comparten los paneles). `sdk/arduino/` tiene una librería MQTT y un ejemplo para ESP32; las demás carpetas de `sdk/` solo tienen
   `.gitkeep`.
 - **Piezas y comandos:** una pieza del motor es un trait con una entrada en `zenith-backend/src/traits/catalog.ts`; un
   comando de `zen`, una entrada en `zenith-cli/commands/registry.ts`.

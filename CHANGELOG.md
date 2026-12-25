@@ -16,6 +16,9 @@
 - **`workflow`: an HTTP trigger that works** (`POST /workflow-hooks/:path`, with the workflow's own token and
   `Idempotency-Key`), conditions per step (`when`), `continueOnError`, and routes to list, change, delete and read the
   history of the workflows.
+- **Developer's dashboard** (`zenith-dashboard-dev/`), configured like Parse Dashboard: classes, rows, every Parse type,
+  relations, schema, class permissions, CSV and JSON, and browsing as a user. The master key stays in the dashboard's
+  own server.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
   /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,

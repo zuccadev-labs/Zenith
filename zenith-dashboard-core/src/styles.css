@@ -1,0 +1,56 @@
+/* Shared by the dashboards. Only zuix tokens and logical properties. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+#root {
+  block-size: 100dvh;
+}
+.dash-center {
+  display: grid;
+  place-items: center;
+  min-block-size: 100%;
+  padding: var(--z-space-6);
+}
+.dash-form {
+  display: grid;
+  gap: var(--z-space-4);
+}
+.dash-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--z-space-2);
+}
+.dash-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--z-space-2);
+  font-weight: var(--z-weight-semibold);
+}
+.dash-clip {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-account {
+  inline-size: 100%;
+  justify-content: flex-start;
+}
+.dash-account .dash-clip {
+  flex: 1;
+  text-align: start;
+}
+
+/* zuix 0.6.1 gives every button in a layer the text colour of the layer, which is unreadable on the accent. */
+:is(.z-modal, .z-drawer, .z-palette, .z-toast) .z-btn {
+  color: var(--z-btn-fg);
+}
+:is(.z-modal, .z-drawer) .z-check__box {
+  color: var(--z-fg-on-accent);
+}

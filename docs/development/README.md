@@ -9,15 +9,16 @@ laboratorio.
 
 ## Trabajar en el repositorio
 
-| Carpeta                                          | Contenido                                                                                                  |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `zenith-backend/`                                | El motor: traits, pipeline de seguridad y adaptadores                                                      |
-| `zenith-cli/`                                    | `zen`                                                                                                      |
-| `create-zenith/`                                 | `npm create @zuccadev-labs/zenith`                                                                         |
-| `sdk/Typescript/`                                | El SDK de cliente y un ejemplo con Vite y React                                                            |
-| `site/`                                          | La configuración de este sitio (`zudocs.config.json`) y la referencia de la API generada                   |
-| `tools/`                                         | `docs-coverage.ts`, el simulacro de recuperación (`dr-drill/`) y la cadena de suministro (`supply-chain/`) |
-| `lab-infra/`, `k8s/`, `infra/`, `observability/` | Laboratorio, chart de Helm, registro e infraestructura                                                     |
+| Carpeta                                           | Contenido                                                                                                  |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `zenith-backend/`                                 | El motor: traits, pipeline de seguridad y adaptadores                                                      |
+| `zenith-dashboard-dev/`, `zenith-dashboard-core/` | El panel de desarrollo y lo que comparten los paneles                                                      |
+| `zenith-cli/`                                     | `zen`                                                                                                      |
+| `create-zenith/`                                  | `npm create @zuccadev-labs/zenith`                                                                         |
+| `sdk/Typescript/`                                 | El SDK de cliente y un ejemplo con Vite y React                                                            |
+| `site/`                                           | La configuración de este sitio (`zudocs.config.json`) y la referencia de la API generada                   |
+| `tools/`                                          | `docs-coverage.ts`, el simulacro de recuperación (`dr-drill/`) y la cadena de suministro (`supply-chain/`) |
+| `lab-infra/`, `k8s/`, `infra/`, `observability/`  | Laboratorio, chart de Helm, registro e infraestructura                                                     |
 
 ## Documentos
 

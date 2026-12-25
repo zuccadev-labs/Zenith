@@ -1,0 +1,74 @@
+/** The built front end, the operator's icons and the headers of every page. */
+import { extname, join, normalize, SEPARATOR } from "@std/path";
+
+const TYPES: Record<string, string> = {
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".ico": "image/x-icon",
+  ".jpg": "image/jpeg",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+};
+
+/** No inline script or style, nothing from another origin, never inside a frame. */
+export const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+export function securityHeaders(headers: Headers, https: boolean): void {
+  if (!headers.has("content-security-policy")) headers.set("content-security-policy", CSP);
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("x-frame-options", "DENY");
+  headers.set("referrer-policy", "no-referrer");
+  headers.set("cross-origin-opener-policy", "same-origin");
+  headers.set("cross-origin-resource-policy", "same-origin");
+  headers.set("permissions-policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()");
+  if (https) headers.set("strict-transport-security", "max-age=31536000");
+}
+
+/** A file under `root`, or null: outside it, missing, a folder or of a type we do not serve. */
+export async function fileResponse(root: string, path: string, cache: string): Promise<Response | null> {
+  let name: string;
+  try {
+    name = decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+  const type = TYPES[extname(name).toLowerCase()];
+  if (!type || name.includes("\0") || name.includes("\\")) return null;
+  const base = await Deno.realPath(root).catch(() => null);
+  if (!base) return null;
+  const real = await Deno.realPath(join(base, normalize(`/${name}`))).catch(() => null);
+  if (!real?.startsWith(base + SEPARATOR)) return null;
+  const file = await Deno.open(real).catch(() => null);
+  if (!file) return null;
+  if (!(await file.stat()).isFile) {
+    file.close();
+    return null;
+  }
+  return new Response(file.readable, { headers: { "content-type": type, "cache-control": cache } });
+}
+
+/** index.html with the mount path as its base, so its assets and routes resolve anywhere. */
+export async function indexPage(root: string, mountPath: string): Promise<Response> {
+  const html = await Deno.readTextFile(join(root, "index.html")).catch(() => null);
+  if (html === null) {
+    return new Response("The dashboard is not built: run npm run build.", { status: 503 });
+  }
+  return new Response(html.replace("<head>", `<head>\n    <base href="${mountPath}/" />`), {
+    headers: { "content-type": TYPES[".html"], "cache-control": "no-cache" },
+  });
+}
