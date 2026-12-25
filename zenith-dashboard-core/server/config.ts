@@ -36,6 +36,8 @@ export interface DashboardApp {
   infoPanel?: unknown[];
   /** Lets the assistant read this app's rows and propose changes. The rows go to the model provider set in Zenith. */
   agent?: boolean;
+  /** Hosts whose images, video and audio the panel may show in views and information panels. None by default. */
+  mediaHosts?: string[];
 }
 
 /** One dashboard user. `apps` limits which apps it sees; without it, all of them. */
@@ -138,6 +140,17 @@ const list = (raw: Raw, key: string, where: string): unknown[] | undefined => {
   return v;
 };
 
+const HOST_NAME = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/;
+/** Hosts as they go into the page's policy: `cdn.example.com`, `*.example.com`, with a port if it has one. */
+const hosts = (raw: Raw, key: string, where: string): string[] =>
+  (list(raw, key, where) ?? []).map((v) => {
+    const host = typeof v === "string" ? v.toLowerCase().replace(/^https:\/\//, "").replace(/\/$/, "") : "";
+    if (!HOST_NAME.test(host)) {
+      throw new ConfigError(`${where}.${key} takes host names, such as cdn.example.com or *.example.com.`);
+    }
+    return host;
+  });
+
 const record = (raw: Raw, key: string, where: string): Raw | undefined => {
   const v = raw[key];
   if (v === undefined || v === null) return undefined;
@@ -182,6 +195,7 @@ function appOf(value: unknown, i: number): DashboardApp {
     scripts: list(raw, "scripts", where),
     infoPanel: list(raw, "infoPanel", where),
     agent: flag(raw, "agent", where),
+    mediaHosts: hosts(raw, "mediaHosts", where),
   };
   if (app.readOnlyMasterKey && app.readOnlyMasterKey === app.masterKey) {
     throw new ConfigError(`${where}.readOnlyMasterKey must not be the master key.`);
@@ -342,6 +356,7 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
     scripts: app.scripts ?? [],
     infoPanel: app.infoPanel ?? [],
     agent: !!app.agent && !readOnly,
+    mediaHosts: app.mediaHosts ?? [],
     readOnly,
   };
 }

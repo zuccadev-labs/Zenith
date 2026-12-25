@@ -1,9 +1,9 @@
 import { atom } from "jotai";
-import { type Filter, readFilters, toWhere } from "@core/parse/filters";
+import { type Filter, readFilters, toWhere, uniqueField } from "@core/parse/filters";
 import type { ParseObject } from "@core/parse/types";
 import { resourceAtom } from "@core/state/resource";
 import { searchAtom, slugAtom, zenithAtom } from "./location";
-import { classNameAtom, schemaAtom } from "./schemas";
+import { classNameAtom, fieldsOfAtom, schemaAtom } from "./schemas";
 
 export const PAGE_SIZES = [50, 100, 200, 500];
 const DEFAULT_SIZE = 100;
@@ -61,7 +61,7 @@ export const viewAtom = atom((get) => readView(get(searchAtom)));
 /** What the query selects, without order or page: it is also what counting, exporting and purging by filter use. */
 const whereTextAtom = atom((get) => {
   const { filters, match, relation } = get(viewAtom);
-  const where = toWhere(filters, get(schemaAtom)?.fields ?? {}, match);
+  const where = toWhere(filters, get(classNameAtom) ?? "", get(fieldsOfAtom), match);
   if (!relation) return JSON.stringify(where);
   const related = {
     $relatedTo: {
@@ -78,10 +78,21 @@ const scope = (get: <V>(a: import("jotai").Atom<V>) => V) => {
   return `${get(slugAtom)}/${get(classNameAtom)}/${relation ? Object.values(relation).join(":") : ""}`;
 };
 
+/** The field whose different values are listed instead of the rows. */
+export const uniqueAtom = atom((get) => uniqueField(get(viewAtom).filters, get(classNameAtom) ?? ""));
+export const uniqueValuesAtom = resourceAtom((get, signal) => {
+  const field = get(uniqueAtom);
+  if (!field) return undefined;
+  return get(zenithAtom)?.call<{ results: unknown[] }>(`/aggregate/${get(classNameAtom)}`, {
+    signal,
+    query: { distinct: field, where: JSON.stringify(get(whereAtom)) },
+  }).then((r) => r.results);
+}, (get) => `${scope(get)}|${get(uniqueAtom)}`);
+
 const loaded = resourceAtom((get, signal) => {
   const zenith = get(zenithAtom);
   const schema = get(schemaAtom);
-  if (!zenith || !schema) return undefined;
+  if (!zenith || !schema || get(uniqueAtom)) return undefined;
   const { order, page, size } = get(viewAtom);
   return zenith.find(schema.className, {
     where: get(whereAtom),
@@ -122,6 +133,7 @@ export const countAtom = resourceAtom((get, signal) => {
 export const reloadRowsAtom = atom(null, (_get, set) => {
   set(loaded);
   set(countAtom);
+  set(uniqueValuesAtom);
 });
 
 const NOTHING: readonly string[] = [];

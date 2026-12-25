@@ -1,32 +1,43 @@
 import { atom } from "jotai";
+import { type Graph, readGraph } from "@core/parse/graph";
 import type { Field } from "@core/parse/types";
-import { readPreference, writePreference } from "@core/state/storage";
 import { resourceAtom } from "@core/state/resource";
-import { placeNameAtom, sectionAtom, slugAtom } from "./location";
-import { schemasAtom } from "./schemas";
+import type { Zenith } from "@core/api/zenith";
+import { canWriteAtom, placeNameAtom, sectionAtom, slugAtom } from "./location";
+import { storedList } from "./stored";
 import { operatorAtom } from "./tools";
 
 export type Measure = "count" | "sum" | "avg" | "min" | "max";
 export type Bucket = "day" | "month" | "year";
-export type Display = "table" | "bars" | "line";
+export const DISPLAYS = ["table", "bars", "line", "pie", "graph"] as const;
+/** `graph` is a chart of the operator's own over the columns of the answer. */
+export type Display = (typeof DISPLAYS)[number];
 export type Source =
   | { kind: "group"; by: string; bucket?: Bucket; measure: Measure; field?: string }
-  | { kind: "pipeline"; pipeline: Record<string, unknown>[] };
+  | { kind: "pipeline"; pipeline: Record<string, unknown>[] }
+  /** A Cloud Code function that gives the rows; `text` and `file` are asked for when the view opens. */
+  | { kind: "function"; name: string; text?: boolean; file?: boolean };
 
-/** A question about a class, answered by the database and drawn as a table or a chart. */
+/** A question about a class, answered by the database or by Cloud Code, and drawn as a table or a chart. */
 export interface SavedView {
+  id: string;
   name: string;
+  /** None in the ones of a function. */
   className: string;
   show: Display;
   source: Source;
+  /** How many rows it gives, next to its name. */
+  showCounter?: boolean;
+  graph?: Graph;
 }
 
 const FORMAT = { day: "%Y-%m-%d", month: "%Y-%m", year: "%Y" };
-/** Fields a view can group by. The engine's aggregation loses which object a pointer names, so they are left out. */
-export const groupable = (f: Field): boolean => ["String", "Number", "Boolean", "Date"].includes(f.type);
+/** Fields a view can group by. */
+export const groupable = (f: Field): boolean => ["String", "Number", "Boolean", "Date", "Pointer"].includes(f.type);
 
 export function pipelineOf(source: Source): Record<string, unknown>[] {
   if (source.kind === "pipeline") return source.pipeline;
+  if (source.kind === "function") return [];
   const { by, bucket, measure, field } = source;
   return [
     {
@@ -40,40 +51,87 @@ export function pipelineOf(source: Source): Record<string, unknown>[] {
   ];
 }
 
-const isViews = (v: unknown): v is SavedView[] =>
-  Array.isArray(v) && v.every((x) => typeof x?.name === "string" && typeof x.className === "string" && (x.source?.kind === "group" || Array.isArray(x.source?.pipeline)));
+const isSource = (s: Partial<Source> | undefined): s is Source =>
+  s?.kind === "group" || (s?.kind === "pipeline" && Array.isArray(s.pipeline)) || (s?.kind === "function" && typeof s.name === "string");
 
-const changes = atom<Readonly<Record<string, SavedView[]>>>({});
+export const readViews = (raw: unknown[]): SavedView[] =>
+  (raw as (Partial<SavedView> | null)[]).flatMap((v): SavedView[] =>
+    typeof v?.name === "string" && typeof v.className === "string" && isSource(v.source)
+      ? [{
+        // The ones of an earlier version have no id: their name is unique.
+        id: typeof v.id === "string" ? v.id : v.name,
+        name: v.name,
+        className: v.className,
+        show: DISPLAYS.includes(v.show as Display) ? v.show! : "table",
+        source: v.source,
+        ...(v.showCounter === true ? { showCounter: true } : {}),
+        ...(readGraph(v.graph) ? { graph: readGraph(v.graph) } : {}),
+      }]
+      : []
+  );
 /** Views saved in this browser, by app. */
-export const viewsAtom = atom(
-  (get): SavedView[] => {
-    const key = `views:${get(slugAtom)}`;
-    return get(changes)[key] ?? readPreference(key, isViews) ?? [];
-  },
-  (get, set, change: (now: SavedView[]) => SavedView[]) => {
-    const key = `views:${get(slugAtom)}`;
-    const next = change(get(viewsAtom));
-    set(changes, { ...get(changes), [key]: next });
-    writePreference(key, next.length ? next : undefined);
-  },
-);
+export const viewsAtom = storedList((get) => `views:${get(slugAtom)}`, readViews);
 
 /** The view in the address. */
 export const viewOpenAtom = atom((get) =>
   get(sectionAtom) === "views" ? get(viewsAtom).find((v) => v.name === get(placeNameAtom)) : undefined
 );
-export const viewRowsAtom = resourceAtom(async (get, signal) => {
+
+export interface ViewInput {
+  text?: string;
+  /** As Parse Dashboard sends it: the content in base64. */
+  fileData?: { name: string; type: string; size: number; data: string };
+}
+const given = atom<{ view: string; input: ViewInput } | null>(null);
+/** What the open view asked for: kept while the page lives, never saved. */
+export const viewInputAtom = atom(
+  (get): ViewInput | undefined => {
+    const now = get(given);
+    return now && now.view === get(viewOpenAtom)?.id ? now.input : undefined;
+  },
+  (get, set, input: ViewInput | null) => set(given, input && { view: get(viewOpenAtom)?.id ?? "", input }),
+);
+export const asksInput = ({ source }: SavedView): boolean => source.kind === "function" && !!(source.text || source.file);
+
+type Rows = Record<string, unknown>[];
+async function ask(zenith: Zenith, { source, className }: SavedView, input: ViewInput | undefined, signal?: AbortSignal): Promise<Rows> {
+  if (source.kind !== "function") {
+    return (await zenith.call<{ results: Rows }>(`/aggregate/${encodeURIComponent(className)}`, {
+      signal,
+      query: { pipeline: JSON.stringify(pipelineOf(source)) },
+    })).results;
+  }
+  const { result } = await zenith.call<{ result?: unknown }>(`/functions/${encodeURIComponent(source.name)}`, {
+    method: "POST",
+    body: input ?? {},
+    signal,
+  });
+  // Whatever is not a row is shown as one, under `value`.
+  return (Array.isArray(result) ? result : result === undefined || result === null ? [] : [result])
+    .map((r) => (r && typeof r === "object" && !Array.isArray(r) && !("__type" in r) ? r as Rows[number] : { value: r }));
+}
+
+export const viewRowsAtom = resourceAtom((get, signal) => {
   const zenith = get(operatorAtom);
   const view = get(viewOpenAtom);
-  if (!zenith || !view) return [];
-  const { results } = await zenith.call<{ results: Record<string, unknown>[] }>(`/aggregate/${encodeURIComponent(view.className)}`, {
-    signal,
-    query: { pipeline: JSON.stringify(pipelineOf(view.source)) },
-  });
-  return results;
-}, (get) => JSON.stringify([get(slugAtom), get(viewOpenAtom)]));
+  const input = get(viewInputAtom);
+  if (!zenith || !view || (asksInput(view) && !input)) return undefined;
+  return ask(zenith, view, input, signal);
+}, (get) => JSON.stringify([get(slugAtom), get(viewOpenAtom)?.id, get(viewOpenAtom)?.source]));
 
-/** The fields of a class, for the form. */
-export const fieldsOfAtom = atom((get) => (className: string): [string, Field][] =>
-  Object.entries(get(schemasAtom).data?.schemas.find((s) => s.className === className)?.fields ?? {}).sort(([a], [b]) => a.localeCompare(b))
-);
+/** How many rows each view with a counter gives. A function that asks for something is not run for it. */
+export const viewCountsAtom = resourceAtom(async (get, signal): Promise<ReadonlyMap<string, number>> => {
+  const zenith = get(operatorAtom);
+  const canWrite = get(canWriteAtom);
+  const counts = new Map<string, number>();
+  if (!zenith) return counts;
+  for (const view of get(viewsAtom)) {
+    if (!view.showCounter || asksInput(view) || (view.source.kind === "function" && !canWrite)) continue;
+    try {
+      counts.set(view.id, (await ask(zenith, view, undefined, signal)).length);
+    } catch {
+      // The view says what is wrong when it opens; here it has no number.
+    }
+  }
+  return counts;
+}, (get) => get(slugAtom) ?? "");

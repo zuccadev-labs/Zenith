@@ -14,20 +14,28 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-/** No inline script or style, nothing from another origin, never inside a frame. */
-export const CSP = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'self'",
-  "form-action 'self'",
-  "base-uri 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
+/**
+ * No inline script or style, nothing from another origin, never inside a frame. `media` are the hosts whose images,
+ * video and audio the operator allows (`mediaHosts`): always over HTTPS, except on this machine.
+ */
+export const policy = (media: readonly string[] = []): string => {
+  const more = [...new Set(media)].map((h) => ` ${/^(localhost|127\.0\.0\.1)(:|$)/.test(h) ? "http" : "https"}://${h}`)
+    .join("");
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    `img-src 'self' data: blob:${more}`,
+    `media-src 'self' blob:${more}`,
+    "font-src 'self'",
+    "connect-src 'self'",
+    "frame-src 'self'",
+    "form-action 'self'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+};
+export const CSP = policy();
 
 /** The page of the JavaScript console: it may evaluate what is typed, from an origin of its own and with no network. */
 export const CONSOLE_PAGE = "/js-console.html";

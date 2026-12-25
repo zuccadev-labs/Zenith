@@ -24,6 +24,8 @@ export interface AppInfo {
   scripts: unknown[];
   infoPanel: unknown[];
   agent: boolean;
+  /** Hosts whose images, video and audio may be shown. */
+  mediaHosts: string[];
   readOnly: boolean;
 }
 

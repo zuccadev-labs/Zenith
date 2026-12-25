@@ -68,6 +68,13 @@ shape, a failed workflow step stops its run, and `/push` without engine-push ans
   usage. Each section shows only when its piece is on.
 - **Views, scripts and an assistant in the dashboard:** a question about a class as a table or a chart, Parse Dashboard's
   `scripts` and `infoPanel`, and a model that knows your classes' names and types but not your data.
+- **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
+  `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
+  the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
+  views from a Cloud Code function, with a text or a file to ask for, a counter, and `Link`, `Image` and `Video` cells;
+  charts of the rows on screen, with calculated values and formulas.
+- **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
+  page's policy opens to them only for whoever is signed in and sees that app.
 - **A data agent in the dashboard** (`apps[].agent: true`, off by default): the assistant reads rows and proposes changes,
   and each one waits for you to accept it on screen, with the exact request and how many objects it touches.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE

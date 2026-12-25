@@ -61,6 +61,8 @@ Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté 
 | `apps[].preventSchemaEdits`, `preventDataExport`       | Prohíbe cambiar esquemas o exportar. Lo aplica el servidor del panel           |
 | `apps[].columnPreference`, `classPreference`           | Columnas y filtros guardados que ve todo el equipo                             |
 | `apps[].agent`                                         | Deja que el asistente lea filas y proponga cambios (abajo)                     |
+| `apps[].scripts`, `infoPanel`                          | Tus funciones de Cloud Code sobre las filas (abajo)                            |
+| `apps[].mediaHosts`                                    | De qué servidores puede mostrar imágenes, vídeo y audio (abajo)                |
 | `apps[].production`, `iconName`, `iconsFolder`         | Marca de producción y logotipo                                                 |
 | `users[].readOnly`, `users[].apps`                     | Quién solo mira, y qué apps ve cada cual                                       |
 | `host`, `port`, `mountPath`                            | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
@@ -101,7 +103,9 @@ no lo hace, y entonces esos usuarios no ven nada. Quien solo mira no abre archiv
 
 ## Qué puedes hacer
 
-- **Ver las filas** de una clase: ordenar, filtrar, contar, pasar de página, mover y ocultar columnas. El filtro y el
+- **Ver las filas** de una clase: ordenar, filtrar, contar, pasar de página, mover y ocultar columnas. Un filtro también
+  puede ir por otra clase, si esta la apunta o ella apunta a esta: pedidos de clientes de Vigo, o clientes con algún
+  pedido sin pagar. «Lista sus valores distintos» enseña los valores de un campo en vez de las filas. El filtro y el
   orden están en la dirección de la página, así que un enlace lleva a otra persona a la misma vista (si tiene cuenta).
 - **Cambiar un valor** en la propia celda (Intro o doble clic) o en su editor: hay uno para cada tipo de Parse, con
   buscador para los punteros, subida de archivos y permisos del objeto.
@@ -160,9 +164,46 @@ Quien solo mira no tiene Registros, API keys ni Asistente.
 
 ### Vistas y gráficos
 
-Una vista es una pregunta sobre una clase: cuántos, la suma, la media, el mínimo o el máximo de un campo, por cada valor
-de otro o por día, mes o año. También puedes escribir el pipeline de agregación. Se ve como tabla, barras o línea y se
-guarda en tu navegador, no en Zenith. No se puede agrupar por un puntero: Zenith pierde a qué objeto apunta.
+Una **vista** es una pregunta guardada en tu navegador. Puede ser:
+
+- **Agrupar y medir**: cuántos, la suma, la media, el mínimo o el máximo de un campo, por cada valor de otro o por día,
+  mes o año.
+- **Un pipeline de agregación** sobre una clase.
+- **Una función de Cloud Code** que devuelve una lista de objetos. Puede pedir un texto y un archivo al abrirse: le
+  llegan en `params.text` y `params.fileData` (`{ name, type, size, data }`, con `data` en base64; hasta 700 KB). Corre
+  con acceso master, así que quien solo mira no la abre.
+
+Se ve como tabla, barras, línea, tarta o con un gráfico propio, y si quieres con el número de filas en el menú. En la
+tabla, un valor con `__type` se dibuja según lo que es, con las mismas formas que en Parse Dashboard: `Pointer`, `Date`,
+`File`, `GeoPoint`, y
+
+```json
+[
+  { "__type": "Link", "url": "browser/Order", "isRelativeUrl": true, "urlQuery": "order=total", "text": "Pedidos" },
+  { "__type": "Image", "url": "https://cdn.example.com/a.png", "width": "50", "height": "50", "alt": "Foto" },
+  { "__type": "Video", "url": "https://cdn.example.com/a.mp4", "width": "320", "height": "240" }
+]
+```
+
+Un `Link` solo lleva a `http(s)` o, con `isRelativeUrl`, a una página de la misma app.
+
+**Imágenes de otros servidores.** El panel no carga nada de fuera hasta que lo permites, porque cada carga le dice a ese
+servidor quién está mirando y desde dónde. Con `"mediaHosts": ["cdn.example.com", "*.example.org"]` en una app, muestra
+imágenes, vídeo y audio de esos servidores, siempre por HTTPS, y nada más: ni scripts ni peticiones. De los demás da el
+enlace.
+
+**Los gráficos de una clase** se abren con el botón del gráfico y dibujan las filas en pantalla: barras, líneas, tarta,
+anillo, radar o dispersión, con series, grupos y un segundo eje. Un **valor calculado** sale de los campos de cada fila:
+suma, porcentaje, media, diferencia, razón o una fórmula, que puede usar los valores de encima:
+
+```text
+round((price - cost) / price * 100, 1)
+score > 50 ? score : 0
+```
+
+Valen `+ - * / % ^`, las comparaciones (dan 1 o 0), `and`, `or`, `not`, `? :` y `round`, `floor`, `ceil`, `trunc`,
+`abs`, `sign`, `min`, `max`, `sqrt`, `cbrt`, `exp`, `log`, `log10` y `log2`. Un campo que se llame como una función se
+escribe con `$` delante. La fórmula se lee, no se ejecuta como código.
 
 ### Scripts y panel de información
 
@@ -172,11 +213,27 @@ el puntero de la fila en `params.object`:
 ```json
 {
   "scripts": [
-    { "title": "Devolver", "classes": ["Order"], "cloudCodeFunction": "refund", "showConfirmationDialog": true }
+    { "title": "Devolver", "classes": ["Order"], "cloudCodeFunction": "refund", "showConfirmationDialog": true },
+    {
+      "title": "Reactivar",
+      "classes": [
+        { "name": "_User", "fields": [{ "name": "createdAt", "validator": "value => value > new Date('2026')" }] }
+      ],
+      "cloudCodeFunction": "reactivate",
+      "executionBatchSize": 5
+    }
   ],
   "infoPanel": [{ "title": "Cliente", "classes": ["_User"], "cloudCodeFunction": "customerSummary" }]
 }
 ```
+
+- Con `fields`, el script solo sale en esas columnas (`"*"`, en todas), y con `validator`, solo si el valor lo cumple. El
+  validador corre en el mismo marco aislado que la consola. La función recibe el campo en `params.selectedField`.
+- Sobre varias filas, corre en la primera y después en las demás, de `executionBatchSize` en `executionBatchSize`. Si
+  alguna falla, sigue con las otras y te dice cuáles.
+- Si la función responde un `ScriptResponse`, el panel enseña su formulario una vez y llama con lo que escribas a
+  `form.cloudCodeFunction` por cada fila (`{ object, payload, formData }`). Los elementos son `dropDown`, `checkbox`,
+  `toggle` y `textInput`, como en Parse Dashboard.
 
 La función del panel responde `{ panel: { segments: [{ title, items }] } }`. Corren con acceso master y no salen para
 quien solo mira.
@@ -241,8 +298,8 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 - Los colores de fondo por app (`primaryBackgroundColor`) no se usan: distínguelas con `iconName` y `production`.
 - El panel de información muestra textos, pares y tablas. De una imagen, un vídeo o un audio da el enlace, y no ejecuta
   botones ni subpaneles.
-- Un script no puede pedir datos con un formulario (`ScriptResponse`).
-- Una vista es sobre una clase: no puede venir de una función de Cloud Code.
+- Los gráficos usan los colores del tema, no los que elijas por serie, y la media de un valor calculado es la de todos
+  sus valores, no la suma repartida entre los campos.
 - La consola de JavaScript no sube archivos: hazlo desde la clase.
 - La sección de seguridad añade a `/security` un repaso propio de los permisos de tus clases, con un enlace a cada una.
 

@@ -125,7 +125,7 @@ describe("the class browser", () => {
 
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     await page.getByRole("textbox", { name: "Value" }).fill("Desk lamp");
-    await page.getByRole("combobox", { name: "Condition" }).click();
+    await page.getByRole("combobox", { name: "Condition", exact: true }).click();
     await page.getByRole("option", { name: "starts with" }).click();
     await page.getByRole("button", { name: "Apply filter" }).click();
     await page.getByText(/^\d\d rows match$/).waitFor();
@@ -760,6 +760,138 @@ describe("views, scripts and the assistant", () => {
     await page.getByRole("menuitem", { name: "Restock" }).click();
     await dialog().getByRole("button", { name: "Run" }).click();
     await dialog().getByText('"restocked": "Desk lamp 100"').waitFor();
+  });
+
+  it("offers a script by field and value, and asks once for the form of several rows", async () => {
+    await go("browser/Product?order=createdAt");
+    const offered = async (row: number) => {
+      await cell(row, "releasedAt").click({ button: "right" });
+      const item = page.getByRole("menuitem", { name: "Old release" });
+      await item.waitFor();
+      return item;
+    };
+    // January, and the eighth row, of August.
+    await (await offered(0)).click();
+    await dialog().getByText("asked on releasedAt").waitFor();
+    await page.keyboard.press("Escape");
+    const item = await offered(7);
+    await page.waitForTimeout(300);
+    expect(await item.getAttribute("aria-disabled")).toBe("true");
+    await page.keyboard.press("Escape");
+    await cell(0, "price").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Set price" }).waitFor();
+    expect(await page.getByRole("menuitem", { name: "Old release" }).count()).toBe(0);
+    await page.keyboard.press("Escape");
+
+    for (const n of [0, 1, 2]) await page.locator("tbody tr[data-row-key]").nth(n).getByRole("checkbox").click();
+    await page.getByRole("button", { name: "Scripts" }).click();
+    await page.getByRole("menuitem", { name: "Set price" }).click();
+    await dialog().getByRole("heading", { name: "New price" }).waitFor();
+    await dialog().getByRole("combobox", { name: "Reason" }).click();
+    await page.getByRole("option", { name: "Mistake" }).click();
+    await dialog().getByLabel("Price", { exact: true }).fill("77.5");
+    await shot("script-form");
+    await dialog().getByRole("button", { name: "Send" }).click();
+    await dialog().getByText('"reason": "mistake"').first().waitFor();
+    const { results } = await zenith("/classes/Product?order=createdAt&limit=4");
+    expect(results.map((r: { price: number }) => r.price === 77.5)).toEqual([true, true, true, false]);
+  });
+
+  it("filters through the class it points to, and lists the different values of a field", async () => {
+    await go("browser/Product");
+    await page.getByText("230 rows").waitFor();
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    const choose = async (label: string, option: string) => {
+      await page.getByRole("combobox", { name: label }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await choose("Class of the condition", "Supplier");
+    await choose("Field", "country");
+    await page.getByRole("textbox", { name: "Value" }).fill("DE");
+    await shot("filter-related");
+    await page.getByRole("button", { name: "Apply filter" }).click();
+    await page.getByText("77 rows match").waitFor();
+    await page.getByText("Supplier.country equals DE").waitFor();
+    // The other way round: suppliers of a product.
+    const filters = JSON.stringify([{ class: "Product", field: "name", constraint: "eq", compareTo: "Desk lamp 100" }]);
+    await page.goto(`${url}/apps/Shop/browser/Supplier?filters=${encodeURIComponent(filters)}`);
+    await page.getByText("1 row matches").waitFor();
+    await page.goto(`${url}/apps/Shop/browser/Supplier?filters=${encodeURIComponent('[{"field":"country","constraint":"unique"}]')}`);
+    await page.getByText("3 different values of country").waitFor();
+    await page.getByRole("button", { name: "PT" }).click();
+    await page.getByText("1 row matches").waitFor();
+  });
+
+  it("draws the rows on screen with a formula, and keeps the chart", async () => {
+    await go("browser/Product?order=createdAt");
+    await page.getByRole("button", { name: "Charts of these rows" }).click();
+    await page.getByRole("button", { name: "New chart" }).click();
+    const choose = async (label: string, option: string) => {
+      await dialog().getByRole("combobox", { name: label }).first().click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await dialog().getByRole("textbox", { name: /^Title/ }).first().fill("Margin by availability");
+    await choose("Horizontal axis", "available");
+    await dialog().getByRole("button", { name: "Add a calculated value" }).click();
+    await dialog().getByLabel("Name", { exact: true }).fill("margin");
+    await dialog().getByLabel("Formula", { exact: true }).fill("round(prize - costPrice");
+    await dialog().getByText("It does not read from").waitFor();
+    await dialog().getByLabel("Formula", { exact: true }).fill("prize - costPrice");
+    await dialog().getByText("There is no field named prize").waitFor();
+    await dialog().getByLabel("Formula", { exact: true }).fill("round(price - costPrice, 2)");
+    await shot("graph-dialog");
+    await dialog().getByRole("button", { name: "Save" }).click();
+    const panel = page.getByRole("complementary", { name: "Charts of these rows" });
+    await panel.getByRole("figure", { name: /Margin by availability/ }).waitFor();
+    await page.waitForTimeout(1200);
+    await shot("graph-panel");
+    await page.reload();
+    await panel.getByRole("figure", { name: /Margin by availability/ }).waitFor();
+  });
+
+  it("opens a view of a function with what it asks for, and shows media only from the hosts allowed", async () => {
+    await go("views");
+    await page.getByRole("button", { name: "New view" }).click();
+    await dialog().getByLabel("Name").fill("Stock report");
+    await dialog().getByText("Cloud Code function", { exact: true }).click();
+    await dialog().getByRole("combobox", { name: "Function" }).click();
+    await page.getByRole("option", { name: "stockReport" }).click();
+    await dialog().getByRole("checkbox", { name: "Ask for a text when it opens" }).click();
+    await dialog().getByRole("checkbox", { name: "Ask for a file when it opens" }).click();
+    await dialog().getByRole("button", { name: "Save" }).click();
+    const picture = `${inject("witness")}/__media.png`;
+    await page.getByLabel("Text", { exact: true }).fill(picture);
+    await page.locator("input[type=file]").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("counted") });
+    await page.getByRole("button", { name: "See the view" }).click();
+    await page.getByText("a.txt: counted").waitFor();
+    const image = page.getByRole("img", { name: "A photo" });
+    await expect.poll(() => image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(10);
+    expect(await page.getByRole("link", { name: "Elsewhere" }).count()).toBe(1);
+    expect(await page.getByRole("link", { name: "No link" }).count()).toBe(0);
+    expect(await page.getByRole("link", { name: "Suppliers" }).last().getAttribute("href")).toBe("/apps/Shop/browser/Supplier?size=50");
+    await shot("view-function");
+  });
+
+  it("counts a view in the menu, and groups by a pointer as a pie", async () => {
+    await go("views");
+    await page.getByRole("button", { name: "New view" }).click();
+    await dialog().getByLabel("Name").fill("Per supplier");
+    const choose = async (label: string, option: string) => {
+      await dialog().getByRole("combobox", { name: label }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await choose("Class", "Product");
+    await choose("For each", "supplier");
+    await dialog().getByRole("checkbox", { name: "Show how many rows it gives in the menu" }).click();
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => page.locator("tbody tr").getByRole("link").count()).toBe(3);
+    await page.locator(".nav__view").getByRole("link", { name: /Per supplier.*3/ }).waitFor();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await dialog().getByText("Pie", { exact: true }).click();
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await page.getByRole("figure", { name: /Per supplier/ }).waitFor();
+    await page.waitForTimeout(1200);
+    await shot("view-pie");
   });
 
   it.runIf(inject("withAssistant"))("asks the model with the names of the classes, and none of their rows", async () => {

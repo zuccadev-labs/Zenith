@@ -12,6 +12,7 @@ import { ExportDialog, ImportDialog } from "./transfer-dialogs";
 
 const ToolDialogs = lazy(() => import("../../tools/ToolDialogs"));
 const ScriptDialog = lazy(() => import("../ScriptDialog"));
+const GraphDialog = lazy(() => import("../../graphs/GraphDialog"));
 const ViewDialog = lazy(() => import("../../views/ViewDialog"));
 const ZenithDialogs = lazy(() => import("../../zenith/ZenithDialogs"));
 
@@ -71,6 +72,8 @@ export default function Dialogs() {
       return <ScriptDialog dialog={dialog} />;
     case "view":
       return <ViewDialog dialog={dialog} />;
+    case "graph":
+      return <GraphDialog dialog={dialog} />;
     default:
       return <ToolDialogs dialog={dialog!} />;
   }

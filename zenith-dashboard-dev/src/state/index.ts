@@ -11,6 +11,7 @@ export * from "./atoms/zenith";
 export * from "./atoms/sections";
 export * from "./atoms/scripts";
 export * from "./atoms/views";
+export * from "./atoms/graphs";
 export * from "./atoms/assistant";
 export * from "./metrics";
 export * from "./atoms/config-history";

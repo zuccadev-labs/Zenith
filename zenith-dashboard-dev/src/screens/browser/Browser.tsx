@@ -26,12 +26,14 @@ import {
   classNameAtom,
   countAtom,
   dialogAtom,
+  fieldsOfAtom,
   filterEditorAtom,
   reloadRowsAtom,
   rowsAtom,
   savedFiltersAtom,
   schemaAtom,
   schemasAtom,
+  uniqueAtom,
   viewAtom,
 } from "../../state";
 import { AppLink } from "../../ui/AppLink";
@@ -43,8 +45,10 @@ import { describeFilter } from "./filter-text";
 import { Footer } from "./Footer";
 import { Grid } from "./Grid";
 import { Identity } from "./Identity";
+import { GraphPanel, GraphToggle } from "./GraphPanel";
 import { InfoPanel, InfoToggle } from "./InfoPanel";
 import { zen } from "../../i18n/zenith";
+import { UniqueValues } from "./UniqueValues";
 import { SelectionBar } from "./SelectionBar";
 
 export default function Browser() {
@@ -111,6 +115,7 @@ function ClassView() {
   const rows = useAtomValue(rowsAtom);
   const reload = useSetAtom(reloadRowsAtom);
   const editing = useAtomValue(filterEditorAtom);
+  const unique = useAtomValue(uniqueAtom);
   const as = useAtomValue(browsingAsAtom);
   return (
     <div className="browser" data-as-user={as ? "" : undefined}>
@@ -132,11 +137,11 @@ function ClassView() {
         )
         : null}
       <div className="browser__main">
-        <Grid />
+        {unique ? <UniqueValues field={unique} /> : <Grid />}
+        {unique ? null : <GraphPanel />}
         <InfoPanel />
       </div>
-      <SelectionBar />
-      <Footer />
+      {unique ? null : <><SelectionBar /><Footer /></>}
     </div>
   );
 }
@@ -250,6 +255,7 @@ function Head() {
         >
           {t("filter")}
         </Button>
+        <GraphToggle />
         <InfoToggle />
         <Menu
           label={t("moreActions")}
@@ -282,8 +288,9 @@ function Head() {
 function Filters() {
   const t = texts.useText();
   const locale = useAtomValue(localeAtom);
-  const schema = useAtomValue(schemaAtom)!;
+  const { className } = useAtomValue(schemaAtom)!;
   const { filters, match } = useAtomValue(viewAtom);
+  const fieldsOf = useAtomValue(fieldsOfAtom);
   const [saved, change] = useAtom(savedFiltersAtom);
   const setView = useSetView();
   const open = useSetAtom(dialogAtom);
@@ -304,15 +311,18 @@ function Filters() {
           {s.name}
         </Chip>
       ))}
-      {active ? null : filters.map((f, i) => (
-        <Chip
-          key={i}
-          onRemove={() => setView({ filters: filters.filter((_, j) => j !== i) })}
-          removeLabel={t("removeFilter", { filter: describeFilter(f, schema.fields[f.field], t, locale) })}
-        >
-          {describeFilter(f, schema.fields[f.field], t, locale)}
-        </Chip>
-      ))}
+      {active ? null : filters.map((f, i) => {
+        const filter = describeFilter(f, fieldsOf(f.class ?? className)?.[f.field], t, locale);
+        return (
+          <Chip
+            key={i}
+            onRemove={() => setView({ filters: filters.filter((_, j) => j !== i) })}
+            removeLabel={t("removeFilter", { filter })}
+          >
+            {filter}
+          </Chip>
+        );
+      })}
       {!active && filters.length > 1 ? <Badge>{t(match === "any" ? "matchAny" : "matchAll")}</Badge> : null}
       {!active && filters.length
         ? (

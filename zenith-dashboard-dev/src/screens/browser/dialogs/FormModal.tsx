@@ -5,7 +5,7 @@ import { texts } from "../../../i18n";
 import { dialogAtom } from "../../../state";
 
 /** A dialog with one form: its error on top, and what it does written on the button. */
-export function FormModal({ title, description, size, action, danger, busy, error, disabled, onSubmit, children }: {
+export function FormModal({ title, description, size, action, danger, busy, error, disabled, onSubmit, extra, children }: {
   title: ReactNode;
   description?: ReactNode;
   size?: "sm" | "md" | "lg";
@@ -15,6 +15,8 @@ export function FormModal({ title, description, size, action, danger, busy, erro
   error?: string;
   disabled?: boolean;
   onSubmit: () => void;
+  /** Another action, before the usual two. */
+  extra?: ReactNode;
   children?: ReactNode;
 }) {
   const t = texts.useText();
@@ -35,6 +37,7 @@ export function FormModal({ title, description, size, action, danger, busy, erro
       description={description}
       footer={
         <>
+          {extra}
           <Button onClick={() => close(null)}>{t("cancel")}</Button>
           <Button type="submit" form={id} variant={danger ? "danger" : "primary"} loading={busy} disabled={disabled}>
             {action}

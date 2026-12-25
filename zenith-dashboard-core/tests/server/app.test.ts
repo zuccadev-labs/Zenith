@@ -684,3 +684,19 @@ Deno.test("app: the JavaScript console has an origin of its own, no network, and
     await Deno.remove(dist, { recursive: true });
   }
 });
+
+Deno.test("app: only the page of someone signed in opens to the media hosts of the apps it sees", () =>
+  withServer(
+    async ({ call, signIn }) => {
+      const policyOf = async (headers = {}) => (await call("/", { headers })).headers.get("content-security-policy")!;
+      assertEquals((await policyOf()).includes("cdn.example"), false);
+      const { cookie } = await signIn();
+      const csp = await policyOf({ cookie });
+      assertMatch(csp, /img-src 'self' data: blob: https:\/\/cdn\.example;/);
+      assertMatch(csp, /media-src 'self' blob: https:\/\/cdn\.example;/);
+      assertMatch(csp, /connect-src 'self';/);
+      assertMatch(csp, /script-src 'self';/);
+    },
+    {},
+    { mediaHosts: ["cdn.example"] },
+  ));

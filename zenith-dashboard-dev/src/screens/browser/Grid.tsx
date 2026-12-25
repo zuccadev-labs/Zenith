@@ -25,6 +25,7 @@ import {
   dialogAtom,
   inspectedAtom,
   scriptsAtom,
+  scriptsFor,
   rowsAtom,
   schemaAtom,
   selectionAtom,
@@ -33,6 +34,7 @@ import {
 } from "../../state";
 import { zen } from "../../i18n/zenith";
 import { useSetView, useSlug } from "../../ui/navigation";
+import { useValidators } from "../../ui/sandbox";
 import { useNarrow } from "../../ui/use-narrow";
 import { cell, type CellContext, isInline, typeLabel } from "./Cell";
 
@@ -150,6 +152,8 @@ export function Grid() {
     }
   }, [store, zenith, className, patchRow, c]);
 
+  const validators = useValidators(scripts.some((s) => s.classes.some((c) => c.fields?.some((f) => f.validator))));
+
   /** The cell the context menu was opened on. */
   const [target, setTarget] = useState<{ row: ParseObject; name?: string } | null>(null);
   const aim = (e: MouseEvent) => {
@@ -158,6 +162,7 @@ export function Grid() {
     const row = store.get(rowsAtom).data?.find((r) => r.objectId === id);
     const name = at.closest("td")?.getAttribute("data-col") ?? undefined;
     setTarget(row ? { row, name: name && fields[name] ? name : undefined } : null);
+    if (row && name) validators.check(scriptsFor(scripts, className, name).flatMap((s) => s.validator ?? []), row[name]);
   };
 
   const inspect = (e: SyntheticEvent) => {
@@ -230,15 +235,17 @@ export function Grid() {
         onSelect: () => open({ kind: "sessions", userId: row.objectId, name: String(row.username ?? row.objectId) }),
       });
     }
-    if (scripts.length) {
+    const offered = scriptsFor(scripts, className, name);
+    if (offered.length) {
       items.push(
         { type: "separator" },
         { type: "label", label: z("scripts") },
-        ...scripts.map((script): MenuEntry => ({
+        ...offered.map(({ script, validator }): MenuEntry => ({
           id: `script:${script.title}`,
           label: script.title,
           icon: "bolt",
-          onSelect: () => open({ kind: "script", script, className, ids: [row.objectId] }),
+          disabled: !!validator && !validators.allows(validator),
+          onSelect: () => open({ kind: "script", script, className, ids: [row.objectId], field: name ?? "objectId" }),
         })),
         { type: "separator" },
       );
@@ -262,53 +269,56 @@ export function Grid() {
   const descending = view.order.startsWith("-");
   const filtered = view.filters.length > 0;
   return (
-    <ContextMenu label={t("rowActions")} items={menu()}>
-      <div
-        className="browser__grid"
-        onContextMenuCapture={aim}
-        onDoubleClick={editCell}
-        onFocusCapture={inspect}
-        onClickCapture={inspect}
-        data-busy={rows.status === "loading" ? "" : undefined}
-      >
-        <DataTable
-          rows={rows.data}
-          columns={tableColumns}
-          rowKey={(r) => r.objectId}
-          caption={className}
-          captionHidden
-          density="compact"
-          framed={false}
-          fixed
-          stickyHeader
-          grid
-          virtualize={rows.data.length > 60}
-          selectable
-          selectedKeys={selection}
-          onSelectionChange={(keys) => select(keys.map(String))}
-          selectRowLabel={(r) => t("selectRow", { id: r.objectId })}
-          manualSort
-          sort={{ key: view.order.replace("-", ""), direction: descending ? "desc" : "asc" }}
-          onSortChange={(s) => setView({ order: s ? `${s.direction === "desc" ? "-" : ""}${s.key}` : "-createdAt" })}
-          reorderable
-          onColumnOrderChange={(order) => setColumns(reorder(columns, order))}
-          onColumnResize={(name, width) => setColumns(columns.map((x) => (x.name === name ? { ...x, width: Math.round(width) } : x)))}
-          onCellEdit={({ row, key, value }) => save(row, key, value)}
-          empty={
-            <EmptyState
-              size="sm"
-              headingLevel={2}
-              icon={filtered ? "funnel" : "table-cells"}
-              title={t(filtered ? "nothingMatches" : view.relation ? "relationEmpty" : "classEmpty")}
-              description={filtered || !canWrite || view.relation ? undefined : t("classEmptyHint")}
-              action={filtered
-                ? <Button onClick={() => setView({ filters: [], match: "all" })}>{t("clearFilters")}</Button>
-                : undefined}
-            />
-          }
-        />
-      </div>
-    </ContextMenu>
+    <>
+      {validators.frame}
+      <ContextMenu label={t("rowActions")} items={menu()}>
+        <div
+          className="browser__grid"
+          onContextMenuCapture={aim}
+          onDoubleClick={editCell}
+          onFocusCapture={inspect}
+          onClickCapture={inspect}
+          data-busy={rows.status === "loading" ? "" : undefined}
+        >
+          <DataTable
+            rows={rows.data}
+            columns={tableColumns}
+            rowKey={(r) => r.objectId}
+            caption={className}
+            captionHidden
+            density="compact"
+            framed={false}
+            fixed
+            stickyHeader
+            grid
+            virtualize={rows.data.length > 60}
+            selectable
+            selectedKeys={selection}
+            onSelectionChange={(keys) => select(keys.map(String))}
+            selectRowLabel={(r) => t("selectRow", { id: r.objectId })}
+            manualSort
+            sort={{ key: view.order.replace("-", ""), direction: descending ? "desc" : "asc" }}
+            onSortChange={(s) => setView({ order: s ? `${s.direction === "desc" ? "-" : ""}${s.key}` : "-createdAt" })}
+            reorderable
+            onColumnOrderChange={(order) => setColumns(reorder(columns, order))}
+            onColumnResize={(name, width) => setColumns(columns.map((x) => (x.name === name ? { ...x, width: Math.round(width) } : x)))}
+            onCellEdit={({ row, key, value }) => save(row, key, value)}
+            empty={
+              <EmptyState
+                size="sm"
+                headingLevel={2}
+                icon={filtered ? "funnel" : "table-cells"}
+                title={t(filtered ? "nothingMatches" : view.relation ? "relationEmpty" : "classEmpty")}
+                description={filtered || !canWrite || view.relation ? undefined : t("classEmptyHint")}
+                action={filtered
+                  ? <Button onClick={() => setView({ filters: [], match: "all" })}>{t("clearFilters")}</Button>
+                  : undefined}
+              />
+            }
+          />
+        </div>
+      </ContextMenu>
+    </>
   );
 }
 

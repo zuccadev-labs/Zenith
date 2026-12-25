@@ -22,6 +22,7 @@ const APP = {
   scripts: [],
   infoPanel: [],
   agent: false,
+  mediaHosts: [],
   readOnly: false,
 };
 const SCHEMA = {

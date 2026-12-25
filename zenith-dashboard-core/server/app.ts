@@ -33,7 +33,7 @@ import {
   Sealer,
   type Session,
 } from "./session.ts";
-import { consoleFile, fileResponse, indexPage, securityHeaders } from "./static.ts";
+import { consoleFile, fileResponse, indexPage, policy, securityHeaders } from "./static.ts";
 import { matchTotp } from "./totp.ts";
 
 const SESSION_COOKIE = "zenith_dashboard";
@@ -425,9 +425,15 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
     if (path.startsWith("/assets/")) {
       return await fileResponse(distDir, path, "public, max-age=31536000, immutable") ?? fail(404, "Not found.");
     }
-    return await consoleFile(distDir, path) ||
-      (path !== "/index.html" && await fileResponse(distDir, path, "max-age=3600")) ||
-      await indexPage(distDir, config.mountPath);
+    const file = await consoleFile(distDir, path) ||
+      (path !== "/index.html" && await fileResponse(distDir, path, "max-age=3600"));
+    if (file) return file;
+    const page = await indexPage(distDir, config.mountPath);
+    // Only whoever is signed in learns the hosts of the apps it sees, and only its page opens to them.
+    const who = await sessionOf(req);
+    const media = who ? appsFor(config, who.user).flatMap(({ app }) => app.mediaHosts ?? []) : [];
+    if (media.length) page.headers.set("content-security-policy", policy(media));
+    return page;
   };
 
   return async (req, address) => {

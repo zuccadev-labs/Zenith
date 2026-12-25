@@ -9,6 +9,20 @@ const app = { appId: "a", serverURL: "http://127.0.0.1:1409/parse/", masterKey: 
 const HASH = "$2b$10$.iDiRW1DsFkbZdxODgIVNemh3SlFSouetQWP.MY5d96R/iXrYLolq";
 const ARGON2 = "$argon2id$v=19$m=19456,t=2,p=1$f1oUXkpz0i43OimsaeHm1Q$7dbFkAnZpAL/HRUoAj+n7+IiMvsSFI0UpQ71pVQp6LM";
 
+Deno.test("mediaHosts takes host names and nothing that could change the page's policy", () => {
+  const app = { appId: "a", serverURL: "http://127.0.0.1:1409", masterKey: "m" };
+  const read = (mediaHosts: unknown) => parseConfig({ apps: [{ ...app, mediaHosts }] }).apps[0].mediaHosts;
+  assertEquals(read(["https://CDN.example.com/", "*.example.org", "localhost:9000"]), [
+    "cdn.example.com",
+    "*.example.org",
+    "localhost:9000",
+  ]);
+  assertEquals(publicApp(parseConfig({ apps: [app] }).apps[0], true).mediaHosts, []);
+  for (const bad of ["*", "a b", "a.example; script-src *", "http://a.example", "a.example/path", "'self'", 3, ""]) {
+    assertThrows(() => read([bad]), ConfigError, "mediaHosts");
+  }
+});
+
 Deno.test("config: defaults are this machine, port 4040 and no mount path", () => {
   const c = parseConfig({ apps: [app] });
   assertEquals([c.host, c.port, c.mountPath, c.users.length], ["127.0.0.1", 4040, "", 0]);
