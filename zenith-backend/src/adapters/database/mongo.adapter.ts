@@ -494,7 +494,8 @@ export async function normalizeStoredValues(
   db: Db,
   only: (collection: string) => boolean = () => true,
 ): Promise<{ collections: number }> {
-  const names = (await db.listCollections({}, { nameOnly: true }).toArray())
+  // Not the views nor the time-series collections: MongoDB refuses these updates on them, and they never held strings.
+  const names = (await db.listCollections({ type: "collection" }, { nameOnly: true }).toArray())
     .map((c) => c.name).filter((n) => !n.startsWith("system.") && only(n));
   for (const name of names) {
     const col = db.collection(name);

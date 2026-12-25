@@ -84,6 +84,8 @@ const worker = self as unknown as {
 // No top-level await: a message sent before the listener is set would be lost.
 const ready = initializeImageMagick(wasm);
 worker.onmessage = async (e) => {
+  // The process that started this worker has no origin; nobody else writes to it.
+  if (e.origin) return;
   try {
     await ready;
     const result = transform(e.data);
