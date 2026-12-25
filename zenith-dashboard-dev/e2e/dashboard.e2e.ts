@@ -172,7 +172,7 @@ describe("the class browser", () => {
     await page.goBack();
     await cell(0, "tags").getByRole("link").click();
     await page.getByRole("heading", { level: 1, name: "tags" }).waitFor();
-    expect(await page.locator("tbody tr[data-row-key]").count()).toBe(2);
+    await expect.poll(() => page.locator("tbody tr[data-row-key]").count()).toBe(2);
     await page.locator("tbody tr[data-row-key]").first().getByRole("checkbox").click();
     await page.getByRole("button", { name: "Remove from relation" }).click();
     await expect.poll(() => page.locator("tbody tr[data-row-key]").count()).toBe(1);
@@ -279,10 +279,27 @@ describe("less than full access", () => {
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Username").fill("ana");
     await dialog.getByLabel("Password", { exact: true }).fill("una frase larga y fácil");
+    const seen = async () => (await (await fetch(`${inject("witness")}/__seen`)).json()) as { path: string; credentials: string[] }[];
+    const ofRows = async () => (await seen()).filter((r) => r.path.startsWith("/classes/Product")).map((r) => r.credentials);
+    expect(new Set((await ofRows()).flat())).toEqual(new Set(["x-parse-master-key"]));
     await dialog.getByRole("button", { name: "Browse as this user" }).click();
     await page.getByRole("button", { name: /^As ana/ }).waitFor();
     await page.getByText("184 rows").waitFor();
     await shot("as-user");
+    // Rows, a count and a refused write: each goes with the user's session and no master credential of any kind.
+    const refused = await page.evaluate(async () => {
+      const { csrf } = await (await fetch("/api/session")).json();
+      const answer = await fetch("/api/apps/Shop/z/schemas/Product", {
+        method: "PUT",
+        headers: { "content-type": "application/json", "x-dashboard-csrf": csrf, "x-dashboard-as-user": "1" },
+        body: '{"fields":{"x":{"type":"String"}}}',
+      });
+      return answer.status;
+    });
+    expect(refused).toBeGreaterThanOrEqual(400);
+    const asUser = (await seen()).filter((r) => /^\/(classes|schemas)\/Product/.test(r.path));
+    expect(asUser.length).toBeGreaterThan(1);
+    for (const r of asUser) expect(r.credentials, r.path).toEqual(["x-parse-session-token"]);
     await page.getByRole("button", { name: /^As ana/ }).click();
     await page.getByText("230 rows").waitFor();
   });

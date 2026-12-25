@@ -55,6 +55,10 @@ export interface DashboardOptions {
   wait?: (ms: number) => Promise<void>;
 }
 
+/** Sign-ins held back at the same time: each keeps a connection open. */
+const MAX_HELD = 100;
+const MAX_HELD_PER_USER = 5;
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface Client {
@@ -104,6 +108,8 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
   const byPair = new FailureLimiter(5);
   // Per user from anywhere: it only slows down. Refusing would let a stranger lock the real one out.
   const byUser = new FailureLimiter(20);
+  const held = new Map<string, number>();
+  let heldInAll = 0;
   const revoked = new Revoked(config.revokedFile);
   /** The last one-time code step of each user. */
   const usedSteps = new Map<string, number>();
@@ -168,13 +174,35 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
     // Up to 10 seconds, the longer the more attempts there are at this user.
     const pressed = byUser.count(name);
     byUser.hit(name);
-    if (pressed >= byUser.limit) await hold(Math.min(10_000, 500 * (pressed - byUser.limit + 1)));
+    const delay = pressed >= byUser.limit ? Math.min(10_000, 500 * (pressed - byUser.limit + 1)) : 0;
+    const waiting = held.get(name) ?? 0;
+    // With too many waiting, nobody else waits: the right password still gets in and the rest are told to come back.
+    const crowded = delay > 0 && (waiting >= MAX_HELD_PER_USER || heldInAll >= MAX_HELD);
+    if (delay && !crowded) {
+      held.set(name, waiting + 1);
+      heldInAll++;
+      try {
+        await hold(delay);
+      } finally {
+        heldInAll--;
+        const left = held.get(name)! - 1;
+        if (left) held.set(name, left);
+        else held.delete(name);
+      }
+    }
+    const wrong = (message: string, reason: string): Response => {
+      if (!crowded) return fail(401, message, { reason });
+      const retryAfter = Math.ceil(delay / 1000);
+      return fail(429, "Too many attempts.", { reason: "rate_limited", retryAfter }, {
+        "retry-after": String(retryAfter),
+      });
+    };
     const user = config.users.find((u) => u.user === name);
     const good = await verifyPassword(pass, user?.pass ?? (await decoy)!);
     const event = { "event.action": "dashboard.login", "client.ip": client.ip, "user.name": user?.user ?? "unknown" };
     if (!user || !good) {
       log({ ...event, "event.outcome": "failure" });
-      return fail(401, "Wrong user or password.", { reason: "bad_credentials" });
+      return wrong("Wrong user or password.", "bad_credentials");
     }
     if (user.mfa) {
       if (typeof otp !== "string" || !otp) {
@@ -187,7 +215,7 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       });
       if (step === null || step <= (usedSteps.get(user.user) ?? -1)) {
         log({ ...event, "event.outcome": "failure", reason: "otp" });
-        return fail(401, "Wrong one-time code.", { reason: "bad_otp" });
+        return wrong("Wrong one-time code.", "bad_otp");
       }
       usedSteps.set(user.user, step);
     }

@@ -43,30 +43,34 @@ export async function loadKeys(apps: DashboardApp[]): Promise<void> {
 /** There is no read-only access to give: a read-only user gets nothing rather than more than it should. */
 export class ReadOnlyError extends Error {}
 
-/** Whether each app's Zenith limits a read-only credential. Only a yes is kept: the engine may be updated meanwhile. */
-const honoured = new WeakMap<DashboardApp, Promise<boolean>>();
+/** Whether each app's Zenith limits a read-only credential. Only a yes is kept, and not for long: engines change. */
+const honoured = new WeakMap<DashboardApp, { answer: Promise<boolean>; until: number }>();
+const HONOURED_MS = 5 * 60_000;
 
 /**
- * Asks once for the engine's log, which read-only access never opens. An engine that does not know the `readonly` claim
+ * Asks now and then for the engine's log, which read-only access never opens. An engine that does not know the `readonly` claim
  * would answer it, as it would everything else.
  */
 export function honoursReadOnly(app: DashboardApp): Promise<boolean> {
-  let known = honoured.get(app);
-  if (!known) {
-    known = (async () => {
-      const res = await send(app, "/zen/logs?limit=1", { kind: "master", user: "check", readOnly: true }, {
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (res.status !== 403) {
-        await res.body?.cancel();
-        return false;
-      }
-      return (await res.json().catch(() => null))?.code === 119;
-    })();
-    honoured.set(app, known);
-    known.then((yes) => yes || honoured.delete(app), () => honoured.delete(app));
-  }
-  return known;
+  const known = honoured.get(app);
+  if (known && known.until > Date.now()) return known.answer;
+  const asked = (async () => {
+    const res = await send(app, "/zen/logs?limit=1", { kind: "master", user: "check", readOnly: true }, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status !== 403) {
+      await res.body?.cancel();
+      return false;
+    }
+    return (await res.json().catch(() => null))?.code === 119;
+  })();
+  const entry = { answer: asked, until: Date.now() + HONOURED_MS };
+  honoured.set(app, entry);
+  const forget = () => {
+    if (honoured.get(app) === entry) honoured.delete(app);
+  };
+  asked.then((yes) => yes || forget(), forget);
+  return asked;
 }
 
 export function credentialHeaders(app: DashboardApp, c: Credential): Record<string, string> {

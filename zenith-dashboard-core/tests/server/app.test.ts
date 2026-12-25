@@ -1,5 +1,5 @@
 /** The dashboard server through its handler, over real HTTP to a stand-in Zenith that reports what it received. */
-import { assert, assertEquals, assertMatch, assertNotEquals } from "@std/assert";
+import { assert, assertEquals, assertMatch, assertNotEquals, assertRejects } from "@std/assert";
 import { generateKeyPairSync } from "node:crypto";
 import { verifyInternalToken } from "../../../zenith-backend/src/security/internal-token.ts";
 import { createDashboard } from "../../server/app.ts";
@@ -36,7 +36,11 @@ async function withServer(
   }) => Promise<void>,
   over: Record<string, unknown> = {},
   appOver: Record<string, unknown> = {},
-  { revokedFile, limits = true }: { revokedFile?: string; limits?: boolean } = {},
+  { revokedFile, limits = () => true, wait }: {
+    revokedFile?: string;
+    limits?: () => boolean;
+    wait?: (ms: number) => Promise<void>;
+  } = {},
 ) {
   const seen: Seen[] = [];
   const zenith = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
@@ -45,7 +49,7 @@ async function withServer(
     const body = await req.text();
     if (url.pathname === "/zen/logs") {
       // An engine older than read-only access answers this as it would to the full master.
-      return limits
+      return limits()
         ? Response.json({ code: 119, error: "read-only masterKey isn't allowed…" }, { status: 403 })
         : Response.json({ lines: [] });
     }
@@ -83,29 +87,38 @@ async function withServer(
   const base = `http://127.0.0.1:${(zenith.addr as Deno.NetAddr).port}`;
   const audit: Record<string, unknown>[] = [];
   const waits: number[] = [];
-  const handler = createDashboard({
-    config: {
-      revokedFile,
-      ...parseConfig({
-        host: "127.0.0.1",
-        cookieSessionSecret: "x".repeat(40),
-        apps: [
-          { appId: "a", appName: "shop", serverURL: base, masterKey: MASTER, readOnlyMasterKey: READ_ONLY, ...appOver },
-          { appId: "b", appName: "other", serverURL: base, masterKey: MASTER, readOnlyMasterKey: READ_ONLY },
-        ],
-        users: [
-          { user: "admin", pass: PASS },
-          { user: "viewer", pass: PASS, readOnly: true },
-          { user: "partial", pass: PASS, apps: [{ appId: "a", readOnly: true }] },
-          { user: "careful", pass: PASS, mfa: MFA },
-        ],
-        ...over,
-      }),
-    },
-    distDir: "/nonexistent",
-    audit: (l) => audit.push(l),
-    wait: (ms) => (waits.push(ms), Promise.resolve()),
-  });
+  const build = () =>
+    createDashboard({
+      config: {
+        revokedFile,
+        ...parseConfig({
+          host: "127.0.0.1",
+          cookieSessionSecret: "x".repeat(40),
+          apps: [
+            {
+              appId: "a",
+              appName: "shop",
+              serverURL: base,
+              masterKey: MASTER,
+              readOnlyMasterKey: READ_ONLY,
+              ...appOver,
+            },
+            { appId: "b", appName: "other", serverURL: base, masterKey: MASTER, readOnlyMasterKey: READ_ONLY },
+          ],
+          users: [
+            { user: "admin", pass: PASS },
+            { user: "viewer", pass: PASS, readOnly: true },
+            { user: "partial", pass: PASS, apps: [{ appId: "a", readOnly: true }] },
+            { user: "careful", pass: PASS, mfa: MFA },
+          ],
+          ...over,
+        }),
+      },
+      distDir: "/nonexistent",
+      audit: (l) => audit.push(l),
+      wait: (ms) => (waits.push(ms), wait?.(ms) ?? Promise.resolve()),
+    });
+  let handler: ReturnType<typeof build>;
   const call = async (path: string, init: RequestInit & { ip?: string } = {}) => {
     const { ip = "127.0.0.1", ...rest } = init;
     const res = await handler(new Request(`http://localhost:4040${path}`, rest), ip);
@@ -124,6 +137,7 @@ async function withServer(
     return { cookie: res.headers.get("set-cookie")!.split(";")[0], csrf: (await res.json()).csrf };
   };
   try {
+    handler = build();
     await fn({ call, signIn, seen, audit, waits });
   } finally {
     await zenith.shutdown();
@@ -310,7 +324,7 @@ Deno.test("app: a Zenith that does not limit read-only access gives a read-only 
     },
     {},
     {},
-    { limits: false },
+    { limits: () => false },
   ));
 
 Deno.test("app: read-only access has no files, logs, views nor the admin panel", () =>
@@ -419,6 +433,70 @@ Deno.test("app: many failures from many addresses slow a user down and never loc
     assert(waits.length === 6 && waits.every((ms) => ms > 0 && ms <= 10_000), String(waits.length));
     assertEquals(await attempt("a long password", "127.0.0.9"), 200);
   }));
+
+Deno.test("app: few sign-ins wait at once, the rest get a 429, and the right password still gets in", async () => {
+  const gate = Promise.withResolvers<void>();
+  await withServer(
+    async ({ call, waits }) => {
+      const attempt = (pass: string, ip: string) =>
+        call("/api/login", {
+          method: "POST",
+          ip,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ user: "admin", pass }),
+        });
+      for (let i = 0; i < 20; i++) assertEquals((await attempt("wrong", `127.0.1.${i}`)).status, 401);
+      const waiting = Array.from({ length: 5 }, (_, i) => attempt("wrong", `127.0.2.${i}`));
+      while (waits.length < 5) await new Promise((r) => setTimeout(r, 5));
+      const over = await attempt("wrong", "127.0.3.1");
+      assertEquals([over.status, waits.length], [429, 5]);
+      assert(Number(over.headers.get("retry-after")) > 0);
+      assertEquals((await attempt("a long password", "127.0.3.2")).status, 200);
+      gate.resolve();
+      assertEquals((await Promise.all(waiting)).map((r) => r.status), [401, 401, 401, 401, 401]);
+    },
+    {},
+    {},
+    { wait: () => gate.promise },
+  );
+});
+
+Deno.test("app: an engine that stops limiting read-only access is noticed in minutes", async () => {
+  let limits = true;
+  await withServer(
+    async ({ call, signIn, seen }) => {
+      const { cookie } = await signIn("viewer");
+      const read = async () => (await call("/api/apps/shop/z/classes/Todo", { headers: { cookie } })).status;
+      assertEquals(await read(), 200);
+      limits = false;
+      const real = Date.now;
+      try {
+        Date.now = () => real() + 6 * 60_000;
+        const before = seen.length;
+        assertEquals([await read(), seen.length], [502, before]);
+        limits = true;
+        assertEquals(await read(), 200);
+      } finally {
+        Date.now = real;
+      }
+    },
+    {},
+    {},
+    { limits: () => limits },
+  );
+});
+
+Deno.test("app: an empty file of signed-out sessions starts, and a broken one does not", async () => {
+  const revokedFile = await Deno.makeTempFile();
+  const start = () => withServer(async ({ signIn }) => void await signIn(), {}, {}, { revokedFile });
+  try {
+    await start();
+    await Deno.writeTextFile(revokedFile, '{"half');
+    await assertRejects(start, Error, "cannot be read");
+  } finally {
+    await Deno.remove(revokedFile);
+  }
+});
 
 Deno.test("app: signing out outlives a restart when there is a file for it", async () => {
   const folder = await Deno.makeTempDir();

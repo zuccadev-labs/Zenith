@@ -128,6 +128,8 @@ usuario… La interfaz está en español e inglés, con tema claro y oscuro.
 - Cerrar sesión la anula en ese proceso y en un archivo junto a la configuración (`….signed-out.json`), que se lee al
   arrancar; si el panel no puede escribirlo o tienes varias réplicas, cada una recuerda solo las suyas.
 - Las sesiones van en una cookie cifrada que JavaScript no puede leer, y cada escritura lleva un token contra peticiones de otras webs.
+- Cuando alguien con acceso completo deja el equipo, revisa también las API keys (`GET /zen/api-keys`) y los roles: las
+  que creó siguen valiendo aunque ya no entre en el panel.
 - El acceso de escritura es el de la master key: **ninguna ACL lo frena**. Da `readOnly` a quien no lo necesite.
 
 ## En un contenedor

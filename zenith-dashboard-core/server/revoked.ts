@@ -8,7 +8,9 @@ export class Revoked {
     if (!file) return;
     this.#file = file;
     try {
-      const saved: unknown = JSON.parse(Deno.readTextFileSync(file));
+      const text = Deno.readTextFileSync(file).trim();
+      if (!text) console.warn(`[dashboard] ${file} is empty: it starts without signed-out sessions.`);
+      const saved: unknown = JSON.parse(text || "{}");
       for (const [sid, exp] of Object.entries(saved ?? {})) if (typeof exp === "number") this.#until.set(sid, exp);
     } catch (e) {
       // Refusing to start is safer than letting closed sessions in again.
