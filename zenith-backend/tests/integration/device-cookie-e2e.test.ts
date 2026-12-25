@@ -17,8 +17,8 @@
  *
  * Without them the tests are skipped; the cookie sessions test also needs engine-auth 0.4.0+.
  */
+import { openFeature } from "@zuccadev-labs/syncbin-ffi";
 import { assert, assertEquals, assertMatch, assertNotEquals } from "@std/assert";
-import { openPinnedFeature } from "../../src/core/native-feature.ts";
 import { createZenithApp, Zen } from "../../src/mod.ts";
 import { MICRO_APPS, ZenApps } from "../../src/core/micro-apps.ts";
 import { sha256Hex } from "../../src/core/crypto.ts";
@@ -346,7 +346,7 @@ Deno.test({
 
 /** The browser's key and its proofs, with engine-auth's own `sign` library. */
 function browserKey() {
-  const sign = openPinnedFeature("sign", { dir: LIB_DIR! });
+  const sign = openFeature("sign", { dir: LIB_DIR! });
   const enc = new TextEncoder();
   const b64u = (b: Uint8Array) =>
     btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
