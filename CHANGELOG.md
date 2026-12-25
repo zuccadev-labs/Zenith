@@ -23,6 +23,8 @@
 
 ### Fixed
 
+- **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
+  the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
 - **`runner`: a script runs in a process of its own,** with its `memoryMb` and `timeout` enforced. Before, any script
   ended the server, and a busy loop kept running after its deadline. A compiled server needs `runner.deno` and
   `--allow-run`, and answers 501 without them.
