@@ -26,7 +26,7 @@ El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas 
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -55,7 +55,7 @@ Con el proveedor local.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -83,11 +83,11 @@ Hiberna ya la cell :name, si está inactiva.
 | `binding` | ruta | `string` | Sí        |
 | `name`    | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -124,7 +124,7 @@ La cell se llama :name.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

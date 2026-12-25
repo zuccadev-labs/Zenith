@@ -40,7 +40,7 @@ Los que subió quien pregunta (un usuario o una API key), del más nuevo al más
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].__type`, `results[].name`, `results[].url`, `results[].originalName`, `results[].contentType`, `results[].size`, `results[].createdAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -65,7 +65,7 @@ Según su ACL: por defecto, quien lo subió. 404 si no lo puedes leer y 403 si s
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -96,7 +96,7 @@ Cuerpo `{"ACL": {...}}`, con la forma de Parse. Comparte el archivo quien puede 
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `name`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -123,7 +123,7 @@ curl -X PUT "http://localhost:1409/zen/files/<filename>/acl" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `url`, `expiresIn`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -148,7 +148,7 @@ Protocolo tus 1.0.0. Quien puede subir archivos puede empezar una. Upload-Length
 | `Upload-Length`   | cabecera | `string` | Sí        |
 | `Upload-Metadata` | cabecera | `string` | No        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -177,6 +177,7 @@ Responde Upload-Offset y Upload-Length, y el archivo si ya terminó. Solo para q
 
 **Respuestas**
 
+- `200`: correcto.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -200,11 +201,14 @@ El método va en X-HTTP-Method-Override, como permite el protocolo tus.
 | `Tus-Resumable`          | cabecera | `string` | Sí        |
 | `X-HTTP-Method-Override` | cabecera | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/offset+octet-stream`)
+
+El contenido del archivo, tal cual.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto.
+- `204`: sin contenido.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -228,11 +232,13 @@ Protocolo tus 1.0.0. El cuerpo va desde Upload-Offset, que tiene que ser el de l
 | `Tus-Resumable` | cabecera | `string` | Sí        |
 | `Upload-Offset` | cabecera | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/offset+octet-stream`)
+
+El contenido del archivo, tal cual.
 
 **Respuestas**
 
-- `200`: Updated.
+- `204`: sin contenido.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

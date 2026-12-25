@@ -4,6 +4,7 @@
  *
  * Devices, rules and alerts live in the database: every replica sees the same ones.
  */
+import { describeBodies, listOf, object, ruled } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -753,7 +754,6 @@ export const IoTTrait = createTraitDescriptor({
             required: true,
             schema: { type: "string" },
           }],
-          requestBody: { content: { "application/json": { schema: { type: "object" } } } },
         },
         handler: guarded(async (req, ctx) => {
           let body: unknown;
@@ -767,6 +767,23 @@ export const IoTTrait = createTraitDescriptor({
         }),
       },
     ];
+
+    describeBodies(iot_routes, {
+      "POST /iot/devices": ruled(DEVICE_FIELDS, ["deviceId", "name", "type"]),
+      "POST /iot/devices/:deviceId/token": null,
+      "POST /iot/telemetry/:deviceId": {
+        oneOf: [
+          object({
+            timestamp: "integer Milisegundos desde 1970; ahora por defecto",
+            measurements: { type: "object", additionalProperties: { type: "number" } },
+          }, { required: ["measurements"] }),
+          listOf(
+            object({ n: "string! Medida", v: "number! Valor", t: "number", u: "string" }),
+            "SenML",
+          ),
+        ],
+      },
+    });
 
     return {
       "iot-routes": iot_routes,

@@ -12,9 +12,10 @@
  * anyone's active public keys. The master key may publish for a user (`userId` in the body). API keys are not
  * accepted.
  */
+import { describeBodies, ruled } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrors } from "../../core/errors.ts";
-import { pickFields } from "../../core/fields.ts";
+import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
 
 const COLLECTION = "_E2EEKey";
@@ -256,6 +257,12 @@ export const E2EEKeysTrait = createTraitDescriptor({
     const userIdOf = (ctx: any): string | null =>
       ctx?.user?.objectId ? String(ctx.user.objectId) : null;
 
+    const KEY_RULES: FieldRules = {
+      publicKey: { type: "json", maxBytes: 4096 },
+      algorithm: { type: "enum", values: E2EE_ALGORITHM_NAMES },
+      deviceId: { type: "string", max: 64 },
+      userId: { type: "string", max: 64 },
+    };
     const e2ee_keys_routes = [
       {
         access: "user" as const,
@@ -269,12 +276,7 @@ export const E2EEKeysTrait = createTraitDescriptor({
         },
         handler: async (req: Request, ctx: any) => {
           try {
-            const body = pickFields(await req.json(), {
-              publicKey: { type: "json", maxBytes: 4096 },
-              algorithm: { type: "enum", values: E2EE_ALGORITHM_NAMES },
-              deviceId: { type: "string", max: 64 },
-              userId: { type: "string", max: 64 },
-            }, ["publicKey", "algorithm"]);
+            const body = pickFields(await req.json(), KEY_RULES, ["publicKey", "algorithm"]);
             let userId = userIdOf(ctx);
             if (ctx?.master) userId = body.userId ?? userId;
             else if (body.userId !== undefined && body.userId !== userId) {
@@ -339,6 +341,10 @@ export const E2EEKeysTrait = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(e2ee_keys_routes, {
+      "POST /e2ee/keys": ruled(KEY_RULES, ["publicKey", "algorithm"]),
+    });
 
     return {
       "e2ee-keys-routes": e2ee_keys_routes,

@@ -35,17 +35,34 @@ Pieza opcional: estas rutas se montan con `features.push: true` en `zen.config.t
 
 Como en Parse: channels y/o where sobre \_Installation (o audience_id), data, push_time, y expiration_time o expiration_interval. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos. Responde `{ result, pushStatusId, status, targets, sent, failed, deliveryLog }` y la cabecera X-Parse-Push-Status-Id. Sin engine-push, 503 (115).
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo               | Requerido | Descripción                                          |
+| --------------------- | ------------------ | --------- | ---------------------------------------------------- |
+| `data`                | `object`           | Sí        | Lo que se envía                                      |
+| `data.alert`          | `string`           | No        |                                                      |
+| `data.title`          | `string`           | No        |                                                      |
+| `data.badge`          |                    | No        |                                                      |
+| `channels`            | `string[]`         | No        | Los dispositivos suscritos a alguno de estos canales |
+| `where`               | `object`           | No        | Una consulta sobre \\_Installation                   |
+| `roles`               | `string[]`         | No        |                                                      |
+| `segments`            | `string[]`         | No        |                                                      |
+| `audience_id`         | `string`           | No        |                                                      |
+| `push_time`           | `string \| number` | No        | Cuándo sale: fecha ISO o segundos desde 1970         |
+| `expiration_time`     | `string \| number` | No        |                                                      |
+| `expiration_interval` | `integer`          | No        | Segundos desde push_time                             |
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `result`, `pushStatusId`, `status`, `targets`, `sent`, `delivered`, `failed`, `via`, `deliveryLog`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/push" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"data":{}}'
 ```
 
 :::info
@@ -62,7 +79,7 @@ Como en Parse: `{ results: [{ objectId, name, query, timesUsed, lastUsed? }] }`,
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].query`, `results[].timesUsed`, `results[].lastUsed`, `results[].lastUsed.__type`, `results[].lastUsed.iso`, `results[].createdAt`, `results[].updatedAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -83,17 +100,24 @@ La master key solo se acepta desde localhost.
 
 Cuerpo: `{ name, query }`, con query como objeto o como texto JSON: una consulta sobre \_Installation. Responde `{ objectId, createdAt }`.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo     | Requerido | Descripción                                         |
+| ------- | -------- | --------- | --------------------------------------------------- |
+| `name`  | `string` | Sí        |                                                     |
+| `query` | `object` | Sí        | Una consulta sobre \\_Installation, o su texto JSON |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/push_audiences" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","query":{}}'
 ```
 
 :::info
@@ -116,7 +140,7 @@ Con su query como objeto.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `name`, `query`, `timesUsed`, `lastUsed`, `lastUsed.__type`, `lastUsed.iso`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -143,17 +167,24 @@ name y query, los que lleguen. Responde `{ updatedAt }`.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo     | Requerido | Descripción                                         |
+| ------- | -------- | --------- | --------------------------------------------------- |
+| `name`  | `string` | No        |                                                     |
+| `query` | `object` | No        | Una consulta sobre \\_Installation, o su texto JSON |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/push_audiences/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -176,7 +207,7 @@ Los envíos programados que la usan ya tienen su consulta.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -199,7 +230,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].status`, `results[].pushTime`, `results[].source`, `results[].query`, `results[].payload`, `results[].count`, `results[].numSent`, `results[].numFailed`, `results[].sentPerType`, `results[].failedPerType`, `results[].errors`, `results[].errorMessage`, `results[].createdAt`, `results[].updatedAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -228,7 +259,7 @@ Su \_PushStatus: a cuántos llegó, cuántos fallaron y por qué.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `status`, `pushTime`, `source`, `query`, `payload`, `count`, `numSent`, `numFailed`, `sentPerType`, `failedPerType`, `errors`, `errorMessage`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -257,7 +288,7 @@ Solo si no ha empezado; si no, 409 (115).
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

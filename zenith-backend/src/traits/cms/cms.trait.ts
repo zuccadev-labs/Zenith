@@ -24,6 +24,16 @@
  * - **Events.** `CmsEntry.published` and `CmsEntry.unpublished` on the event bus (webhooks, automations), stored with
  *   the change and sent again if the process dies in between: at least once.
  */
+import {
+  content,
+  describeAnswers,
+  describeBodies,
+  free,
+  listOf,
+  object,
+  oneOf,
+  results,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { parseSchedule } from "../../core/cloud-schedule.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -1797,6 +1807,142 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       ),
     ];
+
+    const rev = "integer La revisión que leíste: 409 si alguien la cambió después";
+    const fields = free("Los campos del tipo; uno localized, por idioma");
+    const slug = { description: "Texto, o un objeto por idioma" };
+    const when = { type: ["string" as const, "null" as const], format: "date-time" };
+    const type = {
+      label: "string",
+      description: "string",
+      fields: listOf(object({
+        name: "string!",
+        type: "string!",
+        label: "string",
+        description: "string",
+        required: "boolean",
+        localized: "boolean",
+        private: "boolean",
+        maxLength: "integer",
+        targetClass: "string",
+        options: listOf(object({ value: "string!", label: "string!", color: "string" })),
+      })),
+      locales: "string[]",
+      defaultLocale: "string",
+      public: "boolean",
+      singleton: "boolean",
+      slug: "boolean",
+      slugFrom: "string",
+    };
+    describeBodies(cms_routes, {
+      "POST /zen/cms/types": object({ name: "string! blog-post", ...type }, {
+        required: ["fields"],
+      }),
+      "PUT /zen/cms/types/:type": object({ name: "string", ...type }, { required: ["fields"] }),
+      "POST /zen/cms/entries": object({ type: "string!", fields, slug }, { required: ["fields"] }),
+      [`PUT ${E}`]: object({ fields, slug, rev }),
+      [`POST ${E}/publish`]: object({ rev }),
+      [`POST ${E}/unpublish`]: object({ rev }),
+      [`POST ${E}/schedule`]: object({ publishAt: when, unpublishAt: when, rev }),
+      [`POST ${E}/preview-link`]: object({
+        expiresIn: { type: "integer", minimum: 60, maximum: 2_592_000, description: "Segundos" },
+      }),
+      [`POST ${E}/versions/:version/restore`]: object({ rev }),
+    });
+
+    const localized = {
+      type: "object" as const,
+      additionalProperties: { type: "string" as const },
+    };
+    const typeAnswer = object({
+      name: "string!",
+      label: "string",
+      description: "string",
+      fields: listOf(object({ name: "string!", type: "string!" }, { additionalProperties: true })),
+      locales: "string[]!",
+      defaultLocale: "string!",
+      public: "boolean!",
+      singleton: "boolean!",
+      slug: "boolean!",
+      slugFrom: "string",
+      rev: "integer!",
+      createdAt: "date",
+      updatedAt: "date",
+    });
+    const entry = object({
+      objectId: "string!",
+      type: "string!",
+      tenantId: "string",
+      rev: "integer! Se envía al cambiarla",
+      status: oneOf(["draft", "published", "modified"]),
+      fields: "object! El borrador; los campos localized, por idioma",
+      slug: { ...localized, description: "Por idioma" },
+      publishedVersion: "integer?",
+      publishedAt: "date?",
+      publishAt: "date?",
+      unpublishAt: "date?",
+      scheduleError: "string?",
+      createdBy: "string?",
+      updatedBy: "string?",
+      createdAt: "date",
+      updatedAt: "date",
+    });
+    const served = object({
+      objectId: "string!",
+      type: "string!",
+      locale: "string!",
+      slug: "string?",
+      fields: "object! Los campos en ese idioma",
+      publishedAt: "date",
+      firstPublishedAt: "date",
+    });
+    const version = {
+      version: "integer!",
+      publishedAt: "date!",
+      publishedBy: "string?",
+    };
+    const publishedList = results(served, { locale: "string!", count: "integer Con count=1" });
+    describeAnswers(cms_routes, {
+      "GET /zen/cms/content/:type": publishedList,
+      "GET /zen/cms/content/:type/:slug": served,
+      "GET /t/:tenantId/cms/content/:type": publishedList,
+      "GET /t/:tenantId/cms/content/:type/:slug": served,
+      "GET /zen/cms/panel": content("text/html"),
+      "GET /zen/cms/me": object({
+        userId: "string!",
+        username: "string?",
+        read: "boolean!",
+        edit: "boolean!",
+        publish: "boolean!",
+        types: "boolean!",
+        places: listOf(
+          object({ tenantId: "string?", name: "string?" }),
+          "Dónde puede leer borradores",
+        ),
+      }),
+      "GET /zen/cms/types": results(typeAnswer),
+      "GET /zen/cms/types/:type": typeAnswer,
+      "POST /zen/cms/types": { 201: typeAnswer },
+      "PUT /zen/cms/types/:type": typeAnswer,
+      "DELETE /zen/cms/types/:type": null,
+      "GET /zen/cms/entries": results(entry, { count: "integer Con count=1" }),
+      "POST /zen/cms/entries": { 201: entry },
+      [`GET ${E}`]: entry,
+      [`PUT ${E}`]: entry,
+      [`DELETE ${E}`]: null,
+      [`POST ${E}/publish`]: entry,
+      [`POST ${E}/unpublish`]: entry,
+      [`POST ${E}/schedule`]: entry,
+      [`GET ${E}/preview`]: served,
+      [`POST ${E}/preview-link`]: {
+        201: object({ token: "string!", url: "string!", expiresAt: "date!" }),
+      },
+      [`DELETE ${E}/preview-link`]: null,
+      "GET /zen/cms/preview/:token": served,
+      [`GET ${E}/versions`]: results(object({ ...version, live: "boolean! Es la publicada" })),
+      [`GET ${E}/versions/:version`]: object({ ...version, fields: "object!", slug: localized }),
+      [`POST ${E}/versions/:version/restore`]: entry,
+    });
 
     // ── Capability ─────────────────────────────────────────────────────────────
     const CLOUD = "cloud";

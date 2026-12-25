@@ -32,15 +32,19 @@ La consulta de las fuentes JSON de Grafana. Con `intervalMs` devuelve la media d
 
 **Cuerpo** (`application/json`)
 
-| Nombre       | Tipo       | Requerido |
-| ------------ | ---------- | --------- |
-| `range`      | `object`   | Sí        |
-| `intervalMs` | `integer`  | No        |
-| `targets`    | `object[]` | Sí        |
+| Nombre                 | Tipo                                          | Requerido |
+| ---------------------- | --------------------------------------------- | --------- |
+| `range`                | `object`                                      | Sí        |
+| `range.from`           | `string`                                      | No        |
+| `range.to`             | `string`                                      | No        |
+| `intervalMs`           | `integer`                                     | No        |
+| `targets`              | `object[]`                                    | Sí        |
+| `targets[].target`     | `string`                                      | No        |
+| `targets[].aggregator` | `"avg" \| "sum" \| "min" \| "max" \| "count"` | No        |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -63,7 +67,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -98,7 +102,7 @@ Sin `aggregator`, los puntos en orden de tiempo. Con él, un valor para todo el 
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -123,17 +127,21 @@ Un punto, o hasta 5000 en `points`. Responde cuando la base de datos los tiene.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo       | Requerido | Descripción                                                 |
-| ----------- | ---------- | --------- | ----------------------------------------------------------- |
-| `metric`    | `string`   | No        |                                                             |
-| `value`     | `number`   | No        |                                                             |
-| `timestamp` | `integer`  | No        | Milisegundos Unix, o una fecha ISO 8601; por defecto, ahora |
-| `tags`      | `object`   | No        |                                                             |
-| `points`    | `object[]` | No        |                                                             |
+| Nombre               | Tipo       | Requerido | Descripción                                                 |
+| -------------------- | ---------- | --------- | ----------------------------------------------------------- |
+| `metric`             | `string`   | No        |                                                             |
+| `value`              | `number`   | No        |                                                             |
+| `timestamp`          | `integer`  | No        | Milisegundos Unix, o una fecha ISO 8601; por defecto, ahora |
+| `tags`               | `object`   | No        |                                                             |
+| `points`             | `object[]` | No        |                                                             |
+| `points[].metric`    | `string`   | No        |                                                             |
+| `points[].value`     | `number`   | No        |                                                             |
+| `points[].timestamp` | `integer`  | No        | Milisegundos Unix, o una fecha ISO 8601; por defecto, ahora |
+| `points[].tags`      | `object`   | No        |                                                             |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

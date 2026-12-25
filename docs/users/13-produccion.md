@@ -129,6 +129,12 @@ Da al proceso más tiempo que ese antes de matarlo (`TimeoutStopSec` en systemd,
 Con una sola réplica quedan los segundos que tarda en arrancar: haz que tu proxy espere y reintente
 ([ejemplo con Caddy](../development/09-rendimiento.md#reinicios)).
 
+## Copias de seguridad
+
+Programa las copias de tu MongoDB, las de la base de engine-auth y las del bucket o la carpeta de archivos: son las que vuelven
+a un instante concreto. Para mudar una app o guardar una copia que se abra en otro servidor está `zen backup`
+([Copias y restauración](./48-copias-y-restauracion.md)).
+
 ## Varias réplicas
 
 Para correr varias copias del servidor detrás de un balanceador, revisa esta lista:

@@ -31,7 +31,7 @@ Reglas IF-THEN, sus acciones, sus pruebas y su historial.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -52,7 +52,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -71,17 +71,34 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo       | Requerido | Descripción                                                                 |
+| -------------------- | ---------- | --------- | --------------------------------------------------------------------------- |
+| `name`               | `string`   | Sí        |                                                                             |
+| `description`        | `string`   | No        |                                                                             |
+| `isActive`           | `boolean`  | No        |                                                                             |
+| `trigger`            | `object`   | Sí        |                                                                             |
+| `trigger.event`      | `string`   | Sí        | El evento que la dispara: Contact.created                                   |
+| `trigger.className`  | `string`   | No        |                                                                             |
+| `trigger.conditions` | `object`   | No        | Un grupo `{ and: [...] }` u `{ or: [...] }` de `{ field, operator, value }` |
+| `actions`            | `object[]` | Sí        | Los pasos, en orden                                                         |
+| `actions[].type`     | `string`   | Sí        |                                                                             |
+| `actions[].params`   | `object`   | No        |                                                                             |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/automation/rules" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","trigger":{"event":"<event>"},"actions":[]}'
 ```
 
 :::info
@@ -102,7 +119,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -127,17 +144,34 @@ La master key solo se acepta desde localhost.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo       | Requerido | Descripción                                                                 |
+| -------------------- | ---------- | --------- | --------------------------------------------------------------------------- |
+| `name`               | `string`   | No        |                                                                             |
+| `description`        | `string`   | No        |                                                                             |
+| `isActive`           | `boolean`  | No        |                                                                             |
+| `trigger`            | `object`   | No        |                                                                             |
+| `trigger.event`      | `string`   | Sí        | El evento que la dispara: Contact.created                                   |
+| `trigger.className`  | `string`   | No        |                                                                             |
+| `trigger.conditions` | `object`   | No        | Un grupo `{ and: [...] }` u `{ or: [...] }` de `{ field, operator, value }` |
+| `actions`            | `object[]` | No        | Los pasos, en orden                                                         |
+| `actions[].type`     | `string`   | Sí        |                                                                             |
+| `actions[].params`   | `object`   | No        |                                                                             |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/automation/rules/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -158,7 +192,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -185,7 +219,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -212,17 +246,21 @@ El cuerpo hace de registro. No evalúa las condiciones y ejecuta de verdad las a
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+El registro de muestra: sus campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/automation/rules/xWMyZ4YYGX/test" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -241,11 +279,11 @@ La master key solo se acepta desde localhost.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

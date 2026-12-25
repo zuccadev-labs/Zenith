@@ -549,6 +549,7 @@ function typeOf(schema: OpenApiDoc | undefined): string {
   if (Array.isArray(schema.enum)) {
     return schema.enum.map((v: unknown) => JSON.stringify(v)).join(" | ");
   }
+  if (schema.oneOf) return schema.oneOf.map(typeOf).join(" | ");
   let t = Array.isArray(schema.type) ? schema.type.join(" | ") : schema.type ?? "";
   if (t === "array") t = `${typeOf(schema.items) || "unknown"}[]`;
   if (schema.format && schema.format !== "binary") t += ` (${schema.format})`;
@@ -578,7 +579,24 @@ const RESPONSE_TEXT: Record<string, string> = {
   OK: "correcto",
   Created: "creado",
   "No Content": "sin contenido",
+  Accepted: "aceptado",
 };
+
+/** What an answer carries: the fields of its JSON, or its media type. */
+function answerText(status: string, answer: OpenApiDoc): string {
+  if (status === "2XX") return " La especificación no describe lo que devuelve.";
+  const [type, media] = Object.entries((answer.content ?? {}) as Record<string, OpenApiDoc>)[0] ??
+    [];
+  if (!type) return "";
+  if (type !== "application/json") return ` ${code(type)}.`;
+  const schema = media?.schema ?? {};
+  const one = schema.type === "array" ? schema.items ?? {} : schema;
+  const names = (one.oneOf ?? [one]).map((s: OpenApiDoc) =>
+    bodyFields(s).map(([name]) => code(name)).join(", ")
+  ).filter(Boolean).join(" o ");
+  const says = schema.description ? ` ${text(String(schema.description)).replace(/\.$/, "")}.` : "";
+  return says + (names ? ` ${schema.type === "array" ? "Lista de" : "Campos:"} ${names}.` : "");
+}
 
 /** Example value of a body field for curl. */
 function sample(name: string, schema: OpenApiDoc | undefined): unknown {
@@ -593,9 +611,30 @@ function sample(name: string, schema: OpenApiDoc | undefined): unknown {
     case "array":
       return [];
     case "object":
-      return {};
+      return sampleObject(schema);
   }
   return `<${name}>`;
+}
+
+/** The fields an object cannot go without, with example values. */
+const sampleObject = (schema: OpenApiDoc): Record<string, unknown> =>
+  Object.fromEntries(
+    ((schema.required ?? []) as string[]).map((k) => [k, sample(k, schema.properties?.[k])]),
+  );
+
+/** The fields of a body, those of its inner objects too: `trigger.type`, `actions[].params`. */
+function bodyFields(schema: OpenApiDoc, prefix = ""): Array<[string, OpenApiDoc, boolean]> {
+  const required = new Set<string>(schema.required ?? []);
+  const props = { ...(schema.properties ?? {}) } as Record<string, OpenApiDoc>;
+  for (const name of required) props[name] ??= {};
+  return Object.entries(props).flatMap(([name, s]) => {
+    const inner = s.type === "array" ? s.items ?? {} : s;
+    const path = `${prefix}${name}`;
+    return [
+      [path, s, required.has(name)] as [string, OpenApiDoc, boolean],
+      ...(inner.properties ? bodyFields(inner, `${path}${inner === s ? "" : "[]"}.`) : []),
+    ];
+  });
 }
 
 function curl(o: Operation, cfg: ReferenceConfig, appId: string): string[] {
@@ -616,10 +655,7 @@ function curl(o: Operation, cfg: ReferenceConfig, appId: string): string[] {
   const content = o.op.requestBody?.content ?? {};
   if (content["application/json"]) {
     const schema = content["application/json"].schema ?? {};
-    const body: Record<string, unknown> = {};
-    for (const name of (schema.required ?? []) as string[]) {
-      body[name] = sample(name, schema.properties?.[name]);
-    }
+    const body = sample("cuerpo", { type: "object", ...(schema.oneOf?.[0] ?? schema) });
     lines.push(`-H "Content-Type: application/json"`, `-d '${JSON.stringify(body)}'`);
   } else if (content["application/octet-stream"]) {
     lines.push(`-H "Content-Type: application/octet-stream"`, `--data-binary @archivo`);
@@ -678,29 +714,40 @@ function operationSection(
   const [mediaType, media] = Object.entries(content)[0] ?? [];
   if (mediaType) {
     const schema = media?.schema ?? {};
-    const props = Object.entries((schema.properties ?? {}) as Record<string, OpenApiDoc>);
-    const required = new Set<string>(schema.required ?? []);
-    for (const name of required) if (!schema.properties?.[name]) props.push([name, {}]);
-    out.push(`**Cuerpo** (${code(mediaType)})`, "");
-    if (props.length) {
+    const fields = bodyFields(schema.oneOf?.[0] ?? schema);
+    const kinds = Object.keys(content).map(code).join(", ");
+    out.push(`**Cuerpo** (${kinds})`, "");
+    if (fields.length) {
       out.push(
         ...table(
           ["Nombre", "Tipo", "Requerido", "Descripción"],
-          props.map(([name, s]) => [
+          fields.map(([name, s, required]) => [
             code(name),
             typeOf(s) ? code(typeOf(s)) : "",
-            required.has(name) ? "Sí" : "No",
+            required ? "Sí" : "No",
             s.description ? text(s.description) : "",
           ]),
         ),
         "",
       );
       if (schema.additionalProperties === false) out.push("No admite otros campos.", "");
+      const other = schema.oneOf?.[1];
+      if (other) {
+        out.push(
+          `O ${code(typeOf(other))}${other.description ? ` (${text(other.description)})` : ""}.`,
+          "",
+        );
+      }
     } else if (schema.format === "binary") {
       out.push("El contenido del archivo, tal cual.", "");
-    } else {
+    } else if (schema.type === "array") {
+      out.push("Una lista de objetos JSON.", "");
+    } else if (!schema.description) {
       out.push("Un objeto JSON con los campos que quieras.", "");
     }
+    if (schema.description) out.push(`${text(schema.description).replace(/\.$/, "")}.`, "");
+  } else if (op["x-zenith-no-body"]) {
+    out.push("No lee cuerpo.", "");
   } else if (["POST", "PUT", "PATCH"].includes(o.method)) {
     out.push("La especificación no describe el cuerpo.", "");
   }
@@ -713,7 +760,9 @@ function operationSection(
   out.push("**Respuestas**", "");
   for (const [c, r] of rest) {
     const d = String(r.description ?? "");
-    out.push(`- \`${c}\`: ${text(RESPONSE_TEXT[d] ?? d)}.`.replace(/\.\.$/, "."));
+    out.push(
+      `- \`${c}\`: ${text(RESPONSE_TEXT[d] ?? d)}.${answerText(c, r)}`.replace(/\.\.$/, "."),
+    );
   }
   if (errors.length) {
     const codes = errors.map(([c]) => `\`${c}\``).join(", ");

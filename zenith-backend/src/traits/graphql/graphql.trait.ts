@@ -16,6 +16,7 @@
  * fields selected (MAX_FIELDS), all counted with fragments expanded.
  * `GET /graphql` runs queries only; mutations go by POST.
  */
+import { describeBodies, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError } from "../../core/errors.ts";
 import { MAX_BATCH } from "../rest/crud.guard.ts";
@@ -325,6 +326,10 @@ export const GraphQLTrait = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(graphql_routes, {
+      "POST /graphql": object({ query: "string!", variables: "object", operationName: "string" }),
+    });
 
     return {
       "graphql-routes": graphql_routes,

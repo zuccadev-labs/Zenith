@@ -22,6 +22,14 @@
  *   mensajes. Un endpoint pausado acumula los mensajes y los entrega al reanudarse; uno sin verificar
  *   no recibe eventos, porque todavía no consta su consentimiento.
  */
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  results,
+  stored,
+} from "../../core/openapi-body.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -754,6 +762,79 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
             jsonRes(await api.recover(p.objectId, String((await body(req)).since ?? "")), 202),
         ),
       ];
+
+      const EVENTS = listOf(
+        { type: "string" },
+        "Tipos de evento o patrones: `Contact.created`, `Deal.*`, `*`",
+      );
+      const endpoint = {
+        description: "string",
+        headers: { type: "object" as const, additionalProperties: { type: "string" as const } },
+      };
+      describeBodies(webhook_mgmt_routes, {
+        "POST /zen/webhooks": object({
+          ...endpoint,
+          name: "string!",
+          url: "string!",
+          events: EVENTS,
+        }, {
+          required: ["events"],
+        }),
+        "PUT /zen/webhooks/:objectId": object({
+          name: "string",
+          url: "string",
+          events: EVENTS,
+          ...endpoint,
+        }),
+        "POST /zen/webhooks/:objectId/pause": null,
+        "POST /zen/webhooks/:objectId/resume": null,
+        "POST /zen/webhooks/:objectId/test": null,
+        "POST /zen/webhooks/:objectId/verify": null,
+        "POST /zen/webhooks/:objectId/rotate-secret": object({
+          graceHours: "number Horas en las que el secreto anterior sigue firmando; 24 por defecto",
+        }),
+        "POST /zen/webhooks/:objectId/messages/:messageId/redeliver": null,
+        "POST /zen/webhooks/:objectId/recover": object({ since: "date!" }),
+      });
+
+      const { secrets: _secrets, ...shown } = WEBHOOK_SCHEMA[ENDPOINT_CLASS];
+      const { body: _body, leaseUntil: _lease, ...sent } = WEBHOOK_SCHEMA[MESSAGE_CLASS];
+      const view = stored(shown, { secretCount: "integer Cuántos secretos firman ahora" });
+      const queued = object({ messageId: "string!", status: "string!" });
+      describeAnswers(webhook_mgmt_routes, {
+        "GET /zen/webhooks": results(view),
+        "POST /zen/webhooks": {
+          201: stored(shown, {
+            secretCount: "integer",
+            secret: "string! Solo se devuelve esta vez",
+            _secretWarning: "string",
+            _verification: "string Lo que falta para que reciba mensajes",
+          }),
+        },
+        "GET /zen/webhooks/:objectId": view,
+        "PUT /zen/webhooks/:objectId": view,
+        "DELETE /zen/webhooks/:objectId": null,
+        "POST /zen/webhooks/:objectId/pause": view,
+        "POST /zen/webhooks/:objectId/resume": view,
+        "POST /zen/webhooks/:objectId/test": { 202: queued },
+        "POST /zen/webhooks/:objectId/verify": object({
+          id: "string!",
+          verified: "boolean!",
+          status: "string!",
+          reason: "string",
+        }),
+        "POST /zen/webhooks/:objectId/rotate-secret": object({
+          id: "string!",
+          secret: "string! Solo se devuelve esta vez",
+          previousValidUntil: "date?",
+        }),
+        "GET /zen/webhooks/:objectId/messages": results(stored(sent)),
+        "GET /zen/webhooks/:objectId/messages/:messageId/attempts": results(
+          stored(WEBHOOK_SCHEMA[ATTEMPT_CLASS]),
+        ),
+        "POST /zen/webhooks/:objectId/messages/:messageId/redeliver": { 202: queued },
+        "POST /zen/webhooks/:objectId/recover": { 202: object({ requeued: "integer!" }) },
+      });
 
       return { webhook_mgmt_routes, webhookManager: api };
     },

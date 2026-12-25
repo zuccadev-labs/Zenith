@@ -21,7 +21,7 @@ compartían la fuente; no era cierto, y el generador perdía entre el 26 % y el 
 
 Esa lista la usan tanto el router (`buildDynamicRouter`) como el generador
 (`generateOpenApiFromState`). La prueba `tests/unit/openapi-parity.test.ts` compara lo que monta el
-router con lo que documenta la spec: 328 rutas con las piezas por defecto y 502 rutas con todas las piezas.
+router con lo que documenta la spec: 333 rutas con las piezas por defecto y 507 rutas con todas las piezas.
 Falla si sobra o falta una ruta, o si la seguridad documentada no coincide con la exigida.
 
 ## Seguridad documentada = seguridad aplicada
@@ -35,6 +35,55 @@ Cada operación toma su `security` del `access` de la ruta, igual que la aplica 
 | `master` o sin declarar | `masterKey` (solo se acepta desde localhost)                                                                                                                                                                         |
 
 Una ruta puede sobrescribirla con `_openapi.security`.
+
+## El cuerpo de cada ruta
+
+Toda ruta POST, PUT o PATCH dice qué lee, con una entrada en `describeBodies` (`src/core/openapi-body.ts`) junto a la
+lista de rutas de su trait:
+
+```ts
+describeBodies(thing_routes, {
+  "POST /zen/things": ruled(THING_RULES, ["title"]), // the rules pickFields checks in the handler
+  "PUT /zen/things/:objectId": ruled(THING_RULES),
+  "POST /zen/things/:objectId/share": object({ userId: "string! Con quién", role: oneOf(ROLES) }),
+  "POST /zen/things/:objectId/archive": null, // reads no body
+});
+```
+
+- **`ruled(reglas, obligatorios)`:** para una ruta que comprueba su cuerpo con `pickFields`. El esquema sale de las
+  mismas reglas, así que el documento y la comprobación no se separan.
+- **`object(campos)`:** para las demás. Un campo es su tipo, con `!` si es obligatorio y su descripción después de un
+  espacio, o un JSON Schema.
+- **`free(descripción)`:** un objeto cuyos campos elige quien llama, como los parámetros de una función.
+- **`null`:** no lee cuerpo. La spec lo dice con `x-zenith-no-body`, para no confundirlo con un cuerpo sin describir.
+- **`_openapi.sameAs`:** `"POST /tenants"` en una ruta que ejecuta otra, como las de `/admin`: hereda su cuerpo.
+
+`describeBodies` falla al arrancar si nombra una ruta que no existe, y `tests/unit/openapi-body.test.ts` falla si una
+ruta que escribe no dice qué lee, con todas las piezas del catálogo encendidas.
+
+## Lo que responde cada ruta
+
+`describeAnswers`, en el mismo archivo, dice lo que responde una ruta cuando funciona:
+
+```ts
+const thing = stored(THING_SCHEMAS.Thing); // the fields the class declares
+describeAnswers(thing_routes, {
+  "GET /zen/things": results(thing), // 200: { results: [...] }
+  "POST /zen/things": { 201: thing },
+  "DELETE /zen/things/:objectId": null, // 204
+  "GET /zen/things/:objectId/file": content("text/csv"),
+});
+```
+
+- **Solo un esquema:** es el del 200. Con otro estado, o con varios, `{ 201: …, 202: … }`.
+- **`stored(campos)`:** un objeto de una clase del motor: sus campos, que pueden faltar o ser `null`, y `objectId`,
+  `createdAt`, `updatedAt` y `ACL`.
+- **`empty`:** `{}`, como responde Parse a un borrado.
+- **`?`:** un campo que puede ser `null`: `"string?"`.
+
+Los errores los pone el generador, iguales en todas. Una ruta sin entrada responde `2XX` sin esquema: el documento dice
+que no se sabe, no se lo inventa. La misma prueba falla si una ruta nueva no dice qué responde; las piezas que aún no lo
+dicen están en su lista `UNANSWERED`, de la que solo se quitan líneas ([Lo que falta](10-lo-que-falta.md)).
 
 ## Dónde se genera
 
@@ -64,7 +113,7 @@ mismos bytes, y el Markdown sale ya con el formato de `deno fmt --config deno.do
 `zenith-cli/commands/_api-reference.ts`.
 
 Por cada operación, la página da su título (el `summary` hasta la primera frase), el método y la ruta, el acceso
-según su `security`, los parámetros, los campos del cuerpo en una tabla, las respuestas y un ejemplo con curl. Las
+según su `security`, los parámetros, los campos del cuerpo en una tabla (también los de dentro: `trigger.type`), las respuestas y un ejemplo con curl. Las
 rutas master llevan el aviso de que la master key solo vale desde localhost. Cada operación tiene un ancla fija que
 sale del método y la ruta (`#post-zen-crm-contacts`), así que no cambia si cambia el `summary`.
 

@@ -8,6 +8,24 @@
 
 ## Unreleased
 
+### Added
+
+- **`zen types`:** the TypeScript types of the classes of a server (fields, required ones, pointers and relations with their
+  class), always the same bytes for the same classes, with `--check` for a pipeline. In the SDK, `ZenithObject<Fields>` and
+  `ZenithQuery<Post>` check names and values; without types both take anything, as before.
+- **`zen backup` and `zen restore`:** a whole app (schemas with CLP and indexes, rows, relations, roles, parameters and
+  files) in one folder, with a SHA-256 of every part and optional AES-256-GCM (`ZENITH_BACKUP_KEY`). A restore refuses an app
+  with data unless `--merge`, compares every row and file at the end, and both go on after a cut. Sessions, keys and secrets
+  stay out, and the command says so. New piece `backup` (master key only, on by default), and `@zuccadev-labs/zenith/backup`
+  with `openBlocks` to read an encrypted backup.
+- **OpenAPI: the body of every route that writes.** 193 of the 235 POST and PUT routes said nothing about the body they
+  read; now each one describes its fields, taken from the rules that check it where there are such rules, or says it
+  reads none (`x-zenith-no-body`). A test refuses a new route that does neither. The reference shows inner fields and
+  curl examples with what each route requires.
+- **OpenAPI: what the routes answer.** No route said it, and the document gave each method an invented answer. Now 349 of
+  the 507 operations describe theirs, with the status they really use; the other 158 say `2XX` with no schema. A test
+  refuses a new route that does not say what it answers.
+
 ## [0.10.0] — 2026-12-25
 
 **Before you upgrade:** passwords older versions kept in `_User` are deleted at boot (accounts live in engine-auth and are

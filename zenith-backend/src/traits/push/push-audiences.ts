@@ -2,6 +2,14 @@
  * `/push_audiences`: saved queries over `_Installation`, as Parse Server keeps them for its dashboard (`_Audience`).
  * The query is stored as text and answered as an object. All the routes need the master key.
  */
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  free,
+  listOf,
+  object,
+} from "../../core/openapi-body.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 import { pickFields } from "../../core/fields.ts";
 import {
@@ -100,7 +108,7 @@ export function audienceRoutes(db: any, check: (query: Doc) => Promise<unknown>)
       }
     },
   });
-  return [
+  const routes = [
     route(
       "GET",
       "/push_audiences",
@@ -157,4 +165,28 @@ export function audienceRoutes(db: any, check: (query: Doc) => Promise<unknown>)
       },
     ),
   ];
+
+  const query = free("Una consulta sobre _Installation, o su texto JSON");
+  describeBodies(routes, {
+    "POST /push_audiences": object({ name: "string!", query }, { required: ["query"] }),
+    "PUT /push_audiences/:objectId": object({ name: "string", query }),
+  });
+
+  const audience = object({
+    objectId: "string!",
+    name: "string!",
+    query,
+    timesUsed: "integer",
+    lastUsed: object({ __type: "string!", iso: "date!" }),
+    createdAt: "date",
+    updatedAt: "date",
+  });
+  describeAnswers(routes, {
+    "GET /push_audiences": object({ results: listOf(audience), count: "integer Con count=1" }),
+    "POST /push_audiences": { 201: object({ objectId: "string!", createdAt: "date!" }) },
+    "GET /push_audiences/:objectId": audience,
+    "PUT /push_audiences/:objectId": object({ updatedAt: "date!" }),
+    "DELETE /push_audiences/:objectId": empty,
+  });
+  return routes;
 }

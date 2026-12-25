@@ -32,7 +32,7 @@ Lista los hooks de función (Parse Server)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Lista de `functionName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -53,17 +53,24 @@ La master key solo se acepta desde localhost.
 
 Crea un hook de función: `{ functionName, url }`
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo     | Requerido |
+| -------------- | -------- | --------- |
+| `functionName` | `string` | Sí        |
+| `url`          | `string` | Sí        |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `functionName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/hooks/functions" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"functionName":"<functionName>","url":"<url>"}'
 ```
 
 :::info
@@ -84,7 +91,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `functionName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -111,17 +118,24 @@ Actualiza un hook de función: cambia su url, o lo borra con `{ __op: "Delete" }
 | -------------- | ---- | -------- | --------- | ---------------------- |
 | `functionName` | ruta | `string` | Sí        | Ejemplo: `helloWorld`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo       | Requerido | Descripción   |
+| ------ | ---------- | --------- | ------------- |
+| `url`  | `string`   | No        |               |
+| `__op` | `"Delete"` | No        | Borra el hook |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `functionName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/hooks/functions/helloWorld" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -138,7 +152,7 @@ Lista los hooks de trigger (Parse Server)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Lista de `className`, `triggerName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -159,17 +173,25 @@ La master key solo se acepta desde localhost.
 
 Crea un hook de trigger: `{ className, triggerName, url }`
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo     | Requerido |
+| ------------- | -------- | --------- |
+| `className`   | `string` | Sí        |
+| `triggerName` | `string` | Sí        |
+| `url`         | `string` | Sí        |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `className`, `triggerName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/hooks/triggers" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"className":"<className>","triggerName":"<triggerName>","url":"<url>"}'
 ```
 
 :::info
@@ -191,7 +213,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `className`, `triggerName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -219,17 +241,24 @@ Actualiza un hook de trigger: cambia su url, o lo borra con `{ __op: "Delete" }`
 | `className`   | ruta | `string` | Sí        | Ejemplo: `GameScore`. |
 | `triggerName` | ruta | `string` | Sí        |                       |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo       | Requerido | Descripción   |
+| ------ | ---------- | --------- | ------------- |
+| `url`  | `string`   | No        |               |
+| `__op` | `"Delete"` | No        | Borra el hook |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `className`, `triggerName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/hooks/triggers/GameScore/<triggerName>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info

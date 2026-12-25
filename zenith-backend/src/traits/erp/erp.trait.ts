@@ -8,6 +8,15 @@
  *   - Product, Warehouse, Inventory, ErpOrder, Invoice, Payment, Employee → MongoDB
  *   - ERP_Audit                                                        → ScyllaDB (immutable audit log)
  */
+import {
+  classFields,
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  results,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
@@ -970,11 +979,6 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           description:
             "El número se autogenera si no se provee. Los totales se calculan automáticamente.",
           tags: ["ERP"],
-          requestBody: {
-            content: {
-              "application/json": { schema: { type: "object", required: ["customer", "lines"] } },
-            },
-          },
         },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -1023,16 +1027,6 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         _openapi: {
           summary: "Registra un empleado",
           tags: ["ERP", "HR"],
-          requestBody: {
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["name", "email", "role", "department", "salary", "startDate"],
-                },
-              },
-            },
-          },
         },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -1043,6 +1037,49 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(erp_routes, {
+      "PUT /zen/erp/products/:objectId": object(classFields(ERP_SCHEMAS.Product.fields, false)),
+      "PUT /zen/erp/orders/:objectId": object(classFields(ERP_SCHEMAS.ErpOrder.fields, false)),
+      "POST /zen/erp/orders/:orderId/fulfill": null,
+      "POST /zen/erp/invoices": object(classFields(ERP_SCHEMAS.Invoice.fields)),
+      "PUT /zen/erp/invoices/:objectId": object(classFields(ERP_SCHEMAS.Invoice.fields, false)),
+      "POST /zen/erp/employees": object(classFields(ERP_SCHEMAS.Employee.fields)),
+    });
+
+    const product = stored(ERP_SCHEMAS.Product.fields);
+    const order = stored(ERP_SCHEMAS.ErpOrder.fields);
+    const invoice = stored(ERP_SCHEMAS.Invoice.fields);
+    const employee = stored(ERP_SCHEMAS.Employee.fields);
+    describeAnswers(erp_routes, {
+      "GET /zen/erp/products": results(product),
+      "GET /zen/erp/products/:objectId": product,
+      "POST /zen/erp/products": { 201: product },
+      "PUT /zen/erp/products/:objectId": product,
+      "DELETE /zen/erp/products/:objectId": null,
+      "GET /zen/erp/orders": results(order),
+      "GET /zen/erp/orders/:objectId": order,
+      "POST /zen/erp/orders": { 201: order },
+      "PUT /zen/erp/orders/:objectId": order,
+      "GET /zen/erp/invoices": results(invoice),
+      "GET /zen/erp/invoices/:objectId": invoice,
+      "POST /zen/erp/invoices": { 201: invoice },
+      "PUT /zen/erp/invoices/:objectId": invoice,
+      "GET /zen/erp/employees": results(employee),
+      "POST /zen/erp/employees": { 201: employee },
+      "GET /zen/erp/inventory/:productId/stock": object({
+        productId: "string!",
+        productName: "string",
+        globalStock: "number!",
+        minStockQty: "number!",
+        isLowStock: "boolean!",
+        warehouseBreakdown: listOf(
+          stored(ERP_SCHEMAS.Inventory.fields),
+          "Lo que hay en cada almacén",
+        ),
+      }),
+      "POST /zen/erp/orders/:orderId/fulfill": object({ success: "boolean!", message: "string" }),
+    });
 
     return {
       "erp_routes": erp_routes,

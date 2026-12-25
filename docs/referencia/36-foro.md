@@ -37,7 +37,7 @@ Categorías, miembros, hilos y respuestas.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].slug`, `results[].description`, `results[].icon`, `results[].position`, `results[].postCount`, `results[].isPrivate`, `results[].workspaceId`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -52,17 +52,31 @@ curl "http://localhost:1409/zen/forum/categories" \
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo      | Requerido |
+| ------------- | --------- | --------- |
+| `name`        | `string`  | Sí        |
+| `slug`        | `string`  | No        |
+| `description` | `string`  | No        |
+| `icon`        | `string`  | No        |
+| `position`    | `number`  | No        |
+| `isPrivate`   | `boolean` | No        |
+| `workspaceId` | `string`  | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `slug`, `description`, `icon`, `position`, `postCount`, `isPrivate`, `workspaceId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/forum/categories" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 :::info
@@ -83,17 +97,31 @@ Edita una categoría (moderación)
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo      | Requerido |
+| ------------- | --------- | --------- |
+| `name`        | `string`  | No        |
+| `slug`        | `string`  | No        |
+| `description` | `string`  | No        |
+| `icon`        | `string`  | No        |
+| `position`    | `number`  | No        |
+| `isPrivate`   | `boolean` | No        |
+| `workspaceId` | `string`  | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `slug`, `description`, `icon`, `position`, `postCount`, `isPrivate`, `workspaceId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/forum/categories/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -116,7 +144,7 @@ Lista los miembros de una categoría (moderadores)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].category`, `results[].user`, `results[].addedBy`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -139,17 +167,23 @@ Añade un miembro a una categoría (moderadores)
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `category`, `user`, `addedBy`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/forum/categories/xWMyZ4YYGX/members" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 ## Quita un miembro de una categoría {#delete-zen-forum-categories-objectid-members-userid}
@@ -169,7 +203,7 @@ Quita un miembro de una categoría (moderadores)
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `success`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -190,17 +224,26 @@ curl -X DELETE "http://localhost:1409/zen/forum/categories/xWMyZ4YYGX/members/uW
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido | Descripción |
+| ---------- | -------- | --------- | ----------- |
+| `body`     |          | No        | JSON        |
+| `bodyText` | `string` | No        |             |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `body`, `bodyText`, `thread`, `author`, `voteCount`, `isAccepted`, `editedAt`, `parent`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/forum/replies/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra una respuesta {#delete-zen-forum-replies-objectid}
@@ -240,11 +283,11 @@ Acepta una respuesta (la marca como solución)
 | --------- | ---- | -------- | --------- |
 | `replyId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `success`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -261,7 +304,7 @@ curl -X POST "http://localhost:1409/zen/forum/replies/<replyId>/accept" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].body`, `results[].bodyText`, `results[].category`, `results[].author`, `results[].status`, `results[].tags`, `results[].viewCount`, `results[].replyCount`, `results[].voteCount`, `results[].solvedReply`, `results[].lastReplyAt`, `results[].isPinned`, `results[].isPremium`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -276,17 +319,32 @@ curl "http://localhost:1409/zen/forum/threads" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo                                         | Requerido | Descripción            |
+| ------------ | -------------------------------------------- | --------- | ---------------------- |
+| `title`      | `string`                                     | Sí        |                        |
+| `body`       |                                              | No        | JSON                   |
+| `bodyText`   | `string`                                     | No        |                        |
+| `tags`       | `string[]`                                   | No        |                        |
+| `categoryId` | `string`                                     | Sí        |                        |
+| `status`     | `"open" \| "closed" \| "pinned" \| "solved"` | No        | Solo con la master key |
+| `isPinned`   | `boolean`                                    | No        | Solo con la master key |
+| `isPremium`  | `boolean`                                    | No        | Solo con la master key |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `title`, `body`, `bodyText`, `category`, `author`, `status`, `tags`, `viewCount`, `replyCount`, `voteCount`, `solvedReply`, `lastReplyAt`, `isPinned`, `isPremium`, `createdAt`, `updatedAt`, `ACL`, `locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/forum/threads" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"categoryId":"<categoryId>","title":"<title>"}'
 ```
 
 ## Lee un hilo con sus respuestas {#get-zen-forum-threads-objectid}
@@ -303,7 +361,7 @@ curl -X POST "http://localhost:1409/zen/forum/threads" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `title`, `body`, `bodyText`, `category`, `author`, `status`, `tags`, `viewCount`, `replyCount`, `voteCount`, `solvedReply`, `lastReplyAt`, `isPinned`, `isPremium`, `createdAt`, `updatedAt`, `ACL`, `locked`, `replies`, `replies[].objectId`, `replies[].body`, `replies[].bodyText`, `replies[].thread`, `replies[].author`, `replies[].voteCount`, `replies[].isAccepted`, `replies[].editedAt`, `replies[].parent`, `replies[].createdAt`, `replies[].updatedAt`, `replies[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -326,17 +384,31 @@ Edita un hilo (su autor; el estado y el fijado, la master key)
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                         | Requerido | Descripción            |
+| ----------- | -------------------------------------------- | --------- | ---------------------- |
+| `title`     | `string`                                     | No        |                        |
+| `body`      |                                              | No        | JSON                   |
+| `bodyText`  | `string`                                     | No        |                        |
+| `tags`      | `string[]`                                   | No        |                        |
+| `status`    | `"open" \| "closed" \| "pinned" \| "solved"` | No        | Solo con la master key |
+| `isPinned`  | `boolean`                                    | No        | Solo con la master key |
+| `isPremium` | `boolean`                                    | No        | Solo con la master key |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `title`, `body`, `bodyText`, `category`, `author`, `status`, `tags`, `viewCount`, `replyCount`, `voteCount`, `solvedReply`, `lastReplyAt`, `isPinned`, `isPremium`, `createdAt`, `updatedAt`, `ACL`, `locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/forum/threads/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra un hilo con sus respuestas {#delete-zen-forum-threads-objectid}
@@ -374,15 +446,25 @@ curl -X DELETE "http://localhost:1409/zen/forum/threads/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- |
 | `threadId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido | Descripción                    |
+| ---------- | -------- | --------- | ------------------------------ |
+| `body`     |          | Sí        | JSON                           |
+| `bodyText` | `string` | No        |                                |
+| `parentId` | `string` | No        | La respuesta a la que contesta |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `body`, `bodyText`, `thread`, `author`, `voteCount`, `isAccepted`, `editedAt`, `parent`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/forum/threads/<threadId>/replies" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"body":"<body>"}'
 ```

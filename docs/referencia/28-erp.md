@@ -39,7 +39,7 @@ Productos, stock, pedidos, facturas y empleados.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].email`, `results[].role`, `results[].department`, `results[].salary`, `results[].currency`, `results[].startDate`, `results[].status`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -60,18 +60,20 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-| Nombre       | Tipo | Requerido |
-| ------------ | ---- | --------- |
-| `name`       |      | Sí        |
-| `email`      |      | Sí        |
-| `role`       |      | Sí        |
-| `department` |      | Sí        |
-| `salary`     |      | Sí        |
-| `startDate`  |      | Sí        |
+| Nombre       | Tipo                 | Requerido |
+| ------------ | -------------------- | --------- |
+| `name`       | `string`             | Sí        |
+| `email`      | `string`             | Sí        |
+| `role`       | `string`             | Sí        |
+| `department` | `string`             | Sí        |
+| `salary`     | `number`             | Sí        |
+| `currency`   | `string`             | No        |
+| `startDate`  | `string (date-time)` | Sí        |
+| `status`     | `string`             | No        |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `email`, `role`, `department`, `salary`, `currency`, `startDate`, `status`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -79,7 +81,7 @@ curl -X POST "http://localhost:1409/zen/erp/employees" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"name":"<name>","email":"<email>","role":"<role>","department":"<department>","salary":"<salary>","startDate":"<startDate>"}'
+  -d '{"name":"<name>","email":"<email>","role":"<role>","department":"<department>","salary":0,"startDate":"<startDate>"}'
 ```
 
 :::info
@@ -102,7 +104,7 @@ Retorna stock global y desglose por almacén, incluyendo alerta de stock bajo.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `productId`, `productName`, `globalStock`, `minStockQty`, `isLowStock`, `warehouseBreakdown`, `warehouseBreakdown[].objectId`, `warehouseBreakdown[].product`, `warehouseBreakdown[].warehouse`, `warehouseBreakdown[].quantity`, `warehouseBreakdown[].createdAt`, `warehouseBreakdown[].updatedAt`, `warehouseBreakdown[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -123,7 +125,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].number`, `results[].customer`, `results[].lines`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].status`, `results[].dueDate`, `results[].paidAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -142,14 +144,21 @@ El número se autogenera si no se provee. Los totales se calculan automáticamen
 
 **Cuerpo** (`application/json`)
 
-| Nombre     | Tipo | Requerido |
-| ---------- | ---- | --------- |
-| `customer` |      | Sí        |
-| `lines`    |      | Sí        |
+| Nombre     | Tipo                 | Requerido | Descripción          |
+| ---------- | -------------------- | --------- | -------------------- |
+| `number`   | `string`             | No        |                      |
+| `customer` | `object`             | Sí        | Un puntero a \\_User |
+| `lines`    | `unknown[]`          | Sí        |                      |
+| `subtotal` | `number`             | No        |                      |
+| `tax`      | `number`             | No        |                      |
+| `total`    | `number`             | No        |                      |
+| `status`   | `string`             | No        |                      |
+| `dueDate`  | `string (date-time)` | No        |                      |
+| `paidAt`   | `string (date-time)` | No        |                      |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `number`, `customer`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -157,7 +166,7 @@ curl -X POST "http://localhost:1409/zen/erp/invoices" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"customer":"<customer>","lines":"<lines>"}'
+  -d '{"customer":{},"lines":[]}'
 ```
 
 :::info
@@ -178,7 +187,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `number`, `customer`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -199,17 +208,31 @@ curl "http://localhost:1409/zen/erp/invoices/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo                 | Requerido | Descripción          |
+| ---------- | -------------------- | --------- | -------------------- |
+| `number`   | `string`             | No        |                      |
+| `customer` | `object`             | No        | Un puntero a \\_User |
+| `lines`    | `unknown[]`          | No        |                      |
+| `subtotal` | `number`             | No        |                      |
+| `tax`      | `number`             | No        |                      |
+| `total`    | `number`             | No        |                      |
+| `status`   | `string`             | No        |                      |
+| `dueDate`  | `string (date-time)` | No        |                      |
+| `paidAt`   | `string (date-time)` | No        |                      |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `number`, `customer`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/erp/invoices/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -224,7 +247,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -248,7 +271,7 @@ curl "http://localhost:1409/zen/erp/orders" \
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -277,7 +300,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -298,17 +321,31 @@ curl "http://localhost:1409/zen/erp/orders/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo                 | Requerido | Descripción          |
+| ------------ | -------------------- | --------- | -------------------- |
+| `type`       | `string`             | No        |                      |
+| `status`     | `string`             | No        |                      |
+| `customer`   | `object`             | No        | Un puntero a \\_User |
+| `supplier`   | `object`             | No        | Un puntero a \\_User |
+| `items`      | `unknown[]`          | No        |                      |
+| `subtotal`   | `number`             | No        |                      |
+| `tax`        | `number`             | No        |                      |
+| `total`      | `number`             | No        |                      |
+| `expectedAt` | `string (date-time)` | No        |                      |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/erp/orders/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -329,11 +366,11 @@ Deduce inventario. Valida stock suficiente ANTES de modificar (integridad transa
 | --------- | ---- | -------- | --------- |
 | `orderId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `success`, `message`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -354,7 +391,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].sku`, `results[].name`, `results[].description`, `results[].salePrice`, `results[].costPrice`, `results[].stockQty`, `results[].minStockQty`, `results[].category`, `results[].barcode`, `results[].unit`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -384,7 +421,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -413,7 +450,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -438,17 +475,32 @@ La master key solo se acepta desde localhost.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo     | Requerido |
+| ------------- | -------- | --------- |
+| `sku`         | `string` | No        |
+| `name`        | `string` | No        |
+| `description` | `string` | No        |
+| `salePrice`   | `number` | No        |
+| `costPrice`   | `number` | No        |
+| `stockQty`    | `number` | No        |
+| `minStockQty` | `number` | No        |
+| `category`    | `string` | No        |
+| `barcode`     | `string` | No        |
+| `unit`        | `string` | No        |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/erp/products/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info

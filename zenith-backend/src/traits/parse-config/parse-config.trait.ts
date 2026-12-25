@@ -12,6 +12,7 @@
  * reaches every replica within that time; the replica that changes them sees it at once. Cloud Code reads them
  * with `Zen.Config.get()`.
  */
+import { describeAnswers, describeBodies, free, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
@@ -265,6 +266,66 @@ export const ParseConfigTrait = createTraitDescriptor({
         handler: async () => json({ report: await api.securityReport() }),
       },
     ];
+
+    describeBodies(routes, {
+      "PUT /config": object({
+        params: free('Cada parámetro con su valor nuevo, o {"__op": "Delete"}'),
+        masterKeyOnly: {
+          type: "object",
+          additionalProperties: { type: "boolean" },
+          description: "Los parámetros que solo ve la master key",
+        },
+      }, { required: ["params"] }),
+    });
+
+    describeAnswers(routes, {
+      "GET /config": object({
+        params: free("Cada parámetro con su valor"),
+        masterKeyOnly: {
+          type: "object",
+          additionalProperties: { type: "boolean" },
+          description: "Con la master key: los parámetros que solo ve ella",
+        },
+      }, { required: ["params"] }),
+      "PUT /config": object({ result: "boolean!" }),
+      "GET /serverInfo": object({
+        parseServerVersion: "string!",
+        server: "string!",
+        features: "object! Lo que pregunta Parse Dashboard",
+        zenith: object({
+          version: "string!",
+          deno: "string",
+          readOnly: "boolean",
+          production: "boolean",
+          allowClientClassCreation: "boolean",
+          masterKeyOverHttp: "boolean",
+          liveQueryClasses: "string[]",
+          users: "boolean",
+          limits: { type: "object", additionalProperties: { type: "integer" } },
+          pieces: listOf(object({
+            id: "string!",
+            group: "string!",
+            summary: "string",
+            required: "boolean",
+            loaded: "boolean",
+            enabled: "boolean",
+          })),
+        }, { additionalProperties: true }),
+      }),
+      "GET /security": object({
+        report: object({
+          version: "string!",
+          state: "string!",
+          groups: listOf(object({
+            name: "string!",
+            state: "string!",
+            checks: listOf(
+              object({ title: "string", state: "string" }, { additionalProperties: true }),
+            ),
+          })),
+        }),
+      }, { required: ["report"] }),
+    });
 
     return { "parse-config": api, "parse-config-routes": routes };
   },

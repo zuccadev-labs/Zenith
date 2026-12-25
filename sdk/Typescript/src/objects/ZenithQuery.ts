@@ -1,5 +1,6 @@
 import { RESTController } from "../rest/RESTController.js";
 import { ZenithObject } from "./ZenithObject.js";
+import type { FieldName, FieldsOf, QueryName, QueryValue } from "../types/fields.js";
 
 /**
  * @class ZenithQuery
@@ -13,7 +14,7 @@ import { ZenithObject } from "./ZenithObject.js";
  *      .limit(10);
  * const results = await query.find();
  */
-export class ZenithQuery<T extends ZenithObject = ZenithObject> {
+export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   public className: string;
   private _where: Record<string, any> = {};
   private _limit?: number;
@@ -29,7 +30,7 @@ export class ZenithQuery<T extends ZenithObject = ZenithObject> {
 
   // ─── Equality Constraints ──────────────────────────────────────────────────
 
-  public equalTo(key: string, value: any): this {
+  public equalTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
     // Support passing a ZenithObject as a pointer value
     if (value && typeof value === "object" && value.objectId && value.className) {
       this._where[key] = { __type: "Pointer", className: value.className, objectId: value.objectId };
@@ -39,82 +40,82 @@ export class ZenithQuery<T extends ZenithObject = ZenithObject> {
     return this;
   }
 
-  public notEqualTo(key: string, value: any): this {
+  public notEqualTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
     this._where[key] = { $ne: value };
     return this;
   }
 
   // ─── Comparison Constraints ───────────────────────────────────────────────
 
-  public greaterThan(key: string, value: any): this {
+  public greaterThan<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
     this._where[key] = { ...this._where[key], $gt: value };
     return this;
   }
 
-  public greaterThanOrEqualTo(key: string, value: any): this {
+  public greaterThanOrEqualTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
     this._where[key] = { ...this._where[key], $gte: value };
     return this;
   }
 
-  public lessThan(key: string, value: any): this {
+  public lessThan<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
     this._where[key] = { ...this._where[key], $lt: value };
     return this;
   }
 
-  public lessThanOrEqualTo(key: string, value: any): this {
+  public lessThanOrEqualTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
     this._where[key] = { ...this._where[key], $lte: value };
     return this;
   }
 
   // ─── Array/Set Constraints ────────────────────────────────────────────────
 
-  public containedIn(key: string, values: any[]): this {
+  public containedIn<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
     this._where[key] = { $in: values };
     return this;
   }
 
-  public notContainedIn(key: string, values: any[]): this {
+  public notContainedIn<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
     this._where[key] = { $nin: values };
     return this;
   }
 
-  public containsAll(key: string, values: any[]): this {
+  public containsAll<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
     this._where[key] = { $all: values };
     return this;
   }
 
   // ─── Existence Constraints ────────────────────────────────────────────────
 
-  public exists(key: string): this {
+  public exists(key: QueryName<FieldsOf<T>>): this {
     this._where[key] = { $exists: true };
     return this;
   }
 
-  public doesNotExist(key: string): this {
+  public doesNotExist(key: QueryName<FieldsOf<T>>): this {
     this._where[key] = { $exists: false };
     return this;
   }
 
   // ─── String Constraints ───────────────────────────────────────────────────
 
-  public startsWith(key: string, prefix: string): this {
+  public startsWith(key: QueryName<FieldsOf<T>>, prefix: string): this {
     this._where[key] = { $regex: `^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, $options: "i" };
     return this;
   }
 
-  public contains(key: string, substring: string): this {
+  public contains(key: QueryName<FieldsOf<T>>, substring: string): this {
     this._where[key] = { $regex: substring.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
     return this;
   }
 
-  public matches(key: string, regex: RegExp): this {
+  public matches(key: QueryName<FieldsOf<T>>, regex: RegExp): this {
     this._where[key] = { $regex: regex.source, $options: regex.flags };
     return this;
   }
 
   // ─── Sub-Query Constraints ────────────────────────────────────────────────
 
-  public matchesQuery(key: string, query: ZenithQuery): this {
+  public matchesQuery(key: QueryName<FieldsOf<T>>, query: ZenithQuery<any>): this {
     this._where[key] = {
       $inQuery: {
         className: query.className,
@@ -124,7 +125,7 @@ export class ZenithQuery<T extends ZenithObject = ZenithObject> {
     return this;
   }
 
-  public doesNotMatchQuery(key: string, query: ZenithQuery): this {
+  public doesNotMatchQuery(key: QueryName<FieldsOf<T>>, query: ZenithQuery<any>): this {
     this._where[key] = {
       $notInQuery: {
         className: query.className,
@@ -136,7 +137,7 @@ export class ZenithQuery<T extends ZenithObject = ZenithObject> {
 
   // ─── Compound Constraints ─────────────────────────────────────────────────
 
-  public static or<T extends ZenithObject>(...queries: ZenithQuery<T>[]): ZenithQuery<T> {
+  public static or<T extends ZenithObject<any>>(...queries: ZenithQuery<T>[]): ZenithQuery<T> {
     if (queries.length === 0) throw new Error("ZenithQuery.or requires at least one query.");
     const className = queries[0].className;
     const combined = new ZenithQuery<T>(className);
@@ -144,7 +145,7 @@ export class ZenithQuery<T extends ZenithObject = ZenithObject> {
     return combined;
   }
 
-  public static and<T extends ZenithObject>(...queries: ZenithQuery<T>[]): ZenithQuery<T> {
+  public static and<T extends ZenithObject<any>>(...queries: ZenithQuery<T>[]): ZenithQuery<T> {
     if (queries.length === 0) throw new Error("ZenithQuery.and requires at least one query.");
     const className = queries[0].className;
     const combined = new ZenithQuery<T>(className);
@@ -154,12 +155,12 @@ export class ZenithQuery<T extends ZenithObject = ZenithObject> {
 
   // ─── Ordering ────────────────────────────────────────────────────────────
 
-  public ascending(...keys: string[]): this {
+  public ascending(...keys: QueryName<FieldsOf<T>>[]): this {
     this._order = [...(this._order || []), ...keys];
     return this;
   }
 
-  public descending(...keys: string[]): this {
+  public descending(...keys: QueryName<FieldsOf<T>>[]): this {
     this._order = [...(this._order || []), ...keys.map(k => `-${k}`)];
     return this;
   }
@@ -178,12 +179,12 @@ export class ZenithQuery<T extends ZenithObject = ZenithObject> {
 
   // ─── Field Selection ──────────────────────────────────────────────────────
 
-  public include(keys: string | string[]): this {
+  public include(keys: QueryName<FieldsOf<T>> | QueryName<FieldsOf<T>>[]): this {
     this._include = Array.isArray(keys) ? keys : keys.split(",").map(s => s.trim());
     return this;
   }
 
-  public select(keys: string | string[]): this {
+  public select(keys: QueryName<FieldsOf<T>> | QueryName<FieldsOf<T>>[]): this {
     this._keys = Array.isArray(keys) ? keys : keys.split(",").map(s => s.trim());
     return this;
   }

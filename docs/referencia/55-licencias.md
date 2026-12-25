@@ -41,7 +41,7 @@ Pieza opcional: estas rutas se montan con `features.licenses: true` en `zen.conf
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -62,17 +62,30 @@ La master key solo se acepta desde localhost.
 
 tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido | Descripción                              |
+| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
+| `tenantId`  | `string`                               | Sí        |                                          |
+| `app`       | `string`                               | Sí        |                                          |
+| `plan`      | `string`                               | Sí        |                                          |
+| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
+| `unlimited` | `boolean`                              | No        |                                          |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/licenses" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>","app":"<app>","plan":"<plan>"}'
 ```
 
 :::info
@@ -93,17 +106,28 @@ plan, limits, unlimited, status (active, suspended, revoked), startsAt y expires
 | ------ | ---- | -------- | --------- |
 | `id`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido | Descripción                              |
+| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
+| `plan`      | `string`                               | No        |                                          |
+| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
+| `unlimited` | `boolean`                              | No        |                                          |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/licenses/<id>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -120,7 +144,7 @@ Con limitsSchema (los límites que se pueden fijar), plans (con los cambios del 
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].functions`, `results[].limitsSchema`, `results[].plans`, `results[].declaredPlans`, `results[].overrides`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -150,7 +174,7 @@ Lee un plan: declarado, cambio del operador, efectivo y clientes afectados
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -178,17 +202,23 @@ La master key solo se acepta desde localhost.
 | `app`  | ruta | `string` | Sí        |
 | `plan` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                              |
+| -------- | -------- | --------- | ---------------------------------------- |
+| `limits` | `object` | Sí        | Cada límite con su número; null lo quita |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`, `before`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"limits":{}}'
 ```
 
 :::info
@@ -210,7 +240,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`, `before`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -239,7 +269,7 @@ Las suyas, con el plan y los límites efectivos. Con una key, un miembro o un to
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].app`, `results[].plan`, `results[].status`, `results[].limits`, `results[].unlimited`, `results[].expiresAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

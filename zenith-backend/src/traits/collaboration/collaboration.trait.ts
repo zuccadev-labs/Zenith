@@ -15,6 +15,15 @@
  * - A task without a record belongs to its author and its assignee. A user assigns tasks only to itself.
  * - The master key does everything. API keys are not accepted: a key is a service, not an author.
  */
+import {
+  describeAnswers,
+  describeBodies,
+  fileForm,
+  listOf,
+  results,
+  ruled,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -635,6 +644,43 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
         return gone();
       }),
     ];
+
+    const mentions = listOf(ruled(MENTION_FIELDS, ["objectId"]));
+    describeBodies(collaboration_routes, {
+      "POST /zen/notes": ruled({ ...NOTE_FIELDS, ...TARGET }, ["targetClassName", "targetId"]),
+      "PUT /zen/notes/:objectId": ruled(NOTE_FIELDS),
+      "POST /zen/tasks": ruled({ ...TASK_FIELDS, ...TARGET }, ["title"]),
+      "PUT /zen/tasks/:objectId": ruled(TASK_FIELDS),
+      "POST /zen/comments": ruled({ ...COMMENT_FIELDS, ...TARGET }, [
+        "body",
+        "targetClassName",
+        "targetId",
+      ], { mentions }),
+      "PUT /zen/comments/:objectId": ruled(COMMENT_FIELDS, ["body"], { mentions }),
+      "POST /zen/attachments": fileForm(),
+    });
+
+    const note = stored(COLLAB_SCHEMAS.Note);
+    const task = stored(COLLAB_SCHEMAS.Task);
+    const comment = stored(COLLAB_SCHEMAS.Comment);
+    const attachment = stored(COLLAB_SCHEMAS.Attachment, { downloadUrl: "string" });
+    describeAnswers(collaboration_routes, {
+      "GET /zen/notes/:targetClassName/:targetId": results(note),
+      "POST /zen/notes": { 201: note },
+      "PUT /zen/notes/:objectId": note,
+      "DELETE /zen/notes/:objectId": null,
+      "GET /zen/comments/:targetClassName/:targetId": results(comment),
+      "POST /zen/comments": { 201: comment },
+      "PUT /zen/comments/:objectId": comment,
+      "DELETE /zen/comments/:objectId": null,
+      "GET /zen/attachments/:targetClassName/:targetId": results(attachment),
+      "POST /zen/attachments": { 201: attachment },
+      "DELETE /zen/attachments/:objectId": null,
+      "GET /zen/tasks": results(task),
+      "POST /zen/tasks": { 201: task },
+      "PUT /zen/tasks/:objectId": task,
+      "DELETE /zen/tasks/:objectId": null,
+    });
 
     return { collaboration_routes, collaboration: api };
   },

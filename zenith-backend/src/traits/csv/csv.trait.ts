@@ -16,6 +16,7 @@
  * (CLP create, default ACL, schema validation of typed values, beforeSave). A user who needs to load records
  * uses `/batch`, which goes through the CRUD.
  */
+import { describeBodies, fileForm } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { parseCsvObjects } from "./csv-parse.ts";
@@ -450,6 +451,13 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         handler: async (_req: Request, _ctx: any) => jsonRes(api.schema()),
       },
     ];
+
+    describeBodies(csv_routes, {
+      "POST /zen/csv/import/:className": {
+        required: true,
+        content: { ...fileForm().content, "text/csv": { schema: { type: "string" } } },
+      },
+    });
 
     return {
       csv_routes: [...csv_routes, ...dataTransferRoutes(crud, schema)],

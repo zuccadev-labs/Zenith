@@ -30,6 +30,7 @@ import {
 } from "../../core/trait-utils.ts";
 
 import type { SearchAdapter } from "../../core/types.ts";
+import { describeBodies, object } from "../../core/openapi-body.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import type { VectorDBApi } from "../vectordb/vectordb.trait.ts";
 import { openSearchEngine, semanticEngine } from "./engines.ts";
@@ -524,6 +525,10 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(search_routes, {
+      "POST /zen/search/indexes/rebuild": object({ className: "string Sin ella, todas" }),
+    });
 
     return { search_routes, search: api };
   },

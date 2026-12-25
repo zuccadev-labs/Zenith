@@ -10,6 +10,14 @@
  * dispositivos, Telegram, Slack o email que el usuario tenga suscritos (titular
  * `zenith:<app>:<userId>`), sin esperar. Si engine-push no contesta, queda solo in-app, como antes.
  */
+import {
+  content,
+  describeAnswers,
+  describeBodies,
+  object,
+  results,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import {
@@ -383,6 +391,35 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(notifications_routes, {
+      "PUT /zen/notifications/:objectId/read": null,
+      "POST /zen/notifications/read-all": null,
+      "POST /zen/notifications": object({
+        userId: "string!",
+        body: "string!",
+        title: "string",
+        type: "string",
+        link: "string",
+        targetClassName: "string",
+        targetId: "string",
+        source: "string",
+        tenantId: "string",
+      }),
+    });
+
+    const notification = stored(NOTIFICATION_SCHEMA.Notification);
+    describeAnswers(notifications_routes, {
+      "GET /zen/notifications": results(notification, {
+        unreadCount: "integer!",
+        total: "integer!",
+      }),
+      "PUT /zen/notifications/:objectId/read": notification,
+      "POST /zen/notifications/read-all": object({ markedRead: "integer!" }),
+      "DELETE /zen/notifications/:objectId": null,
+      "POST /zen/notifications": { 201: notification },
+      "GET /zen/notifications/stream": content("text/event-stream"),
+    });
 
     return { notifications_routes, notifications: api };
   },

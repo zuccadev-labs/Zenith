@@ -1,6 +1,7 @@
 /**
  * Audit trail stored in `_AuditLog` with a signature per entry, and a registry of the fields that hold personal data, with masking and encryption.
  */
+import { describeBodies, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey } from "../../core/crypto.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
@@ -266,6 +267,16 @@ export const ComplianceTrait = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(compliance_routes, {
+      "POST /compliance/pii": object({
+        className: "string!",
+        field: "string!",
+        classification: "string!",
+        encryptionRequired: "boolean!",
+        maskingPattern: "string",
+      }),
+    });
 
     return {
       "compliance-routes": compliance_routes,

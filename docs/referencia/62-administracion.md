@@ -64,7 +64,7 @@ Con el permiso apps:read (RBAC). Ejecuta las funciones de la pieza apps con la s
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -81,17 +81,29 @@ curl "http://localhost:1409/admin/apps" \
 
 Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                   | Requerido | Descripción      |
+| ------------- | ---------------------- | --------- | ---------------- |
+| `appId`       | `string`               | Sí        |                  |
+| `name`        | `string`               | Sí        |                  |
+| `kind`        | `string`               | Sí        |                  |
+| `description` | `string`               | No        |                  |
+| `repository`  | `string`               | No        | Una URL https:// |
+| `channels`    | `"stable" \| "beta"[]` | No        |                  |
+| `tags`        | `string[]`             | No        |                  |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/admin/apps" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<appId>","name":"<name>","kind":"<kind>"}'
 ```
 
 ## Cambia una app del catálogo {#put-admin-apps}
@@ -104,17 +116,30 @@ Cambia una app del catálogo (appId en el cuerpo)
 
 Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                   | Requerido | Descripción      |
+| ------------- | ---------------------- | --------- | ---------------- |
+| `appId`       | `string`               | Sí        |                  |
+| `name`        | `string`               | No        |                  |
+| `kind`        | `string`               | No        |                  |
+| `description` | `string`               | No        |                  |
+| `repository`  | `string`               | No        | Una URL https:// |
+| `channels`    | `"stable" \| "beta"[]` | No        |                  |
+| `tags`        | `string[]`             | No        |                  |
+| `active`      | `boolean`              | No        |                  |
 
 **Respuestas**
 
-- `200`: Updated.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/admin/apps" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<appId>"}'
 ```
 
 ## Crea una release {#post-admin-apps-releases}
@@ -127,17 +152,35 @@ Crea una release (borrador, o publicada con publish: true)
 
 Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre           | Tipo                 | Requerido | Descripción                   |
+| ---------------- | -------------------- | --------- | ----------------------------- |
+| `appId`          | `string`             | Sí        |                               |
+| `version`        | `string`             | Sí        | 1.2.3                         |
+| `platform`       | `string`             | Sí        | linux-x64, o any              |
+| `channel`        | `"stable" \| "beta"` | No        |                               |
+| `artifactUrl`    | `string`             | Sí        | https:// o una referencia OCI |
+| `sha256`         | `string`             | Sí        |                               |
+| `size`           | `integer`            | No        |                               |
+| `signature`      | `string`             | No        |                               |
+| `signingKeyId`   | `string`             | No        |                               |
+| `publish`        | `boolean`            | No        |                               |
+| `rolloutPercent` | `integer`            | No        |                               |
+| `minVersion`     | `string`             | No        |                               |
+| `notes`          | `string`             | No        |                               |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/admin/apps/releases" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<appId>","version":"<version>","platform":"<platform>","artifactUrl":"<artifactUrl>","sha256":"<sha256>"}'
 ```
 
 ## Publica una release y cambia su despliegue, versión mínima o notas {#put-admin-apps-releases-releaseid}
@@ -154,17 +197,25 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 | ----------- | ---- | -------- | --------- |
 | `releaseId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre           | Tipo      | Requerido |
+| ---------------- | --------- | --------- |
+| `rolloutPercent` | `integer` | No        |
+| `minVersion`     | `string`  | No        |
+| `notes`          | `string`  | No        |
 
 **Respuestas**
 
-- `200`: Updated.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/admin/apps/releases/<releaseId>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Retira una release {#delete-admin-apps-releases-releaseid}
@@ -185,7 +236,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -204,7 +255,7 @@ Con el permiso devices:read (RBAC). Ejecuta la pieza devices sobre los equipos d
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -227,17 +278,26 @@ Con el permiso devices:manage (RBAC). Ejecuta la pieza devices sobre los equipos
 | ---------------- | ---- | -------- | --------- |
 | `deviceObjectId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                 | Requerido |
+| ----------- | -------------------- | --------- |
+| `appId`     | `string`             | Sí        |
+| `channel`   | `"stable" \| "beta"` | No        |
+| `version`   | `string`             | No        |
+| `releaseId` | `string`             | No        |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/admin/devices/<deviceObjectId>/update" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<appId>"}'
 ```
 
 ## Lista las licencias {#get-admin-licenses}
@@ -250,7 +310,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -267,17 +327,30 @@ curl "http://localhost:1409/admin/licenses" \
 
 Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido | Descripción                              |
+| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
+| `tenantId`  | `string`                               | Sí        |                                          |
+| `app`       | `string`                               | Sí        |                                          |
+| `plan`      | `string`                               | Sí        |                                          |
+| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
+| `unlimited` | `boolean`                              | No        |                                          |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/admin/licenses" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>","app":"<app>","plan":"<plan>"}'
 ```
 
 ## Cambia, suspende o revoca una licencia {#put-admin-licenses-id}
@@ -294,17 +367,28 @@ Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 | ------ | ---- | -------- | --------- |
 | `id`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido | Descripción                              |
+| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
+| `plan`      | `string`                               | No        |                                          |
+| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
+| `unlimited` | `boolean`                              | No        |                                          |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/admin/licenses/<id>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Lista las micro-apps y sus planes {#get-admin-licenses-apps}
@@ -317,7 +401,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses/apps.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].functions`, `results[].limitsSchema`, `results[].plans`, `results[].declaredPlans`, `results[].overrides`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -338,7 +422,7 @@ Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"].
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -366,7 +450,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /plans/:app/:plan.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -390,17 +474,23 @@ Con el permiso plans:manage (RBAC); ejecuta PUT /plans/:app/:plan.
 | `app`  | ruta | `string` | Sí        |
 | `plan` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                              |
+| -------- | -------- | --------- | ---------------------------------------- |
+| `limits` | `object` | Sí        | Cada límite con su número; null lo quita |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`, `before`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/admin/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"limits":{}}'
 ```
 
 ## Devuelve un plan a lo declarado {#delete-admin-plans-app-plan}
@@ -420,7 +510,7 @@ Con el permiso plans:manage (RBAC); ejecuta DELETE /plans/:app/:plan.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`, `before`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -439,7 +529,7 @@ Con el permiso roles:read (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -456,17 +546,25 @@ curl "http://localhost:1409/admin/roles" \
 
 Con el permiso roles:manage (RBAC). superadmin nunca.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo       | Requerido |
+| ------------- | ---------- | --------- |
+| `name`        | `string`   | Sí        |
+| `description` | `string`   | No        |
+| `permissions` | `string[]` | No        |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/admin/roles" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 ## Cambia los permisos o la descripción de un rol {#put-admin-roles-role}
@@ -483,17 +581,24 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 | ------ | ---- | -------- | --------- |
 | `role` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo       | Requerido |
+| ------------- | ---------- | --------- |
+| `description` | `string`   | No        |
+| `permissions` | `string[]` | No        |
 
 **Respuestas**
 
-- `200`: Updated.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/admin/roles/<role>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra un rol personalizado {#delete-admin-roles-role}
@@ -512,7 +617,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -535,17 +640,23 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 | ------ | ---- | -------- | --------- |
 | `role` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/admin/roles/<role>/users" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 ## Quita un rol a un usuario {#delete-admin-roles-role-users-userid}
@@ -565,7 +676,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -584,7 +695,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].tenantId`, `results[].name`, `results[].status`, `results[].oauth`, `results[].oauth.issuer`, `results[].oauth.audience`, `results[].oauth.scopes`, `results[].oauth.claims`, `results[].oauth.claims.teams`, `results[].oauth.claims.roles`, `results[].metadata`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -601,17 +712,33 @@ curl "http://localhost:1409/admin/tenants" \
 
 Con el permiso tenants:manage (RBAC); ejecuta POST /tenants.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo                      | Requerido | Descripción                           |
+| -------------------- | ------------------------- | --------- | ------------------------------------- |
+| `tenantId`           | `string`                  | Sí        |                                       |
+| `name`               | `string`                  | Sí        |                                       |
+| `status`             | `"active" \| "suspended"` | No        |                                       |
+| `oauth`              | `object`                  | No        |                                       |
+| `oauth.issuer`       | `string`                  | Sí        | El proveedor de identidad del cliente |
+| `oauth.audience`     | `string`                  | No        |                                       |
+| `oauth.scopes`       | `string[]`                | No        |                                       |
+| `oauth.claims`       | `object`                  | No        |                                       |
+| `oauth.claims.teams` | `string`                  | No        |                                       |
+| `oauth.claims.roles` | `string`                  | No        |                                       |
+| `metadata`           | `object`                  | No        |                                       |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/admin/tenants" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>","name":"<name>"}'
 ```
 
 ## Lee un cliente {#get-admin-tenants-tenantid}
@@ -630,7 +757,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -653,17 +780,32 @@ Con el permiso tenants:manage (RBAC); ejecuta PUT /tenants/:tenantId.
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo                      | Requerido | Descripción                           |
+| -------------------- | ------------------------- | --------- | ------------------------------------- |
+| `name`               | `string`                  | No        |                                       |
+| `status`             | `"active" \| "suspended"` | No        |                                       |
+| `oauth`              | `object`                  | No        |                                       |
+| `oauth.issuer`       | `string`                  | Sí        | El proveedor de identidad del cliente |
+| `oauth.audience`     | `string`                  | No        |                                       |
+| `oauth.scopes`       | `string[]`                | No        |                                       |
+| `oauth.claims`       | `object`                  | No        |                                       |
+| `oauth.claims.teams` | `string`                  | No        |                                       |
+| `oauth.claims.roles` | `string`                  | No        |                                       |
+| `metadata`           | `object`                  | No        |                                       |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/admin/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Lista los usuarios de un cliente {#get-admin-tenants-tenantid-members}
@@ -682,7 +824,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId/members.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].userId`, `results[].role`, `results[].accepted`, `results[].createdAt`, `results[].username`, `results[].email`, `results[].missing`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -705,17 +847,24 @@ Con el permiso tenants:manage (RBAC); ejecuta POST /tenants/:tenantId/members.
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
+| `role`   | `string` | No        |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/admin/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 ## Quita un usuario de un cliente {#delete-admin-tenants-tenantid-members-userid}
@@ -735,7 +884,7 @@ Con el permiso tenants:manage (RBAC); ejecuta DELETE /tenants/:tenantId/members/
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -754,7 +903,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -773,7 +922,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.csv.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -792,7 +941,7 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -817,7 +966,7 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className/:objectId.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. El objeto, con los campos de su clase. Campos: `objectId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -842,7 +991,7 @@ Con el permiso users:read (RBAC); ejecuta GET /account/users/:objectId/sessions.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].installationId`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -868,7 +1017,7 @@ Con el permiso users:manage (RBAC); ejecuta DELETE /account/users/:objectId/sess
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -891,11 +1040,11 @@ Con el permiso users:manage (RBAC); ejecuta POST /account/users/:objectId/sessio
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
