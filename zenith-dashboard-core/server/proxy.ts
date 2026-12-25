@@ -3,7 +3,7 @@ import { signInternalToken } from "../../zenith-backend/src/security/internal-to
 import { ConfigError, type DashboardApp, isKey, isLoopbackHost, type Key } from "./config.ts";
 
 /** Headers of the browser's request that Zenith needs. Any other (cookies, credentials, proxy headers) stays here. */
-const FORWARD = ["accept", "content-type", "if-none-match", "if-modified-since", "range"];
+const FORWARD = ["accept", "content-type", "if-none-match", "if-modified-since", "range", "zen-captcha-token"];
 /** Headers of Zenith's answer the browser may see. */
 const RETURN = [
   "accept-ranges",

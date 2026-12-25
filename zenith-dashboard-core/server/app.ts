@@ -5,6 +5,7 @@
  * |---|---|
  * | `GET /api/session` | Who is signed in, its CSRF token and its apps |
  * | `POST /api/login`, `POST /api/logout` | Opens and closes the dashboard session |
+ * | `GET /api/apps/:app/captcha` | The frame with the CAPTCHA of that sign-in (`captcha`) |
  * | `POST`, `DELETE /api/apps/:app/as-user` | Browse as a Zenith user, and stop |
  * | `GET`, `PUT /api/apps/:app/settings` | Views, filters and preferences kept in Zenith (`config.className`) |
  * | `/api/apps/:app/z/*` | Zenith, with the credential added here |
@@ -21,6 +22,7 @@ import {
   publicApp,
 } from "./config.ts";
 import { bodyRefusal, hasOperations, proxyPath, refusal } from "./access.ts";
+import { captchaHeader, captchaPage, captchaRefusal } from "./captcha.ts";
 import { hashPassword, safeEqual, verifyPassword } from "./passwords.ts";
 import { answer, callZenith, type Credential, KeyError, ReadOnlyError, UnreachableError } from "./proxy.ts";
 import { type Client, clientOf, fail, readJson, sameOrigin } from "./http.ts";
@@ -210,14 +212,14 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
   /** Signs in to Zenith as one of its users, with the user's own password. The master credential plays no part. */
   const startBrowsing = async (req: Request, sid: string, app: DashboardApp, client: Client) => {
     const body = await readJson(req);
-    const { username, password, mfaToken, code } = body ?? {};
+    const { username, password, mfaToken, code, captcha } = body ?? {};
     const second = typeof mfaToken === "string" && typeof code === "string";
     if (!second && (typeof username !== "string" || typeof password !== "string")) {
       return fail(400, "username and password are required.");
     }
     const upstream = await callZenith(app, second ? "/login/mfa" : "/login", { kind: "none" }, {
       method: "POST",
-      headers: new Headers({ "content-type": "application/json" }),
+      headers: new Headers({ "content-type": "application/json", ...captchaHeader(captcha) }),
       body: JSON.stringify(second ? { mfaToken, code } : { username, password }),
       signal: AbortSignal.timeout(15_000),
     });
@@ -226,6 +228,8 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       if (typeof data?.mfaToken === "string") {
         return fail(400, "A one-time code is required.", { reason: "mfa_required", mfaToken: data.mfaToken });
       }
+      const asked = captchaRefusal(data, app.captcha);
+      if (asked) return asked;
       return fail(400, typeof data?.error === "string" ? data.error : "Zenith refused the sign-in.", {
         reason: "zenith",
         code: data?.code,
@@ -273,7 +277,7 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       return res;
     }
 
-    const route = path.match(/^\/api\/apps\/([^/]+)\/(as-user$|settings$|z(?=\/))(.*)$/);
+    const route = path.match(/^\/api\/apps\/([^/]+)\/(as-user$|captcha$|settings$|z(?=\/))(.*)$/);
     if (!route) return fail(404, "Not found.");
     let slug: string;
     try {
@@ -299,6 +303,11 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       return Response.json({}, {
         headers: { "set-cookie": cookieHeader(AS_COOKIE, "", { path: cookiePath, secure: client.https, maxAge: 0 }) },
       });
+    }
+
+    if (route[2] === "captcha") {
+      if (!read || !app.captcha) return fail(404, "Not found.");
+      return captchaPage(app.captcha, new URL(req.url).searchParams);
     }
 
     if (route[2] === "settings") {
