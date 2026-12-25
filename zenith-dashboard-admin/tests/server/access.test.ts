@@ -1,0 +1,30 @@
+import { assertEquals } from "@std/assert";
+import { allowed } from "../../server/access.ts";
+
+Deno.test("only the routes of the screens go through, each with its method", () => {
+  const may = (method: string, path: string) => allowed(method, path.split("/").slice(1));
+  for (
+    const [method, path] of [
+      ["GET", "/admin/crm/deals"],
+      ["PUT", "/admin/crm/deals/d1"],
+      ["DELETE", "/admin/erp/suppliers/s1"],
+      ["POST", "/admin/erp/invoices/i1/payment"],
+      ["POST", "/admin/erp/products/p1/stock"],
+    ]
+  ) assertEquals([method, path, may(method, path)], [method, path, true]);
+  for (
+    const [method, path] of [
+      // What Zenith keeps for good, and what no screen does.
+      ["DELETE", "/admin/erp/invoices/i1"],
+      ["DELETE", "/admin/erp/employees/e1"],
+      ["POST", "/admin/crm/deals/d1"],
+      ["GET", "/admin/erp/products/p1/stock"],
+      ["PUT", "/admin/crm/people"],
+      ["GET", "/zen/crm/deals"],
+      ["GET", "/zen/erp/products"],
+      ["GET", "/classes/ERP_Audit"],
+      ["POST", "/admin/roles"],
+      ["constructor", "/admin/crm/deals"],
+    ]
+  ) assertEquals([method, path, may(method, path)], [method, path, false]);
+});

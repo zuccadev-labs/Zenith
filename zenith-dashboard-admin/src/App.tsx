@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import { Button, EmptyState, ErrorState, Spinner } from "@zuccadev-labs/zuix/zui";
 import { whenSignedOut } from "@core/api/client";
 import { coreTexts } from "@core/i18n/core";
+import { BOOKS } from "./books/definitions";
 import { texts, useDescribe } from "./i18n";
 import { AppsPage } from "./screens/Apps";
 import { LoginPage } from "./screens/Login";
@@ -13,6 +14,8 @@ import { useLinks } from "./ui/links";
 
 const Home = lazy(() => import("./screens/Home"));
 const Notifications = lazy(() => import("./screens/Notifications"));
+const Book = lazy(() => import("./books/BookPage"));
+const Record = lazy(() => import("./books/RecordPage"));
 const Account = lazy(() => import("./screens/account/Account"));
 const SetUp = lazy(() => import("./screens/account/SetUp"));
 
@@ -54,6 +57,12 @@ function InApp() {
         <Routes>
           <Route index element={<Home />} />
           <Route path="notifications" element={<Notifications />} />
+          {Object.values(BOOKS).map((book) => (
+            <Route key={book.id} path={book.id}>
+              <Route index element={<Book key={book.id} book={book} />} />
+              <Route path=":id" element={<Record book={book} />} />
+            </Route>
+          ))}
           <Route path="account" element={<Account />} />
           <Route
             path="*"

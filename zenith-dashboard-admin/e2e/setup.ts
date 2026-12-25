@@ -113,7 +113,14 @@ export default async function setup(project: TestProject) {
       trustProxy: true,
       cookieSessionSecret: crypto.randomUUID() + crypto.randomUUID(),
       apps: [
-        { appId: ready.appId, serverURL: between.url, appName: "Lumen", appNameForURL: "lumen", production: true },
+        {
+          appId: ready.appId,
+          serverURL: between.url,
+          appName: "Lumen",
+          appNameForURL: "lumen",
+          production: true,
+          captcha: { provider: "hcaptcha", siteKey: "10000000-ffff-ffff-ffff-000000000001" },
+        },
         { appId: ready.appId, serverURL: between.url, appName: "Lumen test", appNameForURL: "test" },
       ],
     }));

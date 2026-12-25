@@ -23,8 +23,64 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Crea una release](#post-admin-apps-releases)                                                            | `POST /admin/apps/releases`                         | Usuario |
 | [Publica una release y cambia su despliegue, versión mínima o notas](#put-admin-apps-releases-releaseid) | `PUT /admin/apps/releases/{releaseId}`              | Usuario |
 | [Retira una release](#delete-admin-apps-releases-releaseid)                                              | `DELETE /admin/apps/releases/{releaseId}`           | Usuario |
+| [Lista las empresas](#get-admin-crm-accounts)                                                            | `GET /admin/crm/accounts`                           | Usuario |
+| [Crea una empresa](#post-admin-crm-accounts)                                                             | `POST /admin/crm/accounts`                          | Usuario |
+| [Lee una empresa](#get-admin-crm-accounts-objectid)                                                      | `GET /admin/crm/accounts/{objectId}`                | Usuario |
+| [Cambia una empresa](#put-admin-crm-accounts-objectid)                                                   | `PUT /admin/crm/accounts/{objectId}`                | Usuario |
+| [Borra una empresa](#delete-admin-crm-accounts-objectid)                                                 | `DELETE /admin/crm/accounts/{objectId}`             | Usuario |
+| [Lista las actividades](#get-admin-crm-activities)                                                       | `GET /admin/crm/activities`                         | Usuario |
+| [Crea una actividad](#post-admin-crm-activities)                                                         | `POST /admin/crm/activities`                        | Usuario |
+| [Lee una actividad](#get-admin-crm-activities-objectid)                                                  | `GET /admin/crm/activities/{objectId}`              | Usuario |
+| [Cambia una actividad](#put-admin-crm-activities-objectid)                                               | `PUT /admin/crm/activities/{objectId}`              | Usuario |
+| [Borra una actividad](#delete-admin-crm-activities-objectid)                                             | `DELETE /admin/crm/activities/{objectId}`           | Usuario |
+| [Lista los contactos](#get-admin-crm-contacts)                                                           | `GET /admin/crm/contacts`                           | Usuario |
+| [Crea un contacto](#post-admin-crm-contacts)                                                             | `POST /admin/crm/contacts`                          | Usuario |
+| [Lee un contacto](#get-admin-crm-contacts-objectid)                                                      | `GET /admin/crm/contacts/{objectId}`                | Usuario |
+| [Cambia un contacto](#put-admin-crm-contacts-objectid)                                                   | `PUT /admin/crm/contacts/{objectId}`                | Usuario |
+| [Borra un contacto](#delete-admin-crm-contacts-objectid)                                                 | `DELETE /admin/crm/contacts/{objectId}`             | Usuario |
+| [Lista las oportunidades](#get-admin-crm-deals)                                                          | `GET /admin/crm/deals`                              | Usuario |
+| [Crea una oportunidad](#post-admin-crm-deals)                                                            | `POST /admin/crm/deals`                             | Usuario |
+| [Lee una oportunidad](#get-admin-crm-deals-objectid)                                                     | `GET /admin/crm/deals/{objectId}`                   | Usuario |
+| [Cambia una oportunidad](#put-admin-crm-deals-objectid)                                                  | `PUT /admin/crm/deals/{objectId}`                   | Usuario |
+| [Borra una oportunidad](#delete-admin-crm-deals-objectid)                                                | `DELETE /admin/crm/deals/{objectId}`                | Usuario |
+| [Lista los leads](#get-admin-crm-leads)                                                                  | `GET /admin/crm/leads`                              | Usuario |
+| [Crea un lead](#post-admin-crm-leads)                                                                    | `POST /admin/crm/leads`                             | Usuario |
+| [Lee un lead](#get-admin-crm-leads-objectid)                                                             | `GET /admin/crm/leads/{objectId}`                   | Usuario |
+| [Cambia un lead](#put-admin-crm-leads-objectid)                                                          | `PUT /admin/crm/leads/{objectId}`                   | Usuario |
+| [Borra un lead](#delete-admin-crm-leads-objectid)                                                        | `DELETE /admin/crm/leads/{objectId}`                | Usuario |
+| [Convierte un lead en oportunidad](#post-admin-crm-leads-objectid-convert)                               | `POST /admin/crm/leads/{objectId}/convert`          | Usuario |
+| [Puntúa un lead](#post-admin-crm-leads-objectid-qualify)                                                 | `POST /admin/crm/leads/{objectId}/qualify`          | Usuario |
+| [Quién puede llevar un registro del CRM](#get-admin-crm-people)                                          | `GET /admin/crm/people`                             | Usuario |
+| [Oportunidades por etapa, con un total por moneda](#get-admin-crm-pipeline-summary)                      | `GET /admin/crm/pipeline/summary`                   | Usuario |
 | [Lista los equipos de todos los usuarios, por cliente, usuario o app](#get-admin-devices)                | `GET /admin/devices`                                | Usuario |
 | [Manda a un equipo una orden de actualización de una app](#post-admin-devices-deviceobjectid-update)     | `POST /admin/devices/{deviceObjectId}/update`       | Usuario |
+| [Lista los empleados](#get-admin-erp-employees)                                                          | `GET /admin/erp/employees`                          | Usuario |
+| [Crea un empleado](#post-admin-erp-employees)                                                            | `POST /admin/erp/employees`                         | Usuario |
+| [Lee un empleado](#get-admin-erp-employees-objectid)                                                     | `GET /admin/erp/employees/{objectId}`               | Usuario |
+| [Cambia un empleado](#put-admin-erp-employees-objectid)                                                  | `PUT /admin/erp/employees/{objectId}`               | Usuario |
+| [Lista las facturas](#get-admin-erp-invoices)                                                            | `GET /admin/erp/invoices`                           | Usuario |
+| [Crea una factura](#post-admin-erp-invoices)                                                             | `POST /admin/erp/invoices`                          | Usuario |
+| [Lee una factura](#get-admin-erp-invoices-objectid)                                                      | `GET /admin/erp/invoices/{objectId}`                | Usuario |
+| [Cambia una factura](#put-admin-erp-invoices-objectid)                                                   | `PUT /admin/erp/invoices/{objectId}`                | Usuario |
+| [Registra el cobro de una factura](#post-admin-erp-invoices-objectid-payment)                            | `POST /admin/erp/invoices/{objectId}/payment`       | Usuario |
+| [Marca una factura como enviada, vencida o cancelada](#post-admin-erp-invoices-objectid-status)          | `POST /admin/erp/invoices/{objectId}/status`        | Usuario |
+| [Lista los pedidos](#get-admin-erp-orders)                                                               | `GET /admin/erp/orders`                             | Usuario |
+| [Crea un pedido](#post-admin-erp-orders)                                                                 | `POST /admin/erp/orders`                            | Usuario |
+| [Lee un pedido](#get-admin-erp-orders-objectid)                                                          | `GET /admin/erp/orders/{objectId}`                  | Usuario |
+| [Cambia un pedido](#put-admin-erp-orders-objectid)                                                       | `PUT /admin/erp/orders/{objectId}`                  | Usuario |
+| [Cumple un pedido aprobado](#post-admin-erp-orders-objectid-fulfill)                                     | `POST /admin/erp/orders/{objectId}/fulfill`         | Usuario |
+| [Aprueba, devuelve a borrador o cancela un pedido](#post-admin-erp-orders-objectid-status)               | `POST /admin/erp/orders/{objectId}/status`          | Usuario |
+| [Lista los productos y su stock](#get-admin-erp-products)                                                | `GET /admin/erp/products`                           | Usuario |
+| [Crea un producto](#post-admin-erp-products)                                                             | `POST /admin/erp/products`                          | Usuario |
+| [Lee un producto](#get-admin-erp-products-objectid)                                                      | `GET /admin/erp/products/{objectId}`                | Usuario |
+| [Cambia un producto](#put-admin-erp-products-objectid)                                                   | `PUT /admin/erp/products/{objectId}`                | Usuario |
+| [Borra un producto](#delete-admin-erp-products-objectid)                                                 | `DELETE /admin/erp/products/{objectId}`             | Usuario |
+| [Suma o resta unidades de un producto, con su motivo](#post-admin-erp-products-objectid-stock)           | `POST /admin/erp/products/{objectId}/stock`         | Usuario |
+| [Lista los proveedores](#get-admin-erp-suppliers)                                                        | `GET /admin/erp/suppliers`                          | Usuario |
+| [Crea un proveedor](#post-admin-erp-suppliers)                                                           | `POST /admin/erp/suppliers`                         | Usuario |
+| [Lee un proveedor](#get-admin-erp-suppliers-objectid)                                                    | `GET /admin/erp/suppliers/{objectId}`               | Usuario |
+| [Cambia un proveedor](#put-admin-erp-suppliers-objectid)                                                 | `PUT /admin/erp/suppliers/{objectId}`               | Usuario |
+| [Borra un proveedor](#delete-admin-erp-suppliers-objectid)                                               | `DELETE /admin/erp/suppliers/{objectId}`            | Usuario |
 | [Lista las licencias](#get-admin-licenses)                                                               | `GET /admin/licenses`                               | Usuario |
 | [Da una licencia](#post-admin-licenses)                                                                  | `POST /admin/licenses`                              | Usuario |
 | [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                                         | `PUT /admin/licenses/{id}`                          | Usuario |
@@ -245,6 +301,865 @@ curl -X DELETE "http://localhost:1409/admin/apps/releases/<releaseId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Lista las empresas {#get-admin-crm-accounts}
+
+`GET /admin/crm/accounts`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].industry`, `results[].size`, `results[].revenue`, `results[].website`, `results[].email`, `results[].phone`, `results[].address`, `results[].taxId`, `results[].notes`, `results[].contacts`, `results[].owner`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/accounts" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una empresa {#post-admin-crm-accounts}
+
+`POST /admin/crm/accounts`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo              | Requerido |
+| ---------- | ----------------- | --------- |
+| `name`     | `string`          | Sí        |
+| `industry` | `string \| null`  | No        |
+| `size`     | `integer \| null` | No        |
+| `revenue`  | `number \| null`  | No        |
+| `website`  | `string \| null`  | No        |
+| `email`    | `string \| null`  | No        |
+| `phone`    | `string \| null`  | No        |
+| `address`  | `string \| null`  | No        |
+| `taxId`    | `string \| null`  | No        |
+| `notes`    | `string \| null`  | No        |
+| `ownerId`  | `string`          | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `name`, `industry`, `size`, `revenue`, `website`, `email`, `phone`, `address`, `taxId`, `notes`, `contacts`, `owner`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/crm/accounts" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
+```
+
+## Lee una empresa {#get-admin-crm-accounts-objectid}
+
+`GET /admin/crm/accounts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `industry`, `size`, `revenue`, `website`, `email`, `phone`, `address`, `taxId`, `notes`, `contacts`, `owner`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/accounts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia una empresa {#put-admin-crm-accounts-objectid}
+
+`PUT /admin/crm/accounts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo              | Requerido |
+| ---------- | ----------------- | --------- |
+| `name`     | `string`          | No        |
+| `industry` | `string \| null`  | No        |
+| `size`     | `integer \| null` | No        |
+| `revenue`  | `number \| null`  | No        |
+| `website`  | `string \| null`  | No        |
+| `email`    | `string \| null`  | No        |
+| `phone`    | `string \| null`  | No        |
+| `address`  | `string \| null`  | No        |
+| `taxId`    | `string \| null`  | No        |
+| `notes`    | `string \| null`  | No        |
+| `ownerId`  | `string`          | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `industry`, `size`, `revenue`, `website`, `email`, `phone`, `address`, `taxId`, `notes`, `contacts`, `owner`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/crm/accounts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra una empresa {#delete-admin-crm-accounts-objectid}
+
+`DELETE /admin/crm/accounts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/crm/accounts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista las actividades {#get-admin-crm-activities}
+
+`GET /admin/crm/activities`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].subject`, `results[].contact`, `results[].lead`, `results[].deal`, `results[].account`, `results[].owner`, `results[].date`, `results[].dueAt`, `results[].completedAt`, `results[].notes`, `results[].outcome`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/activities" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una actividad {#post-admin-crm-activities}
+
+`POST /admin/crm/activities`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                                                 | Requerido |
+| ------------- | ---------------------------------------------------- | --------- |
+| `type`        | `"call" \| "email" \| "meeting" \| "task" \| "note"` | Sí        |
+| `subject`     | `string`                                             | Sí        |
+| `notes`       | `string`                                             | No        |
+| `date`        | `string \| null (date-time)`                         | No        |
+| `dueAt`       | `string \| null (date-time)`                         | No        |
+| `completedAt` | `string \| null (date-time)`                         | No        |
+| `outcome`     | `string \| null`                                     | No        |
+| `contactId`   | `string \| null`                                     | No        |
+| `leadId`      | `string \| null`                                     | No        |
+| `dealId`      | `string \| null`                                     | No        |
+| `accountId`   | `string \| null`                                     | No        |
+| `ownerId`     | `string`                                             | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `type`, `subject`, `contact`, `lead`, `deal`, `account`, `owner`, `date`, `dueAt`, `completedAt`, `notes`, `outcome`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/crm/activities" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"call","subject":"<subject>"}'
+```
+
+## Lee una actividad {#get-admin-crm-activities-objectid}
+
+`GET /admin/crm/activities/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `type`, `subject`, `contact`, `lead`, `deal`, `account`, `owner`, `date`, `dueAt`, `completedAt`, `notes`, `outcome`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/activities/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia una actividad {#put-admin-crm-activities-objectid}
+
+`PUT /admin/crm/activities/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                                                 | Requerido |
+| ------------- | ---------------------------------------------------- | --------- |
+| `type`        | `"call" \| "email" \| "meeting" \| "task" \| "note"` | No        |
+| `subject`     | `string`                                             | No        |
+| `notes`       | `string`                                             | No        |
+| `date`        | `string \| null (date-time)`                         | No        |
+| `dueAt`       | `string \| null (date-time)`                         | No        |
+| `completedAt` | `string \| null (date-time)`                         | No        |
+| `outcome`     | `string \| null`                                     | No        |
+| `contactId`   | `string \| null`                                     | No        |
+| `leadId`      | `string \| null`                                     | No        |
+| `dealId`      | `string \| null`                                     | No        |
+| `accountId`   | `string \| null`                                     | No        |
+| `ownerId`     | `string`                                             | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `type`, `subject`, `contact`, `lead`, `deal`, `account`, `owner`, `date`, `dueAt`, `completedAt`, `notes`, `outcome`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/crm/activities/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra una actividad {#delete-admin-crm-activities-objectid}
+
+`DELETE /admin/crm/activities/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/crm/activities/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los contactos {#get-admin-crm-contacts}
+
+`GET /admin/crm/contacts`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].email`, `results[].phone`, `results[].company`, `results[].account`, `results[].title`, `results[].tags`, `results[].source`, `results[].score`, `results[].notes`, `results[].owner`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/contacts" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un contacto {#post-admin-crm-contacts}
+
+`POST /admin/crm/contacts`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                                        | Requerido |
+| ----------- | ----------------------------------------------------------- | --------- |
+| `name`      | `string`                                                    | Sí        |
+| `email`     | `string`                                                    | Sí        |
+| `phone`     | `string \| null`                                            | No        |
+| `company`   | `string \| null`                                            | No        |
+| `accountId` | `string \| null`                                            | No        |
+| `title`     | `string \| null`                                            | No        |
+| `tags`      | `string[]`                                                  | No        |
+| `source`    | `"manual" \| "web" \| "import" \| "referral" \| "campaign"` | No        |
+| `notes`     | `string \| null`                                            | No        |
+| `ownerId`   | `string`                                                    | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `name`, `email`, `phone`, `company`, `account`, `title`, `tags`, `source`, `score`, `notes`, `owner`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/crm/contacts" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","email":"<email>"}'
+```
+
+## Lee un contacto {#get-admin-crm-contacts-objectid}
+
+`GET /admin/crm/contacts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `phone`, `company`, `account`, `title`, `tags`, `source`, `score`, `notes`, `owner`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/contacts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia un contacto {#put-admin-crm-contacts-objectid}
+
+`PUT /admin/crm/contacts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                                        | Requerido |
+| ----------- | ----------------------------------------------------------- | --------- |
+| `name`      | `string`                                                    | No        |
+| `email`     | `string`                                                    | No        |
+| `phone`     | `string \| null`                                            | No        |
+| `company`   | `string \| null`                                            | No        |
+| `accountId` | `string \| null`                                            | No        |
+| `title`     | `string \| null`                                            | No        |
+| `tags`      | `string[]`                                                  | No        |
+| `source`    | `"manual" \| "web" \| "import" \| "referral" \| "campaign"` | No        |
+| `notes`     | `string \| null`                                            | No        |
+| `ownerId`   | `string`                                                    | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `phone`, `company`, `account`, `title`, `tags`, `source`, `score`, `notes`, `owner`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/crm/contacts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra un contacto {#delete-admin-crm-contacts-objectid}
+
+`DELETE /admin/crm/contacts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/crm/contacts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista las oportunidades {#get-admin-crm-deals}
+
+`GET /admin/crm/deals`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].contacts`, `results[].contact`, `results[].account`, `results[].owner`, `results[].pipeline`, `results[].stage`, `results[].amount`, `results[].currency`, `results[].closeDate`, `results[].wonAt`, `results[].lostAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/deals" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una oportunidad {#post-admin-crm-deals}
+
+`POST /admin/crm/deals`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                         | Requerido |
+| ----------- | ---------------------------- | --------- |
+| `title`     | `string`                     | Sí        |
+| `stage`     | `string`                     | Sí        |
+| `pipeline`  | `string`                     | No        |
+| `amount`    | `number \| null`             | No        |
+| `currency`  | `string`                     | No        |
+| `closeDate` | `string \| null (date-time)` | No        |
+| `contactId` | `string \| null`             | No        |
+| `accountId` | `string \| null`             | No        |
+| `ownerId`   | `string`                     | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `title`, `contacts`, `contact`, `account`, `owner`, `pipeline`, `stage`, `amount`, `currency`, `closeDate`, `wonAt`, `lostAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/crm/deals" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"<title>","stage":"<stage>"}'
+```
+
+## Lee una oportunidad {#get-admin-crm-deals-objectid}
+
+`GET /admin/crm/deals/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `title`, `contacts`, `contact`, `account`, `owner`, `pipeline`, `stage`, `amount`, `currency`, `closeDate`, `wonAt`, `lostAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/deals/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia una oportunidad {#put-admin-crm-deals-objectid}
+
+`PUT /admin/crm/deals/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                         | Requerido |
+| ----------- | ---------------------------- | --------- |
+| `title`     | `string`                     | No        |
+| `stage`     | `string`                     | No        |
+| `pipeline`  | `string`                     | No        |
+| `amount`    | `number \| null`             | No        |
+| `currency`  | `string`                     | No        |
+| `closeDate` | `string \| null (date-time)` | No        |
+| `contactId` | `string \| null`             | No        |
+| `accountId` | `string \| null`             | No        |
+| `ownerId`   | `string`                     | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `title`, `contacts`, `contact`, `account`, `owner`, `pipeline`, `stage`, `amount`, `currency`, `closeDate`, `wonAt`, `lostAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/crm/deals/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra una oportunidad {#delete-admin-crm-deals-objectid}
+
+`DELETE /admin/crm/deals/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/crm/deals/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los leads {#get-admin-crm-leads}
+
+`GET /admin/crm/leads`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].contact`, `results[].owner`, `results[].stage`, `results[].value`, `results[].currency`, `results[].probability`, `results[].closeDate`, `results[].lostReason`, `results[].score`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/leads" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un lead {#post-admin-crm-leads}
+
+`POST /admin/crm/leads`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                                                                                    | Requerido |
+| ------------- | --------------------------------------------------------------------------------------- | --------- |
+| `contactId`   | `string`                                                                                | Sí        |
+| `stage`       | `"new" \| "contacted" \| "qualified" \| "proposal" \| "negotiation" \| "won" \| "lost"` | No        |
+| `value`       | `number \| null`                                                                        | No        |
+| `currency`    | `string`                                                                                | No        |
+| `probability` | `number`                                                                                | No        |
+| `closeDate`   | `string \| null (date-time)`                                                            | No        |
+| `lostReason`  | `string \| null`                                                                        | No        |
+| `ownerId`     | `string`                                                                                | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `contact`, `owner`, `stage`, `value`, `currency`, `probability`, `closeDate`, `lostReason`, `score`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/crm/leads" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"contactId":"<contactId>"}'
+```
+
+## Lee un lead {#get-admin-crm-leads-objectid}
+
+`GET /admin/crm/leads/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `contact`, `owner`, `stage`, `value`, `currency`, `probability`, `closeDate`, `lostReason`, `score`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/leads/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia un lead {#put-admin-crm-leads-objectid}
+
+`PUT /admin/crm/leads/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                                                                                    | Requerido |
+| ------------- | --------------------------------------------------------------------------------------- | --------- |
+| `contactId`   | `string`                                                                                | No        |
+| `stage`       | `"new" \| "contacted" \| "qualified" \| "proposal" \| "negotiation" \| "won" \| "lost"` | No        |
+| `value`       | `number \| null`                                                                        | No        |
+| `currency`    | `string`                                                                                | No        |
+| `probability` | `number`                                                                                | No        |
+| `closeDate`   | `string \| null (date-time)`                                                            | No        |
+| `lostReason`  | `string \| null`                                                                        | No        |
+| `ownerId`     | `string`                                                                                | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `contact`, `owner`, `stage`, `value`, `currency`, `probability`, `closeDate`, `lostReason`, `score`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/crm/leads/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra un lead {#delete-admin-crm-leads-objectid}
+
+`DELETE /admin/crm/leads/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/crm/leads/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Convierte un lead en oportunidad {#post-admin-crm-leads-objectid-convert}
+
+`POST /admin/crm/leads/{objectId}/convert`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                 | Requerido |
+| ----------- | -------------------- | --------- |
+| `dealTitle` | `string`             | No        |
+| `pipeline`  | `string`             | No        |
+| `stage`     | `string`             | No        |
+| `amount`    | `number`             | No        |
+| `closeDate` | `string (date-time)` | No        |
+
+**Respuestas**
+
+- `201`: creado. Campos: `deal`, `deal.objectId`, `deal.title`, `deal.contacts`, `deal.contact`, `deal.account`, `deal.owner`, `deal.pipeline`, `deal.stage`, `deal.amount`, `deal.currency`, `deal.closeDate`, `deal.wonAt`, `deal.lostAt`, `deal.createdAt`, `deal.updatedAt`, `deal.ACL`, `leadId`, `converted`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/crm/leads/xWMyZ4YYGX/convert" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Puntúa un lead {#post-admin-crm-leads-objectid-qualify}
+
+`POST /admin/crm/leads/{objectId}/qualify`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:manage (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `leadId`, `score`, `breakdown`, `breakdown.activityScore`, `breakdown.valueScore`, `breakdown.stageScore`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/crm/leads/xWMyZ4YYGX/qualify" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Quién puede llevar un registro del CRM {#get-admin-crm-people}
+
+`GET /admin/crm/people`
+
+**Acceso:** usuario con sesión.
+
+Quién puede llevar un registro del CRM: las personas del equipo
+
+Con el permiso crm:manage (RBAC). Solo el identificador y el nombre de usuario de quien tiene un rol con crm:read.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].username`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/people" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Oportunidades por etapa, con un total por moneda {#get-admin-crm-pipeline-summary}
+
+`GET /admin/crm/pipeline/summary`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso crm:read (RBAC). Los registros de todos los dueños; ejecuta la pieza crm.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `stages`, `stages[].stage`, `stages[].count`, `stages[].totalAmount`, `stages[].totals`, `stages[].totals[].currency`, `stages[].totals[].amount`, `totalDeals`, `grandTotal`, `totals`, `totals[].currency`, `totals[].amount`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/crm/pipeline/summary" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Lista los equipos de todos los usuarios, por cliente, usuario o app {#get-admin-devices}
 
 `GET /admin/devices`
@@ -300,6 +1215,844 @@ curl -X POST "http://localhost:1409/admin/devices/<deviceObjectId>/update" \
   -d '{"appId":"<appId>"}'
 ```
 
+## Lista los empleados {#get-admin-erp-employees}
+
+`GET /admin/erp/employees`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso employees:read (RBAC). Un patrón como \*:read o \*:manage no da este permiso.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].email`, `results[].role`, `results[].department`, `results[].salary`, `results[].currency`, `results[].startDate`, `results[].status`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/employees" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un empleado {#post-admin-erp-employees}
+
+`POST /admin/erp/employees`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso employees:manage (RBAC). Un patrón como \*:read o \*:manage no da este permiso.
+
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo                 | Requerido |
+| ------------ | -------------------- | --------- |
+| `name`       | `string`             | Sí        |
+| `email`      | `string`             | Sí        |
+| `role`       | `string`             | Sí        |
+| `department` | `string`             | Sí        |
+| `salary`     | `number`             | Sí        |
+| `currency`   | `string`             | No        |
+| `startDate`  | `string (date-time)` | Sí        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `name`, `email`, `role`, `department`, `salary`, `currency`, `startDate`, `status`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/employees" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","email":"<email>","role":"<role>","department":"<department>","salary":0,"startDate":"<startDate>"}'
+```
+
+## Lee un empleado {#get-admin-erp-employees-objectid}
+
+`GET /admin/erp/employees/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso employees:read (RBAC). Un patrón como \*:read o \*:manage no da este permiso.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `role`, `department`, `salary`, `currency`, `startDate`, `status`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/employees/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia un empleado {#put-admin-erp-employees-objectid}
+
+`PUT /admin/erp/employees/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso employees:manage (RBAC). Un patrón como \*:read o \*:manage no da este permiso.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo                                     | Requerido |
+| ------------ | ---------------------------------------- | --------- |
+| `name`       | `string`                                 | No        |
+| `email`      | `string`                                 | No        |
+| `role`       | `string`                                 | No        |
+| `department` | `string`                                 | No        |
+| `salary`     | `number`                                 | No        |
+| `currency`   | `string`                                 | No        |
+| `startDate`  | `string (date-time)`                     | No        |
+| `status`     | `"active" \| "inactive" \| "terminated"` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `role`, `department`, `salary`, `currency`, `startDate`, `status`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/erp/employees/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Lista las facturas {#get-admin-erp-invoices}
+
+`GET /admin/erp/invoices`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].number`, `results[].customer`, `results[].account`, `results[].order`, `results[].currency`, `results[].notes`, `results[].lines`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].status`, `results[].dueDate`, `results[].paidAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/invoices" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una factura {#post-admin-erp-invoices}
+
+`POST /admin/erp/invoices`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo                         | Requerido |
+| --------------------- | ---------------------------- | --------- |
+| `customerId`          | `string \| null`             | No        |
+| `accountId`           | `string \| null`             | No        |
+| `orderId`             | `string \| null`             | No        |
+| `currency`            | `string`                     | No        |
+| `notes`               | `string \| null`             | No        |
+| `dueDate`             | `string \| null (date-time)` | No        |
+| `lines`               | `object[]`                   | Sí        |
+| `lines[].description` | `string`                     | Sí        |
+| `lines[].qty`         | `number`                     | Sí        |
+| `lines[].price`       | `number`                     | Sí        |
+| `lines[].tax`         | `number`                     | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/invoices" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"lines":[]}'
+```
+
+## Lee una factura {#get-admin-erp-invoices-objectid}
+
+`GET /admin/erp/invoices/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia una factura {#put-admin-erp-invoices-objectid}
+
+`PUT /admin/erp/invoices/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo                         | Requerido |
+| --------------------- | ---------------------------- | --------- |
+| `customerId`          | `string \| null`             | No        |
+| `accountId`           | `string \| null`             | No        |
+| `orderId`             | `string \| null`             | No        |
+| `currency`            | `string`                     | No        |
+| `notes`               | `string \| null`             | No        |
+| `dueDate`             | `string \| null (date-time)` | No        |
+| `lines`               | `object[]`                   | No        |
+| `lines[].description` | `string`                     | Sí        |
+| `lines[].qty`         | `number`                     | Sí        |
+| `lines[].price`       | `number`                     | Sí        |
+| `lines[].tax`         | `number`                     | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Registra el cobro de una factura {#post-admin-erp-invoices-objectid-payment}
+
+`POST /admin/erp/invoices/{objectId}/payment`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre          | Tipo                                              | Requerido |
+| --------------- | ------------------------------------------------- | --------- |
+| `method`        | `"bank_transfer" \| "card" \| "cash" \| "crypto"` | Sí        |
+| `transactionId` | `string`                                          | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX/payment" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"method":"bank_transfer"}'
+```
+
+## Marca una factura como enviada, vencida o cancelada {#post-admin-erp-invoices-objectid-status}
+
+`POST /admin/erp/invoices/{objectId}/status`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo                                 | Requerido |
+| -------- | ------------------------------------ | --------- |
+| `status` | `"sent" \| "cancelled" \| "overdue"` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX/status" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"sent"}'
+```
+
+## Lista los pedidos {#get-admin-erp-orders}
+
+`GET /admin/erp/orders`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].account`, `results[].vendor`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/orders" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un pedido {#post-admin-erp-orders}
+
+`POST /admin/erp/orders`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Cuerpo** (`application/json`)
+
+| Nombre              | Tipo                         | Requerido |
+| ------------------- | ---------------------------- | --------- |
+| `customerId`        | `string \| null`             | No        |
+| `accountId`         | `string \| null`             | No        |
+| `vendorId`          | `string \| null`             | No        |
+| `currency`          | `string`                     | No        |
+| `notes`             | `string \| null`             | No        |
+| `expectedAt`        | `string \| null (date-time)` | No        |
+| `type`              | `"sale" \| "purchase"`       | Sí        |
+| `items`             | `object[]`                   | Sí        |
+| `items[].productId` | `string`                     | Sí        |
+| `items[].qty`       | `number`                     | Sí        |
+| `items[].price`     | `number`                     | No        |
+| `items[].tax`       | `number`                     | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/orders" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"sale","items":[]}'
+```
+
+## Lee un pedido {#get-admin-erp-orders-objectid}
+
+`GET /admin/erp/orders/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/orders/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia un pedido {#put-admin-erp-orders-objectid}
+
+`PUT /admin/erp/orders/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre              | Tipo                         | Requerido |
+| ------------------- | ---------------------------- | --------- |
+| `customerId`        | `string \| null`             | No        |
+| `accountId`         | `string \| null`             | No        |
+| `vendorId`          | `string \| null`             | No        |
+| `currency`          | `string`                     | No        |
+| `notes`             | `string \| null`             | No        |
+| `expectedAt`        | `string \| null (date-time)` | No        |
+| `items`             | `object[]`                   | No        |
+| `items[].productId` | `string`                     | Sí        |
+| `items[].qty`       | `number`                     | Sí        |
+| `items[].price`     | `number`                     | No        |
+| `items[].tax`       | `number`                     | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/erp/orders/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Cumple un pedido aprobado {#post-admin-erp-orders-objectid-fulfill}
+
+`POST /admin/erp/orders/{objectId}/fulfill`
+
+**Acceso:** usuario con sesión.
+
+Cumple un pedido aprobado: una venta resta stock y una compra lo suma
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/orders/xWMyZ4YYGX/fulfill" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Aprueba, devuelve a borrador o cancela un pedido {#post-admin-erp-orders-objectid-status}
+
+`POST /admin/erp/orders/{objectId}/status`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo                                   | Requerido |
+| -------- | -------------------------------------- | --------- |
+| `status` | `"approved" \| "cancelled" \| "draft"` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/orders/xWMyZ4YYGX/status" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"approved"}'
+```
+
+## Lista los productos y su stock {#get-admin-erp-products}
+
+`GET /admin/erp/products`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].sku`, `results[].name`, `results[].description`, `results[].salePrice`, `results[].costPrice`, `results[].stockQty`, `results[].minStockQty`, `results[].category`, `results[].barcode`, `results[].unit`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/products" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un producto {#post-admin-erp-products}
+
+`POST /admin/erp/products`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo             | Requerido |
+| ------------- | ---------------- | --------- |
+| `sku`         | `string`         | Sí        |
+| `name`        | `string`         | Sí        |
+| `description` | `string \| null` | No        |
+| `salePrice`   | `number`         | Sí        |
+| `costPrice`   | `number \| null` | No        |
+| `minStockQty` | `number \| null` | No        |
+| `category`    | `string`         | No        |
+| `barcode`     | `string \| null` | No        |
+| `unit`        | `string`         | No        |
+| `stockQty`    | `number`         | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/products" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"sku":"<sku>","name":"<name>","salePrice":0}'
+```
+
+## Lee un producto {#get-admin-erp-products-objectid}
+
+`GET /admin/erp/products/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/products/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia un producto {#put-admin-erp-products-objectid}
+
+`PUT /admin/erp/products/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo             | Requerido |
+| ------------- | ---------------- | --------- |
+| `sku`         | `string`         | No        |
+| `name`        | `string`         | No        |
+| `description` | `string \| null` | No        |
+| `salePrice`   | `number`         | No        |
+| `costPrice`   | `number \| null` | No        |
+| `minStockQty` | `number \| null` | No        |
+| `category`    | `string`         | No        |
+| `barcode`     | `string \| null` | No        |
+| `unit`        | `string`         | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/erp/products/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra un producto {#delete-admin-erp-products-objectid}
+
+`DELETE /admin/erp/products/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/erp/products/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Suma o resta unidades de un producto, con su motivo {#post-admin-erp-products-objectid-stock}
+
+`POST /admin/erp/products/{objectId}/stock`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                                 |
+| -------- | -------- | --------- | ------------------------------------------- |
+| `change` | `number` | Sí        | Unidades que entran, o salen si es negativo |
+| `reason` | `string` | Sí        |                                             |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/products/xWMyZ4YYGX/stock" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"change":0,"reason":"<reason>"}'
+```
+
+## Lista los proveedores {#get-admin-erp-suppliers}
+
+`GET /admin/erp/suppliers`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].contactName`, `results[].email`, `results[].phone`, `results[].address`, `results[].taxId`, `results[].notes`, `results[].status`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/suppliers" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un proveedor {#post-admin-erp-suppliers}
+
+`POST /admin/erp/suppliers`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                     | Requerido |
+| ------------- | ------------------------ | --------- |
+| `name`        | `string`                 | Sí        |
+| `contactName` | `string \| null`         | No        |
+| `email`       | `string \| null`         | No        |
+| `phone`       | `string \| null`         | No        |
+| `address`     | `string \| null`         | No        |
+| `taxId`       | `string \| null`         | No        |
+| `notes`       | `string \| null`         | No        |
+| `status`      | `"active" \| "inactive"` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `name`, `contactName`, `email`, `phone`, `address`, `taxId`, `notes`, `status`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/suppliers" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
+```
+
+## Lee un proveedor {#get-admin-erp-suppliers-objectid}
+
+`GET /admin/erp/suppliers/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `contactName`, `email`, `phone`, `address`, `taxId`, `notes`, `status`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/suppliers/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia un proveedor {#put-admin-erp-suppliers-objectid}
+
+`PUT /admin/erp/suppliers/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                     | Requerido |
+| ------------- | ------------------------ | --------- |
+| `name`        | `string`                 | No        |
+| `contactName` | `string \| null`         | No        |
+| `email`       | `string \| null`         | No        |
+| `phone`       | `string \| null`         | No        |
+| `address`     | `string \| null`         | No        |
+| `taxId`       | `string \| null`         | No        |
+| `notes`       | `string \| null`         | No        |
+| `status`      | `"active" \| "inactive"` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `contactName`, `email`, `phone`, `address`, `taxId`, `notes`, `status`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/erp/suppliers/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra un proveedor {#delete-admin-erp-suppliers-objectid}
+
+`DELETE /admin/erp/suppliers/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/erp/suppliers/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Lista las licencias {#get-admin-licenses}
 
 `GET /admin/licenses`
@@ -310,7 +2063,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -418,7 +2171,7 @@ curl "http://localhost:1409/admin/licenses/apps" \
 
 Quién soy: mis roles y mis permisos efectivos
 
-Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"].
+Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"]. pieces: las piezas encendidas que tienen rutas.
 
 **Respuestas**
 
@@ -695,7 +2448,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].tenantId`, `results[].name`, `results[].status`, `results[].oauth`, `results[].oauth.issuer`, `results[].oauth.audience`, `results[].oauth.scopes`, `results[].oauth.claims`, `results[].oauth.claims.teams`, `results[].oauth.claims.roles`, `results[].metadata`, `results[].createdAt`.
+- `200`: correcto. Campos: `results`, `results[].tenantId`, `results[].name`, `results[].status`, `results[].oauth`, `results[].oauth.issuer`, `results[].oauth.audience`, `results[].oauth.scopes`, `results[].oauth.claims`, `results[].oauth.claims.teams`, `results[].oauth.claims.roles`, `results[].metadata`, `results[].createdAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

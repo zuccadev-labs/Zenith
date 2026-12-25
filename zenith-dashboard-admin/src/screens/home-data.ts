@@ -5,9 +5,6 @@ import { resourceAtom } from "@core/state/resource";
 import { can } from "../permissions";
 import { ownerOf, permissionsAtom, zenithAtom } from "../state";
 
-/** The most rows Zenith gives of a list that has no pages: with that many there may be more. */
-const CAP = 1000;
-
 /**
  * A figure for whoever has the permission. Null when it is not for this person or this Zenith does not have it: then
  * the page says nothing about it.
@@ -23,29 +20,32 @@ const figure = <T>(needs: string | null, load: (zenith: Zenith, signal: AbortSig
     });
   }, ownerOf);
 
+const NONE = { limit: 0, count: 1 };
+type Counted<T = unknown> = { results: T[]; count: number };
+
 export interface Customers {
   total: number;
   suspended: number;
-  more: boolean;
-  names: Record<string, string>;
 }
 export const customersAtom = figure("tenants:read", async (zenith, signal): Promise<Customers> => {
-  const { results } = await zenith.call<{ results: { tenantId: string; name?: string; status?: string }[] }>(
-    "/admin/tenants",
-    { signal },
-  );
-  return {
-    total: results.length,
-    suspended: results.filter((r) => r.status === "suspended").length,
-    more: results.length >= CAP,
-    names: Object.fromEntries(results.map((r) => [r.tenantId, r.name || r.tenantId])),
-  };
+  const [all, off] = await Promise.all([
+    zenith.call<Counted>("/admin/tenants", { query: NONE, signal }),
+    zenith.call<Counted>("/admin/tenants", { query: { ...NONE, status: "suspended" }, signal }),
+  ]);
+  return { total: all.count, suspended: off.count };
 });
 
-export const licencesAtom = figure("licenses:read", async (zenith, signal) => {
-  const { results } = await zenith.call<{ results: { status?: string }[] }>("/admin/licenses", { signal });
-  return { active: results.filter((r) => r.status === "active").length, more: results.length >= CAP };
+/** What each customer is called, to say it instead of its id. */
+export const customerNamesAtom = figure("tenants:read", async (zenith, signal) => {
+  const { results } = await zenith.call<Counted<{ tenantId: string; name?: string }>>("/admin/tenants", { signal });
+  return Object.fromEntries(results.map((r) => [r.tenantId, r.name || r.tenantId]));
 });
+
+export const licencesAtom = figure(
+  "licenses:read",
+  async (zenith, signal) =>
+    (await zenith.call<Counted>("/admin/licenses", { query: { ...NONE, status: "active" }, signal })).count,
+);
 
 export const peopleAtom = figure("users:read", async (zenith, signal) => {
   const { count } = await zenith.call<{ count: number }>("/admin/users", { query: { count: 1, limit: 0 }, signal });
@@ -71,14 +71,17 @@ export const usageAtom = figure("usage:read", async (zenith, signal): Promise<Us
   };
 });
 
-/** Without amounts: Zenith adds up different currencies as if they were one. */
-export const stagesAtom = figure(null, async (zenith, signal) => {
-  const { stages } = await zenith.call<{ stages: { stage: string; count: number }[] }>("/zen/crm/pipeline/summary", {
-    signal,
-  });
-  const order = ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"];
+export interface Stage {
+  stage: string;
+  count: number;
+  totals: { currency: string; amount: number }[];
+}
+/** What the team may still sell, by stage. */
+export const stagesAtom = figure("crm:read", async (zenith, signal) => {
+  const { stages } = await zenith.call<{ stages: Stage[] }>("/admin/crm/pipeline/summary", { signal });
+  const order = ["new", "contacted", "qualified", "proposal", "negotiation"];
   const place = (s: string) => order.includes(s) ? order.indexOf(s) : order.length;
-  return stages.map(({ stage, count }) => ({ stage, count })).sort((a, b) => place(a.stage) - place(b.stage));
+  return stages.filter((s) => s.stage !== "won" && s.stage !== "lost").sort((a, b) => place(a.stage) - place(b.stage));
 });
 
 export interface Task {

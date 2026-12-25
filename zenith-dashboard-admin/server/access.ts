@@ -5,6 +5,9 @@
  */
 import { matches } from "../../zenith-dashboard-core/server/access.ts";
 
+const CRM = ["contacts", "accounts", "leads", "deals", "activities"].map((list) => `/admin/crm/${list}`);
+const ERP = ["products", "suppliers", "orders", "invoices", "employees"].map((list) => `/admin/erp/${list}`);
+
 const ROUTES: Record<string, string[]> = {
   GET: [
     // Who am I and what may I do.
@@ -14,16 +17,29 @@ const ROUTES: Record<string, string[]> = {
     "/account/mfa",
     "/account/passkeys",
     "/account/sessions",
+    // Sales and operations.
+    ...CRM.flatMap((list) => [list, `${list}/*`]),
+    ...ERP.flatMap((list) => [list, `${list}/*`]),
+    "/admin/crm/people",
+    "/admin/crm/pipeline/summary",
     // Home.
     "/admin/licenses",
     "/admin/tenants",
     "/admin/usage",
     "/admin/users",
-    "/zen/crm/pipeline/summary",
     "/zen/notifications",
     "/zen/tasks",
   ],
   POST: [
+    ...CRM,
+    ...ERP,
+    "/admin/crm/leads/*/convert",
+    "/admin/crm/leads/*/qualify",
+    "/admin/erp/invoices/*/payment",
+    "/admin/erp/invoices/*/status",
+    "/admin/erp/orders/*/fulfill",
+    "/admin/erp/orders/*/status",
+    "/admin/erp/products/*/stock",
     "/account/mfa/disable",
     "/account/mfa/recovery",
     "/account/mfa/totp/confirm",
@@ -34,8 +50,17 @@ const ROUTES: Record<string, string[]> = {
     "/account/sessions/revoke-others",
     "/zen/notifications/read-all",
   ],
-  PUT: ["/account/passkeys/*", "/zen/notifications/*/read"],
-  DELETE: ["/account/passkeys/*", "/account/sessions/*", "/zen/notifications/*"],
+  PUT: [
+    ...[...CRM, ...ERP].map((list) => `${list}/*`),
+    "/account/passkeys/*",
+    "/zen/notifications/*/read",
+  ],
+  DELETE: [
+    ...[...CRM, "/admin/erp/products", "/admin/erp/suppliers"].map((list) => `${list}/*`),
+    "/account/passkeys/*",
+    "/account/sessions/*",
+    "/zen/notifications/*",
+  ],
 };
 
 export const allowed = (method: string, path: string[]): boolean =>

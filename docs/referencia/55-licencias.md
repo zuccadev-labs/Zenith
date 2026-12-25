@@ -34,14 +34,18 @@ Pieza opcional: estas rutas se montan con `features.licenses: true` en `zen.conf
 
 **Parámetros**
 
-| Nombre     | En       | Tipo     | Requerido |
-| ---------- | -------- | -------- | --------- |
-| `tenantId` | consulta | `string` | No        |
-| `app`      | consulta | `string` | No        |
+| Nombre     | En       | Tipo      | Requerido | Descripción          |
+| ---------- | -------- | --------- | --------- | -------------------- |
+| `tenantId` | consulta | `string`  | No        |                      |
+| `app`      | consulta | `string`  | No        |                      |
+| `status`   | consulta | `string`  | No        |                      |
+| `limit`    | consulta | `integer` | No        | Por defecto: `1000`. |
+| `skip`     | consulta | `integer` | No        | Por defecto: `0`.    |
+| `count`    | consulta | `"1"`     | No        |                      |
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

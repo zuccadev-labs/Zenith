@@ -12,7 +12,7 @@ it("registers every icon the screens name", () => {
   const used = new Set(
     Object.values(sources).flatMap((text) =>
       [...text.matchAll(/\b(?:icon|iconRight|name)(?:=|: )\{?((?:[^"\n]|"(?=[a-z]))*?"[a-z0-9-]+"(?: : "[a-z0-9-]+")?)/g)]
-        .filter((m) => /^(icon|iconRight)/.test(m[0]) || m[0].includes("size"))
+        .filter((m) => /^(icon|iconRight)/.test(m[0]) || (m[0].startsWith("name=") && m[0].includes("size")))
         .flatMap((m) => [...m[1]!.matchAll(/(?:^|\? |: )"([a-z0-9-]+)"/g)].map((x) => x[1]!))
     ),
   );
