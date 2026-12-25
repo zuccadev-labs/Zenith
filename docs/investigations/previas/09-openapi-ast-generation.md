@@ -343,12 +343,12 @@ Con `/openapi.json` completo, el SDK se puede generar:
 ```bash
 # TypeScript fetch client
 npx openapi-generator-cli generate \
-  -i http://localhost:23614/openapi.json \
+  -i http://localhost:1409/openapi.json \
   -g typescript-fetch \
   -o ./sdk/zenith-client
 
 # O un client más moderno
-npx @hey-api/openapi-ts -i http://localhost:23614/openapi.json -o ./sdk
+npx @hey-api/openapi-ts -i http://localhost:1409/openapi.json -o ./sdk
 ```
 
 ### Cómo se añade una ruta

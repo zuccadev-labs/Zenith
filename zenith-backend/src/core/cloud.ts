@@ -685,7 +685,7 @@ export interface ZenCloudAPI {
     options?: ZenCloudRunOptions,
   ): Promise<unknown>;
   job(name: string, handler: CloudJobHandler, options?: CloudJobOptions): void;
-  /** Runs a job by itself, every N minutes/hours/days or daily at HH:MM UTC (core/cloud-schedule.ts). */
+  /** Runs a job by itself, every N minutes/hours/days, daily at HH:MM or by a cron expression (core/cloud-schedule.ts). */
   schedule(name: string, options: CloudScheduleOptions): void;
   /** A copy of `value` fit for a log: sensitive keys (built-in list plus `extra`) as `[redacted]`. */
   redact(value: unknown, extra?: readonly string[]): unknown;
@@ -1352,7 +1352,7 @@ export const ZenCloud: ZenCloudAPI = {
 
   /**
    * Runs the job `options.job` by itself: `every: "15m"` (a fixed interval, 1 minute to 7 days), `at: "03:30"`
-   * (daily, UTC) or the same as `cron` (`"*\/15 * * * *"`, `"30 3 * * *"`; nothing else). With several instances,
+   * (daily) or `cron: "0 9 * * MON-FRI"` (five fields), the last two in UTC or in `timezone`. With several instances,
    * one runs each tick (a lease on its `_JobSchedule` record); each run leaves a `_JobStatus` with
    * `source: "schedule"`. `tenant: "all"` runs it once per active customer, `tenant: "<id>"` for that one. A
    * declaration it cannot read throws; declaring the same name again replaces it.

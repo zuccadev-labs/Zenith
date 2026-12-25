@@ -437,7 +437,7 @@ Deno.test("customers' keys: functions:invoke:<pattern> within the creator's own,
 
 // ─── Z1: scheduled jobs ───────────────────────────────────────────────────────
 
-Deno.test("schedules: fixed intervals and daily HH:MM UTC; anything else is refused when declared", () => {
+Deno.test("schedules: intervals, daily HH:MM and cron; a wrong one is refused when declared", () => {
   const T = Date.UTC(2026, 0, 10, 10, 7, 30);
   const every = parseSchedule("s", { every: "15m", job: "j" });
   assertEquals(new Date(nextRun(every.timing, T)).toISOString(), "2026-01-10T10:15:00.000Z");
@@ -459,8 +459,11 @@ Deno.test("schedules: fixed intervals and daily HH:MM UTC; anything else is refu
       ["s", { every: "15", job: "j" }],
       ["s", { at: "24:00", job: "j" }],
       ["s", { at: "6:00", job: "j" }],
-      ["s", { cron: "0 0 * * 1", job: "j" }],
-      ["s", { cron: "*/5 2 * * *", job: "j" }],
+      ["s", { cron: "0 0 * *", job: "j" }],
+      ["s", { cron: "*/90 * * * *", job: "j" }],
+      ["s", { cron: "0 0 31 2 *", job: "j" }],
+      ["s", { cron: "0 0 * * 1", timezone: "Mars/Olympus", job: "j" }],
+      ["s", { every: "15m", timezone: "Europe/Madrid", job: "j" }],
       ["s", { cron: "@daily", job: "j" }],
       ["s", { every: "15m" }],
       ["s", { every: "15m", job: "j", params: [] }],

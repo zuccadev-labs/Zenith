@@ -1,35 +1,84 @@
 /**
- * Zenith, the deterministic BaaS for the AI era: a Parse Server-compatible backend composed of
- * traits (Barrits).
+ * **Zenith** is a backend as a service for Deno, compatible with the Parse Server SDKs and REST API. Classes, users,
+ * roles, permissions, files, live queries, cloud code, jobs and webhooks come with the engine; everything else (CMS,
+ * CRM, ERP, billing, video calls, vectors, multi-tenancy…) is a piece you switch on per project.
  *
- * `createZenithApp()` composes the traits a {@link ZenithConfig} selects, connects the adapters
- * (MongoDB, ScyllaDB, RustFS/S3, Kafka, etc.), loads the JWT keys from Vault or MongoDB and returns
- * an engine ready to serve HTTP, WebSocket and gRPC requests. Cloud code imports the
- * {@link Zen} namespace from here. The package also exports the business traits, the adapters
- * that can be created standalone (SurrealDB, Qdrant, Scylla time series, embedders) and their types.
+ * ### Quick start
  *
- * Projects usually boot through the CLI (`zen dev`, `zen compile`); run directly, this module
- * starts the monorepo's multi-app server from `apps.config.ts`.
+ * You need [Deno](https://deno.com) and a MongoDB on `localhost:27017`. The `zen` command creates the project, with a
+ * random master key in `.env`, and runs it on port **1409**:
  *
- * @example Serve one app
- * ```ts
- * import { createZenithApp } from "@zuccadev-labs/zenith";
- *
- * const { handler } = await createZenithApp({
- *   appId: "my-app",
- *   masterKey: Deno.env.get("ZEN_MASTER_KEY")!,
- *   serverURL: "http://localhost:23614",
- *   port: 23614,
- *   databaseURI: "mongodb://localhost:27017/my-app",
- * });
- * if (handler) Deno.serve({ port: 23614 }, handler);
+ * ```bash
+ * deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
+ * zen init my_app && cd my_app && zen dev
  * ```
  *
- * @example Cloud code (`cloud/main.ts`)
+ * Full guides: https://zuccadev-labs.github.io/Zenith/
+ *
+ * ### Which package do I need?
+ *
+ * | Package | Use it to |
+ * |---|---|
+ * | `@zuccadev-labs/zenith` (this one, JSR) | write cloud code, or embed the engine in your own Deno server |
+ * | `@zuccadev-labs/zenith-cli` (JSR) | create, run, compile and operate a project with `zen` |
+ * | `@zuccadev-labs/zenith-client` (npm) | call a running Zenith from the browser, Node, Deno or React |
+ *
+ * @example Cloud code: `cloud/main.ts`
  * ```ts
  * import { Zen } from "@zuccadev-labs/zenith";
  *
- * Zen.Cloud.define("hello", (request) => ({ message: `Hello ${request.params.name}!` }));
+ * // Callable by signed-in users. Without a validator, a function is for the master key only.
+ * Zen.Cloud.define(
+ *   "hello",
+ *   (request) => ({ message: `Hello, ${request.params.name ?? "world"}!` }),
+ *   { requireUser: true },
+ * );
+ *
+ * // Runs before every save of a Todo, whichever client sends it.
+ * Zen.Cloud.beforeSave("Todo", (request) => {
+ *   if (!request.object.title) throw new Error("title is required");
+ * });
+ * ```
+ *
+ * @example Project configuration: `zen.config.ts`
+ * ```ts
+ * import type { ZenithConfig } from "@zuccadev-labs/zenith";
+ *
+ * const config: ZenithConfig = {
+ *   appId: Deno.env.get("ZENITH_APP_ID")!,
+ *   masterKey: Deno.env.get("ZENITH_MASTER_KEY")!,
+ *   databaseURI: Deno.env.get("ZENITH_DATABASE_URI")!,
+ *   serverURL: "http://localhost:1409",
+ *   port: 1409,
+ *   cloudCodePath: "./cloud/main.ts",
+ *   features: { cms: true, crm: true },
+ * };
+ * export default config;
+ * ```
+ *
+ * @example Embed the engine in your own server, without the CLI
+ * ```ts
+ * import { createZenithApp } from "@zuccadev-labs/zenith";
+ *
+ * const port = 1409;
+ * const { handler } = await createZenithApp({
+ *   appId: "my_app",
+ *   masterKey: Deno.env.get("ZENITH_MASTER_KEY")!,
+ *   databaseURI: "mongodb://localhost:27017/my_app",
+ *   serverURL: `http://localhost:${port}`,
+ *   port,
+ * });
+ * if (!handler) throw new Error("Zenith started without HTTP routes");
+ * Deno.serve({ port }, handler);
+ * ```
+ *
+ * @example Call it (the master key is accepted from localhost only)
+ * ```bash
+ * curl http://localhost:1409/classes/Todo \
+ *   -H "X-Parse-Application-Id: my_app" \
+ *   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+ *   -H "Content-Type: application/json" \
+ *   -d '{"title": "Buy milk", "done": false}'
  * ```
  *
  * @module
@@ -37,6 +86,7 @@
  * @barrits-runtime deno
  */
 import { composeZenith } from "./core/compose.ts";
+import { DEFAULT_DATABASE_URI, DEFAULT_PORT } from "./core/defaults.ts";
 import { serveMetrics } from "./observability/metrics-server.ts";
 import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
@@ -490,6 +540,15 @@ function assertSingleEngineCopy(): void {
 }
 
 /**
+ * The HTTP handler of an app. Give it to `Deno.serve` as it is: the second argument carries the client's address, and
+ * without it nobody counts as localhost, so the master key is refused.
+ */
+export type ZenithHandler = (
+  req: Request,
+  info?: Pick<Deno.ServeHandlerInfo, "remoteAddr">,
+) => Promise<Response>;
+
+/**
  * Composes and boots one Zenith app: selects the traits `config` turns on, connects the adapters,
  * runs the engine migrations and builds the schema.
  *
@@ -500,7 +559,7 @@ function assertSingleEngineCopy(): void {
  */
 export async function createZenithApp(
   config: ZenithConfig,
-): Promise<{ engine: EngineAPI; handler: ((req: Request) => Promise<Response>) | null }> {
+): Promise<{ engine: EngineAPI; handler: ZenithHandler | null }> {
   console.log(`🚀 Bootstrapping Zenith Engine for App: ${config.appId}...`);
   assertSingleEngineCopy();
   let databaseLayer: DatabaseLayer | undefined;
@@ -515,7 +574,7 @@ export async function createZenithApp(
       title: `${config.appId} — Zenith API`,
       description: "Auto-generated from Barrits Trait AST. Parse Server-compatible BaaS.",
       version: "1.0.0",
-      serverURL: config.serverURL || `http://localhost:${config.port || 23614}`,
+      serverURL: config.serverURL || `http://localhost:${config.port || DEFAULT_PORT}`,
       appId: config.appId,
     };
 
@@ -627,7 +686,7 @@ export async function createZenithApp(
       | undefined;
     assertDatabasesPiece(config, !!databaseLayer);
 
-    const mongoUri = config.databaseURI || "mongodb://localhost:27614";
+    const mongoUri = config.databaseURI || DEFAULT_DATABASE_URI;
     assertMongoUri(mongoUri);
     const mongoClient = new MongoClient(mongoUri);
     await mongoClient.connect();
@@ -1283,7 +1342,13 @@ export async function createZenithApp(
 
     if (engine.buildSchema) await engine.buildSchema();
 
-    const handler = engine.getHandler ? engine.getHandler(config) : null;
+    const route = engine.getHandler ? engine.getHandler(config) : null;
+    // The pipeline needs the socket's address: master key only from localhost, limits per client.
+    const handler: ZenithHandler | null = route && ((req, info) => {
+      const peer = req as Request & { __socketAddr?: Deno.Addr };
+      if (info?.remoteAddr) peer.__socketAddr ??= info.remoteAddr;
+      return route(req);
+    });
 
     return { engine, handler };
   } catch (error) {
@@ -1372,7 +1437,7 @@ if (import.meta.main) {
   }
 
   if (mountedApps.size > 0) {
-    const port = apps.length > 0 ? apps[0].config.port : 23614;
+    const port = apps.length > 0 ? apps[0].config.port : DEFAULT_PORT;
 
     const logRequests = requestLogEnabled();
     server = Deno.serve({ port }, async (req: Request, info: Deno.ServeHandlerInfo) => {
