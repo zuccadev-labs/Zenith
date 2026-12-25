@@ -97,7 +97,7 @@ depende de que `topology` (los procesos que forman el despliegue) incluya ese no
 | `graphql`             | transport     | sí, nodo `graphql`                                    |                     | API GraphQL                                                                                           |
 | `ai`                  | ai            | no, nodo `ai`                                         |                     | Capa de IA (LLM y tokens)                                                                             |
 | `runner`              | platform      | sí, nodo `runner`                                     |                     | Runner y API de shell ([Scripts y comandos](./35-scripts-y-comandos.md))                              |
-| `grpc`                | transport     | sí, nodo `grpc` (no está en la topología por defecto) |                     | Transporte gRPC entre nodos, con mTLS y pines SPKI (ver abajo)                                        |
+| `grpc`                | transport     | sí, nodo `grpc` (no está en la topología por defecto) |                     | Las rutas de la app [por gRPC](./40-grpc.md), con mTLS y pines SPKI (ver abajo)                       |
 | `e2eeMedia`           | security      | no                                                    | `e2ee_media`        | Claves E2EE y señalización SFrame                                                                     |
 | `featureFlags`        | platform      | núcleo                                                |                     | Flags por plan y kill switches                                                                        |
 | `vectordb`            | ai            | no                                                    |                     | Base vectorial (búsqueda semántica y RAG), con embeddings de cualquier servidor compatible con OpenAI |
@@ -149,7 +149,7 @@ desconocida.
 
 ## gRPC entre nodos
 
-La pieza `grpc` comunica los nodos de un despliegue con mTLS (TLS con certificado en los dos extremos) y con pines
+La pieza `grpc` sirve las rutas de la app [por gRPC](./40-grpc.md) a otros nodos y servicios, con mTLS (TLS con certificado en los dos extremos) y con pines
 SPKI (la huella de la clave pública de cada nodo de confianza). Solo se activa si `topology` incluye `grpc`, y lee
 sus certificados al arrancar; las variables están en [Producción](./13-produccion.md#variables-de-entorno).
 

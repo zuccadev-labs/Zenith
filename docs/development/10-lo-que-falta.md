@@ -27,7 +27,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | `workflow`                                | Las definiciones se pierden al reiniciar y el cron se interpreta mal                                                            |
   | `timeseries`                              | Las consultas leen solo lo que escribió ese proceso                                                                             |
   | `events`                                  | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
-  | `grpc`                                    | No escucha en ningún puerto                                                                                                     |
   | `push` sin engine-push                    | Responde que ha enviado sin enviar                                                                                              |
   | Interruptores de función (`featureflags`) | Lista fija en el código, sin ruta para cambiarla. No son los de `/zen/features`, que sí van                                     |
 
@@ -175,6 +174,12 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepcio
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### gRPC (2026-12-25)
+
+- **`grpc`** cargaba los certificados y no abría ningún puerto; tampoco había código detrás de `zenith.proto`. Ahora
+  escucha en `grpc.port`, y `Call` pasa por el mismo manejador que HTTP, así que no hay una segunda copia de las reglas
+  de acceso ([gRPC](../users/40-grpc.md)). Quité del resumen la reflexión, que nunca existió.
 
 ### Las piezas que no hacían lo que anunciaban (2026-12-25)
 

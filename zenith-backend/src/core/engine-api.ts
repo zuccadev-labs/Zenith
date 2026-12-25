@@ -189,7 +189,14 @@ export interface GrpcService {
     port: number,
     services?: Record<string, unknown>,
   ) => Promise<{ port: number; secure: boolean }>;
-  /** Stops the gRPC server. */
+  /** Serves the app's routes over gRPC on its configured port (`createZenithApp` calls it). */
+  listen: (options: {
+    port?: number;
+    hostname?: string;
+    appId: string;
+    handler: ((req: Request, info?: Deno.ServeHandlerInfo) => Response | Promise<Response>) | null;
+  }) => Promise<{ port: number; secure: boolean }>;
+  /** Stops the gRPC server of `startServer`. */
   stopServer: () => Promise<void>;
   /** Calls a method of a remote gRPC service and resolves with its response. */
   callService: (
@@ -197,6 +204,7 @@ export interface GrpcService {
     serviceName: string,
     methodName: string,
     request: unknown,
+    metadata?: Record<string, string>,
   ) => Promise<unknown>;
 }
 

@@ -29,6 +29,10 @@
   ended the server, and a busy loop kept running after its deadline. A compiled server needs `runner.deno` and
   `--allow-run`, and answers 501 without them.
 - **`POST /shell/exec` applies its `timeout`** (10 seconds by default) and cuts the output at 1 MiB.
+- **`grpc` in the topology opens a gRPC server,** on `grpc.port` (50051 by default). Before, the certificates were
+  loaded and nothing listened. `zenith.ZenithFederation/Call` runs any route that answers JSON, with the access rules of
+  HTTP, and `Ping` says the node is alive. Production requires mTLS; without it, development listens only on
+  `127.0.0.1`. **A node that already had `grpc` in its topology now opens that port,** and does not start if it is taken.
 
 ### Security
 

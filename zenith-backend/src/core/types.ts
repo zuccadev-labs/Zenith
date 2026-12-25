@@ -273,6 +273,8 @@ export interface ZenithConfig {
    * monolith. `"zeromq"` was removed in 0.4.1: it is accepted, with a warning, and does nothing.
    */
   readonly topology?: Array<"http" | "grpc" | "zeromq" | "runner" | "ai" | "graphql">;
+  /** The gRPC server's port and address, when `topology` has `"grpc"`. */
+  readonly grpc?: import("../traits/cluster/grpc.trait.ts").GrpcConfig;
   /** Database connection URI of the main database: `mongodb://` or `mongodb+srv://`. */
   readonly databaseURI?: string;
   /**
