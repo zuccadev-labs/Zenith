@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 606 rutas con todas las piezas: 344 se montan con las piezas por defecto y 262 son de piezas opcionales, marcadas en su página.
+Documenta 649 rutas con todas las piezas: 344 se montan con las piezas por defecto y 305 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 222 son master, 298 son de usuario y 86 son públicas.
+De ellas, 222 son master, 341 son de usuario y 86 son públicas.
 
 ## Errores
 
@@ -103,7 +103,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Base vectorial](./59-base-vectorial.md)                   | 6     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                     |
 | [Workflows](./60-workflows.md)                             | 11    | Definir workflows y lanzarlos a mano.                                                                              |
 | [Configuración de la app](./61-configuracion-de-la-app.md) | 4     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
-| [Administración](./62-administracion.md)                   | 111   | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
+| [Administración](./62-administracion.md)                   | 154   | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
 | [Cifrado de campos](./63-cifrado-de-campos.md)             | 8     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
 | [Backup](./64-backup.md)                                   | 5     | Rutas de Backup.                                                                                                   |
 | [Device Authorization](./65-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
@@ -116,7 +116,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 
 | Clave             | Rutas | Secciones                                                                |
 | ----------------- | ----- | ------------------------------------------------------------------------ |
-| `admin`           | 111   | [Administración](./62-administracion.md)                                 |
+| `admin`           | 154   | [Administración](./62-administracion.md)                                 |
 | `agents`          | 4     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
 | `ai`              | 3     | [IA](./45-ia.md)                                                         |
 | `cdn`             | 3     | [CDN](./20-cdn.md)                                                       |

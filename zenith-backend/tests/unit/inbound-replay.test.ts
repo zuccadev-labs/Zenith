@@ -70,6 +70,23 @@ Deno.test("claimDelivery: release gives the delivery back, only the owner's clai
   assert(await claimDelivery(db, "s", "d", { now: t0 + 122_000 }));
 });
 
+Deno.test("claimDelivery: one taken and given back between the read and the insert is free, not an error", async () => {
+  const db = fakeDb() as any;
+  let first = true;
+  const busy = {
+    ...db,
+    create: async (cls: string, row: any) => {
+      if (first) {
+        first = false;
+        throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+      }
+      return await db.create(cls, row);
+    },
+  };
+  assert(await claimDelivery(busy, "s", "d"));
+  assertEquals(await claimDelivery(db, "s", "d"), null);
+});
+
 Deno.test("onceDelivery: a repeat does not run; a failure releases the claim for the retry", async () => {
   const db = fakeDb() as any;
   let runs = 0;

@@ -4,11 +4,12 @@ import { Alert, Button, Modal } from "@zuccadev-labs/zuix/zui";
 import { useTask } from "../ui/use-task";
 import { bookTexts } from "./texts";
 
-export function Ask({ title, hint, action, danger, run, onClose, children }: {
+export function Ask({ title, hint, action, danger, size = "sm", run, onClose, children }: {
   title: string;
   hint: ReactNode;
   action: string;
   danger?: boolean;
+  size?: "sm" | "md" | "lg";
   run: () => Promise<unknown>;
   onClose: () => void;
   children?: ReactNode;
@@ -28,7 +29,7 @@ export function Ask({ title, hint, action, danger, run, onClose, children }: {
     <Modal
       open
       onOpenChange={(open) => open || task.busy || onClose()}
-      size="sm"
+      size={size}
       title={title}
       description={hint}
       footer={

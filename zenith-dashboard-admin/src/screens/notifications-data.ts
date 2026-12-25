@@ -8,6 +8,9 @@ export interface Notice {
   title?: string;
   body: string;
   isRead: boolean;
+  /** The record it is about. */
+  targetClassName?: string;
+  targetId?: string;
   createdAt: string | { iso: string };
 }
 

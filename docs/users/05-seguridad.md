@@ -355,6 +355,10 @@ administración (`/admin/roles`) eligiendo permisos.
   ([Personas y permisos](./71-personas-y-permisos.md#el-registro-de-actividad)).
 - **Panel.** Las rutas `/admin/…` piden estos mismos permisos: `developer` ve y publica el catálogo de apps,
   `support` ve los equipos de todos y les manda actualizaciones, `viewer` lee ambos.
+- **Sesiones ajenas.** `users:manage` cierra las de otra persona solo si se tienen todos sus permisos.
+- **Comunidad y automatización.** `community:*`, `workspaces:*`, `automation:*` y `push:read` abren sus rutas de `/admin`.
+  `push:send`, que llega al móvil de todos, no lo da ningún patrón, salvo `push:*` y `*`
+  ([Automatización y comunidad](./72-automatizacion-y-comunidad.md)).
 - **CRM y ERP.** `crm:*` y `erp:*` abren al equipo los registros de todos por `/admin/crm` y `/admin/erp`. Un rol con
   `*:read`, como `viewer`, los lee. Los salarios van aparte: `employees:read` y `employees:manage` se dan por su
   nombre (o `employees:*`), y ningún patrón los incluye. Una instalación nueva se los da al rol base `admin`; en una

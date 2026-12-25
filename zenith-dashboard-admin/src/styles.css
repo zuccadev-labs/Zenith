@@ -340,6 +340,12 @@
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   }
 }
+@media (min-width: 1100px) {
+  /* When what is read is the list: it takes the room. */
+  .record.record--list:has(.record__side > *) {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
 .totals {
   display: grid;
   grid-template-columns: auto minmax(9rem, auto);
@@ -685,4 +691,79 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   align-items: end;
+}
+
+/* Automations, messages and what people write */
+.plain-list {
+  display: grid;
+  gap: var(--z-space-1);
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+ul.plain-list {
+  list-style: none;
+}
+ol.plain-list {
+  padding-inline-start: var(--z-space-5);
+}
+@media (max-width: 599px) {
+  .rule-condition {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+  .rule-condition > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+.rule-step {
+  display: grid;
+  gap: var(--z-space-3);
+}
+.rule-step + @media (max-width: 599px) {
+  .rule-condition {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+  .rule-condition > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+.rule-step {
+  padding-block-start: var(--z-space-4);
+  border-block-start: 1px solid var(--z-line);
+}
+.rule-step__pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--z-space-3);
+}
+.choice {
+  display: grid;
+  gap: var(--z-space-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice legend {
+  margin-block-end: var(--z-space-2);
+  padding: 0;
+  font-weight: var(--z-weight-medium);
+}
+/* As it is read on the phone. */
+.phone {
+  display: grid;
+  gap: var(--z-space-1);
+  margin: 0;
+  padding: var(--z-space-4);
+  border-radius: var(--z-radius-lg);
+  background: var(--z-bg-sunken);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.written {
+  max-inline-size: 72ch;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }

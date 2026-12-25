@@ -116,7 +116,7 @@ const CONDITION: FieldRules = {
   op: { type: "enum", values: [...OPS] },
   value: { type: "json" },
 };
-/** The actions the team may write, and what each takes: they only leave something for a person to read. */
+/** The actions the team may write, and what each takes: they only leave something for a person of the team. */
 export const SIMPLE_ACTIONS: Record<string, { rules: FieldRules; required: string[] }> = {
   create_task: {
     rules: {
@@ -125,7 +125,7 @@ export const SIMPLE_ACTIONS: Record<string, { rules: FieldRules; required: strin
       priority: { type: "enum", values: ["low", "medium", "high", "urgent"] },
       dueInDays: { type: "number", integer: true, min: 1, max: 365 },
     },
-    required: ["title"],
+    required: ["title", "assignTo"],
   },
   send_notification: {
     rules: {
@@ -133,11 +133,7 @@ export const SIMPLE_ACTIONS: Record<string, { rules: FieldRules; required: strin
       title: { type: "string", max: 300 },
       body: { type: "string", max: 2000 },
     },
-    required: ["userId", "title"],
-  },
-  create_note: {
-    rules: { title: { type: "string", max: 300 }, body: { type: "string", max: 5000 } },
-    required: ["title", "body"],
+    required: ["userId", "title", "body"],
   },
 };
 
@@ -178,6 +174,12 @@ function toRule(body: unknown, required: string[]): Doc {
           ? !Number.isFinite(c.value) || c.op === "contains"
           : typeof c.value !== "string" || c.value.length > 300 || c.op === "gt" || c.op === "lt"
       ) throw invalid(`conditions: that comparison does not go with ${c.field}.`);
+      if (event === "CRM.dealUpdated" && c.op === "neq") {
+        // It would be met by every change of something else.
+        throw invalid(
+          "conditions: a changed deal only tells what changed: neq does not go with it.",
+        );
+      }
       return { field: pathOf(event, c.field), op: c.op, value: c.value };
     });
     out.trigger = { event, ...(and.length ? { conditions: { and } } : {}) };
@@ -319,7 +321,7 @@ export function engageRoutes({ traits, piece, membersOf, guarded }: Deps) {
     }
   };
   const ruleDetail =
-    "Solo se escriben desde aquí las que miran el CRM y crean una tarea, un aviso o una nota (editable). De las demás no se dice qué llevan sus pasos.";
+    "Solo se escriben desde aquí las que miran el CRM y crean una tarea o un aviso para alguien del equipo (editable). De las demás no se dice qué llevan sus pasos.";
 
   // ── Workflows ──────────────────────────────────────────────────────────────
 
@@ -345,6 +347,12 @@ export function engageRoutes({ traits, piece, membersOf, guarded }: Deps) {
     nextRunAt: w.nextRunAt ?? null,
     updatedAt: w.updatedAt,
   });
+  /** The workflow writes where it stopped before its reason: `step 0 (http): …`. */
+  const STOPPED = /^step (\d+) \(([\w-]+)\): /;
+  const stoppedAt = (error: unknown) => {
+    const m = STOPPED.exec(String(error ?? ""));
+    return m ? { step: Number(m[1]) + 1, action: m[2] } : null;
+  };
   const runView = (r: Doc) => ({
     objectId: r.objectId,
     trigger: { type: r.trigger.type },
@@ -355,7 +363,8 @@ export function engageRoutes({ traits, piece, membersOf, guarded }: Deps) {
       error: reason(s.error),
     })),
     attempts: r.attempts,
-    error: reason(r.error),
+    stoppedAt: stoppedAt(r.error),
+    error: reason(r.error && String(r.error).replace(STOPPED, "")),
     nextAttemptAt: r.nextAttemptAt,
     completedAt: r.completedAt,
     createdAt: r.createdAt,
@@ -1217,6 +1226,7 @@ export function engageRoutes({ traits, piece, membersOf, guarded }: Deps) {
     trigger: object({ type: "string!" }),
     status: oneOf(["pending", "succeeded", "failed"]),
     steps: listOf(object({ action: "string!", skipped: "boolean", error: "string?!" })),
+    stoppedAt: "object? { step, action }: el paso, contado desde 1, en que falló",
     attempts: "integer!",
     error: "string?!",
     nextAttemptAt: "date?!",

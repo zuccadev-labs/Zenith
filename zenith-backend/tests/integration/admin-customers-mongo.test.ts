@@ -304,7 +304,11 @@ Deno.test({
       const all = await Promise.all(
         [lab.call, other.call, lab.call, other.call].map((c) => ask(c)),
       );
-      assertEquals(all.map((r) => r.status).sort(), [201, 409, 409, 409]);
+      assertEquals(
+        all.map((r) => r.status).sort(),
+        [201, 409, 409, 409],
+        all.map((r) => r.text).join("\n"),
+      );
       assertEquals([made("/v1/customers"), made("/v1/subscriptions")], [1, 1]);
 
       // A refusal by Stripe gives the turn back at once.

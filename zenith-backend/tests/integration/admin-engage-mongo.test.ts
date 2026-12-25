@@ -83,7 +83,10 @@ Deno.test({
           about: "deal",
           when: "updated",
           conditions: [{ field: "stage", op: "eq", value: "won" }],
-          actions: [{ type: "create_task", title: "Thank the customer", assignTo: ana.id }],
+          actions: [
+            { type: "create_task", title: "Thank the customer", assignTo: ana.id },
+            { type: "send_notification", userId: ana.id, title: "Won", body: "An opportunity" },
+          ],
         };
         const made = await ok(admin("POST", "/admin/automations", lead), 201);
         assertEquals(made.editable, true);
@@ -97,7 +100,11 @@ Deno.test({
           { ...lead, trigger: { event: "*" } },
           { ...lead, conditions: [{ field: "owner", op: "eq", value: "x" }] },
           { ...lead, conditions: [{ field: "changes.stage", op: "eq", value: "x" }] },
-          { ...lead, actions: [{ type: "send_notification", userId: nadia.id, title: "x" }] },
+          { ...lead, conditions: [{ field: "stage", op: "neq", value: "won" }] },
+          {
+            ...lead,
+            actions: [{ type: "send_notification", userId: nadia.id, title: "x", body: "x" }],
+          },
         ];
         for (const body of refused) {
           const r = await admin("POST", "/admin/automations", body);
@@ -123,6 +130,11 @@ Deno.test({
         const tasks = () =>
           lab.db.collection("Task").find({ title: "Thank the customer" }).toArray();
         await wait(async () => (await tasks()).length === 1);
+        const told = await lab.db.collection("Notification").findOne({ title: "Won" });
+        const [task] = await tasks();
+        for (const x of [task, told]) {
+          assertEquals([x?.targetClassName, x?.targetId], ["Deal", deal.objectId]);
+        }
         const runs = `/admin/automations/${made.objectId}/runs`;
         await wait(async () => (await ok(viewer("GET", runs))).count === 1);
         assertEquals((await ok(viewer("GET", runs))).results[0].status, "success");
@@ -179,7 +191,8 @@ Deno.test({
 
         const failed = await admin("POST", "/admin/workflows/nightly/run");
         assertEquals([failed.status, failed.body.status], [200, "failed"], failed.text);
-        assert(failed.body.error);
+        assertEquals(failed.body.stoppedAt, { step: 1, action: "cloud-function" });
+        assert(failed.body.error.startsWith("no: "), failed.body.error);
         assertFalse(failed.text.includes("hunter2pass"));
         broken = false;
         const again = await ok(

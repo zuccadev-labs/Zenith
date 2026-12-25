@@ -14,6 +14,7 @@ import {
   useToast,
 } from "@zuccadev-labs/zuix/zui";
 import { dateOf, useFormat } from "../format";
+import { AboutLink } from "../books/show";
 import { texts } from "../i18n";
 import { unreadAtom, zenithAtom } from "../state";
 import { Loaded } from "../ui/Loaded";
@@ -84,7 +85,7 @@ export default function Notifications() {
                     key={n.objectId}
                     title={
                       <span className="dash-row">
-                        {n.title || n.body}
+                        <AboutLink of={n}>{n.title || n.body}</AboutLink>
                         {n.isRead ? null : <Badge tone="accent">{t("newBadge")}</Badge>}
                       </span>
                     }

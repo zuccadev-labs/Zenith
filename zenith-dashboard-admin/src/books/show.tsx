@@ -133,3 +133,9 @@ export function useRecordName() {
     return String(row[book.title] ?? "") || t("noName");
   }, [t]);
 }
+
+/** What a task or a notice says, that opens the record it is about for whoever may read it. */
+export function AboutLink({ of, children }: { of: { targetClassName?: string; targetId?: string }; children: ReactNode }) {
+  const book = Object.values(BOOKS).find((b) => b.className === of.targetClassName);
+  return book && of.targetId ? <RecordLink book={book} id={of.targetId}>{children}</RecordLink> : <>{children}</>;
+}

@@ -28,6 +28,19 @@ const Licences = lazy(() => import("./customers/LicencesPage"));
 const Plans = lazy(() => import("./customers/PlansPage"));
 const Usage = lazy(() => import("./customers/UsagePage"));
 const Subscriptions = lazy(() => import("./customers/SubscriptionsPage"));
+const Automations = lazy(() => import("./engage/AutomationsPage"));
+const Automation = lazy(() => import("./engage/AutomationPage"));
+const Workflows = lazy(() => import("./engage/WorkflowsPage"));
+const Workflow = lazy(() => import("./engage/WorkflowPage"));
+const Campaigns = lazy(() => import("./engage/CampaignsPage"));
+const Blog = lazy(() => import("./engage/BlogPage"));
+const Post = lazy(() => import("./engage/PostPage"));
+const Forum = lazy(() => import("./engage/ForumPage"));
+const Thread = lazy(() => import("./engage/ThreadPage"));
+const ForumCategories = lazy(() => import("./engage/CategoriesPage"));
+const Premium = lazy(() => import("./engage/PremiumPage"));
+const Workspaces = lazy(() => import("./engage/WorkspacesPage"));
+const Workspace = lazy(() => import("./engage/WorkspacePage"));
 const People = lazy(() => import("./team/PeoplePage"));
 const Person = lazy(() => import("./team/PersonPage"));
 const Roles = lazy(() => import("./team/RolesPage"));
@@ -99,6 +112,29 @@ function InApp() {
           <Route path="plans" element={<Plans />} />
           <Route path="usage" element={<Usage />} />
           <Route path="billing" element={<Subscriptions />} />
+          <Route path="automations">
+            <Route index element={<Automations />} />
+            <Route path=":id" element={<Automation />} />
+          </Route>
+          <Route path="workflows">
+            <Route index element={<Workflows />} />
+            <Route path=":name" element={<Workflow />} />
+          </Route>
+          <Route path="campaigns" element={<Campaigns />} />
+          <Route path="blog">
+            <Route index element={<Blog />} />
+            <Route path=":id" element={<Post />} />
+          </Route>
+          <Route path="forum">
+            <Route index element={<Forum />} />
+            <Route path="categories" element={<ForumCategories />} />
+            <Route path=":id" element={<Thread />} />
+          </Route>
+          <Route path="paid-access" element={<Premium />} />
+          <Route path="workspaces">
+            <Route index element={<Workspaces />} />
+            <Route path=":id" element={<Workspace />} />
+          </Route>
           <Route path="people">
             <Route index element={<People />} />
             <Route path=":id" element={<Person />} />
