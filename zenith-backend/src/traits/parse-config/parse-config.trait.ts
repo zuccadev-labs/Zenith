@@ -5,7 +5,7 @@
  *   out unless the caller holds the master key, which also gets `masterKeyOnly`.
  * - **`PUT /config`** (master): `{params, masterKeyOnly?}`. Each parameter is set, or removed with
  *   `{"__op": "Delete"}`; the others are kept. Answers `{result: true}`.
- * - **`GET /serverInfo`** (master): the server version and which features it has, in Parse's shape.
+ * - **`GET /serverInfo`** (master): the server version and features in Parse's shape, and Zenith's own (server-info.ts).
  *
  * The parameters live in one `_GlobalConfig` object (`objectId` "params"). Each replica keeps them for 5 s, so a change
  * reaches every replica within that time; the replica that changes them sees it at once. Cloud Code reads them
@@ -14,7 +14,8 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
-import { ZENITH_VERSION } from "../../version.ts";
+import type { RuntimeFeatures } from "../../core/runtime-features.ts";
+import { serverInfo, type ServerSettings } from "./server-info.ts";
 
 export const CONFIG_CLASS = "_GlobalConfig";
 /** The one object that holds the config (the id `Zen.Config.save` has always used). */
@@ -110,7 +111,7 @@ export function visibleConfig(c: ParseConfig, master: boolean, readOnly = false)
  * @barrits-summary ZenithParseConfig
  * @barrits-provides parse-config, parse-config-routes
  * @barrits-consumes db
- * @barrits-tags uses:cloudHooks, uses:push
+ * @barrits-tags uses:runtime-features
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
@@ -118,12 +119,14 @@ export const ParseConfigTrait = createTraitDescriptor({
   name: "ZenithParseConfig",
   provides: ["parse-config", "parse-config-routes"],
   consumes: ["db"],
-  tags: ["uses:cloudHooks", "uses:push"],
+  tags: ["uses:runtime-features"],
   runtimes: ["deno"],
   summary: "Parse Config (/config) and /serverInfo, as Parse Server serves them.",
   // deno-lint-ignore no-explicit-any
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+    const features = deps.traits["runtime-features"] as RuntimeFeatures | undefined;
+    let settings: ServerSettings | undefined;
     let cached: { at: number; value: ParseConfig } | null = null;
 
     const load = async (): Promise<ParseConfig> => {
@@ -154,39 +157,17 @@ export const ParseConfigTrait = createTraitDescriptor({
         cached = { at: Date.now(), value: next };
         return next;
       },
-      /** Parse's `/serverInfo`: what this server has, from the pieces that are on. */
-      serverInfo: () => {
-        const hooks = !!deps.traits["cloudHooks"];
-        const push = !!deps.traits["push"];
-        const crud = (on: boolean) => ({ create: on, read: on, update: on, delete: on });
-        return {
-          parseServerVersion: ZENITH_VERSION,
-          server: "zenith",
-          features: {
-            globalConfig: crud(true),
-            hooks: crud(hooks),
-            cloudCode: { jobs: true },
-            logs: { level: false, size: false, order: false, until: false, from: false },
-            push: {
-              immediatePush: push,
-              scheduledPush: push,
-              storedPushData: push,
-              pushAudiences: push,
-              localization: push,
-            },
-            schemas: {
-              addField: true,
-              removeField: true,
-              addClass: true,
-              removeClass: true,
-              clearAllDataFromClass: true,
-              exportClass: false,
-              editClassLevelPermissions: true,
-              editPointerPermissions: false,
-            },
-          },
-        };
+      /** The settings `/serverInfo` shows; createZenithApp calls it at boot. */
+      configure: (next: ServerSettings) => {
+        settings = next;
       },
+      /** The answer of `GET /serverInfo` (server-info.ts). */
+      serverInfo: (o: { readOnly?: boolean } = {}) =>
+        serverInfo({
+          pieces: features?.pieces() ?? [],
+          settings,
+          readOnly: o.readOnly === true,
+        }),
     };
 
     // deno-lint-ignore no-explicit-any
@@ -228,8 +209,13 @@ export const ParseConfigTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/serverInfo",
         readOnly: true,
-        _openapi: { tag: "Config", summary: "Versión y funciones del servidor, como en Parse" },
-        handler: () => json(api.serverInfo()),
+        _openapi: {
+          tag: "Config",
+          summary: "Versión y funciones del servidor, como en Parse",
+          description: "Además, en `zenith`: las piezas, los ajustes y los límites en vigor.",
+        },
+        // deno-lint-ignore no-explicit-any
+        handler: (_req: Request, ctx: any) => json(api.serverInfo({ readOnly: ctx?.readOnly })),
       },
     ];
 

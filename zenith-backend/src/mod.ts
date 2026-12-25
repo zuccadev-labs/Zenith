@@ -92,6 +92,7 @@ import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
+import { type ServerSettings, serverSettings } from "./traits/parse-config/server-info.ts";
 import { shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
 export { shutdownOnSignal } from "./core/lifecycle.ts";
 export type { Drainable } from "./core/lifecycle.ts";
@@ -523,7 +524,10 @@ export function selectTraits(config: ZenithConfig): unknown[] {
   const features = selectFeatures(FEATURE_CATALOG, config);
   console.log(`[ZenithBoot] Features: ${features.map((f) => f.id).join(", ")}.`);
   // The runtime registry goes first: it is core and the router gates every route with it.
-  return [runtimeFeaturesTrait(features, config), ...traitsOf(features, config)];
+  return [
+    runtimeFeaturesTrait(features, config, { catalog: FEATURE_CATALOG }),
+    ...traitsOf(features, config),
+  ];
 }
 
 /**
@@ -1100,6 +1104,13 @@ export async function createZenithApp(
     const crud =
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["crud"];
     crud?.configure?.({ allowClientClassCreation: config.allowClientClassCreation === true });
+
+    // What GET /serverInfo says of this server: the values in force, environment overrides applied.
+    const parseConfig = (engine as unknown as Record<
+      string,
+      { configure?: (o: ServerSettings) => void }
+    >)["parse-config"];
+    parseConfig?.configure?.(serverSettings(config, isProductionMode()));
 
     // Upload limits of POST /files/:filename and the public URL file links start with. An invalid value stops the
     // boot here.

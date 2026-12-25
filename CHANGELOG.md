@@ -51,6 +51,9 @@
   and cannot be queried, file links are not signed, and the engine's own classes stay closed. A route declares
   `readOnly` to be reached by it; `Zen.API.defineRoute` takes the same option.
 - **`beforeFind` and `afterFind` get `readOnly: true`** when the request may write nothing.
+- **`GET /serverInfo` says what the server runs with,** under `zenith`: version, every piece (loaded, on or off), the
+  settings a panel needs and the limits in force. Parse's `features` follow the pieces as they are turned on and off, and
+  `settings.securityCheck` is there.
 
 ### Changed
 

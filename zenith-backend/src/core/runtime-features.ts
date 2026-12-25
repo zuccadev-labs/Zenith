@@ -29,6 +29,12 @@ export interface FeatureStatus {
   readonly enabled: boolean;
 }
 
+/** A piece of the engine as `GET /serverInfo` lists it: the ones that did not load are there too. */
+export interface PieceStatus extends FeatureStatus {
+  /** Whether it was loaded at boot. One that was not needs `features.<id>` and a restart. */
+  readonly loaded: boolean;
+}
+
 interface FeatureStore {
   load(): Promise<Record<string, boolean>>;
   save(id: string, enabled: boolean, actor: string): Promise<void>;
@@ -42,7 +48,14 @@ export class RuntimeFeatures {
   #refreshMs = 30_000;
   #started: Promise<void> | null = null;
 
-  constructor(entries: readonly FeatureEntry[], config: ZenithConfig) {
+  readonly #catalog: readonly FeatureEntry[];
+
+  constructor(
+    entries: readonly FeatureEntry[],
+    config: ZenithConfig,
+    catalog: readonly FeatureEntry[] = entries,
+  ) {
+    this.#catalog = catalog;
     for (const e of entries) {
       this.#entries.set(e.id, e);
       const traits = typeof e.traits === "function" ? e.traits(config) : e.traits;
@@ -70,6 +83,18 @@ export class RuntimeFeatures {
       group: e.group,
       summary: e.summary,
       required: e.required === true,
+      enabled: this.isEnabled(e.id),
+    }));
+  }
+
+  /** Every piece of the catalog, loaded or not. */
+  pieces(): PieceStatus[] {
+    return this.#catalog.map((e) => ({
+      id: e.id,
+      group: e.group,
+      summary: e.summary,
+      required: e.required === true,
+      loaded: this.#entries.has(e.id),
       enabled: this.isEnabled(e.id),
     }));
   }
@@ -176,7 +201,7 @@ function dbStore(db: any): FeatureStore {
 export function runtimeFeaturesTrait(
   entries: readonly FeatureEntry[],
   config: ZenithConfig,
-  options: { refreshMs?: number } = {},
+  options: { refreshMs?: number; catalog?: readonly FeatureEntry[] } = {},
 ) {
   return createTraitDescriptor({
     name: "ZenithRuntimeFeatures",
@@ -187,7 +212,7 @@ export function runtimeFeaturesTrait(
     runtimes: ["deno"],
     summary: "Turns loaded features on and off at runtime (/zen/features, master key only).",
     create: (deps: Record<string, any>) => {
-      const registry = new RuntimeFeatures(entries, config);
+      const registry = new RuntimeFeatures(entries, config, options.catalog);
       const db = deps.traits?.["db"];
       if (db?.find && db?.upsert) registry.useStore(dbStore(db), options.refreshMs);
       const feature_routes = [

@@ -68,6 +68,8 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
+Además, en `zenith`: las piezas, los ajustes y los límites en vigor.
+
 **Respuestas**
 
 - `200`: correcto.
