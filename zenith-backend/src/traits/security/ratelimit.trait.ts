@@ -2,6 +2,7 @@
  * Request limits counted in fixed windows, in this process's memory or in MongoDB shared by every replica
  * (security/rate-limit-store.ts). The pipeline's per-IP limit and the per-key limit of the API keys count here.
  */
+import { describeAnswers, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { memoryRateLimitStore, type RateLimitStore } from "../../security/rate-limit-store.ts";
 
@@ -87,6 +88,11 @@ export const RateLimitTrait = createTraitDescriptor({
         },
       },
     ];
+
+    describeAnswers(ratelimit_routes, {
+      "GET /ratelimit/:key": object({ count: "integer!", windowMs: "integer!" }),
+      "DELETE /ratelimit/:key": null,
+    });
 
     return {
       "ratelimit-routes": ratelimit_routes,

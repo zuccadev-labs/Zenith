@@ -120,7 +120,7 @@ Con el permiso apps:read (RBAC). Ejecuta las funciones de la pieza apps con la s
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].appId`, `results[].name`, `results[].kind`, `results[].description`, `results[].repository`, `results[].channels`, `results[].active`, `results[].tags`, `results[].createdBy`, `results[].createdAt`, `results[].updatedAt`, `results[].releases`, `results[].releases[].releaseId`, `results[].releases[].appId`, `results[].releases[].version`, `results[].releases[].platform`, `results[].releases[].channel`, `results[].releases[].artifactUrl`, `results[].releases[].artifactKind`, `results[].releases[].sha256`, `results[].releases[].size`, `results[].releases[].signature`, `results[].releases[].signingKeyId`, `results[].releases[].notes`, `results[].releases[].status`, `results[].releases[].yanked`, `results[].releases[].rolloutPercent`, `results[].releases[].minVersion`, `results[].releases[].publishedAt`, `results[].releases[].publishedBy`, `results[].releases[].yankedBy`, `results[].releases[].createdBy`, `results[].releases[].createdAt`, `results[].releasesTotal`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -151,7 +151,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `app`, `app.objectId`, `app.appId`, `app.name`, `app.kind`, `app.description`, `app.repository`, `app.channels`, `app.active`, `app.tags`, `app.createdBy`, `app.createdAt`, `app.updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -187,7 +187,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `app`, `app.objectId`, `app.appId`, `app.name`, `app.kind`, `app.description`, `app.repository`, `app.channels`, `app.active`, `app.tags`, `app.createdBy`, `app.createdAt`, `app.updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -228,7 +228,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `success`, `release`, `release.releaseId`, `release.appId`, `release.version`, `release.platform`, `release.channel`, `release.artifactUrl`, `release.artifactKind`, `release.sha256`, `release.size`, `release.signature`, `release.signingKeyId`, `release.notes`, `release.status`, `release.yanked`, `release.rolloutPercent`, `release.minVersion`, `release.publishedAt`, `release.publishedBy`, `release.yankedBy`, `release.createdBy`, `release.createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -263,7 +263,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `release`, `release.releaseId`, `release.appId`, `release.version`, `release.platform`, `release.channel`, `release.artifactUrl`, `release.artifactKind`, `release.sha256`, `release.size`, `release.signature`, `release.signingKeyId`, `release.notes`, `release.status`, `release.yanked`, `release.rolloutPercent`, `release.minVersion`, `release.publishedAt`, `release.publishedBy`, `release.yankedBy`, `release.createdBy`, `release.createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -292,7 +292,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `release`, `release.releaseId`, `release.appId`, `release.version`, `release.platform`, `release.channel`, `release.artifactUrl`, `release.artifactKind`, `release.sha256`, `release.size`, `release.signature`, `release.signingKeyId`, `release.notes`, `release.status`, `release.yanked`, `release.rolloutPercent`, `release.minVersion`, `release.publishedAt`, `release.publishedBy`, `release.yankedBy`, `release.createdBy`, `release.createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1170,7 +1170,7 @@ Con el permiso devices:read (RBAC). Ejecuta la pieza devices sobre los equipos d
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].deviceId`, `results[].name`, `results[].platform`, `results[].arch`, `results[].osVersion`, `results[].hostname`, `results[].agent`, `results[].surface`, `results[].apps`, `results[].apps[].appId`, `results[].apps[].version`, `results[].apps[].channel`, `results[].status`, `results[].statusMessage`, `results[].online`, `results[].lastSeenAt`, `results[].revoked`, `results[].createdAt`, `results[].owner`, `results[].owner.userId`, `results[].owner.username`, `results[].owner.email`, `results[].installedVersion`, `results[].channel`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1204,7 +1204,7 @@ Con el permiso devices:manage (RBAC). Ejecuta la pieza devices sobre los equipos
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `batchId`, `targeted`, `superseded`, `commands`, `commands[].objectId`, `commands[].batchId`, `commands[].deviceObjectId`, `commands[].deviceName`, `commands[].appId`, `commands[].channel`, `commands[].status`, `commands[].progress`, `commands[].message`, `commands[].error`, `commands[].note`, `commands[].targetVersion`, `commands[].installedVersion`, `commands[].deliveredRelease`, `commands[].attempts`, `commands[].createdAt`, `commands[].deliveredAt`, `commands[].finishedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2082,16 +2082,16 @@ Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                              |
-| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
-| `tenantId`  | `string`                               | Sí        |                                          |
-| `app`       | `string`                               | Sí        |                                          |
-| `plan`      | `string`                               | Sí        |                                          |
-| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
-| `unlimited` | `boolean`                              | No        |                                          |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
+| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
+| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `tenantId`  | `string`                               | Sí        |                                                                           |
+| `app`       | `string`                               | Sí        |                                                                           |
+| `plan`      | `string`                               | Sí        |                                                                           |
+| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited` | `boolean`                              | No        |                                                                           |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
 
 **Respuestas**
 
@@ -2122,14 +2122,14 @@ Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                              |
-| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
-| `plan`      | `string`                               | No        |                                          |
-| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
-| `unlimited` | `boolean`                              | No        |                                          |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
+| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
+| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `plan`      | `string`                               | No        |                                                                           |
+| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited` | `boolean`                              | No        |                                                                           |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
 
 **Respuestas**
 
@@ -2175,7 +2175,7 @@ Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"]. pi
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `userId`, `username`, `email`, `roles`, `permissions`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2229,9 +2229,9 @@ Con el permiso plans:manage (RBAC); ejecuta PUT /plans/:app/:plan.
 
 **Cuerpo** (`application/json`)
 
-| Nombre   | Tipo     | Requerido | Descripción                              |
-| -------- | -------- | --------- | ---------------------------------------- |
-| `limits` | `object` | Sí        | Cada límite con su número; null lo quita |
+| Nombre   | Tipo     | Requerido | Descripción                                                               |
+| -------- | -------- | --------- | ------------------------------------------------------------------------- |
+| `limits` | `object` | Sí        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
 
 **Respuestas**
 
@@ -2282,7 +2282,7 @@ Con el permiso roles:read (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `roles`, `roles[].name`, `roles[].description`, `roles[].permissions`, `roles[].base`, `roles[].users`, `roles[].users[].objectId`, `roles[].users[].username`, `roles[].users[].email`, `permissions`, `permissions[].name`, `permissions[].description`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2309,7 +2309,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `name`, `description`, `permissions`, `base`, `users`, `users[].objectId`, `users[].username`, `users[].email`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2343,7 +2343,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `name`, `description`, `permissions`, `base`, `users`, `users[].objectId`, `users[].username`, `users[].email`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2370,7 +2370,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `ok`, `role`, `userId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2401,7 +2401,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `ok`, `role`, `userId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2429,7 +2429,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `ok`, `role`, `userId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2656,7 +2656,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `month`, `tenantId`, `totals`, `totals.ok`, `totals.error`, `totals.denied`, `totals.billable`, `totals.operator`, `byTenant`, `byMicroApp`, `bySubject`, `byOperation`, `byDay`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2675,7 +2675,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.csv.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. `text/csv`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

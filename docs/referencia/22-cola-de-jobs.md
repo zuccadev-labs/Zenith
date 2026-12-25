@@ -38,7 +38,7 @@ Cuerpo: `{ type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }`.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `objectId`, `jobId`, `type`, `data`, `status`, `priority`, `attempts`, `maxAttempts`, `nextAttemptAt`, `leaseUntil`, `idempotencyKey`, `lastError`, `result`, `finishedAt`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -63,7 +63,7 @@ Filtro opcional ?status=pending|running|completed|failed.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `jobs`, `jobs[].objectId`, `jobs[].jobId`, `jobs[].type`, `jobs[].data`, `jobs[].status`, `jobs[].priority`, `jobs[].attempts`, `jobs[].maxAttempts`, `jobs[].nextAttemptAt`, `jobs[].leaseUntil`, `jobs[].idempotencyKey`, `jobs[].lastError`, `jobs[].result`, `jobs[].finishedAt`, `jobs[].createdAt`, `jobs[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -94,7 +94,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `jobId`, `type`, `data`, `status`, `priority`, `attempts`, `maxAttempts`, `nextAttemptAt`, `leaseUntil`, `idempotencyKey`, `lastError`, `result`, `finishedAt`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

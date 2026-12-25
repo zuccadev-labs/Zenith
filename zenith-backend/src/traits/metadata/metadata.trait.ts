@@ -9,7 +9,14 @@
  * Integración con SchemaManagementTrait: delega la persistencia
  * en _SCHEMA y llama a db.upsert para aplicar el schema al driver.
  */
-import { describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  mapOf,
+  object,
+  oneOf,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonRes, NO_CONTENT, now, pathParams } from "../../core/trait-utils.ts";
@@ -519,6 +526,33 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         ...field,
         name: "string No cambia",
       }),
+    });
+
+    const meta = object({
+      objectId: "string!",
+      name: "string!",
+      nameSingular: "string!",
+      namePlural: "string!",
+      icon: "string?",
+      description: "string?",
+      isCustom: "boolean!",
+      fields: listOf(object({ ...field, isSystem: "boolean" })),
+      createdAt: "date!",
+      updatedAt: "date!",
+    }, { required: ["fields"] });
+    describeAnswers(metadata_routes, {
+      "GET /zen/metadata/objects": object({ objects: listOf(meta) }, { required: ["objects"] }),
+      "GET /zen/metadata/objects/:name": meta,
+      "POST /zen/metadata/objects": { 201: meta },
+      "PUT /zen/metadata/objects/:name": meta,
+      "DELETE /zen/metadata/objects/:name": null,
+      "POST /zen/metadata/objects/:name/fields": { 201: meta },
+      "PUT /zen/metadata/objects/:name/fields/:fieldName": meta,
+      "DELETE /zen/metadata/objects/:name/fields/:fieldName": null,
+      "GET /zen/metadata/field-types": object({
+        types: listOf(oneOf(FIELD_TYPES)),
+        descriptions: mapOf({ type: "string" }, "Cada tipo con su explicación"),
+      }, { required: ["types", "descriptions"] }),
     });
 
     return { metadata_routes, metadata: api };

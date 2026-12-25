@@ -112,14 +112,6 @@ con lo que hay detrás en el código:
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
   no hay usuarios anónimos; `authData` va por los proveedores de engine-auth 0.2.3.
 
-## Respuestas sin describir en la OpenAPI
-
-De las 507 operaciones, 158 no describen lo que responden: la especificación lo dice con `2XX` sin esquema. Son las de
-estas piezas: `cache`, cifrado y claves (`crypto`, `field-encryption`, `e2ee`, `sframe`), `billing`, `metering`, salud y
-logs, cola, células, `runner` y `shell`, cumplimiento y RGPD, eventos, metadatos, segmentos, series temporales, IoT, CDN,
-MCP, GraphQL, vectores, IA y agentes, automatización, flujos, búsqueda, CSV y las propias de `admin`. Las demás sí, con
-una prueba que lo exige ([Lo que responde cada ruta](03-openapi.md#lo-que-responde-cada-ruta)).
-
 ## Lo que la guía de uso no ha comprobado
 
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
@@ -192,9 +184,10 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 ### Las respuestas en la OpenAPI (2026-12-25)
 
 Ninguna ruta decía qué responde: el generador ponía una por método (`201` con un objeto para todo POST, `204` para todo
-DELETE), y en muchas no era verdad. Ahora 349 operaciones describen su respuesta y las 158 que faltan dicen que no se
-sabe. Comprobé las descripciones con 1066 respuestas reales de 209 operaciones, grabadas mientras corrían las pruebas; las
-demás salen de leer el código.
+DELETE), y en muchas no era verdad. Ahora lo dicen las 507 operaciones, y una prueba falla si una nueva calla
+([Lo que responde cada ruta](03-openapi.md#lo-que-responde-cada-ruta)). Comparé las descripciones con 2846 respuestas
+reales de 381 operaciones, grabadas mientras corrían las pruebas, y corregí las que no coincidían; las demás salen de
+leer el código. Una prueba repite la comparación con más de cien rutas de un motor en marcha.
 
 ### Los cuerpos en la OpenAPI (2026-12-25)
 

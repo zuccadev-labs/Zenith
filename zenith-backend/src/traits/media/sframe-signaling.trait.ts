@@ -1,7 +1,7 @@
 /**
  * WebRTC SFrame selective-encryption signaling: per-participant key distribution for selective forward secrecy, room-based key rotation, sender/receiver scope negotiation.
  */
-import { describeBodies, object } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
 /**
@@ -147,6 +147,26 @@ export const SFrameSignalingTrait = createTraitDescriptor({
       }),
       "POST /sframe/rooms/:roomId/join": object({ userId: "string!" }),
       "POST /sframe/rooms/:roomId/rotate": null,
+    });
+
+    describeAnswers(sframe_signaling_routes, {
+      "POST /sframe/rooms": {
+        201: object({
+          roomId: "string!",
+          maxParticipants: "integer!",
+          keyRotationSec: "integer!",
+        }),
+      },
+      "POST /sframe/rooms/:roomId/join": object({
+        roomId: "string!",
+        userId: "string!",
+        keyId: "string!",
+        participants: "string[]!",
+      }),
+      "POST /sframe/rooms/:roomId/rotate": object({
+        rotated: "boolean!",
+        newKeys: listOf(object({ userId: "string!", keyId: "string!" })),
+      }, { required: ["newKeys"] }),
     });
 
     return {

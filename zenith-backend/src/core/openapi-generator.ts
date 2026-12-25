@@ -677,8 +677,9 @@ function withZenithDefaults(
       ...meta,
       ...(requestBody ? { requestBody } : {}),
       responses: meta.responses ?? target?.responses ?? {
-        ...(answers ?? target?.answers ?? UNDESCRIBED),
         ...ERROR_RESPONSES,
+        // Last: a route may answer an error status with a body of its own.
+        ...(answers ?? target?.answers ?? UNDESCRIBED),
       },
       ...(params.size > 0 ? { parameters: [...params.values()] } : {}),
     },

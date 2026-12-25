@@ -2,6 +2,15 @@
 /**
  * OpenTelemetry traces, structured JSON logs, Prometheus-compatible metrics (with remote_write and Loki shipper for Phase 1.G). Telemetry middleware for inbound HTTP/WS/gRPC.
  */
+import {
+  content,
+  describeAnswers,
+  listOf,
+  mapOf,
+  object,
+  oneOf,
+  results,
+} from "../../core/openapi-body.ts";
 import { ZENITH_VERSION } from "../../version.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -693,6 +702,42 @@ export const ObservabilityTrait = createTraitDescriptor({
         },
       },
     ];
+
+    const level = oneOf(["debug", "info", "warn", "error"]);
+    const entry = {
+      level,
+      message: "string!",
+      timestamp: "date!",
+      service: "string",
+      host: "string La réplica que la escribió, con logs.store",
+    };
+    const report = object({
+      status: oneOf(["ready", "unavailable"]),
+      checks: mapOf(
+        object({ status: oneOf(["ok", "fail"]), latencyMs: "integer!", error: "string" }),
+        "Cada dependencia: database, cache",
+      ),
+    }, { required: ["status", "checks"] });
+    describeAnswers(observability_routes, {
+      "GET /health": object({
+        status: "string!",
+        uptime: "number! Segundos",
+        timestamp: "date!",
+        metrics: object({
+          counters: "integer!",
+          gauges: "integer!",
+          histograms: "integer!",
+        }),
+      }),
+      "GET /ready": { 200: report, 503: report },
+      "GET /metrics": content("text/plain"),
+      "GET /version": object({ name: "string!", version: "string!" }),
+      "GET /zen/logs": results(object({ seq: "integer!", ...entry, args: "array" }), {
+        count: "integer!",
+      }),
+      "GET /scriptlog": listOf(object(entry)),
+      "GET /zen/logs/stream": content("text/event-stream"),
+    });
 
     return {
       "observability-routes": observability_routes,

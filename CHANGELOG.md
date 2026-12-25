@@ -23,6 +23,11 @@
   lists. Fulfilling a purchase now adds what was bought to the stock; it used to take it out.
 - **Paging** (`limit`, `skip`, `count=1`) in `/tenants` (also `q` and `status`), `/licenses` and `/zen/tasks`.
 - **`GET /admin/me`** lists the pieces that are on (`pieces`).
+- **OpenAPI: every route says what it answers.** The 158 operations that answered `2XX` without a schema (IoT, time series,
+  workflows, automation, agents, AI, vectors, search, queue, cells, metering, MCP, GraphQL, compliance, the ones of
+  `/admin`…) have the schema of what they return, checked against real answers. A new route that does not say it fails a
+  test. Corrected on the way: `/zen/export/:className` answers `{results}`, not a list; `lastSeenAt` of a session is a Parse date; the
+  limits of a license may be the app's own settings; `/files` answers 206 and 304; the 401 of `/iot/mqtt/*` has a `code`.
 - **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
 - **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
   `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at

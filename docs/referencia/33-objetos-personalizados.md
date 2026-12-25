@@ -31,7 +31,7 @@ Objetos y campos personalizados, sin escribir código.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `types`, `descriptions`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -52,7 +52,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objects`, `objects[].objectId`, `objects[].name`, `objects[].nameSingular`, `objects[].namePlural`, `objects[].icon`, `objects[].description`, `objects[].isCustom`, `objects[].fields`, `objects[].fields[].name`, `objects[].fields[].type`, `objects[].fields[].label`, `objects[].fields[].description`, `objects[].fields[].required`, `objects[].fields[].defaultValue`, `objects[].fields[].options`, `objects[].fields[].options[].value`, `objects[].fields[].options[].label`, `objects[].fields[].options[].color`, `objects[].fields[].targetClass`, `objects[].fields[].currency`, `objects[].fields[].maxRating`, `objects[].fields[].isSystem`, `objects[].createdAt`, `objects[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -99,7 +99,7 @@ Genera su clase y su esquema.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `objectId`, `name`, `nameSingular`, `namePlural`, `icon`, `description`, `isCustom`, `fields`, `fields[].name`, `fields[].type`, `fields[].label`, `fields[].description`, `fields[].required`, `fields[].defaultValue`, `fields[].options`, `fields[].options[].value`, `fields[].options[].label`, `fields[].options[].color`, `fields[].targetClass`, `fields[].currency`, `fields[].maxRating`, `fields[].isSystem`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -128,7 +128,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `nameSingular`, `namePlural`, `icon`, `description`, `isCustom`, `fields`, `fields[].name`, `fields[].type`, `fields[].label`, `fields[].description`, `fields[].required`, `fields[].defaultValue`, `fields[].options`, `fields[].options[].value`, `fields[].options[].label`, `fields[].options[].color`, `fields[].targetClass`, `fields[].currency`, `fields[].maxRating`, `fields[].isSystem`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -164,7 +164,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `nameSingular`, `namePlural`, `icon`, `description`, `isCustom`, `fields`, `fields[].name`, `fields[].type`, `fields[].label`, `fields[].description`, `fields[].required`, `fields[].defaultValue`, `fields[].options`, `fields[].options[].value`, `fields[].options[].label`, `fields[].options[].color`, `fields[].targetClass`, `fields[].currency`, `fields[].maxRating`, `fields[].isSystem`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -193,7 +193,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `204`: sin contenido.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -238,7 +238,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `objectId`, `name`, `nameSingular`, `namePlural`, `icon`, `description`, `isCustom`, `fields`, `fields[].name`, `fields[].type`, `fields[].label`, `fields[].description`, `fields[].required`, `fields[].defaultValue`, `fields[].options`, `fields[].options[].value`, `fields[].options[].label`, `fields[].options[].color`, `fields[].targetClass`, `fields[].currency`, `fields[].maxRating`, `fields[].isSystem`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -286,7 +286,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `nameSingular`, `namePlural`, `icon`, `description`, `isCustom`, `fields`, `fields[].name`, `fields[].type`, `fields[].label`, `fields[].description`, `fields[].required`, `fields[].defaultValue`, `fields[].options`, `fields[].options[].value`, `fields[].options[].label`, `fields[].options[].color`, `fields[].targetClass`, `fields[].currency`, `fields[].maxRating`, `fields[].isSystem`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -316,7 +316,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `204`: sin contenido.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

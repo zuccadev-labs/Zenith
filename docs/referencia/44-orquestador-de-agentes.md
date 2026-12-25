@@ -32,7 +32,7 @@ Con acceso de solo lectura, sin `systemPrompt`.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `agents`, `definitions`, `definitions[].name`, `definitions[].description`, `definitions[].systemPrompt`, `definitions[].tools`, `definitions[].provider`, `definitions[].model`, `definitions[].temperature`, `definitions[].maxTokens`, `definitions[].timeoutMs`, `definitions[].maxRunTokens`, `definitions[].maxIterations`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -73,7 +73,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `registered`, `name`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -102,7 +102,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -136,7 +136,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `agentName`, `iterations`, `iterations[].thought`, `iterations[].action`, `iterations[].action.tool`, `iterations[].action.input`, `iterations[].observation`, `finalAnswer`, `durationMs`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

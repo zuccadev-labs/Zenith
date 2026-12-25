@@ -27,7 +27,7 @@ El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas 
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `provider`, `classes`, `classes[].className`, `classes[].binding`, `resident`, `activations`, `hibernations`, `alarms` o `provider`, `url`, `classes`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -56,7 +56,7 @@ Con el proveedor local.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `className`, `cells`, `cells[].id`, `cells[].name`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -88,7 +88,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `hibernated`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -125,8 +125,10 @@ La cell se llama :name.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
-- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+- `200`: correcto. Campos: `value`.
+- `400`: correcto. Campos: `code`, `error`.
+- `404`: correcto. Campos: `code`, `error`.
+- Errores: `401`, `403`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/cells/<binding>/<name>/rpc/<method>" \

@@ -12,6 +12,7 @@
  *   recogen en `refreshMs` (30 s por defecto). Sin `db`, vive en el proceso.
  * - **API (solo master key):** `GET /zen/features` y `PUT /zen/features/:id` con `{ "enabled": bool }`.
  */
+import { describeAnswers, object, results } from "./openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { FeatureEntry, FeatureGroup } from "./feature-catalog.ts";
 import type { ZenithConfig } from "./types.ts";
@@ -263,6 +264,18 @@ export function runtimeFeaturesTrait(
           },
         },
       ];
+      const piece = object({
+        id: "string!",
+        group: "string!",
+        summary: "string!",
+        required: "boolean! Del núcleo: no se apaga",
+        enabled: "boolean!",
+      });
+      describeAnswers(feature_routes, {
+        "GET /zen/features": results(piece),
+        "PUT /zen/features/:id": piece,
+      });
+
       return { [RUNTIME_FEATURES_CAPABILITY]: registry, feature_routes };
     },
   });

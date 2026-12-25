@@ -1268,6 +1268,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
       classLevelPermissions: "object",
       clp: "object Lo mismo que classLevelPermissions",
       indexes: "object",
+      systemClass: "boolean La que trae Zenith, como _User",
       definedBy: "string Quien la declara en el código: cloud o trait:<nombre>",
       createdAt: "date",
       updatedAt: "date",

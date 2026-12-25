@@ -16,7 +16,14 @@
  * (CLP create, default ACL, schema validation of typed values, beforeSave). A user who needs to load records
  * uses `/batch`, which goes through the CRUD.
  */
-import { describeBodies, fileForm } from "../../core/openapi-body.ts";
+import {
+  content,
+  describeAnswers,
+  describeBodies,
+  fileForm,
+  listOf,
+  object,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { parseCsvObjects } from "./csv-parse.ts";
@@ -457,6 +464,34 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         required: true,
         content: { ...fileForm().content, "text/csv": { schema: { type: "string" } } },
       },
+    });
+
+    const problems = listOf(
+      object({ row: "integer! La línea del archivo", field: "string!", message: "string!" }),
+    );
+    describeAnswers(csv_routes, {
+      "POST /zen/csv/import/:className": {
+        oneOf: [
+          object({
+            totalRows: "integer!",
+            inserted: "integer!",
+            skipped: "integer!",
+            errors: problems,
+          }, {
+            required: ["errors"],
+          }),
+          object({
+            dryRun: "boolean! Con dryRun=true: no se guarda nada",
+            totalRows: "integer!",
+            valid: "integer!",
+            errors: problems,
+          }, { required: ["errors"] }),
+        ],
+      },
+      "GET /zen/csv/export/:className": content("text/csv"),
+      "GET /zen/csv/schema": object({
+        classes: listOf(object({ name: "string!", fields: "string[]!", required: "string[]!" })),
+      }, { required: ["classes"] }),
     });
 
     return {

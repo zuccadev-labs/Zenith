@@ -38,7 +38,7 @@ Pieza opcional: estas rutas se montan con `features.compliance: true` en `zen.co
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `entries`, `entries[].objectId`, `entries[].actor`, `entries[].action`, `entries[].resource`, `entries[].resourceId`, `entries[].timestamp`, `entries[].ipAddress`, `entries[].userAgent`, `entries[].metadata`, `entries[].signature`, `entries[].createdAt`, `entries[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -71,7 +71,7 @@ Registra un campo con datos personales (PII)
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `registered`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

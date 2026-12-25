@@ -31,7 +31,7 @@ Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].className`, `results[].fields`, `results[].classLevelPermissions`, `results[].clp`, `results[].indexes`, `results[].definedBy`, `results[].createdAt`, `results[].updatedAt`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].className`, `results[].fields`, `results[].classLevelPermissions`, `results[].clp`, `results[].indexes`, `results[].systemClass`, `results[].definedBy`, `results[].createdAt`, `results[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -58,7 +58,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `definedBy`, `createdAt`, `updatedAt`.
+- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `systemClass`, `definedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -96,7 +96,7 @@ Campos, classLevelPermissions e índices. Responde 103 si la clase ya tiene esqu
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `definedBy`, `createdAt`, `updatedAt`.
+- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `systemClass`, `definedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -136,7 +136,7 @@ Añade campos (o los quita con `{"__op": "Delete"}`), classLevelPermissions e í
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `definedBy`, `createdAt`, `updatedAt`.
+- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `systemClass`, `definedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

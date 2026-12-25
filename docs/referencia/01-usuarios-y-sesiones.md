@@ -513,8 +513,7 @@ Las credenciales van con POST /login.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
-- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+- Errores: `400`, `401`, `403`, `404`, `405`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl "http://localhost:1409/login" \
@@ -705,7 +704,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `200`: correcto. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `sessionToken`, `accessExpiresAt`, `sessionExpiresAt`.
+- `200`: correcto. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `sessionToken`, `accessExpiresAt`, `accessExpiresAt.__type`, `accessExpiresAt.iso`, `sessionExpiresAt`, `sessionExpiresAt.__type`, `sessionExpiresAt.iso`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

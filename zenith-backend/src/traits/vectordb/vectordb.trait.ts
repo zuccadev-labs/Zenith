@@ -6,6 +6,7 @@
  * points of its own customer whose ACL lets it read, and a point without an ACL is the server's alone. The store
  * applies both, together with the caller's filter, before it picks the closest.
  */
+import { describeAnswers, empty, object, oneOf, results } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
@@ -686,6 +687,24 @@ export const VectorDBTrait = createTraitDescriptor({
         }),
       },
     ];
+
+    const collection = object({
+      name: "string!",
+      dimension: "integer!",
+      distance: oneOf(Object.keys(DISTANCES)),
+    }, { required: ["distance"] });
+    describeAnswers(vectordb_routes, {
+      "GET /vectordb/collections": results(collection),
+      "POST /vectordb/collections": { 201: collection },
+      "DELETE /vectordb/collections/:name": empty,
+      "POST /vectordb/collections/:name/upsert": object({ upserted: "boolean!", id: "string!" }),
+      "DELETE /vectordb/collections/:name/points/:id": empty,
+      "POST /vectordb/collections/:name/search": results(object({
+        id: "string!",
+        score: "number! Con euclidean es la distancia: menos es más cerca",
+        metadata: "object!",
+      })),
+    });
 
     return {
       "vectordb-routes": vectordb_routes,

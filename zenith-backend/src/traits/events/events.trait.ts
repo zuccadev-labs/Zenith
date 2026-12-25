@@ -6,6 +6,7 @@
  * Kafka is fed from the log, not from the bus: an event waits in `_Event` until the brokers have it, through restarts
  * and broker failures. At least once, so a consumer dedupes by the event's `id`.
  */
+import { describeAnswers, listOf, object } from "../../core/openapi-body.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type {
@@ -395,6 +396,18 @@ export const EventStreamingTrait = createTraitDescriptor({
         },
       },
     ];
+
+    describeAnswers(events_routes, {
+      "POST /events/emit": object({ emitted: "boolean!" }),
+      "GET /events/replay": object({
+        events: listOf(object({
+          objectId: "string!",
+          event: "string!",
+          payload: "any!",
+          timestamp: "integer! Milisegundos Unix",
+        })),
+      }, { required: ["events"] }),
+    });
 
     return {
       "events-routes": events_routes,

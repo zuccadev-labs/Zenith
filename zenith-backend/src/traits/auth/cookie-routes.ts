@@ -2,7 +2,13 @@
  * The HTTP side of cookie sessions (cookie-session.ts): the sign-in routes answer with a cookie when asked
  * (`Zen-Session-Mode: cookie`), and `POST /session/refresh` and `POST /session/logout` use it.
  */
-import { describeAnswers, describeBodies, empty, free } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  free,
+  parseDate,
+} from "../../core/openapi-body.ts";
 import { AccountApiError } from "./account-client.ts";
 import {
   allowedOrigin,
@@ -255,8 +261,8 @@ export function cookieSessionRoutes(deps: CookieSessionDeps) {
       username: "string",
       email: "string?",
       sessionToken: "string!",
-      accessExpiresAt: "date",
-      sessionExpiresAt: "date",
+      accessExpiresAt: parseDate,
+      sessionExpiresAt: parseDate,
     }),
     "POST /session/logout": empty,
   });

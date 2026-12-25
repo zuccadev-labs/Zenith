@@ -38,7 +38,7 @@ Descarga los registros que quien llama puede leer.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. `text/csv`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -71,7 +71,7 @@ Por multipart/form-data.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `totalRows`, `inserted`, `skipped`, `errors`, `errors[].row`, `errors[].field`, `errors[].message` o `dryRun`, `totalRows`, `valid`, `errors`, `errors[].row`, `errors[].field`, `errors[].message`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -92,7 +92,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `classes`, `classes[].name`, `classes[].fields`, `classes[].required`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -120,7 +120,7 @@ En streaming, sin límite de filas: NDJSON, CSV o JSON.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

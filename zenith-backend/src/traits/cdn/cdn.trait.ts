@@ -9,6 +9,7 @@
  *   between loses nothing. It runs {@link PURGE_DELAY_MS} later, once the change is in the database: purging first
  *   would let the CDN fetch the file again.
  */
+import { content, describeAnswers, object } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { bodyObject } from "../../core/fields.ts";
@@ -348,6 +349,13 @@ export const CdnTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    const file = content("*/*", { type: "string", format: "binary" });
+    describeAnswers(cdn_routes, {
+      "GET /cdn/files/:objectId/:version/:filename": { 200: file, 206: file, 304: null },
+      "HEAD /cdn/files/:objectId/:version/:filename": { 200: null, 304: null },
+      "POST /zen/cdn/purge": { 202: object({ jobs: "string[]! Los trabajos, en /queue/jobs" }) },
+    });
 
     return { cdn_routes, cdn: api };
   },

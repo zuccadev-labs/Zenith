@@ -46,6 +46,8 @@ import {
   free,
   object,
   oneOf,
+  parseDate,
+  refused,
   results,
 } from "../../core/openapi-body.ts";
 import { type Feature, openFeature } from "@zuccadev-labs/syncbin-ffi";
@@ -3274,7 +3276,6 @@ export function userRoutes(
   const revoked = object({ revoked: "integer! Cuántas sesiones se cerraron" });
   const ceremony = object({ ceremony: "string!", options: "object! Las opciones de WebAuthn" });
   const recoveryCodes = object({ recoveryCodes: "string[]!" });
-  const parseDate = object({ __type: "string!", iso: "date!" });
   const passkey = object({
     id: "string!",
     credentialId: "string",
@@ -3294,13 +3295,14 @@ export function userRoutes(
     amr: "string[]",
     parentSid: "string?",
     createdAt: "date?",
-    lastSeenAt: "date?",
+    lastSeenAt: { anyOf: [parseDate, { type: "null" }] },
     expiresAt: parseDate,
     objectId: "string",
     installationId: "string",
     app: "string",
   }));
   describeAnswers(routes, {
+    "GET /login": { 405: refused },
     "POST /users": { 201: signedIn, 200: signedIn },
     "POST /login": signedIn,
     "POST /login/mfa": signedIn,

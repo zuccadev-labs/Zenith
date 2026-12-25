@@ -42,7 +42,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `keyId`, `userId`, `deviceId`, `algorithm`, `publicKey`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -69,7 +69,7 @@ Para un dispositivo perdido.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `204`: sin contenido.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -94,7 +94,7 @@ Una por dispositivo; publicKey es la más reciente.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `userId`, `publicKey`, `keys`, `keys[].keyId`, `keys[].userId`, `keys[].deviceId`, `keys[].algorithm`, `keys[].publicKey`, `keys[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
