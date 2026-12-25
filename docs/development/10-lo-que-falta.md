@@ -26,7 +26,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | `vectordb`                                | Los vectores viven en la memoria del proceso y se pierden al reiniciar. El adaptador de Qdrant no se usa                        |
   | `workflow`                                | Las definiciones se pierden al reiniciar y el cron se interpreta mal                                                            |
   | `timeseries`                              | Las consultas leen solo lo que escribió ese proceso                                                                             |
-  | `events`                                  | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
   | `grpc`                                    | No escucha en ningún puerto                                                                                                     |
   | `push` sin engine-push                    | Responde que ha enviado sin enviar                                                                                              |
   | Interruptores de función (`featureflags`) | Lista fija en el código, sin ruta para cambiarla. No son los de `/zen/features`, que sí van                                     |
@@ -175,6 +174,13 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepcio
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### Registro de eventos y Kafka (2026-12-25)
+
+- **`events`** simulaba Kafka con mensajes en el log, y `/events/replay` leía solo la memoria del proceso. Ahora lee
+  `_Event`, y con `events.kafka` un cliente de verdad (`@platformatic/kafka`) manda cada evento y lee los topics que
+  digas ([Registro de eventos y Kafka](../users/39-eventos-y-kafka.md)). `kafkajs` no tiene versiones desde
+  2023, así que no lo usé.
 
 ### Las piezas que no hacían lo que anunciaban (2026-12-25)
 

@@ -15,6 +15,9 @@
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
   start and finish.
 - **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
+- **Events go to a real Kafka** with `events: { kafka: { brokers, topic, names, tls, sasl } }`. They wait in `_Event`
+  until the brokers have them, through outages and restarts (at least once). `consume` turns the messages of other
+  topics into `kafka.<topic>` events, read by one replica. Off unless configured.
 
 ### Changed
 
@@ -29,6 +32,10 @@
   ended the server, and a busy loop kept running after its deadline. A compiled server needs `runner.deno` and
   `--allow-run`, and answers 501 without them.
 - **`POST /shell/exec` applies its `timeout`** (10 seconds by default) and cuts the output at 1 MiB.
+- **`GET /events/replay` reads the stored log,** from every replica and before a restart, with `limit` and `skip`.
+  Before, it read the memory of the process. The Kafka connection announced in the log was simulated.
+- **`POST /events/emit` fails when the event cannot be stored,** instead of answering `emitted: true`. Values of fields
+  that carry a credential (`token`, `password`…) are no longer kept in `_Event`. `events.retentionDays` deletes old ones.
 
 ### Security
 

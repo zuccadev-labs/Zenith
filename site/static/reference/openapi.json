@@ -10603,9 +10603,29 @@
       "post": {
         "operationId": "post_events_emit",
         "summary": "Emite un evento de dominio propio",
+        "description": "Responde cuando el evento está guardado y sus suscriptores de esta réplica han terminado.",
         "tags": [
           "Events"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "event"
+                ],
+                "properties": {
+                  "event": {
+                    "type": "string"
+                  },
+                  "payload": {}
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created",
@@ -10689,9 +10709,47 @@
     "/events/replay": {
       "get": {
         "operationId": "get_events_replay",
-        "summary": "Reproduce el registro de eventos",
+        "summary": "Lee el registro de eventos",
+        "description": "Del más antiguo al más nuevo, hasta `limit` (10000 por defecto y como mucho). `from` y `to` son milisegundos Unix o fechas ISO 8601.",
         "tags": [
           "Events"
+        ],
+        "parameters": [
+          {
+            "name": "eventName",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
         ],
         "responses": {
           "200": {

@@ -118,7 +118,7 @@ import {
 } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
-import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
+import type { EventsConfig } from "./traits/events/events.trait.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
@@ -392,6 +392,7 @@ export type {
   TimeSeriesPoint,
   TimeSeriesQuery,
 } from "./adapters/timeseries/scylla.timeseries.adapter.ts";
+export type { EventsConfig } from "./traits/events/events.trait.ts";
 export type { IoTAlert, IoTDevice, SenMLRecord, TelemetryPayload } from "./traits/iot/iot.trait.ts";
 export type {
   AgentDefinition,
@@ -1096,9 +1097,10 @@ export async function createZenithApp(
     optionalCall(engine, "injectRustFSPlugin", rustfsPlugin);
 
     if (config.features?.events) {
-      const kafkaPlugin = createKafkaAdapter(config.appId);
-      optionalCall(engine, "injectEventPlugin", kafkaPlugin);
-      await kafkaPlugin.connect(["localhost:9092"]);
+      const events = engine["eventStore"] as
+        | { configure?: (c: EventsConfig, o: { appId: string }) => void }
+        | undefined;
+      events?.configure?.(config.events ?? {}, { appId: config.appId });
     }
 
     if (config.features?.saas) {
