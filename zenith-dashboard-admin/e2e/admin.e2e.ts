@@ -1080,8 +1080,9 @@ describe("people and security", () => {
     await rowOf("Close all of somebody’s sessions").getByText("Done").waitFor({ state: "detached" });
     // Nadia has no role: what she tried is in the server's log, not here.
     expect(await page.getByRole("cell", { name: "nadia", exact: true }).count()).toBe(0);
-    await page.locator("select[name=resource]").selectOption("erp/series");
-    await page.getByText("Nothing matches your search").waitFor();
+    await page.locator("select[name=resource]").selectOption("roles");
+    await rowOf("Close all of somebody’s sessions").first().waitFor({ state: "detached" });
+    await rowOf("Create a role").first().waitFor();
     await page.getByRole("button", { name: "Remove the filters" }).last().click();
     await page.locator("input[name=to]").fill("2020-01-01");
     await page.getByText("Nothing matches your search").waitFor();

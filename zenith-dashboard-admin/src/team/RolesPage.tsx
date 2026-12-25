@@ -103,7 +103,7 @@ export default function RolesPage() {
                   ),
                 },
                 { key: "people", header: t("whoHasIt"), render: (r) => t("howMany", { n: r.people ?? 0 }) },
-                { key: "about", header: t("about"), render: (r) => about(r) },
+                { key: "about", header: t("about"), render: (r) => <span className="book__about">{about(r)}</span> },
               ]}
             />
           </div>

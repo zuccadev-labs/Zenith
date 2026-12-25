@@ -369,6 +369,10 @@
   display: inline-block;
   min-inline-size: 9rem;
 }
+.book__about {
+  display: inline-block;
+  min-inline-size: 16rem;
+}
 .note {
   display: flex;
   flex-wrap: wrap;
