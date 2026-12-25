@@ -8,6 +8,19 @@
 
 ## Unreleased
 
+### Added
+
+- **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
+  /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
+  replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
+  start and finish.
+- **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
+
+### Changed
+
+- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
+  refuses a step longer than its field (`*/90`): use `every: "90m"`.
+
 ## [0.9.1] — 2026-12-25
 
 ### Fixed
