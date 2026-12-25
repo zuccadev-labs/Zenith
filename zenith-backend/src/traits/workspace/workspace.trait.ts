@@ -18,7 +18,7 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { ZenithErrors } from "../../core/errors.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import {
   defineTraitClasses,
   errRes,
@@ -233,6 +233,119 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     };
 
+    // ── The operator's team ───────────────────────────────────────────────────
+    // `/admin/workspaces` (traits/admin/admin-engage.ts), which checks its permissions. A workspace that has an active
+    // administrator keeps one.
+
+    const nobodyLeft = () =>
+      new ZenithError(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        "This is the workspace's last administrator.",
+        409,
+      );
+    const activeAdmin = (m: any) => m.role === "admin" && m.status === "active";
+    const team = {
+      /** The workspaces with members, by name. */
+      async list(where: Record<string, unknown>, page: { limit: number; skip: number }) {
+        const groups = [
+          { $match: where },
+          {
+            $group: {
+              objectId: "$workspaceId",
+              members: { $sum: 1 },
+              admins: {
+                $sum: {
+                  $cond: [
+                    { $and: [{ $eq: ["$role", "admin"] }, { $eq: ["$status", "active"] }] },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ];
+        const [rows, total] = await Promise.all([
+          page.limit
+            ? db.aggregate("WorkspaceMember", [
+              ...groups,
+              { $sort: { objectId: 1 } },
+              { $skip: page.skip },
+              { $limit: page.limit },
+            ])
+            : [],
+          db.aggregate("WorkspaceMember", [...groups, { $count: "count" }]),
+        ]);
+        return {
+          results: rows.map((r: any) => ({
+            workspaceId: String(r.objectId),
+            members: r.members,
+            admins: r.admins,
+          })),
+          count: total[0]?.count ?? 0,
+        };
+      },
+      /** A person in, without an invitation. */
+      async add(workspaceId: string, userId: string, role: string, by: string) {
+        const same = { workspaceId, "user.objectId": userId };
+        const already = () => ZenithErrors.duplicate("member", userId);
+        if (await db.findOne("WorkspaceMember", same)) throw already();
+        const member = await db.create("WorkspaceMember", {
+          user: ptr("_User", userId),
+          workspaceId,
+          role,
+          status: "active",
+          invitedBy: ptr("_User", by),
+          joinedAt: now(),
+          createdAt: now(),
+          updatedAt: now(),
+        });
+        // Two at once: the first one by id stays.
+        const [first] = await db.find("WorkspaceMember", same, { order: "objectId", limit: 1 });
+        if (first && first.objectId !== member.objectId) {
+          await db.delete("WorkspaceMember", { objectId: member.objectId });
+          throw already();
+        }
+        if (events) events.emit("Workspace.memberJoined", member);
+        return member;
+      },
+      async change(objectId: string, patch: { role?: string; status?: string }) {
+        const before = await api.getMember(objectId);
+        const after = await db.update("WorkspaceMember", { objectId }, {
+          ...patch,
+          updatedAt: now(),
+        });
+        // Asked after writing, and put back: two at once cannot both pass.
+        if (
+          activeAdmin(before) && !activeAdmin({ ...before, ...patch }) &&
+          !await db.findOne("WorkspaceMember", {
+            workspaceId: before.workspaceId,
+            role: "admin",
+            status: "active",
+          })
+        ) {
+          await db.update("WorkspaceMember", { objectId }, {
+            role: before.role,
+            status: before.status,
+          });
+          throw nobodyLeft();
+        }
+        return after;
+      },
+      async remove(objectId: string) {
+        // Out first as anybody else is, so that the last administrator is refused.
+        await team.change(objectId, { status: "inactive" });
+        await api.removeMember(objectId, { master: true });
+      },
+      async revokeInvitation(objectId: string) {
+        const revoked = await db.updateIf("WorkspaceInvitation", objectId, { status: "pending" }, {
+          status: "revoked",
+          updatedAt: now(),
+        });
+        if (!revoked) throw ZenithErrors.notFound("WorkspaceInvitation", objectId);
+      },
+    };
+
     // ── Who may do what ───────────────────────────────────────────────────────
     // The routes are open to signed-in users (access user), and each one checks the caller's membership of the
     // workspace it touches: reading takes an active member, changing others takes an admin. A workspace the
@@ -438,6 +551,6 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/workspace/invitations/accept": member,
     });
 
-    return { workspace_routes, workspace: api };
+    return { workspace_routes, workspace: Object.assign(api, { team }) };
   },
 });

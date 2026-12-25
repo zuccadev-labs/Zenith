@@ -29,6 +29,9 @@
  * - **Customers and subscriptions.** Erasing a customer and the billing piece's subscriptions (admin-customers.ts).
  * - **CRM and ERP.** `/admin/crm…` (`crm:read`/`crm:manage`) and `/admin/erp…` (`erp:read`/`erp:manage`, and
  *   `employees:read`/`employees:manage` for payroll) are the operator's own business (admin-business.ts).
+ * - **Towards the people.** Automations and workflows, push campaigns, the blog and the forum, and the workspaces
+ *   (admin-engage.ts).
+ * - **Sessions.** Whoever closes somebody's sessions holds at least the permissions that person does.
  * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome. With
  *   the compliance piece, the changes also stay in `_AuditLog`, signed, and `/admin/audit` (`audit:read`) reads them.
  *
@@ -59,12 +62,14 @@ import { RUNTIME_FEATURES_CAPABILITY, type RuntimeFeatures } from "../../core/ru
 import { textSearch } from "../rest/crud.guard.ts";
 import { businessRoutes } from "./admin-business.ts";
 import { customerRoutes } from "./admin-customers.ts";
+import { engageRoutes } from "./admin-engage.ts";
 import {
   everythingNames,
   type Outcome,
   peopleIn,
   type RoleGraph,
   roleGraph,
+  rolesOf,
   someoneManages,
   teamTrace,
   trail,
@@ -329,6 +334,12 @@ export const AdminTrait = createTraitDescriptor({
     "uses:crm",
     "uses:erp",
     "uses:billing",
+    "uses:automation",
+    "uses:workflow",
+    "uses:push",
+    "uses:blog",
+    "uses:forum",
+    "uses:workspace",
   ],
   summary:
     "Administración de clientes, licencias, consumo, usuarios y roles con permisos (RBAC, ADR-023)",
@@ -444,6 +455,18 @@ export const AdminTrait = createTraitDescriptor({
         try {
           const { userId: who, held } = await check(ctx, permissionOf(r));
           userId = who;
+          // Closing the sessions of somebody who may do more would leave them out of the way.
+          if (r.target.capability === "user-routes" && r.method !== "GET") {
+            const g = await roleGraph(deps.traits["db"], everythingNames(role));
+            const theirs = await rolesOf(deps.traits["db"], g, String(ctx?.params?.objectId));
+            if (!covers(held, theirs.flatMap(g.permissionsOf))) {
+              throw deny(
+                403,
+                ZenithErrorCode.OPERATION_FORBIDDEN,
+                "This person has permissions you do not hold.",
+              );
+            }
+          }
           // An unlimited license, or a limit lifted with null, is plans:manage's, not licenses:manage's.
           if (
             r.target.capability === "licenses-routes" && r.method !== "GET" &&
@@ -808,18 +831,8 @@ export const AdminTrait = createTraitDescriptor({
         "Los roles de una persona y lo que puede hacer con ellos",
         "roles:read",
         async (_req, ctx, held) => {
-          const userId = String(ctx?.params?.userId);
           const g = await graph();
-          const direct = new Set<string>(
-            (await deps.traits["db"].find("_Join:users:_Role", { relatedId: userId }, {
-              limit: 1000,
-            }))
-              .map((j: any) => String(j.owningId)),
-          );
-          const own = g.roles.filter((r) =>
-            direct.has(r.objectId) ||
-            (Array.isArray(r.users) && r.users.some((u: any) => u?.objectId === userId))
-          );
+          const own = await rolesOf(deps.traits["db"], g, String(ctx?.params?.userId));
           return {
             results: own.map((r) => brief(r, g, held)),
             permissions: [...new Set(own.flatMap(g.permissionsOf))].sort(),
@@ -1174,6 +1187,7 @@ export const AdminTrait = createTraitDescriptor({
     ];
 
     const customers = customerRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
+    const engage = engageRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
     const business = businessRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
 
     const channel = oneOf(["stable", "beta"]);
@@ -1402,6 +1416,7 @@ export const AdminTrait = createTraitDescriptor({
         ...deviceRoutes,
         ...customers,
         ...business,
+        ...engage,
       ],
     };
   },

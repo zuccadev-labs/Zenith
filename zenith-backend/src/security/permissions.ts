@@ -129,6 +129,11 @@ export const BASE_ROLES: ReadonlyArray<
       "crm:*",
       "erp:*",
       "employees:*",
+      "automation:*",
+      "push:read",
+      "push:send",
+      "community:*",
+      "workspaces:*",
       "roles:read",
       "roles:manage",
       "audit:read",
@@ -164,6 +169,7 @@ export const EXPLICIT_PERMISSIONS: ReadonlySet<string> = new Set([
   "employees:read",
   "employees:manage",
   "audit:read",
+  "push:send",
 ]);
 
 /** Whether `granted` (one permission or pattern) gives `wanted`. */

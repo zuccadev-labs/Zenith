@@ -64,6 +64,8 @@ interface PushRecord extends OutboxRecord {
   query: string;
   roles?: unknown;
   segments?: unknown;
+  /** The `_Audience` it was sent to, when it named one. */
+  audienceId?: string;
   /** `data`, as JSON text. */
   payload: string;
   title?: string;
@@ -199,6 +201,14 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
         parts.push({ "user.objectId": { $in: users } });
       }
       return { $and: parts };
+    };
+
+    /** The query over `_Installation` of a request: its audience or its `where`, and its channels. */
+    const queryOf = async (r: ReturnType<typeof readPushRequest>): Promise<Record<string, any>> => {
+      const where = r.where ?? (r.audienceId ? await audienceQuery(db, r.audienceId) : {});
+      const inChannels = r.channels && { channels: { $in: [...new Set(r.channels)] } };
+      if (!inChannels) return where;
+      return Object.keys(where).length ? { $and: [where, inChannels] } : inChannels;
     };
 
     // ── Sending ───────────────────────────────────────────────────────────────
@@ -363,6 +373,7 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
       query: p.query,
       ...(p.roles !== undefined ? { roles: p.roles } : {}),
       ...(p.segments !== undefined ? { segments: p.segments } : {}),
+      ...(p.audienceId ? { audienceId: p.audienceId } : {}),
       payload: p.payload,
       ...(p.title !== undefined ? { title: p.title } : {}),
       ...(p.expiry ? { expiry: p.expiry } : {}),
@@ -439,19 +450,14 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
         options: { source?: string } = {},
       ): Promise<PushOutcome> => {
         const r = readPushRequest(request, Date.now());
-        const where = r.where ?? (r.audienceId ? await audienceQuery(db, r.audienceId) : {});
-        const inChannels = r.channels && { channels: { $in: [...new Set(r.channels)] } };
-        const query = !inChannels
-          ? where
-          : Object.keys(where).length
-          ? { $and: [where, inChannels] }
-          : inChannels;
+        const query = await queryOf(r);
         const record = {
           pushTime: new Date(r.at).toISOString(),
           source: options.source ?? "api",
           query: JSON.stringify(query),
           ...(r.roles !== undefined ? { roles: r.roles } : {}),
           ...(r.segments !== undefined ? { segments: r.segments } : {}),
+          ...(r.audienceId && !r.where ? { audienceId: r.audienceId } : {}),
           payload: JSON.stringify(r.data),
           ...(typeof r.data.title === "string" ? { title: r.data.title } : {}),
           expiry: r.expiry,
@@ -518,6 +524,17 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...(p.errorMessage ? { errorMessage: p.errorMessage } : {}),
           deliveryLog: [...deliveryLog],
         };
+      },
+
+      /** Whether there is what delivers a push now. */
+      available: ready,
+      /** How many devices a push to these would be for now. */
+      reach: async (to: Pick<PushRequest, "where" | "audience_id">): Promise<number> => {
+        const query = await queryOf(readPushRequest({ ...to, data: { alert: "?" } }, Date.now()));
+        return await db.count(
+          "_Installation",
+          await targetsOf({ query: JSON.stringify(query) } as PushRecord),
+        );
       },
 
       /** The pushes, the newest first; `status` narrows them. */
