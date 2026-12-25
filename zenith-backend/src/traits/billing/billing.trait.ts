@@ -13,6 +13,7 @@ import type { BillingAdapter } from "../../adapters/billing/types.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { clientPaging } from "../rest/crud.guard.ts";
 import { createStripeAdapter, StripeError } from "../../adapters/billing/stripe.adapter.ts";
+import { claimDelivery } from "../../security/inbound-replay.ts";
 import { createMeter } from "./metering.ts";
 
 /** A verified provider event, as Stripe sends it. */
@@ -34,6 +35,8 @@ const SUBSCRIPTIONS = "_BillingSubscription";
 export const ENTITLING_STATUSES = ["active", "trialing"];
 /** Provider statuses a subscription never leaves. */
 const FINAL_STATUSES = ["canceled", "incomplete_expired"];
+/** How long a person's turn to be subscribed lasts if its process dies: over what the three calls may take, retries included. */
+const SUBSCRIBE_TURN_SECONDS = 300;
 
 /** A provider subscription object (Stripe's shape), reduced to what `_BillingSubscription` keeps. */
 export function subscriptionRecord(sub: Record<string, any>): {
@@ -241,10 +244,10 @@ export const BillingTrait = createTraitDescriptor({
 
       listInvoices: (customerId: string) => need().listInvoices(customerId),
 
-      /** What the operator's team does in `/admin/billing` (traits/admin/admin-billing.ts). */
+      /** What the operator's team does in `/admin/billing` (traits/admin/admin-customers.ts). */
       team: {
         configured: () => adapter !== null,
-        /** A page of the mirror, what ends first above, with the people's names. */
+        /** A page of the mirror, what changed last above, with the people's names. */
         subscriptions: async (query: Record<string, string>) => {
           const { limit, skip } = clientPaging(query.limit ?? 100, query.skip);
           const where: Record<string, unknown> = {
@@ -278,27 +281,54 @@ export const BillingTrait = createTraitDescriptor({
           const a = ready();
           return a.listPrices ? await a.listPrices() : [];
         },
-        /** Subscribes a person, who becomes a customer of the provider the first time. */
+        /**
+         * Subscribes a person, who becomes a customer of the provider the first time. One at a time for each person, on
+         * any replica: two at once would both find no subscription, and charge twice.
+         */
         subscribe: async (userId: string, priceId: string, trialDays?: number) => {
           ready();
           const user = await db.read("_User", userId).catch(() => null);
           if (!user) {
             throw new ZenithError(ZenithErrorCode.OBJECT_NOT_FOUND, "User not found.", 404);
           }
-          const now: any[] = await db.find(SUBSCRIPTIONS, { userId }, { limit: 1000 });
-          if (
-            now.some((s) => !FINAL_STATUSES.includes(s.status) && s.priceIds?.includes(priceId))
-          ) {
+          const turn = await claimDelivery(db, "billing.subscribe", userId, {
+            ttlSeconds: SUBSCRIBE_TURN_SECONDS,
+          });
+          if (!turn) {
             throw new ZenithError(
               ZenithErrorCode.DUPLICATE_VALUE,
-              "This person already has a subscription to that price.",
+              "This person is being subscribed right now. Look at the list in a moment.",
               409,
             );
           }
-          const known = await db.findOne("_BillingCustomer", { userId });
-          const customerId = known?.stripeCustomerId ??
-            (await traitApi.createCustomer(userId, user.email, user.username)).customerId;
-          return await traitApi.createSubscription(customerId, priceId, { trialDays });
+          try {
+            const known = await db.findOne("_BillingCustomer", { userId });
+            // One the provider made and we never wrote down: the process died, or its answer was lost.
+            if (known && adapter?.listSubscriptions) {
+              for (const sub of await adapter.listSubscriptions(known.stripeCustomerId)) {
+                const rec = subscriptionRecord(sub);
+                if (rec) await saveSubscription(rec, 0);
+              }
+            }
+            const now: any[] = await db.find(SUBSCRIPTIONS, { userId }, { limit: 1000 });
+            if (
+              now.some((s) => !FINAL_STATUSES.includes(s.status) && s.priceIds?.includes(priceId))
+            ) {
+              throw new ZenithError(
+                ZenithErrorCode.DUPLICATE_VALUE,
+                "This person already has a subscription to that price.",
+                409,
+              );
+            }
+            const customerId = known?.stripeCustomerId ??
+              (await traitApi.createCustomer(userId, user.email, user.username)).customerId;
+            return await traitApi.createSubscription(customerId, priceId, { trialDays });
+          } finally {
+            // Not released, it lapses by itself: what was done, or why not, matters more.
+            await turn.release().catch((e) =>
+              console.warn(`[billing] a turn was not released: ${(e as Error).message}`)
+            );
+          }
         },
         /** Ends a subscription of this app, when the period already paid is over. */
         cancel: async (subscriptionId: string) => {

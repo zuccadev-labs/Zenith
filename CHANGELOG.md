@@ -25,10 +25,11 @@
   (`POST /admin/tenants/:id/erase`), only once it is suspended and with its name in the body; and subscriptions
   (`/admin/billing/*`: list, prices, people, subscribe, cancel at the end of the period, invoices). `tenants:manage` now
   also erases a suspended customer: look at who holds it.
+- **One subscription at a time for each person:** two requests at once, on any replica, charge once; the other is a 409.
 - **Names in the lists:** `/licenses` and `/metering/usage` answer `names`, what each customer is called. Usage takes
   `by` (only those breakdowns) and its CSV, `tenantId`.
-- **Billing adapters** may list prices and cancel a subscription (`listPrices`, `cancelSubscription`); the mirror keeps
-  `cancelAtPeriodEnd`.
+- **Billing adapters** may list prices and a customer's subscriptions, and cancel one (`listPrices`, `listSubscriptions`,
+  `cancelSubscription`); the mirror keeps `cancelAtPeriodEnd`.
 
 ### Changed
 
@@ -46,7 +47,8 @@
 - **The last person who manages the roles stays.** Taking the role away from them, unticking `roles:manage` or deleting
   the role is a 409.
 - **`users:read` could ask about what it does not show.** The `where` of `GET /admin/users` ran with the authority of
-  the master key, so a filter told whether a hidden field, or a record of another class, matched.
+  the master key, so a filter told whether a hidden field, or a record of another class, matched. It no longer
+  takes `where`, `include` or `keys`: a 400.
 
 ## [0.11.0] — 2026-12-25
 

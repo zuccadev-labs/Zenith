@@ -1,5 +1,5 @@
-/** Stripe, as much of it as the panel asks for. */
-export function stripe() {
+/** Stripe, as much of it as the panel asks for. `waitMs` is what it takes to answer. */
+export function stripe(waitMs = 0) {
   const calls: string[] = [];
   const subs = new Map<string, Record<string, unknown>>();
   const end = Math.floor(Date.now() / 1000) + 86_400 * 30;
@@ -11,7 +11,7 @@ export function stripe() {
     product: { name, active: true },
     ...extra,
   });
-  const answer = (path: string, form: URLSearchParams): [number, unknown] => {
+  const answer = (method: string, path: string, form: URLSearchParams): [number, unknown] => {
     if (path === "/v1/prices") {
       return [200, {
         data: [
@@ -34,6 +34,9 @@ export function stripe() {
         }],
       }];
     }
+    if (path === "/v1/subscriptions" && method === "GET") {
+      return [200, { data: [...subs.values()].filter((s) => s.customer === form.get("customer")) }];
+    }
     if (path === "/v1/subscriptions") {
       if (form.get("items[0][price]") !== "price_team") {
         return [400, { error: { type: "invalid_request_error", message: "No such price." } }];
@@ -50,11 +53,13 @@ export function stripe() {
     const sub = subs.get(path.split("/").at(-1)!);
     return sub ? [200, sub] : [404, { error: { message: "No such subscription." } }];
   };
-  const fetch = (url: string | URL | Request, init: RequestInit = {}) => {
-    const { pathname } = new URL(String(url));
+  const fetch = async (url: string | URL | Request, init: RequestInit = {}) => {
+    const { pathname, search } = new URL(String(url));
     calls.push(`${init.method} ${pathname} ${init.body ?? ""}`);
-    const [status, body] = answer(pathname, new URLSearchParams(String(init.body ?? "")));
-    return Promise.resolve(Response.json(body, { status }));
+    const form = new URLSearchParams(String(init.body ?? search));
+    if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
+    const [status, body] = answer(init.method ?? "GET", pathname, form);
+    return Response.json(body, { status });
   };
   return { calls, fetch: fetch as typeof globalThis.fetch };
 }

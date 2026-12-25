@@ -279,3 +279,47 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "subscriptions: two at once, on two replicas, charge a person once",
+  ...opts,
+  fn: async () => {
+    const lab = await adminLab("twice", { features: { admin: true, saas: true } });
+    try {
+      const money = await lab.signup("money"), carla = await lab.signup("carla");
+      await lab.role("billing", [], money.id);
+      const token = money.token, base = "/admin/billing/subscriptions";
+      const other = await lab.replica();
+      const double = stripe(150);
+      for (const engine of [lab.engine, other.engine]) {
+        engine.billing.useAdapter(
+          createStripeAdapter("sk_test_not_a_key", { fetch: double.fetch }),
+        );
+      }
+      const made = (what: string) =>
+        double.calls.filter((c) => c.startsWith(`POST ${what}`)).length;
+      const ask = (call: typeof lab.call, priceId = "price_team") =>
+        call("POST", base, { token, body: { userId: carla.id, priceId } });
+
+      const all = await Promise.all(
+        [lab.call, other.call, lab.call, other.call].map((c) => ask(c)),
+      );
+      assertEquals(all.map((r) => r.status).sort(), [201, 409, 409, 409]);
+      assertEquals([made("/v1/customers"), made("/v1/subscriptions")], [1, 1]);
+
+      // A refusal by Stripe gives the turn back at once.
+      for (let i = 0; i < 2; i++) assertEquals((await ask(other.call, "nope")).status, 400);
+
+      // The process died after Stripe subscribed them and before it was written down: Stripe is asked.
+      await lab.db.collection("_BillingSubscription").deleteMany({});
+      const before = made("/v1/subscriptions");
+      const again = await ask(other.call);
+      assertEquals([again.status, again.body.code], [409, 137], again.text);
+      assertEquals(made("/v1/subscriptions"), before);
+      const { results } = (await lab.call("GET", base, { token })).body;
+      assertEquals(results.map((r: any) => [r.userId, r.status]), [[carla.id, "active"]]);
+    } finally {
+      await lab.close();
+    }
+  },
+});
