@@ -1218,8 +1218,18 @@ export async function createZenithApp(
     // Metrics to remote_write and logs to Loki when the environment names them (ADR-006). A bad URL
     // stops the boot; they start with the rest of the background work.
     const observability = engineCaps["observability"] as
-      | { configureShipping?: (o: { appId: string; production: boolean }) => Promise<string[]> }
+      | {
+        configureShipping?: (o: { appId: string; production: boolean }) => Promise<string[]>;
+        configureLogs?: (
+          c: ZenithConfig["logs"],
+          app: { appId: string; secrets: readonly (string | undefined)[] },
+        ) => void;
+      }
       | undefined;
+    observability?.configureLogs?.(config.logs, {
+      appId: config.appId,
+      secrets: [config.masterKey, config.readOnlyMasterKey],
+    });
     if (observability?.configureShipping) {
       const targets = await observability.configureShipping({
         appId: config.appId,

@@ -1,10 +1,10 @@
 /**
  * @module @zenith/traits/observability/log-buffer
  *
- * The last entries the engine's structured logger wrote, kept in memory for `GET /zen/logs` and
- * `GET /zen/logs/stream` (`zen logs`). Bounded: the oldest entry leaves when a new one arrives over
- * the capacity. One buffer per process; it is not shared between replicas and is lost on restart, so
- * a log platform (Loki, the cluster's collector) stays the place to keep logs.
+ * The last entries of the log (the engine's logger and what Cloud Code writes to the console), kept in memory for
+ * `GET /scriptlog`, `GET /zen/logs` and `GET /zen/logs/stream` (`zen logs`). Bounded: the oldest entry leaves when a
+ * new one arrives over the capacity. One buffer per process, lost on restart; with `logs.store` the database keeps the
+ * entries of every replica (log-store.ts).
  */
 
 /** Log levels, from least to most severe. */
@@ -22,6 +22,8 @@ export interface LogEntry {
   service?: string;
   /** Extra arguments of the call, as JSON-safe values. */
   args?: unknown[];
+  /** The process that wrote it, when the log is stored: one id per start of a replica. */
+  host?: string;
 }
 
 /** Filters of a query. `level` is the minimum level: `warn` returns warn and error. */
@@ -30,6 +32,12 @@ export interface LogQuery {
   service?: string;
   /** Only entries at or after this instant. */
   since?: Date;
+  /** Only entries at or before this instant. */
+  until?: Date;
+  /** Only entries whose message or arguments contain this text (case ignored). */
+  search?: string;
+  /** Newest first (`desc`) or oldest first (`asc`). */
+  order?: "asc" | "desc";
   /** Only entries with a greater `seq`. */
   afterSeq?: number;
   /** The last N matching entries (default 100). */
@@ -98,15 +106,25 @@ export class LogBuffer {
     if (q.level && severity(entry.level) < severity(q.level)) return false;
     if (q.service && entry.service !== q.service) return false;
     if (q.since && Date.parse(entry.timestamp) < q.since.getTime()) return false;
+    if (q.until && Date.parse(entry.timestamp) > q.until.getTime()) return false;
+    if (q.search) {
+      const text = `${entry.message}\n${entry.args ? JSON.stringify(entry.args) : ""}`;
+      if (!text.toLowerCase().includes(q.search.toLowerCase())) return false;
+    }
     if (q.afterSeq !== undefined && entry.seq <= q.afterSeq) return false;
     return true;
   }
 
-  /** The last `limit` matching entries, oldest first. */
+  /**
+   * `limit` matching entries: the newest ones, oldest first; with `order: "desc"` newest first, and with `"asc"` the
+   * oldest ones.
+   */
   query(q: LogQuery = {}): LogEntry[] {
     const limit = Math.min(Math.max(q.limit ?? 100, 1), this.#capacity);
     const out = this.#entries.filter((e) => this.matches(e, q));
-    return out.slice(-limit);
+    if (q.order === "asc") return out.slice(0, limit);
+    const last = out.slice(-limit);
+    return q.order === "desc" ? last.reverse() : last;
   }
 
   /** Calls `listener` with every new entry until the returned function is called. */
@@ -136,11 +154,17 @@ export function parseLogQuery(url: URL): LogQuery | string {
   }
   const service = p.get("service");
   if (service) q.service = service;
-  const since = p.get("since");
-  if (since !== null) {
-    const t = Date.parse(since);
-    if (Number.isNaN(t)) return "since: an ISO 8601 date";
-    q.since = new Date(t);
+  for (const name of ["since", "until"] as const) {
+    const v = p.get(name);
+    if (v === null) continue;
+    const t = Date.parse(v);
+    if (Number.isNaN(t)) return `${name}: an ISO 8601 date`;
+    q[name] = new Date(t);
+  }
+  const search = p.get("search");
+  if (search) {
+    if (search.length > 200) return "search: at most 200 characters";
+    q.search = search;
   }
   const limit = p.get("limit");
   if (limit !== null) {
@@ -151,6 +175,27 @@ export function parseLogQuery(url: URL): LogQuery | string {
     q.limit = n;
   }
   return q;
+}
+
+/**
+ * Reads the query of Parse's `GET /scriptlog`: `level` (`info` by default), `from`, `until`, `size` or `n`, and `order`
+ * (`desc` by default); `search` is Zenith's.
+ */
+export function parseScriptLogQuery(url: URL): LogQuery | string {
+  const p = url.searchParams;
+  const order = p.get("order")?.toLowerCase() || "desc";
+  if (order !== "asc" && order !== "desc") return "order: asc or desc";
+  const as = new URL("http://log/");
+  as.searchParams.set("level", p.get("level") || "info");
+  as.searchParams.set("limit", p.get("n") || p.get("size") || "100");
+  const named = { from: "since", until: "until", search: "search" };
+  for (const [theirs, ours] of Object.entries(named)) {
+    const v = p.get(theirs);
+    if (v) as.searchParams.set(ours, v);
+  }
+  const q = parseLogQuery(as);
+  if (typeof q !== "string") return { ...q, order };
+  return q.replace(/^since/, "from").replace(/^limit/, "size");
 }
 
 const SSE_HEARTBEAT_MS = 15_000;

@@ -11,14 +11,15 @@ generado: zen generate docs
 
 Sondas de salud y disponibilidad, versión, métricas de Prometheus y el log del motor.
 
-| Operación                                           | Ruta                   | Acceso  |
-| --------------------------------------------------- | ---------------------- | ------- |
-| [Sonda de vida](#get-health)                        | `GET /health`          | Pública |
-| [Métricas para Prometheus](#get-metrics)            | `GET /metrics`         | Master  |
-| [Sonda de disponibilidad](#get-ready)               | `GET /ready`           | Pública |
-| [Versión del servicio](#get-version)                | `GET /version`         | Pública |
-| [Últimas entradas del log del motor](#get-zen-logs) | `GET /zen/logs`        | Master  |
-| [Log del motor en directo](#get-zen-logs-stream)    | `GET /zen/logs/stream` | Master  |
+| Operación                                         | Ruta                   | Acceso  |
+| ------------------------------------------------- | ---------------------- | ------- |
+| [Sonda de vida](#get-health)                      | `GET /health`          | Pública |
+| [Métricas para Prometheus](#get-metrics)          | `GET /metrics`         | Master  |
+| [Sonda de disponibilidad](#get-ready)             | `GET /ready`           | Pública |
+| [Log del servidor, como en Parse](#get-scriptlog) | `GET /scriptlog`       | Master  |
+| [Versión del servicio](#get-version)              | `GET /version`         | Pública |
+| [Últimas entradas del log](#get-zen-logs)         | `GET /zen/logs`        | Master  |
+| [Log del motor en directo](#get-zen-logs-stream)  | `GET /zen/logs/stream` | Master  |
 
 ## Sonda de vida {#get-health}
 
@@ -77,6 +78,40 @@ curl "http://localhost:1409/ready" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
+## Log del servidor, como en Parse {#get-scriptlog}
+
+`GET /scriptlog`
+
+**Acceso:** master key.
+
+Un array de `{ level, message, timestamp }`. level es el nivel mínimo. search es de Zenith.
+
+**Parámetros**
+
+| Nombre   | En       | Tipo                                     | Requerido | Descripción            |
+| -------- | -------- | ---------------------------------------- | --------- | ---------------------- |
+| `level`  | consulta | `"debug" \| "info" \| "warn" \| "error"` | No        | Por defecto: `"info"`. |
+| `from`   | consulta | `string (date-time)`                     | No        |                        |
+| `until`  | consulta | `string (date-time)`                     | No        |                        |
+| `size`   | consulta | `integer`                                | No        | Por defecto: `100`.    |
+| `order`  | consulta | `"desc" \| "asc"`                        | No        | Por defecto: `"desc"`. |
+| `search` | consulta | `string`                                 | No        |                        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/scriptlog" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
 ## Versión del servicio {#get-version}
 
 `GET /version`
@@ -93,13 +128,13 @@ curl "http://localhost:1409/version" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Últimas entradas del log del motor {#get-zen-logs}
+## Últimas entradas del log {#get-zen-logs}
 
 `GET /zen/logs`
 
 **Acceso:** master key.
 
-El log estructurado de este proceso, en memoria.
+Lo que escriben el motor y Cloud Code. En memoria y de este proceso, o de todas las réplicas con logs.store.
 
 **Parámetros**
 
@@ -108,6 +143,8 @@ El log estructurado de este proceso, en memoria.
 | `level`   | consulta | `"debug" \| "info" \| "warn" \| "error"` | No        |
 | `service` | consulta | `string`                                 | No        |
 | `since`   | consulta | `string (date-time)`                     | No        |
+| `until`   | consulta | `string (date-time)`                     | No        |
+| `search`  | consulta | `string`                                 | No        |
 | `limit`   | consulta | `integer`                                | No        |
 
 **Respuestas**

@@ -214,6 +214,18 @@ export interface ZenithConfig {
    */
   readonly fieldEncryption?: FieldEncryptionConfig;
 
+  /** The server's log, as `/scriptlog` and `/zen/logs` show it (traits/observability/log-store.ts). */
+  readonly logs?: {
+    /** Keeps it in the app's database: it survives a restart and covers every replica. Off by default. MongoDB. */
+    readonly store?: boolean;
+    /** Days a stored entry lasts: 7 by default, 365 at most. */
+    readonly ttlDays?: number;
+    /** The least severe level that is stored: `info` by default. */
+    readonly level?: "debug" | "info" | "warn" | "error";
+    /** Whether what Cloud Code writes with `console.*` and `Zen.Logger` is part of it: `true` by default. */
+    readonly captureConsole?: boolean;
+  };
+
   /** LiveQuery (Parse parity): the classes whose changes are pushed to subscribers. */
   readonly liveQuery?: {
     readonly classNames?: string[];

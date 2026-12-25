@@ -63,6 +63,10 @@
   NDJSON or CSV, keeps their `objectId`, `createdAt` and `updatedAt`, and answers one result per row; `mode=overwrite`,
   `dryRun` and `triggers` are options. `GET /zen/export/:className` streams a class of any size as NDJSON, CSV or JSON,
   with `where` and `keys`, one page in memory at a time.
+- **`GET /scriptlog`, as in Parse,** with `level`, `from`, `until`, `size`, `order` and a text `search`. The log now holds
+  what Cloud Code writes with `console.*` and `Zen.Logger`, not only the engine's logger, and secrets are redacted before
+  an entry is kept. `logs: { store: true, ttlDays, level }` keeps it in MongoDB: it survives a restart and covers every
+  replica. `/zen/logs` takes `until` and `search` too.
 
 ### Changed
 
