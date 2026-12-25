@@ -193,6 +193,8 @@ function looksLikeMarkup(b: Uint8Array): boolean {
     .test(text);
 }
 
+const MARKUP_TYPES = ["image/svg+xml", "application/xml", "text/xml", "application/xhtml+xml"];
+
 /** Types whose sniffed signature counts as the same family (the container says less than the header). */
 function compatible(declared: string, sniffed: string): boolean {
   if (declared === sniffed) return true;
@@ -200,6 +202,8 @@ function compatible(declared: string, sniffed: string): boolean {
   if (sniffed === "video/webm") return declared === "audio/webm";
   if (sniffed === "video/mp4") return declared === "audio/mp4";
   if (sniffed === "audio/mp4") return declared === "video/mp4";
+  // Markup under a type that says so, which only passes if the app lists it.
+  if (sniffed === "text/html") return MARKUP_TYPES.includes(declared);
   return false;
 }
 

@@ -30,6 +30,7 @@ const ALL_FEATURES = {
   compliance: true,
   push: true,
   cdn: true,
+  images: true,
 };
 
 const toSpecPath = (p: string) => p.replace(/:([A-Za-z0-9_]+)/g, "{$1}");

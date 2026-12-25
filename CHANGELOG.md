@@ -19,6 +19,9 @@
 - **Files in any S3 server** (`files.s3`, or `ZENITH_FILES_S3_*`): AWS S3, Cloudflare R2, MinIO, RustFS. Path style or
   virtual host, region, a prefix per app and credentials from the environment. Files uploaded before are still read from
   the directory. If the bucket fails, uploads and downloads answer 503 with code 130.
+- **`images` piece** (off by default): `?width=`, `height`, `fit`, `quality` and `format` on any URL that downloads an
+  image give it resized, cropped or as WebP, AVIF, JPEG or PNG. Made once, kept with the files and purged from the CDN with
+  the original. Only listed sizes and qualities, with limits of pixels, bytes and time. In the SDK, `ZenithFile.imageUrl`.
 - **Resumable uploads** (`/zen/uploads`, tus 1.0.0 with creation, expiration and termination; `files.resumable`): a large
   file goes on from the last byte after a cut, a restart or on another replica, on disk or S3. Same policy, permissions and
   file triggers as an ordinary upload, with a limit of unfinished uploads and cleaning of abandoned ones. In the SDK,
@@ -106,6 +109,7 @@
   `max` of no points are `null`. The points copied to `_TimeSeriesPoint` by earlier versions are not moved.
 - `createScyllaTimeSeriesAdapter` works on current ScyllaDB (`NetworkTopologyStrategy`), deletes a
   device's readings for real and reports the errors, and takes `ttlSeconds` and `replicationFactor`. New `scanDay`.
+- **SVG and XML files can be uploaded when `files.allowedTypes` lists them.** They were refused as HTML.
 - **Files are streamed both ways.** An upload or a download held the whole file in memory. A base64 upload from the
   Parse JavaScript SDK still does, up to 100 MiB.
 - **`beforeSaveFile` and `afterSaveFile` receive who uploads** (`user`, `master`). Without them, `requireUser` in their

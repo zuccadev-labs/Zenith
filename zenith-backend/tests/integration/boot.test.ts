@@ -30,6 +30,7 @@ const ALL_FEATURES = {
   compliance: true,
   push: true,
   cdn: true,
+  images: true,
 };
 
 // ─── Composition ─────────────────────────────────────────────────────────────

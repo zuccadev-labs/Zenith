@@ -90,6 +90,7 @@ import { AuthFunctionsTrait } from "./auth/auth-functions.trait.ts";
 import { AppsTrait } from "./apps/apps.trait.ts";
 import { RbacTrait } from "./rbac/rbac.trait.ts";
 import { CdnTrait } from "./cdn/cdn.trait.ts";
+import { ImagesTrait } from "./images/images.trait.ts";
 import { DevicesTrait } from "./apps/devices.trait.ts";
 
 const on = (t: string) => (_c: ZenithConfig, topology: readonly string[]) => topology.includes(t);
@@ -491,6 +492,14 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
       "Archivos públicos detrás de la CDN del cliente: URL propia, cabeceras de caché y purga duradera",
     requires: ["queue"],
     traits: [CdnTrait],
+  },
+  {
+    id: "images",
+    group: "integrations",
+    default: false,
+    summary:
+      "Imágenes redimensionadas, recortadas y convertidas a WebP, AVIF, JPEG o PNG al leerlas, guardadas y con límites",
+    traits: [ImagesTrait],
   },
   {
     id: "cells",
