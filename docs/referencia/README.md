@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 493 rutas con todas las piezas: 319 se montan con las piezas por defecto y 174 son de piezas opcionales, marcadas en su página.
+Documenta 495 rutas con todas las piezas: 321 se montan con las piezas por defecto y 174 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 211 son master, 208 son de usuario y 74 son públicas.
+De ellas, 213 son master, 208 son de usuario y 74 son públicas.
 
 ## Errores
 
@@ -54,7 +54,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Webhooks](./10-webhooks.md)                               | 14    | Endpoints de webhook firmados: alta, pausa, reenvío, rotación del secreto e historial de entregas.                 |
 | [LiveQuery](./11-livequery.md)                             | 3     | Suscripciones en tiempo real por WebSocket con el protocolo LiveQuery de Parse.                                    |
 | [GraphQL](./12-graphql.md)                                 | 2     | Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama.                                     |
-| [Búsqueda](./13-busqueda.md)                               | 2     | Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.                                 |
+| [Búsqueda](./13-busqueda.md)                               | 4     | Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.                                 |
 | [Notificaciones](./14-notificaciones.md)                   | 6     | Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.                                 |
 | [Salas de medios](./15-salas-de-medios.md)                 | 1     | Señalización de salas de medios por WebSocket.                                                                     |
 | [Especificación](./16-especificacion.md)                   | 2     | La especificación OpenAPI del servidor y su vista Swagger.                                                         |

@@ -154,6 +154,8 @@ Deno.test({
       assertEquals([quiet.status, quiet.body.definitions], [200, [{ name: "greeter" }]]);
       assertEquals((await call("/agents", masterKey)).body.definitions, [stored]);
       assertEquals((await call("/classes/_AgentDefinition")).status, 403);
+      assertEquals((await call("/zen/search/indexes")).body, { results: [] });
+      assertEquals((await call("/zen/search/indexes/rebuild", undefined, "POST", {})).status, 403);
       const { agents } = (await call("/zen/agents")).body;
       assert(agents.length && agents.every((a: Any) => a.name && !("systemPrompt" in a)));
       const one = await call(`/zen/agents/${agents[0].id}`);

@@ -94,6 +94,10 @@ import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
 import { type ServerSettings, serverSettings } from "./traits/parse-config/server-info.ts";
 import { shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
+import {
+  createOpenSearchAdapter,
+  createOpenSearchClient,
+} from "./adapters/database/opensearch.adapter.ts";
 export { shutdownOnSignal } from "./core/lifecycle.ts";
 export type { Drainable } from "./core/lifecycle.ts";
 import type { DatabaseLayer } from "./core/database-layer.ts";
@@ -171,6 +175,15 @@ import {
 
 export { createSurrealAdapter, SurrealClient } from "./adapters/database/surreal.adapter.ts";
 export type { SurrealConfig } from "./adapters/database/surreal.adapter.ts";
+export {
+  createOpenSearchAdapter,
+  createOpenSearchClient,
+} from "./adapters/database/opensearch.adapter.ts";
+export type {
+  OpenSearchClient,
+  OpenSearchConnection,
+} from "./adapters/database/opensearch.adapter.ts";
+export type { SearchConfig } from "./traits/search/search.trait.ts";
 export { createQdrantAdapter } from "./adapters/vectordb/qdrant.adapter.ts";
 export type {
   QdrantConfig,
@@ -1287,6 +1300,21 @@ export async function createZenithApp(
     (engineCaps["vectordb"] as
       | { configure?: (o: unknown, app: { appId: string }) => void }
       | undefined)?.configure?.(config.vectordb, { appId: config.appId });
+
+    if (config.search?.opensearch && engineCaps["injectOpenSearchPlugin"]) {
+      const env = (n: string) => Deno.env.get(`ZENITH_OPENSEARCH_${n}`) || undefined;
+      (engineCaps["injectOpenSearchPlugin"] as (a: unknown) => void)(
+        createOpenSearchAdapter(createOpenSearchClient({
+          url: config.search.opensearch.url,
+          username: env("USERNAME"),
+          password: env("PASSWORD"),
+          timeoutMs: config.search.opensearch.timeoutMs,
+        })),
+      );
+    }
+    (engineCaps["search"] as
+      | { configure?: (o: unknown, app: { appId: string }) => void }
+      | undefined)?.configure?.(config.search, { appId: config.appId });
 
     // Durable events (Zen.Events.emit with durable: true) are jobs of the durable queue; this replica runs them.
     (engineCaps["queue"] as
