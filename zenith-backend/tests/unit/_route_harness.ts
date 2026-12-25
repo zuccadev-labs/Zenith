@@ -126,7 +126,11 @@ export function memDb() {
 /** A router with `routes` mounted, and `call(ctx, method, path, body?)` that returns status and JSON body. */
 export function routerFor(routes: any[]) {
   const router = new ZenithRouter();
-  for (const r of routes) router.on(r.method, r.path, r.handler, r.access ?? "master", r.scope);
+  for (const r of routes) {
+    router.on(r.method, r.path, r.handler, r.access ?? "master", r.scope, undefined, undefined, {
+      ...(r.readOnly !== undefined ? { readOnly: r.readOnly } : {}),
+    });
+  }
   const dispatch = router.dispatch();
   return async (ctx: ZenithRequestContext, method: string, path: string, body?: unknown) => {
     const res = await dispatch(
@@ -146,6 +150,8 @@ export const user = (id: string, roles: string[] = []): ZenithRequestContext => 
   auth: { userId: id, roles },
 });
 export const master: ZenithRequestContext = { appId: "a", masterKey: true };
+/** Read-only master access: a `readonly` token or `readOnlyMasterKey` (security/read-only.ts). */
+export const readOnly: ZenithRequestContext = { appId: "a", masterKey: true, readOnly: true };
 export const anon: ZenithRequestContext = { appId: "a" };
 export const keyOnly: ZenithRequestContext = {
   appId: "a",

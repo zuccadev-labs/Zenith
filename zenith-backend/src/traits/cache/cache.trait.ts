@@ -155,6 +155,8 @@ export const CacheTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/cache/:key",
+        // A cached value may be a session or a token.
+        readOnly: false,
         _openapi: {
           summary: "Lee un valor de la caché",
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],

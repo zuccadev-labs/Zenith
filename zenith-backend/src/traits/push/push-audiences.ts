@@ -90,6 +90,7 @@ export function audienceRoutes(db: any, check: (query: Doc) => Promise<unknown>)
     method,
     path,
     access: "master" as const,
+    readOnly: method === "GET",
     _openapi: { summary, description, tags: ["Push"] },
     handler: async (req: Request, ctx: any) => {
       try {

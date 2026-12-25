@@ -497,6 +497,7 @@ export const FeatureFlagsTrait = createTraitDescriptor({
       method,
       path,
       access,
+      readOnly: method === "GET",
       _openapi: { summary, description, tags: ["Flags"] },
       handler: async (req: Request, ctx: any) => {
         try {

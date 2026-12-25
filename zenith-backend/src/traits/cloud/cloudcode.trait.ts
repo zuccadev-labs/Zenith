@@ -740,6 +740,7 @@ export const CloudCodeTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/functions",
+        readOnly: true,
         _openapi: { summary: "Lista las funciones de Cloud Code registradas" },
         handler: async () =>
           new Response(JSON.stringify({ functions: traitApi.listFunctions() }), {

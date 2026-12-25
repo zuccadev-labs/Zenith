@@ -56,6 +56,12 @@ export interface ZenithConfig {
   readonly appId: string;
   /** Static master key: grants full access, bypassing ACLs. Keep it server-side only. */
   readonly masterKey: string;
+  /**
+   * Parse's read-only master key: sent as the master key and accepted under the same rules (from the server's own
+   * machine, `masterKeyOverHttp`), it reads everything except secrets and writes nothing. It must differ from
+   * `masterKey`; the boot stops otherwise.
+   */
+  readonly readOnlyMasterKey?: string;
   /** Parse-compatible client SDK key (`Zen-JavaScript-Key`). Accepted in the config for parity. */
   readonly javascriptKey?: string;
   /** Parse-compatible REST key (`Zen-Api-Key` / `X-Parse-REST-API-Key`). Accepted for parity. */
@@ -402,6 +408,8 @@ export interface ZenithRequestContext {
    * aparezca en logs serializados del contexto.
    */
   readonly masterKey?: boolean;
+  /** Master access that only reads, and never secrets (security/read-only.ts). Only ever set next to `masterKey`. */
+  readonly readOnly?: true;
   readonly javascriptKey?: string;
   readonly restApiKey?: string;
   readonly clientKey?: string;
@@ -461,7 +469,7 @@ export interface ZenithRequestContext {
  * Who calls (ADR-022): a signed-in user, an API key, a person's device key, or a customer's OAuth token (multiTenant).
  */
 export type ZenithPrincipal =
-  | { readonly kind: "master" }
+  | { readonly kind: "master"; readonly readOnly?: true }
   | {
     readonly kind: "user";
     readonly userId: string;

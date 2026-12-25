@@ -45,6 +45,12 @@
   their keys in the environment; a missing key stops the boot. `GET /ai/providers` lists them, and `/ai/chat` streams
   with `stream: true`.
 - **A limit of model calls per user** (`aiConfig.limits`): 20 per minute by default, and per day if you set it.
+- **Read-only master access:** `readonly: true` in `mintInternalToken` and `signInternalToken`, and Parse's
+  `readOnlyMasterKey`, under the master key's own loopback rules. It writes nothing (403, code 119, also inside `/batch`
+  and GraphQL) and reads no secrets: fields named as one, those declared `sensitive` and every header value come redacted
+  and cannot be queried, file links are not signed, and the engine's own classes stay closed. A route declares
+  `readOnly` to be reached by it; `Zen.API.defineRoute` takes the same option.
+- **`beforeFind` and `afterFind` get `readOnly: true`** when the request may write nothing.
 
 ### Changed
 
@@ -99,6 +105,10 @@
   `127.0.0.1`. **A node that already had `grpc` in its topology now opens that port,** and does not start if it is taken.
 - **The `ai` piece can be configured.** `aiConfig` was never read, so no provider was ever registered; system messages
   were dropped for Claude and the context of `/ai/rag` was always empty. Without a provider, 501 (code 502).
+- **Names redacted in logs:** `otp` counts as a whole word (`otpCode`, `user_otp`), so `footprint` is no longer hidden.
+- **`GET /zen/erp/products` and `/zen/erp/employees`** take `where` and `order` with the rules of `/classes`: `$where`,
+  `$expr`, `$not` and other operators a client query does not have are refused, to the full master key too, and paging
+  is done by the database. `limit=0` answers an empty list in CRM and ERP.
 
 ### Security
 

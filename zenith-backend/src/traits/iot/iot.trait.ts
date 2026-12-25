@@ -547,6 +547,7 @@ export const IoTTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/iot/devices",
+        readOnly: true,
         _openapi: {
           summary: "Lista los dispositivos IoT registrados",
           parameters: query("limit", "skip"),
@@ -576,6 +577,7 @@ export const IoTTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/iot/rules",
+        readOnly: true,
         _openapi: {
           summary: "Lista las reglas de alerta",
           parameters: query("deviceId", "limit", "skip"),
@@ -623,6 +625,7 @@ export const IoTTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/iot/alerts",
+        readOnly: true,
         _openapi: {
           summary: "Lista las alertas de los dispositivos",
           parameters: query("deviceId", "ruleId", "status", "severity", "limit", "skip"),

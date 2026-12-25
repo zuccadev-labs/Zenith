@@ -236,6 +236,7 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
         scope: "per-operation" as const,
         method: "GET" as const,
         path: "/zen/search",
+        readOnly: false,
         _openapi: {
           summary: "Búsqueda de texto completo en varias clases",
           description: "Con lo que quien llama puede leer por /classes.",
@@ -290,6 +291,7 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
         scope: "per-operation" as const,
         method: "GET" as const,
         path: "/zen/search/suggest",
+        readOnly: false,
         _openapi: {
           summary: "Sugerencias de búsqueda",
           description: "Autocompletado de la caja de búsqueda, con lo que quien llama puede leer.",

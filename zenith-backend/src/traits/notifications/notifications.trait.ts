@@ -286,6 +286,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/notifications",
+        readOnly: false,
         _openapi: { summary: "Lista las notificaciones del usuario", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -364,6 +365,8 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/notifications/stream",
+        // A stream of a user's notifications: nothing in it can be redacted.
+        readOnly: false,
         _openapi: {
           summary: "Notificaciones en tiempo real (SSE)",
           tags: ["Notifications"],

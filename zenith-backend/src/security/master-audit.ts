@@ -31,6 +31,7 @@ export interface InternalGrant {
   iss?: unknown;
   sub?: unknown;
   jti?: unknown;
+  readonly?: unknown;
 }
 
 /** Refusal lines allowed per reason and window: a flood of wrong keys must not fill the disk. */
@@ -154,13 +155,13 @@ function line(
 }
 
 /** A request granted master access by the static master key. */
-export function auditMasterKeyUsed(r: MasterAuditRequest): void {
+export function auditMasterKeyUsed(r: MasterAuditRequest, readOnly = false): void {
   console.log(
     line(
       "master_key.used",
       "success",
-      requestFields(r),
-      `Master key used: ${describe(r)}`,
+      { ...requestFields(r), ...(readOnly ? { "zenith.read_only": true } : {}) },
+      `${readOnly ? "Read-only master key" : "Master key"} used: ${describe(r)}`,
     ),
   );
 }
@@ -179,6 +180,9 @@ export function auditInternalGrantUsed(r: MasterAuditRequest, grant: InternalGra
         ...(issuer ? { "zenith.internal.iss": issuer } : {}),
         ...(subject ? { "zenith.internal.sub": subject } : {}),
         ...(grantId ? { "zenith.internal.jti": grantId } : {}),
+        ...(grant.readonly !== undefined && grant.readonly !== false
+          ? { "zenith.read_only": true }
+          : {}),
       },
       `Zen-Internal-Token used${
         subject ? ` by ${subject}` : ""

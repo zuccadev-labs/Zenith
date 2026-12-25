@@ -218,7 +218,10 @@ export const GraphQLTrait = createTraitDescriptor({
         if (!op) return { errors: [{ message: "Name the operation to run (operationName)." }] };
         if (opts.queriesOnly && op.operation !== "query") {
           return {
-            errors: [{ message: "GET /graphql runs queries only; send mutations by POST." }],
+            errors: [{
+              message:
+                "GET /graphql runs queries only, and so does read-only access: send mutations by POST with full access.",
+            }],
           };
         }
         const size = measure(doc, op);
@@ -272,6 +275,8 @@ export const GraphQLTrait = createTraitDescriptor({
         scope: "per-operation" as const,
         method: "POST" as const,
         path: "/graphql",
+        // Queries only for read-only master access: the handler refuses its mutations.
+        readOnly: true,
         _openapi: {
           summary: "GraphQL sobre el CRUD",
           description: "Con los permisos de quien llama.",
@@ -287,6 +292,7 @@ export const GraphQLTrait = createTraitDescriptor({
           if (!variables) return requestError("variables must be an object.");
           return json(
             await traitApi.execute(body?.query, variables, ctx, {
+              ...(ctx?.readOnly ? { queriesOnly: true } : {}),
               operationName: typeof body?.operationName === "string"
                 ? body.operationName
                 : undefined,
@@ -299,6 +305,7 @@ export const GraphQLTrait = createTraitDescriptor({
         scope: "per-operation" as const,
         method: "GET" as const,
         path: "/graphql",
+        readOnly: true,
         _openapi: { summary: "GraphQL por GET", description: "Solo consultas." },
         handler: async (req: Request, ctx: any) => {
           const url = new URL(req.url);

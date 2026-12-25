@@ -54,6 +54,12 @@ import {
   type RequestWithRawBody,
   withRawBody,
 } from "./inbound.ts";
+import {
+  readOnlyRefusal,
+  readOnlyResponse,
+  readOnlyServes,
+  type RouteReadOnly,
+} from "../security/read-only.ts";
 export type { RouteAccess, RouteScope };
 
 export interface RouteDefinition {
@@ -73,6 +79,10 @@ export interface RouteDefinition {
   appIdOptional?: boolean;
   /** An inbound route of a micro-app (core/inbound.ts): verified by the route, licensed and metered. */
   inbound?: InboundSpec;
+  /** What read-only master access gets here (security/read-only.ts). */
+  readOnly?: RouteReadOnly;
+  /** A route of Cloud Code: nothing is known of what its handler does. */
+  custom?: boolean;
 }
 
 const isMaster = (ctx: ZenithRequestContext) =>
@@ -98,7 +108,9 @@ export function callerFields(
  */
 export function principalOf(ctx: ZenithRequestContext): ZenithPrincipal | undefined {
   if (ctx.principal) return ctx.principal;
-  if (ctx.masterKey === true) return { kind: "master" };
+  if (ctx.masterKey === true) {
+    return ctx.readOnly ? { kind: "master", readOnly: true } : { kind: "master" };
+  }
   // A device key is the device, never its owner, even next to a session.
   const k = ctx.apiKey;
   if (k?.kind === "device" && k.ownerId && k.tenantId && k.app && k.device && k.expiresAt) {
@@ -141,7 +153,7 @@ export function principalOf(ctx: ZenithRequestContext): ZenithPrincipal | undefi
 export function actorOf(principal: ZenithPrincipal): string {
   switch (principal.kind) {
     case "master":
-      return "master";
+      return principal.readOnly ? "master:readonly" : "master";
     case "user":
       return `user:${principal.userId}`;
     case "apiKey":
@@ -246,7 +258,12 @@ export class ZenithRouter {
     scope?: RouteScope,
     feature?: string,
     maxBodyBytes?: BodyLimit,
-    opts: { appIdOptional?: boolean; inbound?: InboundSpec } = {},
+    opts: {
+      appIdOptional?: boolean;
+      inbound?: InboundSpec;
+      readOnly?: RouteReadOnly;
+      custom?: boolean;
+    } = {},
   ): this {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`route ${method} ${path}: unknown access ${JSON.stringify(access)}`);
@@ -276,19 +293,28 @@ export class ZenithRouter {
       // A webhook sender (GitHub, Gitea, Shopify) cannot send the app header: the route serves the server's app.
       ...(opts.appIdOptional || opts.inbound ? { appIdOptional: true } : {}),
       ...(opts.inbound ? { inbound: opts.inbound } : {}),
+      ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
+      ...(opts.custom ? { custom: true } : {}),
     });
     return this;
   }
 
   /** What is mounted: method, path and access of every route, in order. */
   list(): Array<
-    { method: HttpMethod | "*"; path: string; access: RouteAccess; scope?: RouteScope }
+    {
+      method: HttpMethod | "*";
+      path: string;
+      access: RouteAccess;
+      scope?: RouteScope;
+      readOnly?: RouteReadOnly;
+    }
   > {
     return this.routes.map((r) => ({
       method: r.method,
       path: r.pattern.pathname,
       access: r.access,
       ...(r.scope ? { scope: r.scope } : {}),
+      ...(r.readOnly !== undefined ? { readOnly: r.readOnly } : {}),
     }));
   }
 
@@ -436,6 +462,11 @@ export class ZenithRouter {
         };
         const refusal = denied(route.access, ctx, scopeFor(route.scope, params));
         if (refusal) return finish(refusal);
+        if (ctx.readOnly && !readOnlyServes(route.readOnly)) {
+          return finish(
+            readOnlyRefusal(`${req.method} ${route.pattern.pathname}`).toResponse(),
+          );
+        }
         let read: Request | undefined;
         if (route.inbound) {
           // An inbound route (core/inbound.ts): the caller's own credentials do not count, only what the route
@@ -507,25 +538,24 @@ export class ZenithRouter {
           const bounded = read ?? await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
           // Cloud Code reached from this request (functions, triggers, Zen.DB) sees its app and its user; never the
           // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
-          return finish(
-            await zenithContext.run(
-              {
-                appId: ctx.appId,
-                // An inbound route dropped the caller's session: Cloud Code it reaches runs as nobody.
-                auth: route.inbound ? undefined : ctx.auth,
-                // The customer and principal after the gates, so Zen.Cloud.run keeps them. Never a master
-                // principal: Cloud Code does not inherit the master key.
-                ...(typeof enrichedCtx.tenantId === "string"
-                  ? { tenantId: enrichedCtx.tenantId }
-                  : {}),
-                ...(enrichedCtx.principal &&
-                    (enrichedCtx.principal as ZenithPrincipal).kind !== "master"
-                  ? { principal: enrichedCtx.principal as ZenithPrincipal }
-                  : {}),
-              },
-              () => route.handler(bounded, enrichedCtx as unknown as ZenithRequestContext),
-            ),
+          const answer = await zenithContext.run(
+            {
+              appId: ctx.appId,
+              // An inbound route dropped the caller's session: Cloud Code it reaches runs as nobody.
+              auth: route.inbound ? undefined : ctx.auth,
+              // The customer and principal after the gates, so Zen.Cloud.run keeps them. Never a master
+              // principal: Cloud Code does not inherit the master key.
+              ...(typeof enrichedCtx.tenantId === "string"
+                ? { tenantId: enrichedCtx.tenantId }
+                : {}),
+              ...(enrichedCtx.principal &&
+                  (enrichedCtx.principal as ZenithPrincipal).kind !== "master"
+                ? { principal: enrichedCtx.principal as ZenithPrincipal }
+                : {}),
+            },
+            () => route.handler(bounded, enrichedCtx as unknown as ZenithRequestContext),
           );
+          return finish(ctx.readOnly ? await readOnlyResponse(answer, route.readOnly) : answer);
         } catch (e) {
           if (gates.length) {
             runAfter(gates, g, {
@@ -612,6 +642,8 @@ export function buildDynamicRouter(
       {
         appIdOptional: route.appIdOptional === true,
         ...(route.inbound ? { inbound: route.inbound as InboundSpec } : {}),
+        ...(route.readOnly !== undefined ? { readOnly: route.readOnly } : {}),
+        custom: provider === CUSTOM_ROUTES_CAPABILITY,
       },
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);

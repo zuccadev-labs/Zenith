@@ -340,6 +340,7 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/views",
+        readOnly: false,
         _openapi: { summary: "Lista las vistas de un objectType", tags: ["Views"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -354,6 +355,7 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/views/:objectId",
+        readOnly: false,
         _openapi: { summary: "Lee una vista con sus filtros, orden y campos", tags: ["Views"] },
         handler: async (req: Request, ctx: any) => {
           try {

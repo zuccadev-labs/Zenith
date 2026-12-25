@@ -133,6 +133,7 @@ export const RunnerTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/runner/active",
+        readOnly: true,
         _openapi: { summary: "Lista los scripts en ejecución" },
         handler: async () =>
           new Response(JSON.stringify({ activeRuns: traitApi.listActive() }), {

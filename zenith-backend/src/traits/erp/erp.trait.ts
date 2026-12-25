@@ -1,4 +1,3 @@
-// deno-lint-ignore-file no-unused-vars
 /**
  * Enterprise ERP Trait — CRUD completo para los módulos de negocio ERP.
  *
@@ -18,7 +17,15 @@ import {
   erpOrderClassMigration,
 } from "./erp-migrations.ts";
 import { normalizeAcl } from "../rest/crud.guard.ts";
-import { accessOf, listQuery, readQuery, recordFor } from "../rest/owned-records.ts";
+import {
+  accessOf,
+  listQuery,
+  readOnlyRules,
+  readQuery,
+  recordFor,
+  shownTo,
+} from "../rest/owned-records.ts";
+import { checkReadOnlyFields } from "../../security/read-only.ts";
 import { aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 export { ERP_ORDER_CLASS };
@@ -251,6 +258,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const acl = deps.traits["acl"];
     const cloud = deps.traits["cloud"];
+    const rulesFor = (cls: string, ctx: any) => readOnlyRules(deps.traits["schema"], cls, ctx);
     const events = deps.traits["events"];
     const obs = deps.traits["telemetry"];
 
@@ -426,21 +434,23 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Product ──────────────────────────────────────────────────────────────
 
       listProducts: async (query: Record<string, any>, ctx: any) => {
-        await cloud?.runBeforeFind?.("Product", { query, user: ctx.user, master: ctx.master });
-        const where = query.where ?? {};
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = Math.max(parseInt(query.skip ?? "0", 10) || 0, 0);
-        const results = limit > 0
-          ? await db.find("Product", where, { limit, skip, order: query.order || undefined })
-          : [];
-        await cloud?.runAfterFind?.("Product", { results, user: ctx.user, master: ctx.master });
-        return { results };
+        const caller = {
+          user: ctx.user,
+          master: ctx.master,
+          ...(ctx.readOnly ? { readOnly: true } : {}),
+        };
+        await cloud?.runBeforeFind?.("Product", { query, ...caller });
+        const rules = await rulesFor("Product", ctx);
+        const { where, order, limit, skip } = listQuery(query, rules);
+        const results = limit > 0 ? await db.find("Product", where, { limit, skip, order }) : [];
+        await cloud?.runAfterFind?.("Product", { results, ...caller });
+        return { results: shownTo(rules, results) };
       },
 
       getProduct: async (objectId: string, ctx: any) => {
         const obj = await db.read("Product", objectId);
         if (!obj) throw ZenithErrors.notFound("Product", objectId);
-        return obj;
+        return shownTo(await rulesFor("Product", ctx), obj);
       },
 
       createProduct: async (data: Record<string, any>, ctx: any) => {
@@ -493,7 +503,14 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       getInventoryStock: async (productId: string, ctx: any) => {
         const product = await db.read("Product", productId);
         if (!product) throw ZenithErrors.notFound("Product", productId);
-        const warehouseBreakdown = await db.find("Inventory", { "product.objectId": productId });
+        const rules = await rulesFor("Product", ctx);
+        if (rules) {
+          checkReadOnlyFields("Product", ["name", "stockQty", "minStockQty"], rules.fields);
+        }
+        const warehouseBreakdown = shownTo(
+          await rulesFor("Inventory", ctx),
+          await db.find("Inventory", { "product.objectId": productId }),
+        );
         return {
           productId,
           productName: product.name,
@@ -508,14 +525,19 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       listOrders: async (query: Record<string, any>, ctx: any) => {
         const a = await accessOf(db, ctx);
-        const { where, order, limit, skip } = listQuery(query);
-        return {
-          results: await db.find(ERP_ORDER_CLASS, readQuery(where, a), { limit, skip, order }),
-        };
+        const rules = await rulesFor(ERP_ORDER_CLASS, ctx);
+        const { where, order, limit, skip } = listQuery(query, rules);
+        const results = limit > 0
+          ? await db.find(ERP_ORDER_CLASS, readQuery(where, a), { limit, skip, order })
+          : [];
+        return { results: shownTo(rules, results) };
       },
 
       getOrder: async (objectId: string, ctx: any) =>
-        recordFor(db, ERP_ORDER_CLASS, objectId, await accessOf(db, ctx)),
+        shownTo(
+          await rulesFor(ERP_ORDER_CLASS, ctx),
+          await recordFor(db, ERP_ORDER_CLASS, objectId, await accessOf(db, ctx)),
+        ),
 
       createOrder: async (data: Record<string, any>, ctx: any) => {
         if (!data.type || !data.items?.length) {
@@ -578,12 +600,19 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       listInvoices: async (query: Record<string, any>, ctx: any) => {
         const a = await accessOf(db, ctx);
-        const { where, order, limit, skip } = listQuery(query);
-        return { results: await db.find("Invoice", readQuery(where, a), { limit, skip, order }) };
+        const rules = await rulesFor("Invoice", ctx);
+        const { where, order, limit, skip } = listQuery(query, rules);
+        const results = limit > 0
+          ? await db.find("Invoice", readQuery(where, a), { limit, skip, order })
+          : [];
+        return { results: shownTo(rules, results) };
       },
 
       getInvoice: async (objectId: string, ctx: any) =>
-        recordFor(db, "Invoice", objectId, await accessOf(db, ctx)),
+        shownTo(
+          await rulesFor("Invoice", ctx),
+          await recordFor(db, "Invoice", objectId, await accessOf(db, ctx)),
+        ),
 
       createInvoice: async (data: Record<string, any>, ctx: any) => {
         if (!data.customer || !data.lines?.length) {
@@ -632,10 +661,11 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       // ── Employee ──────────────────────────────────────────────────────────────
 
-      listEmployees: async (query: Record<string, any>, _ctx: any) => {
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const results = (await db.find("Employee", query.where ?? {})).slice(0, limit);
-        return { results };
+      listEmployees: async (query: Record<string, any>, ctx: any) => {
+        const rules = await rulesFor("Employee", ctx);
+        const { where, order, limit, skip } = listQuery(query, rules);
+        const results = limit > 0 ? await db.find("Employee", where, { limit, skip, order }) : [];
+        return { results: shownTo(rules, results) };
       },
 
       createEmployee: async (data: Record<string, any>, ctx: any) => {
@@ -678,6 +708,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/products",
+        readOnly: true,
         _openapi: { summary: "Lista los productos", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -693,6 +724,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/products/:objectId",
+        readOnly: true,
         _openapi: { summary: "Lee un producto", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -771,6 +803,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/inventory/:productId/stock",
+        readOnly: true,
         _openapi: {
           summary: "Stock de un producto",
           description:
@@ -799,6 +832,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/orders",
+        readOnly: true,
         _openapi: { summary: "Lista los pedidos", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -813,6 +847,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/orders/:objectId",
+        readOnly: true,
         _openapi: { summary: "Lee un pedido", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -898,6 +933,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/invoices",
+        readOnly: true,
         _openapi: { summary: "Lista las facturas", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -914,6 +950,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/invoices/:objectId",
+        readOnly: true,
         _openapi: { summary: "Lee una factura", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -967,6 +1004,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/employees",
+        readOnly: true,
         _openapi: { summary: "Lista los empleados", tags: ["ERP", "HR"] },
         handler: async (req: Request, ctx: any) => {
           try {

@@ -459,6 +459,7 @@ export const AITrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/ai/providers",
+        readOnly: true,
         access: "master" as const,
         _openapi: { summary: "Lista los proveedores de IA configurados, sin sus claves" },
         handler: run(() => Promise.resolve(jsonRes({ results: api.listProviders() }))),

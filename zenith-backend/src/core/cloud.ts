@@ -178,6 +178,11 @@ export interface CloudTriggerRequest<T = ZenithObject> {
   readonly auth?: ZenithAuthContext;
   /** Whether the request used the master key. */
   readonly master: boolean;
+  /**
+   * The request has read-only master access: `master` is true and it may write nothing. The trigger's own code still
+   * can: check this before writing.
+   */
+  readonly readOnly?: boolean;
   /** Contexto compartido entre beforeSave y afterSave */
   context: Record<string, unknown>;
   /** The client's IP address. */
@@ -206,6 +211,11 @@ export interface CloudBeforeFindRequest {
   readonly user?: { objectId: string; username?: string };
   /** Whether the request used the master key. */
   readonly master: boolean;
+  /**
+   * The request has read-only master access: `master` is true and it may write nothing. The trigger's own code still
+   * can: check this before writing.
+   */
+  readonly readOnly?: boolean;
   /** Contexto compartido */
   readonly context: Record<string, unknown>;
   /** Logueo nativo (Parse Parity) */
@@ -390,7 +400,13 @@ export type CloudBeforeFindHandler = (request: CloudBeforeFindRequest) => Promis
 
 /** An `afterFind` trigger handler. */
 export type CloudAfterFindHandler = (
-  request: { className: string; objects: ZenithObject[]; query: Record<string, unknown> },
+  request: {
+    className: string;
+    objects: ZenithObject[];
+    query: Record<string, unknown>;
+    /** The request has read-only master access: it may write nothing, and this code still can. */
+    readonly readOnly?: boolean;
+  },
 ) => Promise<ZenithObject[]> | ZenithObject[];
 
 /** A background job handler. */
@@ -3395,6 +3411,11 @@ export interface CustomRouteConfig {
    * verified (the integration whose secret signs the body), never from an unauthenticated header.
    */
   tenantFrom?: InboundSpec["tenantFrom"];
+  /**
+   * `true` lets read-only master access in (a read-only token or `readOnlyMasterKey`): for a route that writes
+   * nothing. Without it that access is refused, whatever the method.
+   */
+  readOnly?: boolean;
   /** OpenAPI metadata (`summary`, `description`, `tags`…), as trait routes have. */
   _openapi?: Record<string, unknown>;
 }
@@ -3413,6 +3434,7 @@ export const customRouteTable: Array<{
   scope?: RouteScope;
   maxBodyBytes?: number;
   inbound?: InboundSpec;
+  readOnly?: boolean;
   // deno-lint-ignore no-explicit-any
   handler: (req: Request, ctx: any) => Promise<Response>;
   _openapi: Record<string, unknown>;
@@ -3525,6 +3547,7 @@ export const ZenAPI = {
       ...(config.scope ? { scope: config.scope } : {}),
       ...(config.maxBodyBytes !== undefined ? { maxBodyBytes: config.maxBodyBytes } : {}),
       ...(inbound ? { inbound } : {}),
+      ...(config.readOnly !== undefined ? { readOnly: config.readOnly === true } : {}),
       handler: guardCustomRoute(config),
       _openapi: { tags: ["Custom"], summary: `${method} ${config.path}`, ...config._openapi },
     };

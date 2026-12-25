@@ -1289,6 +1289,8 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
     ) => ({
       method,
       path,
+      // Drafts and previews go by the editor's permissions, and entries may hold signed file links.
+      readOnly: false,
       access: "user" as const,
       _openapi: {
         tag: "CMS",
@@ -1322,6 +1324,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
     const open = (path: string, summary: string, one: boolean) => ({
       method: "GET" as const,
       path,
+      readOnly: false,
       access: "public" as const,
       _openapi: {
         tag: "CMS",
@@ -1380,6 +1383,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/cms/panel",
+        readOnly: false,
         access: "public" as const,
         // A browser opens it, and it sends no app header; with several apps on one server, `?appId=` says which.
         appIdOptional: true,
@@ -1395,6 +1399,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/cms/me",
+        readOnly: false,
         access: "user" as const,
         _openapi: {
           tag: "CMS",
@@ -1706,6 +1711,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/cms/preview/:token",
+        readOnly: false,
         access: "public" as const,
         _openapi: {
           tag: "CMS",

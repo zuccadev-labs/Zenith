@@ -528,21 +528,30 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       },
     };
 
+    /** An agent without its prompt: free text, which read-only access does not get. */
+    const quiet = ({ systemPrompt: _, ...agent }: any) => agent;
+
     const adk_routes = [
       {
         method: "GET" as const,
         path: "/zen/agents",
+        readOnly: true,
         _openapi: { summary: "Lista los agentes ADK", tags: ["Agents"] },
-        handler: (_req: Request, _ctx: any) => jsonRes(api.listAgents()),
+        handler: (_req: Request, ctx: any) => {
+          const { agents } = api.listAgents();
+          return jsonRes({ agents: ctx?.readOnly ? agents.map(quiet) : agents });
+        },
       },
       {
         method: "GET" as const,
         path: "/zen/agents/:agentId",
+        readOnly: true,
         _openapi: { summary: "Lee la definición de un agente", tags: ["Agents"] },
-        handler: (req: Request, _ctx: any) => {
+        handler: (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId", req.url)!;
-            return jsonRes(api.getAgent(p.agentId));
+            const agent = api.getAgent(p.agentId);
+            return jsonRes(ctx?.readOnly ? quiet(agent) : agent);
           } catch (e) {
             return errRes(e);
           }
@@ -584,6 +593,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/agents/:agentId/sessions/:sessionId/messages",
+        readOnly: false,
         _openapi: { summary: "Historial de una sesión de conversación", tags: ["Agents"] },
         handler: async (req: Request, ctx: any) => {
           try {

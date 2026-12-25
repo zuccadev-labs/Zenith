@@ -49,6 +49,7 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
     {
       method: "GET" as const,
       path: "/zen/cells",
+      readOnly: true,
       _openapi: { summary: "Proveedor, clases y contadores de las cells", tags },
       handler: () => {
         try {
@@ -61,6 +62,7 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
     {
       method: "GET" as const,
       path: "/zen/cells/:binding",
+      readOnly: true,
       _openapi: {
         summary: "Cells existentes de una clase",
         description: "Con el proveedor local.",

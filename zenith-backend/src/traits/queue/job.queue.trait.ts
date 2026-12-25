@@ -342,18 +342,25 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
         {
           method: "GET" as const,
           path: "/queue/jobs",
+          readOnly: "mask-urls" as const,
           access: "master" as const,
           _openapi: {
             summary: "Lista los trabajos de la cola",
             description: "Filtro opcional ?status=pending|running|completed|failed.",
             tags: ["Queue"],
           },
-          handler: async (req: Request) => {
+          handler: async (req: Request, ctx: any) => {
             const status = new URL(req.url).searchParams.get("status") as JobStatus | null;
             if (status && !["pending", "running", "completed", "failed"].includes(status)) {
               throw bad("status: pending, running, completed or failed.");
             }
-            return json({ jobs: await traitApi.list(status ?? undefined) });
+            const jobs = await traitApi.list(status ?? undefined);
+            // A job may carry a copy of any record, and its error any text, with nothing to say what is secret.
+            return json({
+              jobs: ctx?.readOnly
+                ? jobs.map(({ data: _d, result: _r, lastError: _e, ...job }) => job)
+                : jobs,
+            });
           },
         },
         {

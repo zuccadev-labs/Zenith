@@ -295,6 +295,7 @@ export const E2EEKeysTrait = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/e2ee/keys/:userId",
+        readOnly: false,
         _openapi: {
           summary: "Lista las claves públicas activas de un usuario",
           description: "Una por dispositivo; publicKey es la más reciente.",

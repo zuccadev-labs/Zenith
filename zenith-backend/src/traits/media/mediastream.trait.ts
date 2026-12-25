@@ -27,6 +27,8 @@ export const MediaStreamTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/media/:roomId",
+        // Entering a room is taking part in it.
+        readOnly: false,
         // Open so the socket can be upgraded; the room asks for a session in `join` (see media-room.ts).
         access: "public",
         _openapi: {

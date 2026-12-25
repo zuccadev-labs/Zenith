@@ -66,6 +66,7 @@ export const RateLimitTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/ratelimit/:key",
+        readOnly: true,
         _openapi: {
           summary: "Peticiones contadas para una clave en el minuto actual",
           description: "Claves: `api:<ip>`, `auth:<ip>`, `key:<id>`.",

@@ -216,6 +216,8 @@ export const ShellApiTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/shell/history",
+        // Command lines may carry credentials.
+        readOnly: false,
         _openapi: { summary: "Lee el historial de comandos de shell" },
         handler: async (_req: Request, ctx: any) => {
           const userId = ctx?.user?.masterKey ? undefined : ctx?.user?.objectId;

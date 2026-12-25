@@ -1066,6 +1066,8 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/automation/rules",
+        // An action may call a URL that carries a credential.
+        readOnly: "mask-urls" as const,
         _openapi: { summary: "Lista las reglas de automatización", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
@@ -1078,6 +1080,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/automation/rules/:objectId",
+        readOnly: "mask-urls" as const,
         _openapi: { summary: "Lee una regla", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
@@ -1147,11 +1150,18 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/automation/rules/:objectId/logs",
+        readOnly: true,
         _openapi: { summary: "Historial de ejecuciones de una regla", tags: ["Automation"] },
-        handler: async (r: Request, _c: any) => {
+        handler: async (r: Request, c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId/logs", r.url)!;
-            return jsonRes(await api.logs(p.objectId, queryParams(new URL(r.url))));
+            const page = await api.logs(p.objectId, queryParams(new URL(r.url)));
+            // The error is free text: it may repeat what the record or the receiver said.
+            return jsonRes(
+              c?.readOnly
+                ? { ...page, results: page.results.map(({ error: _, ...log }: any) => log) }
+                : page,
+            );
           } catch (e) {
             return errRes(e);
           }
@@ -1174,6 +1184,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/automation/actions",
+        readOnly: true,
         _openapi: { summary: "Lista las acciones disponibles", tags: ["Automation"] },
         handler: async (_r: Request, _c: any) => jsonRes(api.listActions()),
       },

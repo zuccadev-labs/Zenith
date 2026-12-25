@@ -528,6 +528,8 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
       access: "user" as const,
       method,
       path,
+      // Read-only master access reads these classes through /classes, which checks them.
+      readOnly: false,
       _openapi: { summary, tags: ["Collaboration"] },
       handler: async (req: Request, ctx: any) => {
         try {

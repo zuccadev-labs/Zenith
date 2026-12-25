@@ -746,20 +746,33 @@ export const WorkflowTrait = createTraitDescriptor({
       path: string,
       summary: string,
       description: string,
-      handler: (req: Request, p: Record<string, string>) => Promise<Response>,
+      handler: (
+        req: Request,
+        p: Record<string, string>,
+        readOnly: boolean,
+      ) => Promise<Response>,
       access: "master" | "public" = "master",
     ) => ({
       method,
       path,
       access,
+      // The steps may call a URL that carries a credential.
+      readOnly: method === "GET" ? "mask-urls" as const : false,
       _openapi: { summary, description, tags: ["Workflow"] },
       handler: async (req: Request, ctx: any) => {
         try {
-          return await handler(req, ctx?.params ?? {});
+          return await handler(req, ctx?.params ?? {}, ctx?.readOnly === true);
         } catch (e) {
           return errRes(e);
         }
       },
+    });
+    /** A run without its input, what its steps answered or their errors: copies of records, and free text. */
+    const outline = (
+      { input: _, error: _e, results, ...run }: Awaited<ReturnType<typeof api.execution>>,
+    ) => ({
+      ...run,
+      results: results.map(({ action, skipped, status }) => ({ action, skipped, status })),
     });
     const query = (req: Request) => queryParams(new URL(req.url));
     /** The body as the input: none is `{}`. */
@@ -820,14 +833,20 @@ export const WorkflowTrait = createTraitDescriptor({
         "/workflows/:name/executions",
         "Historial de un workflow",
         "{ results, count }, de la más nueva a la más antigua. Filtro status (pending, succeeded, failed); limit y skip.",
-        async (req, p) => jsonRes(await api.executions(p.name, query(req))),
+        async (req, p, readOnly) => {
+          const { results, count } = await api.executions(p.name, query(req));
+          return jsonRes({ results: readOnly ? results.map(outline) : results, count });
+        },
       ),
       route(
         "GET",
         "/workflows/:name/executions/:executionId",
         "Lee una ejecución",
         "Con el resultado de cada paso.",
-        async (_req, p) => jsonRes(await api.execution(p.name, p.executionId)),
+        async (_req, p, readOnly) => {
+          const run = await api.execution(p.name, p.executionId);
+          return jsonRes(readOnly ? outline(run) : run);
+        },
       ),
       route(
         "POST",

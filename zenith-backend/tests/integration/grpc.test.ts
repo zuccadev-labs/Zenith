@@ -44,12 +44,14 @@ Deno.test({
   fn: async () => {
     const port = freePort();
     const MASTER = "m".repeat(64);
+    const READ_ONLY = "r".repeat(64);
     const stamp = Date.now();
     const ids = [`zit_grpc_a_${stamp}`, `zit_grpc_b_${stamp}`];
     const boot = (appId: string, extra = {}) =>
       createZenithApp({
         appId,
         masterKey: MASTER,
+        readOnlyMasterKey: READ_ONLY,
         serverURL: "http://localhost:1409",
         port: 1,
         databaseURI: `${MONGO}/${appId}?directConnection=true`,
@@ -113,6 +115,26 @@ Deno.test({
       assertEquals(proxied.success, false);
       const missing = await call("GET /classes/Post/nope", undefined, master);
       assertEquals([missing.success, missing.errorCode, missing.httpStatus], [false, 101, 404]);
+
+      // Read-only master access is read-only here too, with its secrets hidden.
+      const readOnly = { "x-parse-master-key": READ_ONLY };
+      await call("POST /classes/Post", { title: "dos", apiKey: "sk-1" }, master);
+      const fields = { title: { type: "String" }, apiKey: { type: "String" } };
+      await call("POST /schemas/Post", { className: "Post", fields }, master);
+      const seen = await call('GET /classes/Post?where={"title":"dos"}', undefined, readOnly);
+      assertEquals(seen.data.results[0].apiKey, "[redacted]");
+      for (
+        const [action, body] of [
+          ["POST /classes/Post", { title: "tres" }],
+          [`DELETE /classes/Post/${made.data.objectId}`],
+          ["POST /schemas/Nope", { fields: {} }],
+          ["POST /functions/grpcHello", { name: "Ana" }],
+        ] as [string, unknown?][]
+      ) {
+        const r = await call(action, body, readOnly);
+        assertEquals([r.success, r.errorCode, r.httpStatus], [false, 119, 403], action);
+      }
+      assertEquals((await call("GET /classes/Post", undefined, master)).data.results.length, 2);
 
       const fn = await call("POST /functions/grpcHello", { name: "Ana" }, master);
       assertEquals(fn.data, { result: "hello Ana" });

@@ -245,6 +245,7 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
   type Handler = (
     req: Request,
     params: Record<string, string>,
+    readOnly: boolean,
   ) => Promise<Response> | Response;
   const route = (
     method: "GET" | "POST" | "PUT" | "DELETE",
@@ -256,16 +257,21 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
     method,
     path,
     access: "master" as const,
+    readOnly: method === "GET",
     _openapi: { summary, description, tags: ["Jobs"] },
     // deno-lint-ignore no-explicit-any
     handler: async (req: Request, ctx: any) => {
       try {
-        return await handler(req, ctx?.params ?? {});
+        return await handler(req, ctx?.params ?? {}, ctx?.readOnly === true);
       } catch (e) {
         return errRes(e);
       }
     },
   });
+
+  /** A run without what the job wrote about itself: free text, which read-only access does not get. */
+  // deno-lint-ignore no-explicit-any
+  const quiet = ({ message: _, ...run }: any) => run;
 
   const SCHEDULE_BODY =
     "Cuerpo: { job_schedule: { jobName, description?, params?, startAfter?, repeatMinutes?, daysOfWeek?, timeOfDay?, cron?, timezone?, enabled? } }.";
@@ -305,7 +311,7 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
       "/cloud_code/jobs/status",
       "Lista las ejecuciones de los jobs",
       "De la más nueva a la más antigua. Filtros: jobName, status (running, succeeded, failed), source (api, schedule), schedule; limit (100, máximo 1000) y skip. Responde { results, count }.",
-      async (req) => {
+      async (req, _params, readOnly) => {
         const q = queryParams(new URL(req.url));
         const where: Record<string, unknown> = {};
         for (const k of ["jobName", "status", "source", "schedule"]) {
@@ -318,7 +324,7 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
           "-startedAt",
           parsePage(q),
         );
-        return jsonRes({ results, count: total });
+        return jsonRes({ results: readOnly ? results.map(quiet) : results, count: total });
       },
     ),
     route(
@@ -326,10 +332,10 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
       "/cloud_code/jobs/status/:objectId",
       "Lee una ejecución de un job",
       "Su _JobStatus: status, params (sin secretos), message, startedAt y finishedAt.",
-      async (_req, { objectId }) => {
+      async (_req, { objectId }, readOnly) => {
         const run = await db().read(JOB_STATUS_CLASS, objectId);
         if (!run) throw ZenithErrors.notFound(JOB_STATUS_CLASS, objectId);
-        return jsonRes(run);
+        return jsonRes(readOnly ? quiet(run) : run);
       },
     ),
     route(
