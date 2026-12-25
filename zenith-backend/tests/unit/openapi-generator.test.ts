@@ -488,7 +488,7 @@ Deno.test("openapi-generator: webhook with body uses default request body schema
   };
   const spec = generateOpenApiFromState(state);
   const body = spec.paths["/webhooks/{hookName}"].post.requestBody;
-  assertEquals(body.required, true);
+  assertEquals(body?.required, true);
   const schema = body?.content["application/json"].schema;
-  assertEquals(schema?.properties.event.type, "string");
+  assertEquals(schema?.properties?.event.type, "string");
 });
