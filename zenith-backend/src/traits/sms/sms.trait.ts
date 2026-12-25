@@ -12,7 +12,7 @@
  * message goes to the provider and not given back if it fails: a retry loop is limited too. If the count cannot be
  * written, the message is not sent.
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { sha256Hex } from "../../core/crypto.ts";
@@ -113,7 +113,7 @@ export function smsSettings(
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-export const SmsTrait = createTraitDescriptor({
+export const SmsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithSms",
   provides: ["sms"],
   consumes: ["db"],
