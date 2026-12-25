@@ -15,11 +15,12 @@ Escribir y consultar puntos, y la API de datasource de Grafana.
 Pieza opcional: estas rutas se montan con `features.timeseries: true` en `zen.config.ts`.
 :::
 
-| Operación                                                        | Ruta                       | Acceso |
-| ---------------------------------------------------------------- | -------------------------- | ------ |
-| [Fuente de datos para Grafana](#post-timeseries-grafana)         | `POST /timeseries/grafana` | Master |
-| [Consulta series temporales](#post-timeseries-query)             | `POST /timeseries/query`   | Master |
-| [Escribe un punto de una serie temporal](#post-timeseries-write) | `POST /timeseries/write`   | Master |
+| Operación                                                       | Ruta                       | Acceso |
+| --------------------------------------------------------------- | -------------------------- | ------ |
+| [Fuente de datos para Grafana](#post-timeseries-grafana)        | `POST /timeseries/grafana` | Master |
+| [Lista las métricas que tienen puntos](#get-timeseries-metrics) | `GET /timeseries/metrics`  | Master |
+| [Consulta series temporales](#post-timeseries-query)            | `POST /timeseries/query`   | Master |
+| [Escribe puntos de series temporales](#post-timeseries-write)   | `POST /timeseries/write`   | Master |
 
 ## Fuente de datos para Grafana {#post-timeseries-grafana}
 
@@ -27,7 +28,15 @@ Pieza opcional: estas rutas se montan con `features.timeseries: true` en `zen.co
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+La consulta de las fuentes JSON de Grafana. Con `intervalMs` devuelve la media de cada intervalo, o el `aggregator` del target.
+
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo       | Requerido |
+| ------------ | ---------- | --------- |
+| `range`      | `object`   | Sí        |
+| `intervalMs` | `integer`  | No        |
+| `targets`    | `object[]` | Sí        |
 
 **Respuestas**
 
@@ -36,6 +45,29 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/timeseries/grafana" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"targets":[],"range":{}}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lista las métricas que tienen puntos {#get-timeseries-metrics}
+
+`GET /timeseries/metrics`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/timeseries/metrics" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -50,7 +82,19 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+Sin `aggregator`, los puntos en orden de tiempo. Con él, un valor para todo el rango, o uno por `interval` en `buckets`.
+
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo                                          | Requerido | Descripción                             |
+| ------------ | --------------------------------------------- | --------- | --------------------------------------- |
+| `metric`     | `string`                                      | Sí        |                                         |
+| `from`       | `integer`                                     | No        | Milisegundos Unix, o una fecha ISO 8601 |
+| `to`         | `integer`                                     | No        | Milisegundos Unix, o una fecha ISO 8601 |
+| `tags`       | `object`                                      | No        |                                         |
+| `aggregator` | `"avg" \| "sum" \| "min" \| "max" \| "count"` | No        |                                         |
+| `interval`   | `string`                                      | No        |                                         |
+| `limit`      | `integer`                                     | No        |                                         |
 
 **Respuestas**
 
@@ -60,20 +104,32 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/timeseries/query" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"metric":"<metric>"}'
 ```
 
 :::info
 La master key solo se acepta desde localhost.
 :::
 
-## Escribe un punto de una serie temporal {#post-timeseries-write}
+## Escribe puntos de series temporales {#post-timeseries-write}
 
 `POST /timeseries/write`
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+Un punto, o hasta 5000 en `points`. Responde cuando la base de datos los tiene.
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo       | Requerido | Descripción                                                 |
+| ----------- | ---------- | --------- | ----------------------------------------------------------- |
+| `metric`    | `string`   | No        |                                                             |
+| `value`     | `number`   | No        |                                                             |
+| `timestamp` | `integer`  | No        | Milisegundos Unix, o una fecha ISO 8601; por defecto, ahora |
+| `tags`      | `object`   | No        |                                                             |
+| `points`    | `object[]` | No        |                                                             |
 
 **Respuestas**
 
@@ -83,7 +139,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/timeseries/write" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info

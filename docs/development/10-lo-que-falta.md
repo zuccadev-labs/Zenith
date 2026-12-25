@@ -23,7 +23,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
   | `agents`     | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
   | `ai`         | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
-  | `timeseries` | Las consultas leen solo lo que escribió ese proceso                                                                             |
   | `events`     | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
   | `grpc`       | No escucha en ningún puerto                                                                                                     |
 
@@ -191,6 +190,14 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
   tras reiniciar, o en otra réplica, su telemetría era un error. Todo está ahora en la base de datos, y
   `/iot/mqtt/message` recibe lo que llega al broker, que antes nadie llevaba a Zenith
   ([Dispositivos y alertas](../users/38-dispositivos-y-alertas.md)).
+
+### Series temporales (2026-12-25)
+
+- **`timeseries`** consultaba solo la memoria del proceso, y el adaptador de ScyllaDB no lo usaba nadie. Los puntos van
+  ahora a una colección de series temporales de MongoDB, o a ScyllaDB si `timeseries.uri` la nombra
+  ([Series temporales](../users/37-series-temporales.md)).
+- **El adaptador de ScyllaDB** fallaba en un nodo actual (`SimpleStrategy` no vale con tablets) y su
+  `deleteDevice` no borraba nada y callaba el error.
 
 ### Revisión del 2026-12-14
 

@@ -119,6 +119,7 @@ import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.ts";
 import { mongoPresence } from "./traits/realtime/channel-presence.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
+import type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
@@ -408,6 +409,7 @@ export type {
   TimeSeriesPoint,
   TimeSeriesQuery,
 } from "./adapters/timeseries/scylla.timeseries.adapter.ts";
+export type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
 export type {
   IoTAlert,
   IoTAlertRule,
@@ -1220,6 +1222,10 @@ export async function createZenithApp(
       const names = await stores.configure(config.stores ?? {});
       if (names.length) console.log(`[ZenithBoot] External stores: ${names.join(", ")}`);
     }
+    const timeseries = engineCaps["timeseries"] as
+      | { configure?: (c: TimeSeriesConfig, d: { mongo: typeof appDb }) => Promise<void> }
+      | undefined;
+    await timeseries?.configure?.(config.timeseries ?? {}, { mongo: appDb });
     (engineCaps["vectordb"] as
       | { configure?: (o: unknown, app: { appId: string }) => void }
       | undefined)?.configure?.(config.vectordb, { appId: config.appId });

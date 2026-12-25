@@ -56,6 +56,13 @@
 
 ### Fixed
 
+- **`timeseries` reads what every replica wrote, before and after a restart.** Queries only saw the points of their own
+  process. Points now live in a MongoDB time-series collection (`_TimeSeries`), or in ScyllaDB with
+  `timeseries: { uri: "scylla://…" }`, with `retentionDays`. Queries take `interval` and `limit`, writes take up to 5000
+  `points`, and `GET /timeseries/metrics` lists the metrics. A failed write is an error, not a 201; `avg`, `min` and
+  `max` of no points are `null`. The points copied to `_TimeSeriesPoint` by earlier versions are not moved.
+- `createScyllaTimeSeriesAdapter` works on current ScyllaDB (`NetworkTopologyStrategy`), deletes a
+  device's readings for real and reports the errors, and takes `ttlSeconds` and `replicationFactor`. New `scanDay`.
 - **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
   the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
 - **`runner`: a script runs in a process of its own,** with its `memoryMb` and `timeout` enforced. Before, any script

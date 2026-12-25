@@ -324,6 +324,9 @@ export interface ZenithConfig {
     { readonly kind: "surrealdb"; readonly url: string; readonly namespace: string }
   >;
 
+  /** The timeseries piece: where its points live (the app's MongoDB, or ScyllaDB) and for how long. */
+  readonly timeseries?: import("../traits/timeseries/timeseries.trait.ts").TimeSeriesConfig;
+
   /**
    * The vectordb piece: where the vectors live and its embedder, any server with the OpenAI embeddings API (OpenAI,
    * TEI, vLLM), which ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY also set.
@@ -362,7 +365,7 @@ export interface ZenithConfig {
     readonly vectordb?: boolean; // Activa VectorDBTrait (Qdrant, Milvus, Weaviate)
     readonly iot?: boolean; // Activa IoTTrait (MQTT, CoAP, device shadow)
     readonly agents?: boolean; // Activa AgentOrchestratorTrait (multi-agent workflows)
-    readonly timeseries?: boolean; // Activa TimeSeriesTrait (InfluxDB, TimescaleDB, Scylla)
+    readonly timeseries?: boolean; // Activa TimeSeriesTrait (MongoDB o ScyllaDB)
     readonly workflow?: boolean; // Activa WorkflowTrait (event, cron or HTTP trigger, and steps)
     readonly multiTenant?: boolean; // Activa TenantTrait (row-level isolation, tenant routing)
     readonly compliance?: boolean; // Activa ComplianceTrait (SOC2, HIPAA, GDPR reporting)
