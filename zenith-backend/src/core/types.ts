@@ -190,7 +190,7 @@ export interface ZenithConfig {
   /**
    * engine-push (zutool): socket and timeout of the daemon that delivers notices to people. Without it,
    * the zutool convention (`ENGINE_PUSH_SOCKET`, `$XDG_RUNTIME_DIR/zutool/engine-push.sock`). When the
-   * socket does not answer, push and notifications keep their own path.
+   * socket does not answer, `/push` answers an error and notifications stay in-app.
    */
   readonly enginePush?: import("../traits/push/engine-push.trait.ts").EnginePushConfig;
 
@@ -228,6 +228,8 @@ export interface ZenithConfig {
      * at least 30. Events carry whole objects, personal data included; older ones are deleted.
      */
     readonly eventTtlSeconds?: number;
+    /** Limits of the channels (`Zen.Channels`), when the defaults do not fit. */
+    readonly channels?: Partial<import("../traits/realtime/channels.ts").ChannelLimits>;
   };
 
   /** Request limits (per IP and per API key). */
@@ -279,6 +281,8 @@ export interface ZenithConfig {
    * monolith. `"zeromq"` was removed in 0.4.1: it is accepted, with a warning, and does nothing.
    */
   readonly topology?: Array<"http" | "grpc" | "zeromq" | "runner" | "ai" | "graphql">;
+  /** The gRPC server's port and address, when `topology` has `"grpc"`. */
+  readonly grpc?: import("../traits/cluster/grpc.trait.ts").GrpcConfig;
   /** Database connection URI of the main database: `mongodb://` or `mongodb+srv://`. */
   readonly databaseURI?: string;
   /**
@@ -328,22 +332,20 @@ export interface ZenithConfig {
     { readonly kind: "surrealdb"; readonly url: string; readonly namespace: string }
   >;
 
+  /** The timeseries piece: where its points live (the app's MongoDB, or ScyllaDB) and for how long. */
+  readonly timeseries?: import("../traits/timeseries/timeseries.trait.ts").TimeSeriesConfig;
+
+  /** The event log (features.events): how long it keeps the events, and the Kafka they go to. */
+  readonly events?: import("../traits/events/events.trait.ts").EventsConfig;
+
   /**
    * The vectordb piece: where the vectors live and its embedder, any server with the OpenAI embeddings API (OpenAI,
    * TEI, vLLM), which ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY also set.
    */
   readonly vectordb?: import("../traits/vectordb/vectordb.trait.ts").VectorDBConfig;
 
-  /** Multi-provider AI configuration: default provider and model plus per-provider credentials. */
-  readonly aiConfig?: {
-    readonly defaultProvider: "openai" | "anthropic" | "gemini" | "ollama" | "custom";
-    readonly defaultModel: string;
-    readonly ollamaUrl?: string; // Default: http://localhost:11434
-    readonly openAIApiKey?: string;
-    readonly anthropicApiKey?: string;
-    readonly geminiApiKey?: string;
-    readonly customOpenAIEndpoint?: string; // Para LM Studio, vLLM, etc.
-  };
+  /** The ai piece: model providers, by name, and the limit per user. Their keys come from the environment. */
+  readonly aiConfig?: import("../traits/ai/providers.ts").AiConfig;
 
   /**
    * Feature flags (attack surface reduction): turn business layers on or off so pure
@@ -356,7 +358,7 @@ export interface ZenithConfig {
     readonly gdpr?: boolean; // Activa SegmentationTrait (Derecho al olvido, Data Portability)
 
     // Fase 20: El Titán Distribuido
-    readonly events?: boolean; // Activa EventStreamingTrait (Kafka / CQRS)
+    readonly events?: boolean; // Activa EventStreamingTrait (registro de eventos y Kafka)
 
     // Fase 21: Military-Grade E2EE Media & Signaling
     readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait
@@ -366,7 +368,7 @@ export interface ZenithConfig {
     readonly vectordb?: boolean; // Activa VectorDBTrait (Qdrant, Milvus, Weaviate)
     readonly iot?: boolean; // Activa IoTTrait (MQTT, CoAP, device shadow)
     readonly agents?: boolean; // Activa AgentOrchestratorTrait (multi-agent workflows)
-    readonly timeseries?: boolean; // Activa TimeSeriesTrait (InfluxDB, TimescaleDB, Scylla)
+    readonly timeseries?: boolean; // Activa TimeSeriesTrait (MongoDB o ScyllaDB)
     readonly workflow?: boolean; // Activa WorkflowTrait (event, cron or HTTP trigger, and steps)
     readonly multiTenant?: boolean; // Activa TenantTrait (row-level isolation, tenant routing)
     readonly compliance?: boolean; // Activa ComplianceTrait (SOC2, HIPAA, GDPR reporting)
@@ -755,13 +757,6 @@ export interface SearchAdapter {
   /** Declares the field the read-ACL filter uses (OpenSearch: `_readers` as `keyword`). */
   ensureAclMapping?(index: string): Promise<void>;
   deleteDocument(index: string, id: string): Promise<void>;
-  disconnect(): Promise<void>;
-}
-
-export interface EventBusAdapter {
-  connect(brokers: string[]): Promise<void>;
-  publish(topic: string, event: { type: string; payload: any; timestamp: Date }): Promise<void>;
-  subscribe(topic: string, handler: (event: any) => Promise<void>): Promise<void>;
   disconnect(): Promise<void>;
 }
 

@@ -35,7 +35,18 @@ Deno.test({
         databaseURI: `${MONGO}/${appId}?directConnection=true`,
         features: {
           ...{ crm: true, erp: true, queue: true, multiTenant: true, licenses: true },
-          ...{ compliance: true, agents: true, workflow: true, webhooks: true, automation: true },
+          ...{
+            compliance: true,
+            agents: true,
+            workflow: true,
+            push: true,
+            iot: true,
+            timeseries: true,
+            events: true,
+            ai: true,
+            webhooks: true,
+            automation: true,
+          },
         },
       } as Any);
       const { handler } = app;
@@ -116,6 +127,27 @@ Deno.test({
         }
       }
 
+      // The models are listed; asking one costs money.
+      assert(Array.isArray((await call("/ai/providers")).body.results));
+      for (const path of ["/ai/chat", "/ai/rag"]) {
+        const r = await call(path, readOnlyMasterKey, "POST", { messages: [], query: "x" });
+        assertEquals([r.status, r.body.code], [403, 119], path);
+      }
+
+      // The event log holds whole payloads; the points of a series, only tags to hide.
+      assertEquals((await call("/events/replay")).status, 403);
+      const point = { metric: "temp", value: 1, tags: { room: "r", apiKey: "sk-1" } };
+      assertEquals((await call("/timeseries/write", readOnlyMasterKey, "POST", point)).status, 403);
+      assertEquals((await call("/timeseries/write", masterKey, "POST", point)).status, 201);
+      const series = (tags: Any) =>
+        call("/timeseries/query", readOnlyMasterKey, "POST", { metric: "temp", tags });
+      assertEquals((await series({ room: "r" })).body.points[0].tags, {
+        room: "r",
+        apiKey: "[redacted]",
+      });
+      assertEquals((await series({ apiKey: "sk-1" })).body.code, 119);
+      assertEquals((await call("/timeseries/metrics")).body.metrics, ["temp"]);
+
       const { agents } = (await call("/zen/agents")).body;
       assert(agents.length && agents.every((a: Any) => a.name && !("systemPrompt" in a)));
       const one = await call(`/zen/agents/${agents[0].id}`);
@@ -175,6 +207,24 @@ Deno.test({
         _AuditLog: { actor: "a", resource: "r", timestamp: at, metadata: secret },
         ZenithWebhook: { ...secret, name: "w", secret: M, events: ["*"] },
         ZenithWebhookAttempt: { endpointId: "s1", messageId: "m1", attempt: 1, response: M },
+        _IoTDevice: {
+          deviceId: "d1",
+          name: "n",
+          type: "t",
+          deviceTokenHash: M,
+          metadata: { apiKey: M },
+        },
+        _IoTAlertRule: { name: "n", deviceId: "d1", measurement: "x", enabled: true, apiKey: M },
+        _IoTAlert: { deviceId: "d1", rule: "n", status: "open", createdAt: at, apiKey: M },
+        _Audience: { name: "a", query: JSON.stringify({ apiKey: M }), timesUsed: 0 },
+        _PushStatus: {
+          status: "failed",
+          query: JSON.stringify({ apiKey: M }),
+          payload: JSON.stringify({ alert: "x", token: M }),
+          errorMessage: `https://u:${M}@h.test`,
+          errors: [{ error: `https://u:${M}@h.test`, count: 1 }],
+          createdAt: at,
+        },
         _Workflow: {
           name: "w1",
           trigger: { type: "http", path: "w1" },
@@ -211,6 +261,13 @@ Deno.test({
           "/zen/automation/rules",
           "/zen/automation/rules/s1",
           "/zen/automation/rules/s1/logs",
+          "/iot/devices",
+          "/iot/rules",
+          "/iot/alerts",
+          "/push_statuses",
+          "/push_statuses/s1",
+          "/push_audiences",
+          "/push_audiences/s1",
           "/workflows",
           "/workflows/w1",
           "/workflows/w1/executions",

@@ -116,6 +116,8 @@ export {
   ZenithLiveQuerySubscription,
 } from "./livequery/livequery.js";
 export type { LiveQueryEvent, LiveQueryErrorCallback, SubscriptionCallback } from "./livequery/livequery.js";
+export { ZenithChannel } from "./livequery/ZenithChannel.js";
+export type { ChannelEvents, ChannelMember, ChannelSender } from "./livequery/ZenithChannel.js";
 
 // ─── Media ────────────────────────────────────────────────────────────────────
 export { ZenithMediaRoom } from "./media/media.js";

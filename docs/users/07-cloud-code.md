@@ -262,8 +262,8 @@ por `[redacted]`, a cualquier profundidad. La función recibe los suyos intactos
 
 - **Siempre**: cualquier clave que contenga `password`, `passwd`, `secret`,
   `token`, `apiKey`, `authorization`, `cookie`, `privateKey`, `privKey`,
-  `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString` o `mfa`, o que
-  tenga `otp` o `totp` como palabra (`otpCode`, `user_otp`, no `footprint`);
+  `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString`,
+  `accessKey`, `authData` o `mfa`, o que tenga `otp` o `totp` como palabra (`otpCode`, `user_otp`, no `footprint`);
   las que se llamen exactamente `codeVerifier`, `pwd`, `pass`, `auth`, `dsn`,
   `seed`, `pin`, `cvv`, `cvc`, `cardNumber`, `iban` o `ssn`; y `code` cuando su
   valor es texto (un código de OAuth), no cuando es un número (un código de

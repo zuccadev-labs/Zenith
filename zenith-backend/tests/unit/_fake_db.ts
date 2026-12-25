@@ -118,6 +118,11 @@ export function fakeDb() {
       if (r) return Object.assign(r, structuredClone(data));
       return await db.create(c, { ...where, ...data });
     },
+    deleteIf: async (c: string, id: string, cond: Record<string, unknown>) => {
+      const before = table(c).length;
+      rows[c] = table(c).filter((r) => r.objectId !== id || !match(r, cond));
+      return rows[c].length < before;
+    },
     // By id or by filter, as the db layer's delete(class, {objectId} | where).
     delete: async (c: string, where: Record<string, unknown> | string) => {
       const filter = typeof where === "string" ? { objectId: where } : where;

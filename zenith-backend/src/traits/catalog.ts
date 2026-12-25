@@ -254,7 +254,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     feature: "events",
     group: "integrations",
     default: false,
-    summary: "Registro de eventos (_Event) y reproducción",
+    summary: "Registro de eventos (_Event), su lectura en orden y Kafka",
     traits: [EventStreamingTrait],
   },
 
@@ -305,7 +305,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     group: "transport",
     default: true,
     when: on("grpc"),
-    summary: "Transporte gRPC entre nodos, con mTLS y pines SPKI (ADR-002)",
+    summary: "Las rutas de la app por gRPC, con mTLS y pines SPKI (ADR-002)",
     traits: [MTlsTrait, gRPCTrait],
   },
   {
@@ -336,7 +336,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "iot",
     group: "integrations",
     default: false,
-    summary: "IoT: MQTT, registro de dispositivos y SenML",
+    summary: "IoT: dispositivos, telemetría por HTTP o MQTT y reglas de alerta",
     traits: [IoTTrait],
   },
   {
@@ -351,7 +351,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "timeseries",
     group: "data",
     default: false,
-    summary: "Series temporales (ScyllaDB y Grafana)",
+    summary: "Series temporales en MongoDB o ScyllaDB, con consulta para Grafana",
     traits: [TimeSeriesTrait],
   },
   {
@@ -473,7 +473,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "push",
     group: "integrations",
     default: false,
-    summary: "Notificaciones push (FCM y APNs)",
+    summary: "Notificaciones push como en Parse (FCM y APNs, por enginePush)",
     traits: [PushTrait],
   },
   {

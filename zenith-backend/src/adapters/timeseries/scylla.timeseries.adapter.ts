@@ -1,27 +1,9 @@
 /**
  * @module @zenith/adapters/timeseries/scylla
  *
- * Adaptador Time-Series sobre ScyllaDB (Cassandra-compatible).
- * ScyllaDB es la base ideal para IoT time-series:
- *  - Escrituras 1M+ ops/sec (LSM tree)
- *  - Particionado por (deviceId, bucket_day) para compactación eficiente
- *  - TTL nativo por fila — retención automática de datos
- *
- * Schema de tabla optimizado para IoT:
- *   CREATE TABLE zenith.ts_readings (
- *     device_id  TEXT,
- *     bucket     TEXT,        -- Partición diaria YYYY-MM-DD (hotspot controlado)
- *     ts         TIMESTAMP,   -- Tiempo preciso
- *     metric     TEXT,        -- Nombre de la medición (ej. "temperature")
- *     value_num  DOUBLE,
- *     value_str  TEXT,
- *     unit       TEXT,
- *     tags       MAP<TEXT,TEXT>,
- *     PRIMARY KEY ((device_id, bucket), ts, metric)
- *   ) WITH CLUSTERING ORDER BY (ts DESC)
- *     AND default_time_to_live = 7776000;  -- 90 días TTL
- *
- * Lab: ScyllaDB en puerto 53042 (host) → 9042 (interno)
+ * Time series over ScyllaDB (or Cassandra): the readings of each device, one partition per device and UTC day, so
+ * partitions stay bounded and a range reads only its days. Rows expire by TTL. The timeseries piece uses it through
+ * traits/timeseries/scylla-store.ts.
  */
 
 /** One reading of one metric from one device, as stored in the `ts_readings` table. */
@@ -68,32 +50,42 @@ export interface TimeSeriesQuery {
 
 /** Time-series store for device telemetry, as returned by {@link createScyllaTimeSeriesAdapter}. */
 export interface TimeSeriesAdapter {
-  /** Creates the keyspace, the `ts_readings` table and its `metric` index if they do not exist. */
+  /** Creates the keyspace, and the `ts_readings` table if they do not exist. */
   initialize(): Promise<void>;
-  /** Inserts the points in batches of 100, each row with a 90-day TTL. */
+  /** Inserts the points, each row with the adapter's TTL. A reading of the same metric and time is replaced. */
   write(points: TimeSeriesPoint[]): Promise<void>;
   /** Reads the points matching the query, newest first, optionally downsampled. */
   query(q: TimeSeriesQuery): Promise<TimeSeriesPoint[]>;
-  /** Best-effort deletion of a device's readings; errors are ignored and TTL expiry is the reliable path. */
+  /** The numeric readings of a device on one UTC day (`YYYY-MM-DD`) between two times, oldest first, page by page. */
+  scanDay(deviceId: string, day: string, from: number, to: number): AsyncIterable<TimeSeriesPoint>;
+  /**
+   * Deletes a device's readings of the days the TTL still keeps, back from today; without a TTL, of the last ten years.
+   */
   deleteDevice(deviceId: string): Promise<void>;
 }
 
-// Bucket diario para particionado: YYYY-MM-DD
-function dayBucket(ts: number): string {
-  return new Date(ts).toISOString().substring(0, 10);
-}
+const DAY_MS = 86_400_000;
+const NO_TTL_DAYS = 3650;
+/** Requests to the database in flight at once. */
+const CONCURRENCY = 64;
 
-// Calcula los buckets diarios entre from y to
+/** The partition of a time: its UTC day, `YYYY-MM-DD`. */
+const dayBucket = (ts: number): string => new Date(ts).toISOString().substring(0, 10);
+
+/** The UTC days between two times, both included, newest first. */
 function getDayBuckets(from: Date, to: Date): string[] {
   const buckets: string[] = [];
-  const cur = new Date(from);
-  cur.setHours(0, 0, 0, 0);
-  const end = to ?? new Date();
-  while (cur <= end) {
-    buckets.push(cur.toISOString().substring(0, 10));
-    cur.setDate(cur.getDate() + 1);
+  const first = Math.floor(from.getTime() / DAY_MS) * DAY_MS;
+  for (let t = Math.floor(to.getTime() / DAY_MS) * DAY_MS; t >= first; t -= DAY_MS) {
+    buckets.push(dayBucket(t));
   }
   return buckets;
+}
+
+async function inChunks<T>(items: readonly T[], run: (item: T) => Promise<unknown>) {
+  for (let i = 0; i < items.length; i += CONCURRENCY) {
+    await Promise.all(items.slice(i, i + CONCURRENCY).map(run));
+  }
 }
 
 // Interval en ms para downsampling
@@ -105,10 +97,7 @@ const INTERVAL_MS: Record<string, number> = {
   "1d": 86_400_000,
 };
 
-/**
- * Downsampling en memoria. En producción usar ScyllaDB UDF o TimescaleDB.
- * Para < 10K points/device/day es suficiente. Escalar con Spark para petabytes.
- */
+/** Downsampling in this process. */
 function downsamplePoints(
   points: TimeSeriesPoint[],
   interval: string,
@@ -130,8 +119,8 @@ function downsamplePoints(
     const [deviceId, metric, bucketTs] = key.split("|");
     let value = 0;
     if (fn === "avg") value = values.reduce((a, b) => a + b, 0) / values.length;
-    if (fn === "max") value = Math.max(...values);
-    if (fn === "min") value = Math.min(...values);
+    if (fn === "max") value = values.reduce((a, b) => a > b ? a : b);
+    if (fn === "min") value = values.reduce((a, b) => a < b ? a : b);
     if (fn === "sum") value = values.reduce((a, b) => a + b, 0);
     if (fn === "count") value = values.length;
 
@@ -153,25 +142,40 @@ function downsamplePoints(
  *
  * @param cassandraClient - Connected Cassandra/ScyllaDB client instance
  * @param keyspace - Target keyspace name (default: "zenith")
+ * @param options - `ttlSeconds`: how long a row lives (default 90 days, 0 for ever); `replicationFactor`: copies of
+ *   each row when the keyspace is created here (default 1)
  * @returns TimeSeriesAdapter — initialize, write, query, and deleteDevice interface
  */
 export function createScyllaTimeSeriesAdapter(
   cassandraClient: any,
   keyspace = "zenith",
+  options: { ttlSeconds?: number; replicationFactor?: number } = {},
 ): TimeSeriesAdapter {
   const client = cassandraClient;
   const ks = keyspace;
+  const ttl = options.ttlSeconds ?? 90 * 86_400;
+  const replicas = options.replicationFactor ?? 1;
+  for (const [name, n] of Object.entries({ ttlSeconds: ttl, replicationFactor: replicas })) {
+    if (!Number.isInteger(n) || n < 0) throw new Error(`${name} must be a whole number.`);
+  }
+  // deno-lint-ignore no-explicit-any
+  const pointOf = (row: any): TimeSeriesPoint => ({
+    deviceId: row.device_id,
+    ts: Number(row.ts),
+    metric: row.metric,
+    valueNum: row.value_num ?? undefined,
+    valueStr: row.value_str ?? undefined,
+    unit: row.unit ?? undefined,
+    tags: row.tags ?? undefined,
+  });
 
   return {
     async initialize() {
-      // Crear keyspace si no existe
       await client.execute(`
         CREATE KEYSPACE IF NOT EXISTS ${ks}
-        WITH replication = {'class': 'SimpleStrategy', 'replication_factor': '1'}
+        WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': '${replicas}'}
         AND durable_writes = true
       `);
-
-      // Crear tabla de time-series optimizada para IoT
       await client.execute(`
         CREATE TABLE IF NOT EXISTS ${ks}.ts_readings (
           device_id  TEXT,
@@ -184,51 +188,36 @@ export function createScyllaTimeSeriesAdapter(
           tags       MAP<TEXT, TEXT>,
           PRIMARY KEY ((device_id, bucket), ts, metric)
         ) WITH CLUSTERING ORDER BY (ts DESC)
-          AND default_time_to_live = 7776000
       `);
-      // TTL = 90 días. Cambiar según retención requerida.
-
-      // Índice secundario en metric para filtros
-      await client.execute(`
-        CREATE INDEX IF NOT EXISTS ON ${ks}.ts_readings (metric)
-      `).catch(() => {}); // Puede fallar si ya existe — ignorar
-
       console.log(`[ScyllaTS] ✅ Keyspace '${ks}' and table 'ts_readings' ready.`);
     },
 
     async write(points: TimeSeriesPoint[]) {
       if (!points.length) return;
 
-      // Batch insert (máx 65535 statements por batch en Cassandra/Scylla)
-      const BATCH_SIZE = 100;
       const query = `
         INSERT INTO ${ks}.ts_readings
           (device_id, bucket, ts, metric, value_num, value_str, unit, tags)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        USING TTL 7776000
+        USING TTL ${ttl}
       `;
-
-      for (let i = 0; i < points.length; i += BATCH_SIZE) {
-        const batch = points.slice(i, i + BATCH_SIZE);
-        const queries = batch.map((p) => ({
-          query,
-          params: [
-            p.deviceId,
-            dayBucket(p.ts),
-            p.ts,
-            p.metric,
-            p.valueNum ?? null,
-            p.valueStr ?? null,
-            p.unit ?? null,
-            p.tags ?? {},
-          ],
-        }));
-        await client.batch(queries, { prepare: true });
-      }
+      // One statement each: the points belong to many partitions, and a batch across them costs the cluster more.
+      await inChunks(points, (p) =>
+        client.execute(query, [
+          p.deviceId,
+          dayBucket(p.ts),
+          p.ts,
+          p.metric,
+          p.valueNum ?? null,
+          p.valueStr ?? null,
+          p.unit ?? null,
+          p.tags ?? {},
+        ], { prepare: true }));
     },
 
     async query(q: TimeSeriesQuery): Promise<TimeSeriesPoint[]> {
       const to = q.to ?? new Date();
+      const limit = q.limit ?? 1000;
       const buckets = getDayBuckets(q.from, to);
 
       const allPoints: TimeSeriesPoint[] = [];
@@ -253,44 +242,50 @@ export function createScyllaTimeSeriesAdapter(
         }
 
         cql += " ORDER BY ts DESC";
-        if (q.limit && !q.downsample) {
-          cql += ` LIMIT ${q.limit}`;
+        if (!q.downsample) {
+          cql += " LIMIT ?";
+          params.push(limit - allPoints.length);
         }
+        // The filter runs inside one partition.
+        if (q.metric) cql += " ALLOW FILTERING";
 
         const result = await client.execute(cql, params, { prepare: true });
-        for (const row of result.rows) {
-          allPoints.push({
-            deviceId: row.device_id,
-            ts: Number(row.ts),
-            metric: row.metric,
-            valueNum: row.value_num ?? undefined,
-            valueStr: row.value_str ?? undefined,
-            unit: row.unit ?? undefined,
-            tags: row.tags ?? undefined,
-          });
+        for await (const row of result) {
+          allPoints.push(pointOf(row));
         }
+        if (!q.downsample && allPoints.length >= limit) break;
       }
 
-      // Aplicar downsampling si se solicita
       if (q.downsample) {
         return downsamplePoints(allPoints, q.downsample.interval, q.downsample.fn)
-          .slice(0, q.limit ?? 1000);
+          .slice(0, limit);
       }
 
-      return allPoints.slice(0, q.limit ?? 1000);
+      return allPoints;
+    },
+
+    async *scanDay(deviceId, day, from, to) {
+      const rows = await client.execute(
+        `SELECT device_id, ts, metric, value_num, tags FROM ${ks}.ts_readings
+         WHERE device_id = ? AND bucket = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC`,
+        [deviceId, day, from, to],
+        { prepare: true },
+      );
+      for await (const row of rows) if (row.value_num !== null) yield pointOf(row);
     },
 
     async deleteDevice(deviceId: string) {
-      // Scylla no tiene DELETE sin partition key — debemos iterar buckets
-      // En producción usar TTL + tombstone compaction
-      console.warn(
-        `[ScyllaTS] deleteDevice(${deviceId}): use TTL expiry or tombstone compaction for large datasets.`,
+      const days = ttl ? Math.ceil(ttl / 86_400) + 1 : NO_TTL_DAYS;
+      const now = Date.now();
+      await inChunks(
+        getDayBuckets(new Date(now - days * DAY_MS), new Date(now)),
+        (day) =>
+          client.execute(
+            `DELETE FROM ${ks}.ts_readings WHERE device_id = ? AND bucket = ?`,
+            [deviceId, day],
+            { prepare: true },
+          ),
       );
-      await client.execute(
-        `DELETE FROM ${ks}.ts_readings WHERE device_id = ?`,
-        [deviceId],
-        { prepare: true },
-      ).catch(() => {});
     },
   };
 }

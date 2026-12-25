@@ -30,6 +30,8 @@ Zenith no entrega avisos por su cuenta: se los pasa a engine-push.
   suscripciones del usuario en engine-push.
 - **Sin engine-push** (socket que no contesta, o `enabled: false`), todo se comporta como antes: `ZenithPush` solo
   registra la entrega (`via: "none"`) y `ZenithNotifications` se queda en in-app.
+  Desde diciembre de 2026 `ZenithPush` ya no hace eso: sin engine-push, el envío falla con un 503 (115) y queda como
+  `failed` en `_PushStatus` ([Notificaciones push](../../users/32-push.md)).
 
 ## Consecuencias
 

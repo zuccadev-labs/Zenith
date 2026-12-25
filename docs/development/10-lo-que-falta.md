@@ -19,14 +19,9 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
 
 - **Piezas que no hacen lo que anuncian** (revisión del 2026-12-25, leyendo el código; las voy a arreglar):
 
-  | Pieza                  | Qué pasa hoy                                                                                                                    |
-  | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-  | `agents`               | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
-  | `ai`                   | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
-  | `timeseries`           | Las consultas leen solo lo que escribió ese proceso                                                                             |
-  | `events`               | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
-  | `grpc`                 | No escucha en ningún puerto                                                                                                     |
-  | `push` sin engine-push | Responde que ha enviado sin enviar                                                                                              |
+  | Pieza    | Qué pasa hoy                                                                                                                    |
+  | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+  | `agents` | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
 
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
@@ -173,12 +168,46 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepcio
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
+### Canales y presencia (2026-12-25)
+
+- **`realtime`** tenía canales y presencia que ningún cliente podía usar: no había ruta ni mensaje que llegara a ellos.
+  Ahora van por el WebSocket de LiveQuery, cerrados hasta que una regla los abre, y son los mismos en todas las
+  réplicas ([Canales y presencia](../users/36-canales-y-presencia.md)).
+
+### Registro de eventos y Kafka (2026-12-25)
+
+- **`events`** simulaba Kafka con mensajes en el log, y `/events/replay` leía solo la memoria del proceso. Ahora lee
+  `_Event`, y con `events.kafka` un cliente de verdad (`@platformatic/kafka`) manda cada evento y lee los topics que
+  digas ([Registro de eventos y Kafka](../users/39-eventos-y-kafka.md)). `kafkajs` no tiene versiones desde
+  2023, así que no lo usé.
+
+### gRPC (2026-12-25)
+
+- **`grpc`** cargaba los certificados y no abría ningún puerto; tampoco había código detrás de `zenith.proto`. Ahora
+  escucha en `grpc.port`, y `Call` pasa por el mismo manejador que HTTP, así que no hay una segunda copia de las reglas
+  de acceso ([gRPC](../users/40-grpc.md)). Quité del resumen la reflexión, que nunca existió.
+
 ### Las piezas que no hacían lo que anunciaban (2026-12-25)
 
 - **`runner`:** un script cualquiera cerraba el servidor (los permisos de un worker piden una opción de Deno que nadie
   pasaba), `memoryMb` no se miraba y un bucle seguía corriendo tras su plazo, porque Deno no para un worker ocupado.
   Ahora cada script corre en un proceso propio que se mata al pasar su tiempo o su memoria. `/shell/exec` aplica su
   plazo y comprueba las opciones de cada comando ([Scripts y comandos](../users/35-scripts-y-comandos.md)).
+
+### Dispositivos y alertas (2026-12-25)
+
+- **`iot`** tenía reglas de alerta que ninguna ruta podía crear, y guardaba los dispositivos en la memoria del proceso:
+  tras reiniciar, o en otra réplica, su telemetría era un error. Todo está ahora en la base de datos, y
+  `/iot/mqtt/message` recibe lo que llega al broker, que antes nadie llevaba a Zenith
+  ([Dispositivos y alertas](../users/38-dispositivos-y-alertas.md)).
+
+### Series temporales (2026-12-25)
+
+- **`timeseries`** consultaba solo la memoria del proceso, y el adaptador de ScyllaDB no lo usaba nadie. Los puntos van
+  ahora a una colección de series temporales de MongoDB, o a ScyllaDB si `timeseries.uri` la nombra
+  ([Series temporales](../users/37-series-temporales.md)).
+- **El adaptador de ScyllaDB** fallaba en un nodo actual (`SimpleStrategy` no vale con tablets) y su
+  `deleteDevice` no borraba nada y callaba el error.
 
 ### Revisión del 2026-12-14
 

@@ -18,6 +18,15 @@
 
 import type { CdnApi } from "../traits/cdn/cdn.trait.ts";
 import type {
+  AiApi,
+  AiChatOptions,
+  AiRagOptions,
+  AiRunOptions,
+  AiSource,
+} from "../traits/ai/ai.trait.ts";
+import type { AiRunResult } from "../traits/ai/tool-loop.ts";
+import type { AiEvent, AiMessage, AiReply } from "../adapters/ai/types.ts";
+import type {
   VectorCollection,
   VectorDBApi,
   VectorDistance,
@@ -70,6 +79,9 @@ import { functionScope, hasScope } from "../security/api-keys/scopes.ts";
 import type { ApiKeyScope } from "../security/api-keys/types.ts";
 import { functionAccess } from "../traits/cloud/validator.ts";
 import type { ZenithContext } from "./context.ts";
+import { type ChannelRule, defineChannel } from "./channel-rules.ts";
+import type { ChannelHub } from "../traits/realtime/channels.ts";
+import type { ChannelMember } from "../traits/realtime/channel-presence.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
 
@@ -2975,6 +2987,49 @@ export const ZenCDN: CdnApi = {
   tagHeaders: (tags) => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").tagHeaders(tags),
 };
 
+/** `Zen.Channels`: messages between connected clients, and presence. */
+export interface ZenChannelsAPI {
+  /**
+   * Who may use a channel, or every channel that starts with a prefix (`room:*`). A channel without a rule is closed.
+   *
+   * @example
+   * Zen.Channels.define("lobby", { join: "user" });
+   * Zen.Channels.define("room:*", {
+   *   join: async ({ match, user }) =>
+   *     !!user && !!(await Zen.DB.findOne("Room", { objectId: match, members: user.objectId }, { useMasterKey: true })),
+   * });
+   */
+  define(pattern: string, rule: ChannelRule): void;
+  /** Sends to everybody in the channel, on every replica. Not stored: who is not connected misses it. */
+  broadcast(
+    channel: string,
+    event: string,
+    payload?: unknown,
+    options?: { tenantId?: string; targetAppId?: string },
+  ): Promise<void>;
+  /** Who is in the channel, on every replica. */
+  members(
+    channel: string,
+    options?: { tenantId?: string; targetAppId?: string },
+  ): Promise<ChannelMember[]>;
+}
+
+const channelHub = (options: { targetAppId?: string }): ChannelHub => {
+  const appId = options.targetAppId ?? zenithContext.getStore()?.appId;
+  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  if (!app?.channels) {
+    throw new Error("Zen.Channels: the realtime piece is off, or the engine has not started yet.");
+  }
+  return app.channels;
+};
+
+export const ZenChannels: ZenChannelsAPI = {
+  define: defineChannel,
+  broadcast: async (channel, event, payload, options = {}) =>
+    await channelHub(options).broadcast(channel, event, payload, options),
+  members: async (channel, options = {}) => await channelHub(options).members(channel, options),
+};
+
 /** What a point stored from Cloud Code belongs to ({@link ZenVectorDB.upsert}). */
 export interface ZenVectorOwnership {
   /** Who may find it. Without it, the request's user; as the server, only the server. */
@@ -3048,6 +3103,77 @@ export const ZenVectorDB: {
     const tenantId = options.tenantId === undefined ? requestTenant : options.tenantId;
     await vectorPiece().delete(collection, id, { tenantId });
   },
+};
+
+/** What every {@link ZenAI} call takes besides its own options. */
+export interface ZenAIOptions {
+  /** A name of `aiConfig.providers`; without it, the default one. */
+  provider?: string;
+  /** Runs as the server: outside the limit per user and, in `rag`, over every ACL. */
+  useMasterKey?: boolean;
+}
+
+/** `limited` and `caller` are decided here, from `useMasterKey`. */
+type ZenAICall<T> = Omit<T, "limited" | "caller"> & ZenAIOptions;
+
+const aiPiece = () => enginePiece<AiApi>("Zen.AI", "ai", "ai");
+const conversation = (messages: string | AiMessage[]): AiMessage[] =>
+  typeof messages === "string" ? [{ role: "user", content: messages }] : messages;
+
+/**
+ * `Zen.AI` (ai piece): the project's language models from Cloud Code. Each call counts against the limit of the user
+ * who made the request (`aiConfig.limits`).
+ *
+ * @example
+ * const { text } = await Zen.AI.chat("Summarise this in one line: …");
+ *
+ * const { reply } = await Zen.AI.run("What do I have to do today?", {
+ *   tools: [{
+ *     name: "my_tasks",
+ *     description: "The user's pending tasks",
+ *     parameters: { type: "object", properties: {} },
+ *     run: () => Zen.DB.find("Task", { status: "todo" }), // as the request's user
+ *   }],
+ * });
+ */
+export const ZenAI: {
+  /** One reply. A text is a conversation of one user message. */
+  chat(messages: string | AiMessage[], options?: ZenAICall<AiChatOptions>): Promise<AiReply>;
+  /** The reply as it is written: pieces of text, then the whole of it. */
+  stream(
+    messages: string | AiMessage[],
+    options?: ZenAICall<AiChatOptions>,
+  ): AsyncGenerator<AiEvent>;
+  /** A reply with tools that run until the model answers. */
+  run<C = unknown>(
+    messages: string | AiMessage[],
+    options?: ZenAICall<AiRunOptions<C>>,
+  ): Promise<AiRunResult>;
+  /** An answer from a `vectordb` collection, with the passages the request's user may read. */
+  rag(
+    query: string,
+    options?: ZenAICall<AiRagOptions>,
+  ): Promise<AiReply & { sources: AiSource[] }>;
+  /** One vector per text, with the provider that has `embeddingModel`. */
+  embed(texts: string[], options?: { provider?: string; model?: string }): Promise<number[][]>;
+} = {
+  chat: async (messages, { provider, useMasterKey, ...options } = {}) =>
+    await aiPiece().chat(provider, conversation(messages), { ...options, limited: !useMasterKey }),
+  stream: async function* (messages, { provider, useMasterKey, ...options } = {}) {
+    yield* aiPiece().stream(provider, conversation(messages), {
+      ...options,
+      limited: !useMasterKey,
+    });
+  },
+  run: async (messages, { provider, useMasterKey, ...options } = {}) =>
+    await aiPiece().run(provider, conversation(messages), { ...options, limited: !useMasterKey }),
+  rag: async (query, { provider, useMasterKey, ...options } = {}) =>
+    await aiPiece().rag(provider, query, {
+      ...options,
+      limited: !useMasterKey,
+      caller: await zenWriter(useMasterKey),
+    }),
+  embed: async (texts, options) => await aiPiece().embed(texts, options),
 };
 
 // ─── Configuración Global (Zen.Config) ──────────────────────
@@ -3744,6 +3870,10 @@ export const Zen = {
   Cells: ZenCells,
   /** Purges of the customer's CDN (cdn piece). */
   CDN: ZenCDN,
+  /** Realtime channels: who may use each one, and messages from the server (realtime piece). */
+  Channels: ZenChannels,
+  /** Language models: chat, streaming, tools, RAG (ai piece). */
+  AI: ZenAI,
   /** Embeddings and semantic search (vectordb piece). */
   VectorDB: ZenVectorDB,
   App: (appId: string): ZenAppHandle => ({

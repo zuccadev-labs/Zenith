@@ -101,7 +101,8 @@ responden 501 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 una clase tuya con la master key, pero no las del servidor (`_User`, `_Role`…).
 
 `POST /push` existe con la pieza `push` encendida (viene apagada) y solo para la master key: envía a las
-instalaciones que eligen `channels` y `where`. LiveQuery pide una sesión para suscribirse y solo ve los cambios que
+instalaciones que eligen `channels`, `where` o una audiencia (`/push_audiences`), al momento o a su hora, y deja su
+`_PushStatus` ([Notificaciones push](./32-push.md), con lo que cambia respecto a Parse). LiveQuery pide una sesión para suscribirse y solo ve los cambios que
 pasan por `/classes`, `/batch` y Cloud Code ([LiveQuery](./08-livequery.md)).
 
 ## Instalaciones desde el dispositivo

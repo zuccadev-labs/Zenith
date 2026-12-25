@@ -300,7 +300,31 @@ Deno.test({
       // A client that pins a different server SPKI refuses the server during the handshake.
       const wrongPin = await clientWith("client", [clientPin]);
       await assertRejects(() => call(wrongPin));
+
+      // The engine's own service, as createZenithApp starts it, with the headers of the call.
+      const seen: string[] = [];
+      const served = await withEnv(nodeEnv(pki, "server", [clientPin]), () =>
+        server.listen({
+          port: 0,
+          hostname: "127.0.0.1",
+          appId: "app",
+          handler: (req: Request) => {
+            seen.push(`${req.method} ${new URL(req.url).pathname} ${req.headers.get("x-test")}`);
+            return Response.json({ ok: 1 });
+          },
+        }));
+      assertEquals(served.secure, true);
+      const federation = (grpc: any) =>
+        grpc.callService(`localhost:${served.port}`, "zenith.ZenithFederation", "Call", {
+          targetAppId: "app",
+          action: "GET /config",
+        }, { "x-test": "yes" });
+      const answer = await federation(ok);
+      assertEquals([answer.success, answer.dataJson, answer.httpStatus], [true, '{"ok":1}', 200]);
+      await assertRejects(() => federation(rogue));
+      assertEquals(seen, ["GET /config yes"]);
     } finally {
+      await server.closeConnections();
       await server.stopServer();
       await Deno.remove(pki.dir, { recursive: true });
     }

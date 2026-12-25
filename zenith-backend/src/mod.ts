@@ -116,8 +116,11 @@ import {
   setCredentialedOrigins,
 } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
+import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.ts";
+import { mongoPresence } from "./traits/realtime/channel-presence.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
-import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
+import type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
+import type { EventsConfig } from "./traits/events/events.trait.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
@@ -131,6 +134,8 @@ import {
 } from "./traits/auth/account-client.ts";
 import { createSesAdapter } from "./adapters/email/ses.adapter.ts";
 import type { EmailAdapter } from "./adapters/email/types.ts";
+import type { GrpcConfig } from "./traits/cluster/grpc.trait.ts";
+import type { GrpcService } from "./core/engine-api.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import {
   _cloudCodeRegistry,
@@ -193,6 +198,28 @@ export type {
 export { createMongoVectorAdapter } from "./adapters/vectordb/mongo.adapter.ts";
 export { createSurrealVectorAdapter } from "./adapters/vectordb/surreal.adapter.ts";
 export type { SurrealVectorConfig } from "./adapters/vectordb/surreal.adapter.ts";
+export type {
+  AiApi,
+  AiChatOptions,
+  AiRagOptions,
+  AiRunOptions,
+  AiSource,
+} from "./traits/ai/ai.trait.ts";
+export type {
+  AiConfig,
+  AiLimits,
+  AiProviderConfig,
+  AiProviderKind,
+} from "./traits/ai/providers.ts";
+export type { AiRunResult, AiToolRun, RunnableTool } from "./traits/ai/tool-loop.ts";
+export type {
+  AiEvent,
+  AiMessage,
+  AiReply,
+  AiStopReason,
+  AiTool,
+  AiToolCall,
+} from "./adapters/ai/types.ts";
 export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
 export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
 // The rule that decides whether a license change lifts a cap (plans:manage), for engines that write licenses
@@ -204,7 +231,9 @@ export {
   UNDECLARED_LIMIT_CEILING,
 } from "./traits/licenses/licenses.trait.ts";
 export type { ParseConfig } from "./traits/parse-config/parse-config.trait.ts";
-export type { CloudMcpTool } from "./core/cloud.ts";
+export type { CloudMcpTool, ZenChannelsAPI } from "./core/cloud.ts";
+export type { ChannelAccess, ChannelRequest, ChannelRule } from "./core/channel-rules.ts";
+export type { ChannelMember } from "./traits/realtime/channel-presence.ts";
 export type { ZenithPrincipal } from "./core/types.ts";
 export { MCP_PROTOCOL_VERSIONS } from "./traits/mcp/mcp.trait.ts";
 export { SurrealStore } from "./traits/stores/surrealdb.ts";
@@ -404,7 +433,17 @@ export type {
   TimeSeriesPoint,
   TimeSeriesQuery,
 } from "./adapters/timeseries/scylla.timeseries.adapter.ts";
-export type { IoTAlert, IoTDevice, SenMLRecord, TelemetryPayload } from "./traits/iot/iot.trait.ts";
+export type { GrpcConfig };
+export type { EventsConfig } from "./traits/events/events.trait.ts";
+export type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
+export type {
+  IoTAlert,
+  IoTAlertRule,
+  IoTComparison,
+  IoTDevice,
+  SenMLRecord,
+  TelemetryPayload,
+} from "./traits/iot/iot.trait.ts";
 export type {
   AgentDefinition,
   AgentRunResult,
@@ -765,6 +804,7 @@ export async function createZenithApp(
       db: engineCaps["database-crud"],
       crud: engineCaps["crud"],
       liveQuery: engineCaps["liveQuery"],
+      channels: engineCaps["realtimeChannels"],
     });
 
     // LiveQuery across replicas: through a capped collection of this app's database, or only in this process.
@@ -786,6 +826,22 @@ export async function createZenithApp(
           : fanout,
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
+    }
+
+    // Channels and presence across replicas, with the same choice.
+    const channels = engineCaps["realtimeChannels"] as ChannelHub | undefined;
+    if (channels) {
+      channels.setLimits(config.liveQuery?.channels ?? {});
+      if (liveQueryFanoutKind(config) === "mongo") {
+        channels.share({
+          fanout: mongoFanout(appDb, {
+            collection: "_ChannelEvent",
+            sizeBytes: 16 * 1024 * 1024,
+            ttlMs: 60_000,
+          }),
+          presence: mongoPresence(appDb, { leaseMs: PRESENCE_LEASE_MS }),
+        });
+      }
     }
 
     // Media rooms across replicas: the same choice as LiveQuery, since both answer "is there more than one replica?".
@@ -1110,9 +1166,10 @@ export async function createZenithApp(
     optionalCall(engine, "injectRustFSPlugin", rustfsPlugin);
 
     if (config.features?.events) {
-      const kafkaPlugin = createKafkaAdapter(config.appId);
-      optionalCall(engine, "injectEventPlugin", kafkaPlugin);
-      await kafkaPlugin.connect(["localhost:9092"]);
+      const events = engine["eventStore"] as
+        | { configure?: (c: EventsConfig, o: { appId: string }) => void }
+        | undefined;
+      events?.configure?.(config.events ?? {}, { appId: config.appId });
     }
 
     if (config.features?.saas) {
@@ -1194,6 +1251,10 @@ export async function createZenithApp(
       const names = await stores.configure(config.stores ?? {});
       if (names.length) console.log(`[ZenithBoot] External stores: ${names.join(", ")}`);
     }
+    const timeseries = engineCaps["timeseries"] as
+      | { configure?: (c: TimeSeriesConfig, d: { mongo: typeof appDb }) => Promise<void> }
+      | undefined;
+    await timeseries?.configure?.(config.timeseries ?? {}, { mongo: appDb });
     (engineCaps["vectordb"] as
       | { configure?: (o: unknown, app: { appId: string }) => void }
       | undefined)?.configure?.(config.vectordb, { appId: config.appId });
@@ -1364,6 +1425,10 @@ export async function createZenithApp(
       if (info?.remoteAddr) peer.__socketAddr ??= info.remoteAddr;
       return route(req);
     });
+
+    // Last: a call can arrive as soon as it listens.
+    const grpc = engineCaps["grpc"] as GrpcService | undefined;
+    await grpc?.listen({ ...config.grpc, appId: config.appId, handler });
 
     return { engine, handler };
   } catch (error) {

@@ -104,11 +104,11 @@ Guía: [LiveQuery](./08-livequery.md) y [Medios en tiempo real](./12-medios-en-t
 
 ## Instalaciones y push
 
-| Método y ruta                    | Acceso | Qué hace                                          |
-| -------------------------------- | ------ | ------------------------------------------------- |
-| `POST /installations`            | public | Registra el dispositivo                           |
-| `GET`, `PUT /installations/<id>` | public | Lee o cambia la instalación propia                |
-| `POST /push`                     | master | Envía un push (pieza `push`, apagada por defecto) |
+| Método y ruta                    | Acceso | Qué hace                                                                     |
+| -------------------------------- | ------ | ---------------------------------------------------------------------------- |
+| `POST /installations`            | public | Registra el dispositivo                                                      |
+| `GET`, `PUT /installations/<id>` | public | Lee o cambia la instalación propia                                           |
+| `POST /push`                     | master | Envía o programa un [push](./32-push.md) (pieza `push`, apagada por defecto) |
 
 Guía: [Migrar desde Parse Server](./16-migrar-desde-parse-server.md#instalaciones-desde-el-dispositivo).
 
@@ -132,9 +132,9 @@ Cada servidor sirve su propia especificación OpenAPI en `/openapi.json` y la en
 exactamente las rutas que ha montado, con las piezas que tienes encendidas, y añade `/functions/<nombre>` y
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
-Con las piezas por defecto, un servidor monta 309 rutas.
-De ellas, 118 son `master`, 145 son `user` y 46 son públicas.
-La especificación de este sitio describe 466 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+Con las piezas por defecto, un servidor monta 311 rutas.
+De ellas, 120 son `master`, 145 son `user` y 46 son públicas.
+La especificación de este sitio describe 484 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 

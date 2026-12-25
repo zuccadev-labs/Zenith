@@ -5,8 +5,7 @@
  * Slack, email); Zenith only names owners and hands it messages. Owners are `zenith:<appId>:<userId>`
  * for a user and `zenith:<appId>:installation:<installationId>` for a Parse installation (ZenithPush).
  * engine-push is never started from here: when its socket does not answer, `available()` is false and
- * the consumers keep their previous path (ZenithPush records the delivery, ZenithNotifications stays
- * in-app).
+ * ZenithPush answers an error and ZenithNotifications stays in-app.
  *
  * Configured after composition with `config.enginePush` (`socket`, `timeoutMs`); without it, the socket
  * of the zutool convention (`ENGINE_PUSH_SOCKET`, `$XDG_RUNTIME_DIR/zutool/engine-push.sock`).
@@ -70,11 +69,15 @@ export interface EnginePushApi {
     urgency?: "normal" | "high";
     collapseKey?: unknown;
     data?: Record<string, unknown>;
+    /** Seconds after which a provider that has not delivered it drops it. */
+    ttlS?: number;
   }): PushMessage;
 }
 
 const TITLE_MAX = 200;
 const BODY_MAX = 4000;
+/** 28 days, the most FCM keeps a message. */
+const TTL_MAX = 28 * 86_400;
 const MESSAGE_FIELDS = new Set(["title", "body", "kind", "urgency", "collapseKey", "ttlS", "data"]);
 const clip = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + "…");
 const text = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
@@ -151,6 +154,7 @@ export function createEnginePushApi(
       if (kind) m.kind = kind;
       const ck = text(input.collapseKey);
       if (ck) m.collapseKey = ck;
+      if (input.ttlS !== undefined) m.ttlS = Math.min(TTL_MAX, Math.max(1, Math.ceil(input.ttlS)));
       if (Object.keys(data).length) m.data = data;
       if (!m.title && !m.body) m.body = "…";
       return m;
