@@ -19426,6 +19426,7 @@
       "get": {
         "operationId": "get_serverInfo",
         "summary": "Versión y funciones del servidor, como en Parse",
+        "description": "Además, en `zenith`: las piezas, los ajustes y los límites en vigor.",
         "tags": [
           "Config"
         ],

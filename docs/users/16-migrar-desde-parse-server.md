@@ -97,7 +97,8 @@ Recuperar la contraseña, verificar el correo y cambiar la contraseña, el email
 `/account/username`), no por las rutas de Parse; sin un proveedor de correo configurado, las que envían correo
 responden 501 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 
-`/config` y `/serverInfo` vienen con la pieza `parseConfig`, encendida por defecto. `DELETE /purge/<Clase>` vacía
+`/config` y `/serverInfo` vienen con la pieza `parseConfig`, encendida por defecto
+([Rutas para paneles](./29-api-para-paneles.md)). `DELETE /purge/<Clase>` vacía
 una clase tuya con la master key, pero no las del servidor (`_User`, `_Role`…).
 
 `POST /push` existe con la pieza `push` encendida (viene apagada) y solo para la master key: envía a las

@@ -11,6 +11,11 @@ import { ParseConfigTrait } from "../../src/traits/parse-config/parse-config.tra
 import { RestCrudTrait } from "../../src/traits/rest/crud.trait.ts";
 import { Zen, ZENITH_ENGINE } from "../../src/core/cloud.ts";
 import { anon, keyOnly, master, memDb, user } from "./_route_harness.ts";
+import { serverSettings } from "../../src/traits/parse-config/server-info.ts";
+import { FEATURE_CATALOG } from "../../src/traits/catalog.ts";
+import { RuntimeFeatures } from "../../src/core/runtime-features.ts";
+import { ZENITH_VERSION } from "../../src/version.ts";
+import type { ZenithConfig } from "../../src/core/types.ts";
 import { cloudStub, queryDb, schemaOf } from "./_query_db.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -112,21 +117,62 @@ Deno.test("config: malformed bodies, names and values are 107; a huge config is 
   assertEquals([big.status, big.body.code], [413, 116]);
 });
 
-Deno.test("serverInfo: master only; says what the pieces that are on can do", async () => {
-  const bare = configSetup();
-  const r = await bare.call(anon, "GET", "/serverInfo");
-  assertEquals(r.status === 401 || r.status === 403, true);
-  const info = (await bare.call(master, "GET", "/serverInfo")).body;
-  assertEquals(info.server, "zenith");
-  assertEquals(info.features.globalConfig.update, true);
-  assertEquals(info.features.hooks.create, false);
-  assertEquals(info.features.push.immediatePush, false);
+Deno.test("serverInfo: master only; Parse's features follow the pieces that are on, at every request", async () => {
+  const config = { features: { push: true, crm: false } } as unknown as ZenithConfig;
+  const loaded = FEATURE_CATALOG.filter((f) =>
+    f.required || f.id === "push" || f.id === "cloudHooks"
+  );
+  const features = new RuntimeFeatures(loaded, config, FEATURE_CATALOG);
+  const { api, call } = configSetup({ "runtime-features": features });
+  assertEquals([401, 403].includes((await call(anon, "GET", "/serverInfo")).status), true);
+  assertEquals([401, 403].includes((await call(user("u1"), "GET", "/serverInfo")).status), true);
 
-  const full = configSetup({ cloudHooks: {}, push: {} });
-  const withAll = (await full.call(master, "GET", "/serverInfo")).body;
-  assertEquals(withAll.features.hooks.create, true);
-  assertEquals(withAll.features.push.immediatePush, true);
-  assertEquals(withAll.features.push.scheduledPush, true);
+  const info = (await call(master, "GET", "/serverInfo")).body;
+  assertEquals(info.parseServerVersion, ZENITH_VERSION);
+  assertEquals(info.features.globalConfig.update, true);
+  assertEquals([info.features.hooks.create, info.features.push.scheduledPush], [true, true]);
+  // deno-lint-ignore no-explicit-any
+  const piece = (body: any, id: string) => body.zenith.pieces.find((p: any) => p.id === id);
+  assertEquals(info.zenith.pieces.length, FEATURE_CATALOG.length);
+  assertEquals(
+    [piece(info, "push").loaded, piece(info, "push").enabled],
+    [true, true],
+  );
+  assertEquals([piece(info, "crm").loaded, piece(info, "crm").enabled], [false, false]);
+  assertEquals(info.zenith.readOnly, false);
+
+  await features.set("push", false);
+  const after = (await call(master, "GET", "/serverInfo")).body;
+  assertEquals([...new Set(Object.values(after.features.push))], [false]);
+  assertEquals([piece(after, "push").loaded, piece(after, "push").enabled], [true, false]);
+
+  // The values in force, not the defaults; and nothing secret.
+  api.configure(serverSettings(
+    {
+      appId: "a",
+      masterKey: "the-master-key",
+      databaseURI: "mongodb://u:pw@db/x",
+      maxBodyBytes: 5000,
+      files: { maxBytes: 77 },
+      rateLimit: { requestsPerMinute: 9 },
+      liveQuery: { classNames: ["Post"] },
+    } as unknown as ZenithConfig,
+    true,
+  ));
+  const set = (await call(master, "GET", "/serverInfo")).body;
+  assertEquals(
+    [
+      set.zenith.limits.maxBodyBytes,
+      set.zenith.limits.maxUploadBytes,
+      set.zenith.limits.requestsPerMinute,
+      set.zenith.limits.maxLimit,
+      set.zenith.liveQueryClasses,
+      set.zenith.production,
+      set.zenith.masterKeyOverHttp,
+    ],
+    [5000, 77, 9, 1000, ["Post"], true, false],
+  );
+  assertEquals(/the-master-key|mongodb|pw/.test(JSON.stringify(set)), false);
 });
 
 Deno.test("config: Zen.Config reads and saves through the piece, master-only params included", async () => {

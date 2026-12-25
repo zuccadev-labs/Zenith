@@ -151,7 +151,7 @@ Deno.test({
         assertEquals(whole.body.results, [
           { objectId: "a", all: [{ password: "[redacted]", kind: "k" }], n: 1, label: 2 },
         ]);
-        assertEquals((await get("/serverInfo")).status, 200);
+        assertEquals((await get("/serverInfo")).body.zenith.readOnly, true);
         assertEquals((await get("/zen/features")).status, 200);
 
         for (
