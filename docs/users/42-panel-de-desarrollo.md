@@ -137,6 +137,23 @@ El menú solo enseña lo que tu Zenith tiene, según su `/serverInfo`.
 
 En `_User`, «Ver sesiones» lista las de un usuario y las cierra. Necesita `engineAuth.accountSocket`.
 
+### Lo propio de Zenith
+
+Bajo «Zenith» están las secciones que Parse Dashboard no tiene. Cada una sale si su pieza está encendida.
+
+- **Salud**: si Zenith y sus dependencias están listos, y el tráfico, los errores y la latencia, leídos de `/metrics`
+  cada cinco segundos mientras la página está abierta. No guarda historia: para eso está
+  [Producción](./13-produccion.md).
+- **Piezas**: encender y apagar las que tu Zenith tiene cargadas. Apagarla deja sin sus rutas a todos los clientes de la
+  app.
+- **API keys**: crearlas con sus permisos, rotarlas y revocarlas. La clave se ve una sola vez.
+- **Webhooks**: direcciones, verificación, envíos de prueba, entregas con su respuesta y rotación del secreto.
+- **Automatizaciones**: reglas, sus ejecuciones y una prueba. La prueba **ejecuta las acciones de verdad**.
+- **Motor**: la cola, las migraciones, las células, los límites de peticiones, el cifrado de campos y la auditoría.
+- **Clientes**: tenants y sus miembros, licencias de tus micro-apps y el uso medido.
+
+Quien solo mira no tiene Registros ni API keys, porque Zenith no se los abre.
+
 ## Seguridad
 
 - La master key, la clave de los tokens y los tokens de sesión de tus usuarios se quedan en el servidor del panel. Las

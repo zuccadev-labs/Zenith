@@ -1,6 +1,6 @@
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { useNavigate, useParams } from "react-router";
-import { Badge, Button, CodeViewer, DataTable, EmptyState, Field, Select, Menu, type MenuEntry, IconButton, useToast } from "@zuccadev-labs/zuix/zui";
+import { Badge, Button, CodeViewer, DataTable, EmptyState, Field, Select, type MenuEntry, useToast } from "@zuccadev-labs/zuix/zui";
 import { coreTexts, describeError } from "@core/i18n/core";
 import {
   canWriteAtom,
@@ -22,6 +22,7 @@ import {
 import { tools, type ToolsKey } from "../../i18n/tools";
 import { useSlug } from "../../ui/navigation";
 import { Loaded, Page, Refresh } from "../../ui/Page";
+import { RowMenu } from "../../ui/RowMenu";
 import { useDates } from "./format";
 
 type Tab = "functions" | "code" | "hooks" | "schedules" | "runs";
@@ -114,12 +115,6 @@ function Functions() {
           : <EmptyState icon="bolt" headingLevel={2} title={t("noFunctions")} description={t("noFunctionsHint")} />}
     </Loaded>
   );
-}
-
-function RowMenu({ name, items }: { name: string; items: MenuEntry[] }) {
-  const t = tools.useText();
-  const label = t("actionsOf", { name });
-  return <Menu label={label} items={items} trigger={<IconButton className="browser__more" size="sm" icon="ellipsis-horizontal" label={label} />} />;
 }
 
 function Signature({ of: f }: { of: CloudFunction }) {

@@ -3,8 +3,8 @@ import { isMissing, Zenith } from "@core/api/zenith";
 import type { Field } from "@core/parse/types";
 import { typeOf } from "@core/parse/values";
 import { resourceAtom } from "@core/state/resource";
-import { appAtom, canWriteAtom, slugAtom } from "./location";
-import { serverFeaturesAtom, serverInfoAtom } from "./schemas";
+import { appAtom, slugAtom } from "./location";
+import { serverFeaturesAtom } from "./schemas";
 
 /** The operator's own access, also while browsing as a user: these tools are about the server, not about rows. */
 export const operatorAtom = atom((get) => {
@@ -12,31 +12,13 @@ export const operatorAtom = atom((get) => {
   return app ? new Zenith(app.slug) : null;
 });
 
-const key = (get: <V>(a: import("jotai").Atom<V>) => V) => get(slugAtom) ?? "";
-const list = <T>(route: string, pick: (data: unknown) => T) =>
+export const key = (get: <V>(a: import("jotai").Atom<V>) => V) => get(slugAtom) ?? "";
+export const list = <T>(route: string, pick: (data: unknown) => T) =>
   resourceAtom(async (get, signal) => {
     const zenith = get(operatorAtom);
     return pick(zenith ? await zenith.call<unknown>(route, { signal }) : []);
   }, key);
-const results = <T>(data: unknown): T[] => (data as { results?: T[] }).results ?? [];
-
-export type SectionId = "browser" | "cloud" | "logs" | "config" | "console" | "push" | "security";
-
-/** Sections this Zenith can fill. One it cannot is not in the menu. */
-export const sectionsAtom = atom((get): SectionId[] => {
-  const ready = get(serverInfoAtom).data !== undefined;
-  const f = get(serverFeaturesAtom);
-  return [
-    "browser",
-    "cloud",
-    // Zenith does not open its log to read-only access.
-    ...(get(canWriteAtom) ? ["logs" as const] : []),
-    ...(ready && f.globalConfig?.read ? ["config" as const] : []),
-    "console",
-    ...(ready && (f.push?.immediatePush || f.push?.pushAudiences) ? ["push" as const] : []),
-    "security",
-  ];
-});
+export const results = <T>(data: unknown): T[] => (data as { results?: T[] }).results ?? [];
 
 // Cloud Code
 

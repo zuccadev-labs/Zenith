@@ -73,6 +73,11 @@ describe("client", () => {
     expect(sizes).toEqual([50, 20]);
     vi.unstubAllGlobals();
   });
+  it("takes an answer without a body, as a deletion's", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 204 })));
+    expect(await new Zenith("app").call("/zen/webhooks/1", { method: "DELETE" })).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
   it("browses as a user only for the user's data", async () => {
     const asked: [string, string | null][] = [];
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {

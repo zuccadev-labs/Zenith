@@ -1,8 +1,9 @@
 import { useAtomValue } from "jotai";
-import { Sidebar, SidebarItem } from "@zuccadev-labs/zuix/zout";
+import { Sidebar, SidebarItem, SidebarSection } from "@zuccadev-labs/zuix/zout";
 import type { ComponentProps } from "react";
 import { sectionAtom, type SectionId, sectionsAtom } from "../state";
-import { tools } from "../i18n/tools";
+import { tools, type ToolsKey } from "../i18n/tools";
+import { zen, type ZenKey } from "../i18n/zenith";
 import { useLinks, useSlug } from "./navigation";
 
 const ICONS: Record<SectionId, ComponentProps<typeof SidebarItem>["icon"]> = {
@@ -13,30 +14,35 @@ const ICONS: Record<SectionId, ComponentProps<typeof SidebarItem>["icon"]> = {
   console: "command-line",
   push: "bell",
   security: "shield-check",
+  health: "signal",
+  pieces: "puzzle-piece",
+  keys: "key",
+  webhooks: "paper-airplane",
+  automation: "arrow-path",
+  engine: "cpu-chip",
+  customers: "building-office",
 };
 
 /** The sections of an app. The classes go under it, while the browser is open. */
 export function Nav() {
   const t = tools.useText();
+  const z = zen.useText();
   const slug = useSlug();
   const links = useLinks();
   const sections = useAtomValue(sectionsAtom);
   const current = useAtomValue(sectionAtom);
+  const item = (id: SectionId, label: string) => {
+    const to = `/apps/${encodeURIComponent(slug)}/${id}`;
+    return (
+      <SidebarItem key={id} icon={ICONS[id]} label={label} href={links.href(to)} onClick={links.follow(to)} active={id === current} />
+    );
+  };
   return (
     <Sidebar aria-label={t("sections")} className="side__sections">
-      {sections.map((id) => {
-        const to = `/apps/${encodeURIComponent(slug)}/${id}`;
-        return (
-          <SidebarItem
-            key={id}
-            icon={ICONS[id]}
-            label={t(`section_${id}`)}
-            href={links.href(to)}
-            onClick={links.follow(to)}
-            active={id === current}
-          />
-        );
-      })}
+      {sections.parse.map((id) => item(id, t(`section_${id}` as ToolsKey)))}
+      <SidebarSection title={z("groupZenith")}>
+        {sections.zenith.map((id) => item(id, z(`section_${id}` as ZenKey)))}
+      </SidebarSection>
     </Sidebar>
   );
 }

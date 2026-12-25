@@ -23,6 +23,9 @@
   earlier values, a class's indexes, a REST, GraphQL and JavaScript console, push with audiences, a user's sessions and
   a review of what your permissions leave open, with Zenith's own `/security` report. It shows only what `/serverInfo`
   announces.
+- **What only Zenith has, in the dashboard:** health and live traffic, pieces on and off, API keys, webhook endpoints and
+  their deliveries, automations, queue, migrations, cells, rate limits, field encryption, audit, customers, licences and
+  usage. Each section shows only when its piece is on.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
   /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
