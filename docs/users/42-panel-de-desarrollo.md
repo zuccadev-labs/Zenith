@@ -238,6 +238,11 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 - Escucha en `127.0.0.1` si no dices otra cosa; Parse Dashboard, en `0.0.0.0`.
 - Un usuario nuevo de `_User` se registra con correo y contraseña, porque las cuentas viven en engine-auth.
 - Los permisos de clase por puntero no se muestran si tu Zenith no los tiene.
+- Los colores de fondo por app (`primaryBackgroundColor`) no se usan: distínguelas con `iconName` y `production`.
+- El panel de información muestra textos, pares y tablas. De una imagen, un vídeo o un audio da el enlace, y no ejecuta
+  botones ni subpaneles.
+- Un script no puede pedir datos con un formulario (`ScriptResponse`).
+- Una vista es sobre una clase: no puede venir de una función de Cloud Code.
 - La consola de JavaScript no sube archivos: hazlo desde la clase.
 - La sección de seguridad añade a `/security` un repaso propio de los permisos de tus clases, con un enlace a cada una.
 

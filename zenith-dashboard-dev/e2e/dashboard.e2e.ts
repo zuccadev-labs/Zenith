@@ -56,7 +56,7 @@ const browse = async (className: string, search = "") => {
 const cell = (row: number, column: string) =>
   page.locator(".browser__grid tbody tr[data-row-key]").nth(row).locator(`td[data-col="${column}"]`);
 const shot = async (name: string) => {
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: "disabled" });
 };
 
 const dialog = () => page.getByRole("dialog");
@@ -103,6 +103,15 @@ describe("signing in", () => {
 });
 
 describe("the class browser", () => {
+  it("offers first the columns the team filters by", async () => {
+    await open();
+    await enter();
+    await page.goto(`${url}/apps/test/browser/Product`);
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("combobox").first().click();
+    expect(await page.getByRole("option").first().textContent()).toContain("price");
+  });
+
   it("sorts, pages and filters, all of it in the address", async () => {
     await open();
     await enter();
@@ -770,11 +779,7 @@ describe("views, scripts and the assistant", () => {
   it.runIf(inject("withAssistant"))("changes nothing the operator has not accepted, whatever the model asks for", async () => {
     await open();
     await enter();
-    const tags = async () => {
-      await page.goto(`${url}/apps/test/browser/Tag`);
-      await page.getByRole("heading", { level: 1, name: "Tag" }).waitFor();
-      return await page.locator(".browser__grid tbody tr[data-row-key]").count();
-    };
+    const tags = async () => (await zenith("/classes/Tag?count=1&limit=0")).count;
     const ask = async () => {
       await page.goto(`${url}/apps/test/assistant`);
       await page.getByText("goes to the model provider").waitFor();
@@ -787,11 +792,11 @@ describe("views, scripts and the assistant", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Decline" }).click();
     await page.getByText("declined this change").waitFor();
-    await expect.poll(tags).toBe(5);
+    expect(await tags()).toBe(5);
     await ask();
     await page.getByRole("button", { name: "Delete 5 rows of Tag" }).click();
     await page.getByText("Done", { exact: true }).waitFor();
-    await expect.poll(tags).toBe(0);
+    expect(await tags()).toBe(0);
   });
 });
 

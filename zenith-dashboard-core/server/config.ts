@@ -26,8 +26,6 @@ export interface DashboardApp {
   appNameForURL?: string;
   production?: boolean;
   iconName?: string;
-  primaryBackgroundColor?: string;
-  secondaryBackgroundColor?: string;
   supportedPushLocales?: string[];
   preventSchemaEdits?: boolean;
   preventDataExport?: boolean;
@@ -175,8 +173,6 @@ function appOf(value: unknown, i: number): DashboardApp {
     appNameForURL: text(raw, "appNameForURL", where),
     production: flag(raw, "production", where),
     iconName: text(raw, "iconName", where),
-    primaryBackgroundColor: text(raw, "primaryBackgroundColor", where),
-    secondaryBackgroundColor: text(raw, "secondaryBackgroundColor", where),
     supportedPushLocales: list(raw, "supportedPushLocales", where) as string[] | undefined,
     preventSchemaEdits: flag(raw, "preventSchemaEdits", where),
     preventDataExport: flag(raw, "preventDataExport", where),
@@ -259,6 +255,16 @@ export function parseConfig(
         "aiConfig.providers, and each app turns the agent on with apps[].agent: true.",
     );
   }
+  const tinted = apps.filter((_, i) => {
+    const given = (raw.apps as Raw[])[i];
+    return given.primaryBackgroundColor !== undefined || given.secondaryBackgroundColor !== undefined;
+  });
+  if (tinted.length) {
+    console.warn(
+      `[dashboard] ${tinted.map((a) => a.appName).join(", ")}: the background colours are not used. ` +
+        "Tell apps apart with iconName and production.",
+    );
+  }
   const host = text(raw, "host", "config") ?? "127.0.0.1";
   const useEncryptedPasswords = flag(raw, "useEncryptedPasswords", "config");
   for (const user of users) {
@@ -327,8 +333,6 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
     serverURL: app.serverURL,
     production: !!app.production,
     iconName: app.iconName,
-    primaryBackgroundColor: app.primaryBackgroundColor,
-    secondaryBackgroundColor: app.secondaryBackgroundColor,
     supportedPushLocales: app.supportedPushLocales ?? [],
     preventSchemaEdits: !!app.preventSchemaEdits,
     preventDataExport: !!app.preventDataExport,
