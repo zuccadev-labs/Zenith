@@ -5,10 +5,13 @@ import { slugAtom } from "./location";
 import { classNameAtom } from "./schemas";
 import { storedList } from "./stored";
 
+export const GRAPHS = "browser.graphs.graph.";
+export const readGraphs = (raw: unknown[]): Graph[] => raw.flatMap((g) => readGraph(g) ?? []);
 /** The charts of the open class, over the rows on screen. */
 export const graphsAtom = storedList(
   (get) => `graphs:${get(slugAtom)}:${get(classNameAtom)}`,
-  (raw) => raw.flatMap((g) => readGraph(g) ?? []),
+  readGraphs,
+  { prefix: GRAPHS, write: (g, get) => ({ ...g, className: get(classNameAtom) }), className: (get) => get(classNameAtom) },
 );
 const chosen = atom<string>();
 /** The one on screen: the one chosen, or the first. */

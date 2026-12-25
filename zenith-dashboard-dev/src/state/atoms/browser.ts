@@ -1,8 +1,10 @@
 import { atom } from "jotai";
 import { type Filter, readFilters, toWhere, uniqueField } from "@core/parse/filters";
-import type { ParseObject } from "@core/parse/types";
+import type { ParseObject, Pointer } from "@core/parse/types";
+import { toText } from "@core/parse/values";
 import { resourceAtom } from "@core/state/resource";
 import { searchAtom, slugAtom, zenithAtom } from "./location";
+import { pointerKeysAtom } from "./columns";
 import { classNameAtom, fieldsOfAtom, schemaAtom } from "./schemas";
 
 export const PAGE_SIZES = [50, 100, 200, 500];
@@ -121,6 +123,34 @@ export const rowsAtom = atom(
     set(patches, { of, rows: new Map(patch.of === of ? patch.rows : []).set(row.objectId, row) });
   },
 );
+
+/**
+ * What stands for each object the rows on screen point to, by `class id`, when a field of its class was chosen for it.
+ * It is asked apart, so that a row keeps its pointers as they are.
+ */
+export const pointerLabelsAtom = resourceAtom(async (get, signal): Promise<ReadonlyMap<string, string>> => {
+  const labels = new Map<string, string>();
+  const zenith = get(zenithAtom);
+  const keys = get(pointerKeysAtom) ?? {};
+  const wanted = new Map<string, Set<string>>();
+  for (const row of Object.keys(keys).length ? get(loaded).data ?? [] : []) {
+    for (const value of Object.values(row)) {
+      const p = value as Pointer | null;
+      if (p?.__type !== "Pointer" || !keys[p.className]) continue;
+      if (!wanted.has(p.className)) wanted.set(p.className, new Set());
+      wanted.get(p.className)!.add(p.objectId);
+    }
+  }
+  await Promise.all([...wanted].flatMap(([className, set]) => {
+    const ids = [...set];
+    return Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
+      const some = ids.slice(i * 100, (i + 1) * 100);
+      const { results } = await zenith!.find(className, { where: { objectId: { $in: some } }, keys: [keys[className]!], limit: 100 }, signal);
+      for (const row of results) labels.set(`${className} ${row.objectId}`, toText(row[keys[className]!]));
+    });
+  }));
+  return labels;
+}, scope);
 
 export const countAtom = resourceAtom((get, signal) => {
   const zenith = get(zenithAtom);

@@ -77,6 +77,12 @@ shape, a failed workflow step stops its run, and `/push` without engine-push ans
   missing columns, stop at the first error) **and its whole information panel:** images, video, audio, buttons, nested
   panels, styles, several rows at a time, prefetching and automatic scroll. A button calls this app's Zenith or a host of
   `apps[].actionHosts`; none by default.
+- **The dashboard's settings in Zenith** (`apps[].config.className`, `config.editors`): views, filters and charts for the
+  whole team and each operator's columns and shortcuts, in a class closed to the app's clients and in the rows Parse
+  Dashboard writes. Without it they stay in the browser.
+- **More of Parse Dashboard in the dashboard:** the configuration as a module, with `masterKey` as a function and
+  `masterKeyTtl`; columns fixed up to the chosen one; the field that stands for a pointer; keyboard shortcuts to change;
+  class preferences to export; and colours per app. Its `PARSE_DASHBOARD_*` variables work too. A form with changes asks before it closes.
 - **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
   page's policy opens to them only for whoever is signed in and sees that app.
 - **A data agent in the dashboard** (`apps[].agent: true`, off by default): the assistant reads rows and proposes changes,

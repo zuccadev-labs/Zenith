@@ -5,6 +5,7 @@ import { classNameAtom } from "./schemas";
 import { storedList } from "./stored";
 
 export interface SavedFilter {
+  id: string;
   name: string;
   filters: Filter[];
   match: "all" | "any";
@@ -12,20 +13,35 @@ export interface SavedFilter {
   shared?: boolean;
 }
 
-const readSaved = (raw: unknown[]): SavedFilter[] =>
-  (raw as (Partial<SavedFilter> | null)[]).flatMap((f) =>
+/** Filters saved here or by Parse Dashboard, that calls them `filter` and writes them as text. */
+export const readSaved = (raw: unknown[]): SavedFilter[] =>
+  (raw as (Partial<SavedFilter> & { filter?: unknown } | null)[]).flatMap((f) =>
     typeof f?.name === "string"
-      ? [{ name: f.name, filters: readFilters(f.filters), match: f.match === "any" ? "any" as const : "all" as const }]
+      ? [{
+        // The ones of an earlier version have no id: their name is unique.
+        id: typeof f.id === "string" ? f.id : f.name,
+        name: f.name,
+        filters: readFilters(f.filters ?? f.filter),
+        match: f.match === "any" ? "any" as const : "all" as const,
+      }]
       : []
   );
-const mine = storedList((get) => `filters:${get(slugAtom)}:${get(classNameAtom)}`, readSaved);
+export const FILTERS = {
+  prefix: "browser.filters.filter.",
+  write: (f: SavedFilter, className: string | undefined) => ({ name: f.name, className, filter: JSON.stringify(f.filters), match: f.match }),
+};
+const mine = storedList((get) => `filters:${get(slugAtom)}:${get(classNameAtom)}`, readSaved, {
+  prefix: FILTERS.prefix,
+  write: (f, get) => FILTERS.write(f, get(classNameAtom)),
+  className: (get) => get(classNameAtom),
+});
 
-/** Filters saved for the open class: the configuration's, then this browser's. Writing changes the latter. */
+/** Filters saved for the open class: the configuration's, then the operators'. Writing changes the latter. */
 export const savedFiltersAtom = atom(
   (get): SavedFilter[] => {
     const preference = get(appAtom)?.classPreference[get(classNameAtom) ?? ""]?.filters ?? [];
     return [
-      ...preference.map((f) => ({ name: f.name, filters: readFilters(f.filter), match: "all" as const, shared: true })),
+      ...preference.map((f) => ({ id: `shared:${f.name}`, name: f.name, filters: readFilters(f.filter), match: "all" as const, shared: true })),
       ...get(mine),
     ];
   },

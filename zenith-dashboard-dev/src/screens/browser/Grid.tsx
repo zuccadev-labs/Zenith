@@ -22,6 +22,9 @@ import {
   canWriteAtom,
   type Column,
   columnsAtom,
+  fixedColumns,
+  pointerKeysAtom,
+  pointerLabelsAtom,
   dialogAtom,
   inspectedAtom,
   scriptsAtom,
@@ -67,6 +70,8 @@ export function Grid() {
   const rows = useAtomValue(rowsAtom);
   const patchRow = useSetAtom(rowsAtom);
   const [columns, setColumns] = useAtom(columnsAtom);
+  const { data: labels } = useAtomValue(pointerLabelsAtom);
+  const [pointerKeys, setPointerKeys] = useAtom(pointerKeysAtom);
   const [selection, select] = useAtom(selectionAtom);
   const view = useAtomValue(viewAtom);
   const setView = useSetView();
@@ -79,19 +84,22 @@ export function Grid() {
     slug,
     className,
     zenith,
+    labels,
     files: canWrite,
     dates: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" }),
     edit: canWrite ? (row, field) => open({ kind: "value", className, row, field }) : null,
-  }), [t, slug, className, zenith, locale, canWrite, open]);
+  }), [t, slug, className, zenith, labels, locale, canWrite, open]);
 
-  const tableColumns = useMemo(() =>
-    columns.filter((x) => x.visible).map((column): DataTableColumn<ParseObject> => {
+  const tableColumns = useMemo(() => {
+    const fixed = narrow ? new Set<string>() : fixedColumns(columns);
+    return columns.filter((x) => x.visible).map((column): DataTableColumn<ParseObject> => {
       const { name } = column;
       const field = fields[name]!;
       const inline = canWrite && !SERVER_FIELDS.has(name);
       const base: DataTableColumn<ParseObject> = {
         key: name,
         header: <span title={typeLabel(field, t)}>{name}</span>,
+        pinned: fixed.has(name) ? "start" : undefined,
         width: `${column.width ?? WIDTH[field.type] ?? 200}px`,
         resizable: true,
         minWidth: 72,
@@ -102,7 +110,6 @@ export function Grid() {
         render: (row) => cell(name, field, row, context),
       };
       if (name === "objectId") {
-        base.pinned = narrow ? undefined : "start";
         base.width = `${column.width ?? (narrow ? 150 : 260)}px`;
         base.render = (row) => (
           <span className="cell-id">
@@ -138,7 +145,8 @@ export function Grid() {
         };
       }
       return base;
-    }), [columns, fields, t, canWrite, preference, context, narrow, open, className]);
+    });
+  }, [columns, fields, t, canWrite, preference, context, narrow, open, className]);
 
   const save = useCallback(async (row: ParseObject, name: string, text: string) => {
     const field = store.get(schemaAtom)!.fields[name]!;
@@ -155,9 +163,11 @@ export function Grid() {
   const validators = useValidators(scripts.some((s) => s.classes.some((c) => c.fields?.some((f) => f.validator))));
 
   /** The cell the context menu was opened on. */
-  const [target, setTarget] = useState<{ row: ParseObject; name?: string } | null>(null);
+  const [target, setTarget] = useState<{ row?: ParseObject; name?: string } | null>(null);
   const aim = (e: MouseEvent) => {
     const at = e.target as Element;
+    const head = at.closest("th")?.getAttribute("data-key");
+    if (head && fields[head]) return setTarget({ name: head });
     const id = at.closest("tr")?.getAttribute("data-row-key");
     const row = store.get(rowsAtom).data?.find((r) => r.objectId === id);
     const name = at.closest("td")?.getAttribute("data-col") ?? undefined;
@@ -184,9 +194,41 @@ export function Grid() {
       () => toast({ title: t("copyFailed"), intent: "danger" }),
     );
 
+  /** Of a column's header. The same is in the dialog of the columns, for the keyboard. */
+  const columnMenu = (name: string): MenuEntry[] => {
+    const isLast = columns.find((x) => x.last)?.name === name;
+    return [
+      {
+        id: "fix",
+        label: isLast ? t("unfixColumns") : t("fixUpTo", { name }),
+        icon: "view-columns",
+        disabled: narrow,
+        onSelect: () => setColumns(columns.map(({ last: _last, ...x }) => (x.name === name && !isLast ? { ...x, last: true } : x))),
+      },
+      {
+        id: "hide",
+        label: t("hideColumn", { name }),
+        icon: "eye-slash",
+        disabled: columns.filter((x) => x.visible).length === 1,
+        onSelect: () => setColumns(columns.map((x) => (x.name === name ? { ...x, visible: false } : x))),
+      },
+      ...(["ACL", "Relation"].includes(fields[name]!.type) ? [] : [{
+        id: "pointer-key",
+        label: t("standsInPointers", { name, className }),
+        icon: "link" as const,
+        disabled: (pointerKeys?.[className] ?? "objectId") === name,
+        onSelect: () => {
+          const { [className]: _now, ...rest } = pointerKeys ?? {};
+          setPointerKeys(name === "objectId" ? rest : { ...rest, [className]: name });
+        },
+      }]),
+    ];
+  };
+
   const menu = (): MenuEntry[] => {
     if (!target) return [{ id: "none", label: t("noRowHere"), disabled: true }];
     const { row, name } = target;
+    if (!row) return columnMenu(name!);
     const items: MenuEntry[] = [];
     if (name) {
       const field = fields[name]!;

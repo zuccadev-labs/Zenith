@@ -74,7 +74,7 @@ export function SelectionBar() {
           <Menu
             label={z("scripts")}
             items={scripts.map(({ script }) => ({ id: script.title, label: script.title, onSelect: () => open({ kind: "script", script, className, ids }) }))}
-            trigger={<Button size="sm" icon="bolt">{z("scripts")}</Button>}
+            trigger={<Button id="run-scripts" size="sm" icon="bolt">{z("scripts")}</Button>}
           />
         )
         : null}

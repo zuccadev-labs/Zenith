@@ -179,6 +179,29 @@
   }
 }
 
+.app-colours {
+  flex: none;
+  display: block;
+  background: linear-gradient(to right, var(--app-first) 50%, var(--app-second) 50%);
+  border-radius: var(--z-radius-full);
+}
+.side__head .app-colours {
+  block-size: 4px;
+  margin-block-end: var(--z-space-2);
+}
+.apps__item .app-colours {
+  align-self: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  box-shadow: 0 0 0 1px var(--z-line);
+}
+.shell__alert {
+  padding: var(--z-space-3) var(--z-space-4) 0;
+}
+.page__section + .page__section {
+  margin-block-start: var(--z-space-8);
+}
+
 /* Class browser */
 .browser {
   display: flex;
@@ -236,6 +259,12 @@
 .browser__grid .z-datatable {
   block-size: 100%;
   gap: 0;
+}
+/* zuix makes a header that can be resized `relative`, and a fixed one then moves away from its column. */
+.browser__grid .z-table thead tr:first-child th[data-pinned] {
+  position: sticky;
+  /* Over the resize handles of the columns that pass below it. */
+  z-index: calc(var(--z-layer-raised) + 1);
 }
 .browser__grid .z-table-wrap {
   flex: 1;
@@ -850,6 +879,12 @@
 .nav__view .z-sidebar__link {
   padding-inline-start: var(--z-space-10);
 }
+.keys > li > .stack {
+  flex: 1;
+}
+.keys > li > :nth-child(2) {
+  min-inline-size: 6rem;
+}
 .pieces {
   max-inline-size: 60rem;
 }
@@ -1043,6 +1078,11 @@
 @media (max-width: 45rem) {
   .browser__main {
     flex-direction: column;
+    overflow: auto;
+  }
+  /* The rows keep half of the height, with one panel or with two. */
+  .browser__main > .browser__grid {
+    flex: 1 0 50%;
   }
   .info,
   .info[data-rows],

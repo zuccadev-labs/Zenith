@@ -12,13 +12,18 @@ export interface ColumnPreference {
   filterSortToTop?: boolean;
 }
 
+/** A key, or the function of a configuration module that gives it; `masterKeyTtl` says how often it is asked. */
+export type Key = string | (() => string | Promise<string>);
+
 /** One connected app. Everything but the credentials may reach the browser ({@link publicApp}). */
 export interface DashboardApp {
   appId: string;
   serverURL: string;
   /** Used only while Zenith is on loopback: the engine refuses it from anywhere else. */
-  masterKey?: string;
-  readOnlyMasterKey?: string;
+  masterKey?: Key;
+  readOnlyMasterKey?: Key;
+  /** Seconds a key given by a function is kept. Without it, until the dashboard restarts. */
+  masterKeyTtl?: number;
   /** PEM of the app's RSA private key (or `internalTokenKeyFile`): mints a `Zen-Internal-Token` per request. */
   internalTokenKey?: string;
   internalTokenKeyFile?: string;
@@ -26,6 +31,9 @@ export interface DashboardApp {
   appNameForURL?: string;
   production?: boolean;
   iconName?: string;
+  /** Colours that tell this app from the others: any CSS colour. */
+  primaryBackgroundColor?: string;
+  secondaryBackgroundColor?: string;
   supportedPushLocales?: string[];
   preventSchemaEdits?: boolean;
   preventDataExport?: boolean;
@@ -40,6 +48,12 @@ export interface DashboardApp {
   mediaHosts?: string[];
   /** Hosts the buttons of an information panel may call, from the browser. None by default. */
   actionHosts?: string[];
+  /** Keeps views, filters, charts and each operator's preferences in a class of Zenith instead of in the browser. */
+  config?: {
+    className: string;
+    /** Dashboard users who may change what everyone shares; without it, all but the read-only ones. */
+    editors?: string[];
+  };
 }
 
 /** One dashboard user. `apps` limits which apps it sees; without it, all of them. */
@@ -121,6 +135,36 @@ const flag = (raw: Raw, key: string, where: string): boolean => {
   throw new ConfigError(`${where}.${key} must be true or false.`);
 };
 
+const key = (raw: Raw, name: string, where: string): Key | undefined =>
+  typeof raw[name] === "function" ? raw[name] as Key : text(raw, name, where);
+
+/** A colour of CSS, and nothing that could load an address or close the value it goes in. */
+const colour = (raw: Raw, name: string, where: string): string | undefined => {
+  const v = text(raw, name, where);
+  if (v && (v.length > 80 || !/^#?[\w(),.%/ -]+$/.test(v) || /url|image|var|attr/i.test(v))) {
+    throw new ConfigError(`${where}.${name} must be a CSS colour, such as #ffa500 or rgb(255 165 0).`);
+  }
+  return v;
+};
+
+/** Functions of a configuration module, such as a script's `validator`, as the text the browser gets. */
+const written = (v: unknown[] | undefined): unknown[] | undefined =>
+  v && JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "function" ? String(x) : x)));
+
+function storageOf(raw: Raw, where: string): DashboardApp["config"] {
+  const given = record(raw, "config", where);
+  const className = given && text(given, "className", `${where}.config`);
+  if (!given || !className) return undefined;
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(className)) {
+    throw new ConfigError(`${where}.config.className must be the name of a class of its own, such as DashboardConfig.`);
+  }
+  const editors = list(given, "editors", `${where}.config`);
+  if (editors?.some((u) => typeof u !== "string")) {
+    throw new ConfigError(`${where}.config.editors must be a list of dashboard users.`);
+  }
+  return { className, editors: editors as string[] | undefined };
+}
+
 const between = (raw: Raw, key: string, where: string, min: number, max: number): number | undefined => {
   const n = count(raw, key, where);
   if (n !== undefined && (n < min || n > max)) throw new ConfigError(`${where}.${key} must be from ${min} to ${max}.`);
@@ -180,25 +224,29 @@ function appOf(value: unknown, i: number): DashboardApp {
   const app: DashboardApp = {
     appId,
     serverURL: url.href.replace(/\/+$/, ""),
-    masterKey: text(raw, "masterKey", where),
-    readOnlyMasterKey: text(raw, "readOnlyMasterKey", where),
+    masterKey: key(raw, "masterKey", where),
+    readOnlyMasterKey: key(raw, "readOnlyMasterKey", where),
+    masterKeyTtl: count(raw, "masterKeyTtl", where),
     internalTokenKey: text(raw, "internalTokenKey", where),
     internalTokenKeyFile: text(raw, "internalTokenKeyFile", where),
     appName: text(raw, "appName", where) ?? appId,
     appNameForURL: text(raw, "appNameForURL", where),
     production: flag(raw, "production", where),
     iconName: text(raw, "iconName", where),
+    primaryBackgroundColor: colour(raw, "primaryBackgroundColor", where),
+    secondaryBackgroundColor: colour(raw, "secondaryBackgroundColor", where),
     supportedPushLocales: list(raw, "supportedPushLocales", where) as string[] | undefined,
     preventSchemaEdits: flag(raw, "preventSchemaEdits", where),
     preventDataExport: flag(raw, "preventDataExport", where),
     columnPreference: record(raw, "columnPreference", where) as DashboardApp["columnPreference"],
     classPreference: record(raw, "classPreference", where),
     cloudConfigHistoryLimit: count(raw, "cloudConfigHistoryLimit", where),
-    scripts: list(raw, "scripts", where),
-    infoPanel: list(raw, "infoPanel", where),
+    scripts: written(list(raw, "scripts", where)),
+    infoPanel: written(list(raw, "infoPanel", where)),
     agent: flag(raw, "agent", where),
     mediaHosts: hosts(raw, "mediaHosts", where),
     actionHosts: hosts(raw, "actionHosts", where),
+    config: storageOf(raw, where),
   };
   if (app.readOnlyMasterKey && app.readOnlyMasterKey === app.masterKey) {
     throw new ConfigError(`${where}.readOnlyMasterKey must not be the master key.`);
@@ -263,6 +311,10 @@ export function parseConfig(
     slugs.add(slug);
   }
   const users = (list(raw, "users", "config") ?? []).map(userOf);
+  for (const app of apps) {
+    const stranger = app.config?.editors?.find((name) => !users.some((u) => u.user === name));
+    if (stranger) throw new ConfigError(`${app.appName}: config.editors names ${stranger}, who is not in users[].`);
+  }
   if (new Set(users.map((u) => u.user)).size !== users.length) {
     throw new ConfigError("Two entries of users[] have the same user name.");
   }
@@ -270,16 +322,6 @@ export function parseConfig(
     console.warn(
       "[dashboard] agent at the top of the configuration is not read: the models and their keys go in Zenith's " +
         "aiConfig.providers, and each app turns the agent on with apps[].agent: true.",
-    );
-  }
-  const tinted = apps.filter((_, i) => {
-    const given = (raw.apps as Raw[])[i];
-    return given.primaryBackgroundColor !== undefined || given.secondaryBackgroundColor !== undefined;
-  });
-  if (tinted.length) {
-    console.warn(
-      `[dashboard] ${tinted.map((a) => a.appName).join(", ")}: the background colours are not used. ` +
-        "Tell apps apart with iconName and production.",
     );
   }
   const host = text(raw, "host", "config") ?? "127.0.0.1";
@@ -341,8 +383,12 @@ export function parseConfig(
   };
 }
 
+/** Whether a user may change the settings everyone shares ({@link DashboardApp.config}). */
+export const maySetForAll = (app: DashboardApp, readOnly: boolean, user: string): boolean =>
+  !readOnly && (!app.config?.editors || app.config.editors.includes(user));
+
 /** What the browser may know of an app: never `masterKey`, `readOnlyMasterKey` nor `internalTokenKey*`. */
-export function publicApp(app: DashboardApp, readOnly: boolean) {
+export function publicApp(app: DashboardApp, readOnly: boolean, user = "") {
   return {
     slug: appSlug(app),
     appId: app.appId,
@@ -350,6 +396,8 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
     serverURL: app.serverURL,
     production: !!app.production,
     iconName: app.iconName,
+    primaryBackgroundColor: app.primaryBackgroundColor,
+    secondaryBackgroundColor: app.secondaryBackgroundColor,
     supportedPushLocales: app.supportedPushLocales ?? [],
     preventSchemaEdits: !!app.preventSchemaEdits,
     preventDataExport: !!app.preventDataExport,
@@ -361,6 +409,7 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
     agent: !!app.agent && !readOnly,
     mediaHosts: app.mediaHosts ?? [],
     actionHosts: readOnly ? [] : app.actionHosts ?? [],
+    settings: app.config ? { editable: maySetForAll(app, readOnly, user) } : null,
     readOnly,
   };
 }

@@ -24,6 +24,7 @@ const APP = {
   agent: false,
   mediaHosts: [],
   actionHosts: [],
+  settings: null,
   readOnly: false,
 };
 const SCHEMA = {

@@ -101,8 +101,9 @@ export default async function setup(project: TestProject) {
     const between = await watch(url!);
     witness = between.server;
     const app = { appId, serverURL: url, masterKey, readOnlyMasterKey };
-    const config = join(folder, "dashboard.json");
-    await writeFile(config, JSON.stringify({
+    // A module, so that a key can be a function.
+    const config = join(folder, "dashboard.mjs");
+    const written = JSON.stringify({
       port: 0,
       cookieSessionSecret: crypto.randomUUID() + crypto.randomUUID(),
       apps: [
@@ -125,13 +126,22 @@ export default async function setup(project: TestProject) {
           actionHosts: [new URL(between.url).host],
         },
         // As when Zenith is on another machine: the dashboard signs a token per request.
-        { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test", agent: true, columnPreference: { Product: [{ name: "price", filterSortToTop: true }] } },
+        { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test", agent: true, config: { className: "DashboardConfig", editors: ["dev"] }, primaryBackgroundColor: "#0a7d4b", secondaryBackgroundColor: "rgb(255, 165, 0)", columnPreference: { Product: [{ name: "price", filterSortToTop: true }] } },
       ],
       users: [
         { user: "dev", pass: "dev-password" },
+        { user: "mate", pass: "mate-password" },
         { user: "viewer", pass: "viewer-password", readOnly: true },
       ],
-    }));
+    });
+    await writeFile(
+      config,
+      `const config = ${written};
+const key = config.apps[0].masterKey;
+config.apps[0].masterKey = async () => key;
+config.apps[0].masterKeyTtl = 60;
+export default config;`,
+    );
     const dashboard = spawn("deno", [
       "run",
       "--allow-net",

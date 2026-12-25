@@ -7,7 +7,9 @@ import type { Graph } from "@core/parse/graph";
 import { localeAtom } from "@core/state/preferences";
 import {
   asksInput,
+  canShareAtom,
   canWriteAtom,
+  settingsAtom,
   fieldsOfAtom,
   type GraphColumn,
   type SavedView,
@@ -55,13 +57,15 @@ function All() {
   const { data: counts } = useAtomValue(viewCountsAtom);
   const open = useOpen();
   const question = useQuestion();
-  const create = <Button variant="primary" icon="plus" onClick={() => open({ kind: "view" })}>{z("newView")}</Button>;
+  const canShare = useAtomValue(canShareAtom);
+  const here = z(useAtomValue(settingsAtom) ? "viewsShared" : "viewsHere");
+  const create = canShare ? <Button variant="primary" icon="plus" onClick={() => open({ kind: "view" })}>{z("newView")}</Button> : null;
   return (
     <Page title={z("section_views")} actions={create}>
       {views.length
         ? (
           <>
-            <p className="muted page__intro">{z("viewsHere")}</p>
+            <p className="muted page__intro">{here}</p>
             <ul className="plain pieces">
               {views.map((v) => (
                 <li key={v.id}>
@@ -75,7 +79,7 @@ function All() {
             </ul>
           </>
         )
-        : <EmptyState icon="chart-bar" headingLevel={2} title={z("noViews")} description={`${z("noViewsHint")} ${z("viewsHere")}`} />}
+        : <EmptyState icon="chart-bar" headingLevel={2} title={z("noViews")} description={`${z("noViewsHint")} ${here}`} />}
     </Page>
   );
 }
@@ -91,6 +95,8 @@ function One({ view }: { view: SavedView }) {
   const [rows, reload] = useAtom(viewRowsAtom);
   const i = insight.useText();
   const canWrite = useAtomValue(canWriteAtom);
+  const canShare = useAtomValue(canShareAtom);
+  const inZenith = useAtomValue(settingsAtom) !== null;
   const [input, setInput] = useAtom(viewInputAtom);
   const refused = view.source.kind === "function" && !canWrite;
   const asking = asksInput(view) && !input;
@@ -111,27 +117,33 @@ function One({ view }: { view: SavedView }) {
             <>
               <Refresh onClick={reload} />
               {input ? <Button icon="arrow-path" onClick={() => setInput(null)}>{i("changeInput")}</Button> : null}
-              <Button icon="chart-bar" disabled={!rows.data?.length} onClick={editGraph}>{i(view.graph ? "editGraph" : "newGraph")}</Button>
+              {canShare ? <Button icon="chart-bar" disabled={!rows.data?.length} onClick={editGraph}>{i(view.graph ? "editGraph" : "newGraph")}</Button> : null}
             </>
           )}
-          <Button icon="pencil" onClick={() => open({ kind: "view", view, saved: view.name })}>{t("edit")}</Button>
-          <Button
-            icon="trash"
-            onClick={() =>
-              open({
-                kind: "confirm",
-                title: z("deleteView", { name: view.name }),
-                description: z("deleteViewHint"),
-                action: t("remove"),
-                danger: true,
-                run: async () => {
-                  change((all) => all.filter((v) => v.id !== view.id));
-                  await navigate(viewPath(slug));
-                },
-              })}
-          >
-            {t("remove")}
-          </Button>
+          {canShare
+            ? (
+              <>
+                <Button icon="pencil" onClick={() => open({ kind: "view", view, saved: view.name })}>{t("edit")}</Button>
+                <Button
+                  icon="trash"
+                  onClick={() =>
+                    open({
+                      kind: "confirm",
+                      title: z("deleteView", { name: view.name }),
+                      description: z(inZenith ? "deleteViewHintShared" : "deleteViewHint"),
+                      action: t("remove"),
+                      danger: true,
+                      run: async () => {
+                        change((all) => all.filter((v) => v.id !== view.id));
+                        await navigate(viewPath(slug));
+                      },
+                    })}
+                >
+                  {t("remove")}
+                </Button>
+              </>
+            )
+            : null}
         </>
       }
     >

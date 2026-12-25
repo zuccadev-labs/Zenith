@@ -30,7 +30,7 @@ export function InfoToggle() {
   const z = zen.useText();
   const [open, setOpen] = useAtom(infoOpenAtom);
   if (!useAtomValue(panelsAtom).length) return null;
-  return <IconButton icon="information-circle" label={z("info")} aria-pressed={open} onClick={() => setOpen(!open)} />;
+  return <IconButton id="info-toggle" icon="information-circle" label={z("info")} aria-pressed={open} onClick={() => setOpen(!open)} />;
 }
 
 /** What Cloud Code says about the row the operator is on, and the ones under it: Parse Dashboard's `infoPanel`. */

@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects, assertThrows } from "@std/assert";
+import { assertEquals, assertMatch, assertRejects, assertThrows } from "@std/assert";
 import { ConfigError, parseConfig, publicApp } from "../../server/config.ts";
 import { loadConfig } from "../../server/cli.ts";
 import { hashPassword, verifyPassword } from "../../server/passwords.ts";
@@ -137,4 +137,64 @@ Deno.test("totp: RFC 6238 vectors, base32 and the window of one step", async () 
   const code = await totpAt(secret, 100);
   assertEquals(await matchTotp(secret, code, {}, 101 * 30_000), 100);
   assertEquals(await matchTotp(secret, code, {}, 103 * 30_000), null);
+});
+
+Deno.test("config: the keys, colours and storage of Parse Dashboard", () => {
+  const app = { appId: "a", serverURL: "http://127.0.0.1:1409", masterKey: "m" };
+  const read = (more: Record<string, unknown>) =>
+    parseConfig({ apps: [{ ...app, ...more }], users: [{ user: "ana", pass: "x" }] }).apps[0];
+  const given = read({ masterKey: () => "k", masterKeyTtl: "60", primaryBackgroundColor: "rgb(255, 0, 0)" });
+  assertEquals([typeof given.masterKey, given.masterKeyTtl], ["function", 60]);
+  const seen = JSON.stringify(publicApp(given, false, "ana"));
+  assertEquals([seen.includes("masterKey"), seen.includes("rgb(255, 0, 0)")], [false, true]);
+  for (const bad of ["url(https://x.example)", "red; background: url(x)", "var(--x)", "red}"]) {
+    assertThrows(() => read({ primaryBackgroundColor: bad }), ConfigError, "CSS colour");
+  }
+  const editors = read({ config: { className: "DashboardConfig", editors: ["ana"] } });
+  assertEquals(publicApp(editors, false, "ana").settings, { editable: true });
+  assertEquals(publicApp(editors, false, "eva").settings, { editable: false });
+  assertEquals(publicApp(editors, true, "ana").settings, { editable: false });
+  assertEquals(publicApp(read({}), false, "ana").settings, null);
+  assertThrows(() => read({ config: { className: "_User" } }), ConfigError, "className");
+  assertThrows(() => read({ config: { className: "A", editors: ["bob"] } }), ConfigError, "bob");
+  const rule = { title: "x", classes: [{ name: "A", fields: [{ name: "b", validator: (v: number) => v > 1 }] }] };
+  assertMatch(JSON.stringify(read({ scripts: [rule] }).scripts), /"validator":"\(v\) *=> *v > 1"/);
+});
+
+Deno.test("config: a module may give it, and a file that does not is told", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const app = `{ appId: "a", serverURL: "http://127.0.0.1:1409", masterKey: () => "k" }`;
+    await Deno.writeTextFile(`${dir}/a.ts`, `export default { port: 5000, apps: [${app}] };`);
+    await Deno.writeTextFile(`${dir}/b.mjs`, `export default async () => ({ apps: [${app}] });`);
+    await Deno.writeTextFile(`${dir}/c.js`, "export const apps = [];");
+    const load = (name: string, ...more: string[]) =>
+      loadConfig(["--config", `${dir}/${name}`, ...more], () => undefined);
+    const config = await load("a.ts", "--port", "5001");
+    assertEquals([config.port, typeof config.apps[0].masterKey], [5001, "function"]);
+    assertEquals((await load("b.mjs")).apps[0].appId, "a");
+    await assertRejects(() => load("c.js"), ConfigError, "by default");
+    await assertRejects(() => load("none.ts"), ConfigError, "Cannot read");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("config: Parse Dashboard's variables start it too, after the ones of this dashboard, and HOST does not", async () => {
+  const env: Record<string, string> = {
+    PARSE_DASHBOARD_APP_ID: "shop",
+    PARSE_DASHBOARD_SERVER_URL: "http://127.0.0.1:1409",
+    PARSE_DASHBOARD_MASTER_KEY: "from-parse",
+    PARSE_DASHBOARD_APP_NAME: "Shop",
+    PARSE_DASHBOARD_USER_ID: "ana",
+    PARSE_DASHBOARD_USER_PASSWORD: "a long password",
+    PORT: "4040",
+    MOUNT_PATH: "/dashboard",
+    HOST: "my-machine",
+  };
+  const config = await loadConfig([], (name) => env[name]);
+  assertEquals([config.port, config.host, config.mountPath], [4040, "127.0.0.1", "/dashboard"]);
+  assertEquals([config.apps[0].appId, config.apps[0].masterKey, config.users[0].user], ["shop", "from-parse", "ana"]);
+  env.ZENITH_DASHBOARD_MASTER_KEY = "ours";
+  assertEquals((await loadConfig([], (name) => env[name])).apps[0].masterKey, "ours");
 });

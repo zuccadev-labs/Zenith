@@ -21,6 +21,7 @@ import {
   assumedSchemaAtom,
   browsingAsAtom,
   canEditSchemaAtom,
+  canShareAtom,
   canWriteAtom,
   classGroupsAtom,
   classNameAtom,
@@ -49,6 +50,7 @@ import { GraphPanel, GraphToggle } from "./GraphPanel";
 import { InfoPanel, InfoToggle } from "./InfoPanel";
 import { zen } from "../../i18n/zenith";
 import { UniqueValues } from "./UniqueValues";
+import { useShortcuts } from "./use-shortcuts";
 import { SelectionBar } from "./SelectionBar";
 
 export default function Browser() {
@@ -117,6 +119,7 @@ function ClassView() {
   const editing = useAtomValue(filterEditorAtom);
   const unique = useAtomValue(uniqueAtom);
   const as = useAtomValue(browsingAsAtom);
+  useShortcuts();
   return (
     <div className="browser" data-as-user={as ? "" : undefined}>
       <Head />
@@ -165,6 +168,7 @@ function Head() {
   const open = useSetAtom(dialogAtom);
   const [editing, setEditing] = useAtom(filterEditorAtom);
   const system = className.startsWith("_");
+  const canShare = useAtomValue(canShareAtom);
   const canExport = !app.preventDataExport;
 
   const more: MenuEntry[] = [
@@ -178,7 +182,7 @@ function Head() {
       { id: "indexes", label: t("indexes"), icon: "bars-3", onSelect: () => open({ kind: "indexes" }) },
     );
   }
-  if (!relation && !as) {
+  if (!relation && !as && canShare) {
     more.push({ id: "chart", label: z("chartThis"), icon: "chart-bar", onSelect: () => open({ kind: "view", view: { className, show: "bars" } }) });
   }
   more.push({ type: "separator" });
@@ -292,6 +296,7 @@ function Filters() {
   const { filters, match } = useAtomValue(viewAtom);
   const fieldsOf = useAtomValue(fieldsOfAtom);
   const [saved, change] = useAtom(savedFiltersAtom);
+  const canShare = useAtomValue(canShareAtom);
   const setView = useSetView();
   const open = useSetAtom(dialogAtom);
   if (!filters.length && !saved.length) return null;
@@ -305,7 +310,7 @@ function Filters() {
           icon="bookmark"
           selected={s === active}
           onClick={() => setView(s === active ? { filters: [], match: "all" } : { filters: s.filters, match: s.match })}
-          onRemove={s.shared ? undefined : () => change((list) => list.filter((x) => x.name !== s.name))}
+          onRemove={s.shared || !canShare ? undefined : () => change((list) => list.filter((x) => x.name !== s.name))}
           removeLabel={t("deleteSavedFilter", { name: s.name })}
         >
           {s.name}
@@ -327,9 +332,9 @@ function Filters() {
       {!active && filters.length
         ? (
           <>
-            <Button size="sm" variant="ghost" icon="bookmark" onClick={() => open({ kind: "saveFilter" })}>
-              {t("saveFilter")}
-            </Button>
+            {canShare
+              ? <Button size="sm" variant="ghost" icon="bookmark" onClick={() => open({ kind: "saveFilter" })}>{t("saveFilter")}</Button>
+              : null}
             <Button size="sm" variant="ghost" onClick={() => setView({ filters: [], match: "all" })}>
               {t("clearFilters")}
             </Button>

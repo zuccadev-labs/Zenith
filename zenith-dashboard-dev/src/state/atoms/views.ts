@@ -54,23 +54,53 @@ export function pipelineOf(source: Source): Record<string, unknown>[] {
 const isSource = (s: Partial<Source> | undefined): s is Source =>
   s?.kind === "group" || (s?.kind === "pipeline" && Array.isArray(s.pipeline)) || (s?.kind === "function" && typeof s.name === "string");
 
+/** A view as Parse Dashboard keeps it: an aggregation as text, or a function. */
+interface ParseView {
+  query?: unknown;
+  cloudFunction?: unknown;
+  requireTextInput?: unknown;
+  requireFileUpload?: unknown;
+}
+function fromParse(v: ParseView): Source | undefined {
+  if (typeof v.cloudFunction === "string" && v.cloudFunction) {
+    return { kind: "function", name: v.cloudFunction, text: v.requireTextInput === true, file: v.requireFileUpload === true };
+  }
+  let query = v.query;
+  try {
+    if (typeof query === "string") query = JSON.parse(query);
+  } catch {
+    return undefined;
+  }
+  return Array.isArray(query) ? { kind: "pipeline", pipeline: query as Record<string, unknown>[] } : undefined;
+}
+
 export const readViews = (raw: unknown[]): SavedView[] =>
-  (raw as (Partial<SavedView> | null)[]).flatMap((v): SavedView[] =>
-    typeof v?.name === "string" && typeof v.className === "string" && isSource(v.source)
+  (raw as (Partial<SavedView> & ParseView | null)[]).flatMap((v): SavedView[] => {
+    const source = v && (isSource(v.source) ? v.source : fromParse(v));
+    const className = v?.className ?? "";
+    return typeof v?.name === "string" && typeof className === "string" && source
       ? [{
         // The ones of an earlier version have no id: their name is unique.
         id: typeof v.id === "string" ? v.id : v.name,
         name: v.name,
-        className: v.className,
+        className,
         show: DISPLAYS.includes(v.show as Display) ? v.show! : "table",
-        source: v.source,
+        source,
         ...(v.showCounter === true ? { showCounter: true } : {}),
         ...(readGraph(v.graph) ? { graph: readGraph(v.graph) } : {}),
       }]
-      : []
-  );
-/** Views saved in this browser, by app. */
-export const viewsAtom = storedList((get) => `views:${get(slugAtom)}`, readViews);
+      : [];
+  });
+export const VIEWS = "views.view.";
+/** So Parse Dashboard can read it too, with what it does not know apart. */
+export const writeSavedView = ({ id: _id, ...view }: SavedView): Record<string, unknown> => ({
+  ...view,
+  ...(view.source.kind === "function"
+    ? { cloudFunction: view.source.name, requireTextInput: !!view.source.text, requireFileUpload: !!view.source.file }
+    : { query: JSON.stringify(pipelineOf(view.source)) }),
+});
+/** The views of an app: this browser's or, with `config.className`, everyone's. */
+export const viewsAtom = storedList((get) => `views:${get(slugAtom)}`, readViews, { prefix: VIEWS, write: writeSavedView });
 
 /** The view in the address. */
 export const viewOpenAtom = atom((get) =>

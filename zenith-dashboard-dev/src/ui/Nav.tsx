@@ -3,6 +3,7 @@ import { Sidebar, SidebarItem, SidebarSection } from "@zuccadev-labs/zuix/zout";
 import type { ComponentProps } from "react";
 import { placeNameAtom, sectionAtom, type SectionId, sectionsAtom, viewCountsAtom, viewsAtom } from "../state";
 import { tools, type ToolsKey } from "../i18n/tools";
+import { insight } from "../i18n/insight";
 import { zen, type ZenKey } from "../i18n/zenith";
 import { useLinks, useSlug } from "./navigation";
 
@@ -15,6 +16,7 @@ const ICONS: Record<SectionId, ComponentProps<typeof SidebarItem>["icon"]> = {
   push: "bell",
   security: "shield-check",
   views: "chart-bar",
+  settings: "wrench",
   assistant: "chat-bubble-left-right",
   health: "signal",
   pieces: "puzzle-piece",
@@ -58,9 +60,10 @@ export function Nav() {
       />
     );
   };
+  const i = insight.useText();
   return (
     <Sidebar aria-label={t("sections")} className="side__sections">
-      {sections.parse.map((id) => id === "views" ? [item(id, z("section_views")), ...listed.map(view)] : item(id, t(`section_${id}` as ToolsKey)))}
+      {sections.parse.map((id) => id === "views" ? [item(id, z("section_views")), ...listed.map(view)] : item(id, id === "settings" ? i("settings") : t(`section_${id}` as ToolsKey)))}
       <SidebarSection title={z("groupZenith")}>
         {sections.zenith.map((id) => item(id, z(`section_${id}` as ZenKey)))}
       </SidebarSection>

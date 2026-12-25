@@ -37,13 +37,16 @@ async function withServer(
   }) => Promise<void>,
   over: Record<string, unknown> = {},
   appOver: Record<string, unknown> = {},
-  { revokedFile, limits = () => true, wait }: {
+  { revokedFile, limits = () => true, wait, openSettings }: {
     revokedFile?: string;
+    openSettings?: boolean;
     limits?: () => boolean;
     wait?: (ms: number) => Promise<void>;
   } = {},
 ) {
   const seen: Seen[] = [];
+  const classes = new Map<string, { clp: unknown; rows: Record<string, unknown>[] }>();
+  if (openSettings) classes.set("Settings", { clp: { create: { "*": true } }, rows: [] });
   const zenith = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
     const url = new URL(req.url);
     const headers = Object.fromEntries(req.headers);
@@ -73,6 +76,34 @@ async function withServer(
     }
     if (url.pathname === "/aggregate/Todo") {
       return Response.json({ results: [{ objectId: TOKEN, all: [TOKEN, { a: SEALED }], note: `was ${TOKEN}.` }] });
+    }
+    if (url.pathname === "/schemas/Settings") {
+      if (!classes.has("Settings") && req.method === "GET") {
+        return Response.json({ code: 103, error: "Class Settings does not exist." }, { status: 400 });
+      }
+      if (req.method === "POST") classes.set("Settings", { clp: JSON.parse(body).classLevelPermissions, rows: [] });
+      return Response.json({ classLevelPermissions: classes.get("Settings")!.clp });
+    }
+    if (url.pathname.startsWith("/classes/Settings")) {
+      const { rows } = classes.get("Settings")!;
+      const id = url.pathname.split("/")[3];
+      if (req.method === "POST") rows.push({ objectId: String(rows.length + 1), ...JSON.parse(body) });
+      else if (req.method === "DELETE") rows.splice(rows.findIndex((r) => r.objectId === id), 1);
+      else if (req.method === "PUT") {
+        const row = rows.find((r) => r.objectId === id)!;
+        for (const [k, v] of Object.entries(JSON.parse(body))) {
+          if ((v as { __op?: string }).__op) delete row[k];
+          else row[k] = v;
+        }
+      } else {
+        const where = JSON.parse(url.searchParams.get("where")!);
+        const who = where.operator ? [where.operator] : where.$or.map((o: { operator: unknown }) => o.operator);
+        const fits = (r: Record<string, unknown>) =>
+          who.some((w: unknown) => typeof w === "string" ? r.operator === w : r.operator === undefined) &&
+          (!where.key || r.key === where.key);
+        return Response.json({ results: rows.filter(fits) });
+      }
+      return Response.json({ objectId: id });
     }
     if (url.pathname === "/zen/export/Todo") {
       const lines = `{"objectId":"1","note":"${TOKEN}"}\n{"objectId":"2"}\n`;
@@ -700,3 +731,110 @@ Deno.test("app: only the page of someone signed in opens to the media hosts of t
     {},
     { mediaHosts: ["cdn.example"] },
   ));
+
+const VIEW = { key: "views.view.v1", value: { name: "By status", query: "[]" } };
+const settings = (o: { cookie: string; csrf: string }, body?: unknown): RequestInit =>
+  body === undefined ? { headers: { cookie: o.cookie } } : {
+    method: "PUT",
+    headers: { cookie: o.cookie, "x-dashboard-csrf": o.csrf, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+
+Deno.test("settings: shared by the operators, changed by the ones named, in a class closed to the app's clients", () =>
+  withServer(
+    async ({ call, signIn, seen, audit }) => {
+      const at = "/api/apps/shop/settings";
+      const admin = await signIn(), careful = await signIn("viewer");
+      assertEquals(await (await call(at, settings(careful))).json(), { shared: {}, mine: {} });
+      assertEquals((await call(at, settings(admin, VIEW))).status, 200);
+      const made = JSON.parse(seen.find((s) => s.method === "POST" && s.url === "/schemas/Settings")!.body);
+      assert(Object.values(made.classLevelPermissions).every((v) => JSON.stringify(v) === "{}"));
+      const row = JSON.parse(seen.find((s) => s.method === "POST" && s.url === "/classes/Settings")!.body);
+      assertEquals(row, { appId: "a", key: VIEW.key, ACL: {}, object: VIEW.value });
+      // Everyone reads it; a second save changes the same row, with the field of its new type.
+      assertEquals(await (await call(at, settings(careful))).json(), { shared: { [VIEW.key]: VIEW.value }, mine: {} });
+      await call(at, settings(admin, { key: VIEW.key, value: [1] }));
+      const own = { key: "browser.columns.class.Todo", value: [{ name: "a", visible: true }] };
+      await call(at, settings(admin, own));
+      assertEquals(await (await call(at, settings(admin))).json(), {
+        shared: { [VIEW.key]: [1] },
+        mine: { [own.key]: own.value },
+      });
+      // What is one operator's own is not the others'.
+      assertEquals(await (await call(at, settings(careful))).json(), { shared: { [VIEW.key]: [1] }, mine: {} });
+      assertEquals((await call(at, settings(careful, VIEW))).status, 403);
+      assertEquals((await call(at, settings({ ...admin, csrf: "x" }, VIEW))).status, 403);
+      assertEquals((await call(at, settings(admin, { key: "other", value: 1 }))).status, 400);
+      await call(at, settings(admin, { key: VIEW.key, value: null }));
+      assertEquals((await (await call(at, settings(admin))).json()).shared, {});
+      assert(audit.some((l) => l["event.action"] === "dashboard.setting" && l["zenith.setting"] === VIEW.key));
+      assertEquals((await call("/api/apps/other/settings", settings(admin))).status, 404);
+    },
+    {},
+    { config: { className: "Settings", editors: ["admin"] } },
+  ));
+
+Deno.test("settings: who is not an editor keeps only its own, and nobody writes the class any other way", () =>
+  withServer(
+    async ({ call, signIn }) => {
+      const admin = await signIn();
+      const at = "/api/apps/shop/settings";
+      assertEquals((await call(at, settings(admin, VIEW))).status, 403);
+      assertEquals(
+        (await call(at, settings(admin, { key: "settings.keyboard.binding.reload", value: { key: "x" } }))).status,
+        200,
+      );
+      const post = (path: string, body: unknown) =>
+        call(`/api/apps/shop/z${path}`, { ...settings(admin, body), method: "POST" });
+      assertEquals((await post("/classes/Settings", {})).status, 403);
+      assertEquals((await post("/zen/import/Settings", {})).status, 403);
+      assertEquals(
+        (await post("/batch", { requests: [{ method: "POST", path: "/classes/Settings", body: {} }] })).status,
+        403,
+      );
+      assertEquals(
+        (await post("/graphql", { query: "mutation { createSettings(input: {}) { clientMutationId } }" })).status,
+        403,
+      );
+    },
+    {},
+    { config: { className: "Settings", editors: [] } },
+  ));
+
+Deno.test("settings: a class the app's clients can write is refused, as its views run with master access", () =>
+  withServer(
+    async ({ call, signIn }) => {
+      const admin = await signIn();
+      for (const body of [undefined, VIEW]) {
+        const res = await call("/api/apps/shop/settings", settings(admin, body));
+        assertEquals([res.status, (await res.json()).reason], [409, "settings_open"]);
+      }
+    },
+    {},
+    { config: { className: "Settings" } },
+    { openSettings: true },
+  ));
+
+Deno.test("app: a masterKey given by a function is asked once per masterKeyTtl, and a failure is told without its reason", async () => {
+  let asked = 0;
+  const masterKey = () => {
+    if (++asked === 1) throw new Error(MASTER);
+    return Promise.resolve(MASTER);
+  };
+  await withServer(
+    async ({ call, signIn, seen }) => {
+      const { cookie } = await signIn();
+      const get = () => call("/api/apps/shop/z/classes/Todo", { headers: { cookie } });
+      const failed = await get();
+      assertEquals([failed.status, (await failed.json()).reason], [502, "no_key"]);
+      await get();
+      await get();
+      assertEquals([asked, seen.at(-1)!.headers["x-parse-master-key"]], [2, MASTER]);
+      await new Promise((r) => setTimeout(r, 1100));
+      await get();
+      assertEquals(asked, 3);
+    },
+    {},
+    { masterKey, masterKeyTtl: 1 },
+  );
+});

@@ -53,26 +53,65 @@ Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté 
 
 `"env:NOMBRE"` lee el valor de una variable de entorno: así el archivo no lleva secretos.
 
-| Opción                                                 | Para qué                                                                       |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `apps[].appId`, `serverURL`, `appName`                 | Qué app es y dónde responde. Dos apps con el mismo nombre: usa `appNameForURL` |
-| `apps[].masterKey`                                     | Solo si Zenith está en la misma máquina que el panel                           |
-| `apps[].internalTokenKey`, `internalTokenKeyFile`      | Si Zenith está en otra máquina (abajo)                                         |
-| `apps[].preventSchemaEdits`, `preventDataExport`       | Prohíbe cambiar esquemas o exportar. Lo aplica el servidor del panel           |
-| `apps[].columnPreference`, `classPreference`           | Columnas y filtros guardados que ve todo el equipo                             |
-| `apps[].agent`                                         | Deja que el asistente lea filas y proponga cambios (abajo)                     |
-| `apps[].scripts`, `infoPanel`                          | Tus funciones de Cloud Code sobre las filas (abajo)                            |
-| `apps[].mediaHosts`                                    | De qué servidores puede mostrar imágenes, vídeo y audio (abajo)                |
-| `apps[].actionHosts`                                   | A qué servidores pueden llamar los botones del panel de información (abajo)    |
-| `apps[].production`, `iconName`, `iconsFolder`         | Marca de producción y logotipo                                                 |
-| `users[].readOnly`, `users[].apps`                     | Quién solo mira, y qué apps ve cada cual                                       |
-| `host`, `port`, `mountPath`                            | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
-| `sslKey`, `sslCert`, `trustProxy`, `allowInsecureHTTP` | HTTPS propio, un proxy delante, o aceptar HTTP desde fuera                     |
-| `cookieSessionSecret`, `cookieSessionMaxAge`           | Clave de las sesiones (32 caracteres; la misma en cada réplica) y cuánto duran |
+| Opción                                                      | Para qué                                                                       |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `apps[].appId`, `serverURL`, `appName`                      | Qué app es y dónde responde. Dos apps con el mismo nombre: usa `appNameForURL` |
+| `apps[].masterKey`                                          | Solo si Zenith está en la misma máquina que el panel                           |
+| `apps[].masterKeyTtl`                                       | Cada cuántos segundos se vuelve a pedir una clave que da una función (abajo)   |
+| `apps[].internalTokenKey`, `internalTokenKeyFile`           | Si Zenith está en otra máquina (abajo)                                         |
+| `apps[].preventSchemaEdits`, `preventDataExport`            | Prohíbe cambiar esquemas o exportar. Lo aplica el servidor del panel           |
+| `apps[].columnPreference`, `classPreference`                | Columnas y filtros guardados que ve todo el equipo                             |
+| `apps[].agent`                                              | Deja que el asistente lea filas y proponga cambios (abajo)                     |
+| `apps[].config.className`, `config.editors`                 | Guarda vistas y filtros en Zenith, para todo el equipo (abajo)                 |
+| `apps[].scripts`, `infoPanel`                               | Tus funciones de Cloud Code sobre las filas (abajo)                            |
+| `apps[].mediaHosts`                                         | De qué servidores puede mostrar imágenes, vídeo y audio (abajo)                |
+| `apps[].actionHosts`                                        | A qué servidores pueden llamar los botones del panel de información (abajo)    |
+| `apps[].production`, `iconName`, `iconsFolder`              | Marca de producción y logotipo                                                 |
+| `apps[].primaryBackgroundColor`, `secondaryBackgroundColor` | Dos colores para distinguir la app en la lista y en su menú                    |
+| `users[].readOnly`, `users[].apps`                          | Quién solo mira, y qué apps ve cada cual                                       |
+| `host`, `port`, `mountPath`                                 | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
+| `sslKey`, `sslCert`, `trustProxy`, `allowInsecureHTTP`      | HTTPS propio, un proxy delante, o aceptar HTTP desde fuera                     |
+| `cookieSessionSecret`, `cookieSessionMaxAge`                | Clave de las sesiones (32 caracteres; la misma en cada réplica) y cuánto duran |
 
 Las opciones de arriba del todo también van por variables (`ZENITH_DASHBOARD_PORT`, `ZENITH_DASHBOARD_HOST`…) o por
 opciones de la línea de comandos; `--help` las lista. Gana la línea de comandos, después las variables y después el
 archivo.
+
+### La configuración como módulo
+
+`--config` también acepta un archivo `.ts`, `.js` o `.mjs` que exporta la configuración por defecto (o una función que la
+da). Así `masterKey` y `readOnlyMasterKey` pueden ser funciones, que leen la clave de donde la tengas:
+
+```ts
+export default {
+  apps: [{
+    appId: "miapp",
+    serverURL: "http://127.0.0.1:1409",
+    masterKey: async () => (await Deno.readTextFile("/run/secrets/miapp")).trim(),
+    masterKeyTtl: 300,
+  }],
+};
+```
+
+La clave se guarda en memoria `masterKeyTtl` segundos; sin él, hasta que el panel se reinicie. Si la función falla, las
+peticiones de esa app responden un error y el registro dice qué clave es, sin el motivo, que podría llevarla. El módulo
+corre con los permisos del panel: trátalo como código tuyo.
+
+### Vistas y filtros para todo el equipo
+
+Sin configurar nada, las vistas, los filtros y los gráficos se quedan en el navegador de cada uno. Con
+
+```json
+{ "config": { "className": "DashboardConfig", "editors": ["ana"] } }
+```
+
+en una app, se guardan en esa clase de Zenith y los ve cada usuario del panel. `editors` dice quién los cambia; sin él,
+todos menos los que solo miran. Las columnas, los atajos y el campo de los punteros van también ahí, pero cada cual ve
+los suyos. En «Ajustes» pasas a Zenith lo que ya tenía tu navegador.
+
+El panel crea la clase cerrada a tus clientes. Si ya existe y alguien puede llegar a ella sin la master key, no la usa y
+te lo dice, porque una vista puede llamar a tus funciones con acceso master. Sus filas solo se cambian desde el panel,
+con la forma que usa Parse Dashboard: si vienes de él, lee las que ya tienes.
 
 ### Contraseñas y segundo factor
 
@@ -122,6 +161,13 @@ no lo hace, y entonces esos usuarios no ven nada. Quien solo mira no abre archiv
 - **Permisos de la clase** y campos protegidos, por usuario, rol o tenant.
 - **Navegar como un usuario**: entras con su cuenta y ves y cambias solo lo que él puede. Sirve para probar permisos.
 
+- **Fijar columnas** hasta la que elijas, y elegir **qué campo se ve en los punteros** a una clase en vez del id (el
+  nombre de un cliente, por ejemplo). Está en el menú de la cabecera de cada columna y en «Columnas».
+
+En «Ajustes» cambias o apagas los atajos: `R` actualiza las filas, `P` abre el panel de información, `S` ejecuta un script
+en las filas elegidas y `U` sube el panel de información. Ahí también exportas los filtros y las columnas de cada clase
+para pegarlos en `classPreference` y `columnPreference`.
+
 El botón derecho sobre una celda (o la tecla de menú) da más: copiar, filtrar por ese valor, ver las sesiones de un
 usuario… La interfaz está en español e inglés, con tema claro y oscuro.
 
@@ -166,7 +212,7 @@ Quien solo mira no tiene Registros, API keys ni Asistente.
 
 ### Vistas y gráficos
 
-Una **vista** es una pregunta guardada en tu navegador. Puede ser:
+Una **vista** es una pregunta guardada, en tu navegador o [en Zenith](#vistas-y-filtros-para-todo-el-equipo). Puede ser:
 
 - **Agrupar y medir**: cuántos, la suma, la media, el mínimo o el máximo de un campo, por cada valor de otro o por día,
   mes o año.
@@ -316,9 +362,16 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 ## Diferencias con Parse Dashboard
 
 - Escucha en `127.0.0.1` si no dices otra cosa; Parse Dashboard, en `0.0.0.0`.
+- Las variables `PARSE_DASHBOARD_*`, `PORT` y `MOUNT_PATH` sirven aquí; `HOST`, no, porque algunas terminales ponen en ella
+  el nombre de la máquina y el panel quedaría abierto a la red. Usa `ZENITH_DASHBOARD_HOST`.
+- No hay `--dev`: en `127.0.0.1` el panel ya funciona sin HTTPS, y fuera pide usuarios, y HTTPS salvo con `allowInsecureHTTP`.
+- `graphQLServerURL` y `enableSecurityChecks` no hacen falta: la consola usa el `/graphql` de tu `serverURL` y la sección
+  de seguridad está siempre. `clientKey`, `javascriptKey`, `restKey`, `windowsKey`, `webhookKey` y `fileKey` no se usan.
 - Un usuario nuevo de `_User` se registra con correo y contraseña, porque las cuentas viven en engine-auth.
 - Los permisos de clase por puntero no se muestran si tu Zenith no los tiene.
-- Los colores de fondo por app (`primaryBackgroundColor`) no se usan: distínguelas con `iconName` y `production`.
+- Los colores de una app son una marca junto a su nombre, no el fondo: el texto se lee con cualquiera.
+- `enableResourceCache` no hace falta: el navegador ya guarda los archivos del panel, que cambian de nombre con cada
+  versión, y una actualización se ve al recargar.
 - Los botones del panel de información solo llaman a tu Zenith y a los servidores de `actionHosts`, y las imágenes, el
   vídeo y el audio solo se cargan de `mediaHosts`.
 - Los gráficos usan los colores del tema, no los que elijas por serie, y la media de un valor calculado es la de todos

@@ -28,8 +28,9 @@ export function Media({ kind, url, alt, width, height }: {
   const common = { src: url, onError: () => setFailed(url) };
   const box = { width: size(width), height: size(height) };
   if (kind === "image") return <img className="media" alt={alt ?? ""} loading="lazy" decoding="async" referrerPolicy="no-referrer" {...common} {...box} />;
-  // What the operator uploads has no captions to offer here.
+  // What the operator uploads has no captions to offer here. React does not know `loading` in a player yet.
+  const lazy = { loading: "lazy" };
   return kind === "video"
-    ? <video className="media" controls preload="metadata" aria-label={alt} {...common} {...box} />
-    : <audio className="media" controls preload="none" aria-label={alt} {...common} />;
+    ? <video className="media" {...lazy} controls preload="metadata" aria-label={alt} {...common} {...box} />
+    : <audio className="media" {...lazy} controls preload="none" aria-label={alt} {...common} />;
 }

@@ -3,7 +3,7 @@ import { lazy, Suspense } from "react";
 import { Button, EmptyState, IconButton, Select, Skeleton } from "@zuccadev-labs/zuix/zui";
 import type { Graph } from "@core/parse/graph";
 import { insight } from "../../i18n/insight";
-import { dialogAtom, graphAtom, graphOpenAtom, graphsAtom, rowsAtom, schemaAtom } from "../../state";
+import { canShareAtom, dialogAtom, graphAtom, graphOpenAtom, graphsAtom, rowsAtom, schemaAtom } from "../../state";
 
 const GraphView = lazy(() => import("../graphs/GraphView"));
 
@@ -22,6 +22,7 @@ export function GraphPanel() {
   const [graphs, change] = useAtom(graphsAtom);
   const [graph, choose] = useAtom(graphAtom);
   const dialog = useSetAtom(dialogAtom);
+  const canShare = useAtomValue(canShareAtom);
   if (!open || !rows) return null;
   const edit = (from?: Graph) =>
     dialog({
@@ -46,8 +47,14 @@ export function GraphPanel() {
                 onValueChange={choose}
                 options={graphs.map((g, i) => ({ value: g.id, label: g.title || `${t("graph")} ${i + 1}` }))}
               />
-              <IconButton icon="pencil" label={t("editGraph")} onClick={() => edit(graph)} />
-              <IconButton icon="plus" label={t("newGraph")} onClick={() => edit()} />
+              {canShare
+                ? (
+                  <>
+                    <IconButton icon="pencil" label={t("editGraph")} onClick={() => edit(graph)} />
+                    <IconButton icon="plus" label={t("newGraph")} onClick={() => edit()} />
+                  </>
+                )
+                : null}
             </div>
             <Suspense fallback={<Skeleton pattern="card" />}><GraphView graph={graph} rows={rows} /></Suspense>
             <p className="muted">{t("graphOver", { count: rows.length })}</p>
@@ -60,7 +67,7 @@ export function GraphPanel() {
             headingLevel={2}
             title={t("noGraph")}
             description={t("noGraphHint")}
-            action={<Button variant="primary" icon="plus" onClick={() => edit()}>{t("newGraph")}</Button>}
+            action={canShare ? <Button variant="primary" icon="plus" onClick={() => edit()}>{t("newGraph")}</Button> : undefined}
           />
         )}
     </aside>

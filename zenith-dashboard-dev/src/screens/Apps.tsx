@@ -11,6 +11,7 @@ import { Brand } from "@core/ui/Brand";
 import { texts } from "../i18n";
 import type { ServerInfo } from "../state";
 import { AppLink } from "../ui/AppLink";
+import { AppColours } from "../ui/AppColours";
 
 type Health = { ok: true; version: string } | { ok: false; error: unknown };
 
@@ -67,6 +68,7 @@ function App({ app }: { app: AppInfo }) {
         <span className="apps__url dash-clip" translate="no">{app.serverURL}</span>
       </div>
       <span className="apps__marks">
+        <AppColours app={app} />
         {app.production ? <Badge tone="warning">{t("production")}</Badge> : null}
         {app.readOnly ? <Badge icon="lock-closed">{t("readOnly")}</Badge> : null}
       </span>

@@ -959,6 +959,137 @@ describe("views, scripts and the assistant", () => {
     await shot("view-pie");
   });
 
+  it("keeps a column in place, shows a name in pointers, and warns before losing a form", async () => {
+    await go("browser/Supplier");
+    await page.getByRole("columnheader", { name: "name" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Show name where something points to Supplier" }).click();
+    await page.goto(`${url}/apps/Shop/browser/Product?order=createdAt`);
+    await cell(0, "supplier").getByText(/Aceros del Norte|Lumen Works|Taller Ribera/).waitFor();
+    await page.getByRole("columnheader", { name: "name" }).click({ button: "right" });
+    await shot("column-menu");
+    await page.getByRole("menuitem", { name: "Keep in place up to name" }).click();
+    await expect.poll(() => cell(0, "name").getAttribute("data-pinned")).toBe("");
+    // The header stays over its column.
+    const apart = async () => Math.abs((await page.getByRole("columnheader", { name: "name" }).boundingBox())!.x - (await cell(0, "name").boundingBox())!.x);
+    expect(await apart()).toBeLessThan(2);
+    const left = () => cell(0, "name").evaluate((e) => Math.round(e.getBoundingClientRect().x));
+    const before = await left();
+    await page.locator(".browser__grid .z-table-wrap").first().evaluate((e) => e.scrollBy({ left: 400 }));
+    await expect.poll(left).toBeLessThanOrEqual(before);
+    expect(await left()).toBeGreaterThan(200);
+    expect(await apart()).toBeLessThan(2);
+    await shot("fixed-columns");
+
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("button", { name: "Apply filter" }).waitFor();
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.locator("tbody tr[data-row-key]").first().getByRole("checkbox").click();
+    await page.getByRole("button", { name: "Change a field" }).click();
+    await dialog().getByRole("combobox").first().click();
+    await page.getByRole("option", { name: "price", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("alertdialog").or(dialog()).getByRole("button", { name: "Leave without saving" }).waitFor();
+    await shot("unsaved");
+    await page.getByRole("button", { name: "Keep editing" }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Leave without saving" }).click();
+    await expect.poll(() => dialog().count()).toBe(0);
+  });
+
+  it("answers to its shortcuts, and to the ones chosen in Settings", async () => {
+    await go("settings");
+    await page.getByRole("button", { name: /^Open or close the information panel: P/ }).click();
+    await page.keyboard.press("r");
+    await page.getByText("Those keys are taken: Refresh the rows").waitFor();
+    await page.keyboard.press("i");
+    await page.getByRole("button", { name: /^Open or close the information panel: I/ }).waitFor();
+    await shot("settings");
+    await page.goto(`${url}/apps/Shop/browser/Product`);
+    await page.getByText("230 rows").waitFor();
+    const info = page.getByRole("complementary", { name: "Information" });
+    const wasOpen = await info.count();
+    await page.keyboard.press("p");
+    expect(await info.count()).toBe(wasOpen);
+    await page.keyboard.press("i");
+    await expect.poll(() => info.count()).toBe(1 - wasOpen);
+    const again = page.waitForRequest((r) => r.url().includes("/classes/Product"));
+    await page.keyboard.press("r");
+    await again;
+    // Writing is not a shortcut.
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("combobox", { name: "Field" }).focus();
+    await page.keyboard.press("i");
+    expect(await info.count()).toBe(1 - wasOpen);
+  });
+
+  it("leaves room for the rows on a phone, with both panels open", async () => {
+    await go("browser/Product?order=createdAt");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Charts of these rows" }).click();
+    await page.getByRole("complementary", { name: "Charts of these rows" }).waitFor();
+    await page.keyboard.press("p");
+    await page.getByRole("complementary", { name: "Information" }).waitFor();
+    await cell(0, "name").waitFor();
+    expect((await page.locator(".browser__grid").boundingBox())!.height).toBeGreaterThan(250);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await shot("panels-390");
+  });
+
+  it("shares the views of an app through Zenith, changed only by its editors", async () => {
+    await go("views");
+    await page.goto(`${url}/apps/test/views`);
+    // What the browser had from before can be shared; here there is nothing.
+    await page.getByRole("button", { name: "New view" }).click();
+    await dialog().getByLabel("Name").fill("Shared view");
+    await dialog().getByRole("combobox", { name: "Class" }).click();
+    await page.getByRole("option", { name: "Supplier", exact: true }).click();
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await page.getByRole("heading", { level: 1, name: "Shared view" }).waitFor();
+    const { results } = await zenith("/classes/DashboardConfig");
+    expect(results).toMatchObject([{ object: { name: "Shared view", className: "Supplier" } }]);
+    // Without the master key nobody reads it nor adds one.
+    const app = { "x-parse-application-id": results[0].appId, "content-type": "application/json" };
+    const direct = (init: RequestInit) => fetch(`${inject("witness")}/classes/DashboardConfig`, { headers: app, ...init });
+    expect((await direct({})).ok).toBe(false);
+    expect((await direct({ method: "POST", body: '{"key":"views.view.x"}' })).ok).toBe(false);
+    await context.close();
+
+    await open();
+    await enter("mate");
+    await page.goto(`${url}/apps/test/views`);
+    await page.getByRole("link", { name: "Shared view" }).first().waitFor();
+    expect(await page.getByRole("button", { name: "New view" }).count()).toBe(0);
+    await page.goto(`${url}/apps/test/settings`);
+    await page.getByText("cannot change them").waitFor();
+    await page.goto(`${url}/apps/test/browser/Supplier`);
+    await page.getByRole("columnheader", { name: "country" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Hide country" }).click();
+    await expect.poll(() => page.getByRole("columnheader", { name: "country" }).count()).toBe(0);
+    await context.close();
+
+    // Another browser of the same operator has its columns, and the others do not.
+    await open();
+    await enter("mate");
+    await page.goto(`${url}/apps`);
+    await page.getByRole("link", { name: /Shop test/ }).first().waitFor();
+    await shot("app-colours");
+    await page.goto(`${url}/apps/test/browser/Supplier`);
+    await page.getByRole("columnheader", { name: "name" }).waitFor();
+    await expect.poll(() => page.getByRole("columnheader", { name: "country" }).count()).toBe(0);
+    await context.close();
+    await open();
+    await enter("viewer");
+    await page.goto(`${url}/apps/test/browser/Supplier`);
+    await page.getByRole("columnheader", { name: "country" }).waitFor();
+    await page.goto(`${url}/apps/test/views`);
+    await page.getByRole("link", { name: "Shared view" }).first().waitFor();
+    const colour = () => page.evaluate(() => [document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content, getComputedStyle(document.body).backgroundColor]);
+    const [meta, body] = await colour();
+    expect(meta).toBe(body);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect.poll(async () => (await colour())[0]).not.toBe(meta);
+  });
+
   it.runIf(inject("withAssistant"))("asks the model with the names of the classes, and none of their rows", async () => {
     await go("assistant");
     await page.getByLabel("Your question").fill("How do I list suppliers?");
