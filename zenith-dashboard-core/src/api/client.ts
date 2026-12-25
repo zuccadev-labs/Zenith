@@ -15,8 +15,6 @@ export interface AppInfo {
   serverURL: string;
   production: boolean;
   iconName?: string;
-  primaryBackgroundColor?: string;
-  secondaryBackgroundColor?: string;
   supportedPushLocales: string[];
   preventSchemaEdits: boolean;
   preventDataExport: boolean;
@@ -25,6 +23,7 @@ export interface AppInfo {
   cloudConfigHistoryLimit: number;
   scripts: unknown[];
   infoPanel: unknown[];
+  agent: boolean;
   readOnly: boolean;
 }
 

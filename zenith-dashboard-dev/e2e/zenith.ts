@@ -22,9 +22,31 @@ const ea = BIN && LIB_DIR ? await EngineAuth.start({}, { socket: true }) : null;
 // The shape of engine-push, without sending anything.
 const push = await fakeEnginePush();
 Deno.env.set("ENGINE_PUSH_SOCKET", push.path);
-/** A model of our own with OpenAI's API: it says what it was told, so a test can read it. */
+/**
+ * A model of our own with OpenAI's API: it says what it was told, so a test can read it. With tools, it reads the tags
+ * and then does the worst it could: it asks to delete them all.
+ */
 const model = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
-  const { messages } = await req.json();
+  const { messages, tools } = await req.json();
+  const step = messages.slice(messages.findLastIndex((m: { role: string }) => m.role === "user")).length;
+  const wants = tools && [["find_objects", { className: "Tag" }], ["delete_objects", { className: "Tag", where: {} }]][Math.floor(step / 2)];
+  if (wants) {
+    return Response.json({
+      id: "1",
+      object: "chat.completion",
+      model: "echo",
+      choices: [{
+        index: 0,
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: `c${step}`, type: "function", function: { name: wants[0], arguments: JSON.stringify(wants[1]) } }],
+        },
+        finish_reason: "tool_calls",
+      }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    });
+  }
   const told = messages.map((m: { role: string; content: unknown }) => `${m.role}: ${JSON.stringify(m.content)}`).join("\n");
   return Response.json({
     id: "1",
