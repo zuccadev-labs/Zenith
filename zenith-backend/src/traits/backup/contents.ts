@@ -50,7 +50,7 @@ const LEFT_OUT = new Map<string, string>([
   ...because(
     KEYS,
     ...["_AuditKey", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
-    ...["_FieldEncryptionSettings", "_MaintenanceKey", "api_keys"],
+    ...["_FieldEncryptionSettings", "_MaintenanceKey", "_MediaServer", "api_keys"],
   ),
   ...because("computers enrol again: their keys do not go", "_Device", "_UpdateCommand"),
   ...because(
@@ -67,7 +67,7 @@ const LEFT_OUT = new Map<string, string>([
     ...["_WorkflowExecution", "_ServerLog", "_AuditLog", "_UsageWindow", "_BillingEvent"],
     ...["_RateLimit", "_InboundDelivery", "_IdempotencyRequest", "_SFrameRoom", "_SmsUsage"],
     ...["_AutomationSignal", "_Channel", "_ChannelEvent", "_ChannelPresence", "_LiveQueryEvent"],
-    ...["_MediaRoom", "_MediaSignal"],
+    ...["_MediaRoom", "_MediaSignal", "_MediaSession", "_MediaRule"],
   ),
   ...because("uploads that did not finish", "_FileUpload"),
   ...because("Zenith makes them again", "_FileVariant", "_SearchIndex", "_SearchDoc"),

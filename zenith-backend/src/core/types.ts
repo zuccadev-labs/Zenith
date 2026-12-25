@@ -299,6 +299,12 @@ export interface ZenithConfig {
   /** STUN and TURN servers of the media rooms (traits/media/ice-servers.ts). */
   readonly media?: MediaConfig;
 
+  /**
+   * The media server (SFU) of the calls (features.mediaSfu): LiveKit's address and key, people per room. Its secret is
+   * only read from the environment (`ZENITH_SFU_SECRET`).
+   */
+  readonly sfu?: import("../traits/media/sfu.trait.ts").SfuConfig;
+
   /** Media LiveQuery (Zenith only): classes streamed as media rooms, optionally recorded. */
   readonly mediaLiveQuery?: {
     readonly classNames: string[];

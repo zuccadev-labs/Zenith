@@ -10,6 +10,15 @@
 
 ### Added
 
+- **Calls of more than 16 people:** the `mediaSfu` piece (off by default) sends the rooms of `/media/:roomId` through a
+  LiveKit that the project runs or hires, or through each customer's own. Zenith decides who enters and signs a
+  one-minute token for that room; removing or muting somebody, closing a room, ending a session or a membership takes
+  effect in LiveKit too, on any replica. `Zen.Media`, master routes, moderation from the SDK, signed webhooks and the
+  seconds of each person in `metering` (`units`). Another media server can be plugged in with `SfuProvider`. End-to-end
+  encryption is refused in these rooms.
+- **Client SDK:** rooms with a media server work with the same calls once `@zuccadev-labs/zenith-client/livekit` is
+  imported (`livekit-client` is an optional peer dependency). New: `setRemoteQuality`, `removeParticipant`,
+  `muteParticipant`, `closeRoom`, and the signal `closed`.
 - **The operator's CRM and ERP by permission.** With the `admin` piece on, `/admin/crm/*` (`crm:read`, `crm:manage`)
   and `/admin/erp/*` (`erp:read`, `erp:manage`) open the records of every owner to the operator's team, without the
   master key: contacts, companies, leads, deals and activities; products, stock, suppliers, orders and invoices.
@@ -102,6 +111,7 @@
 
 ### Fixed
 
+- **`Zen.Cloud.beforePublish` changing `request.sdp`** had no effect: the other member got the original description.
 - **The client SDK installs in a project with any React 19.** It asked for 19.3.1 or later, and Expo 58 fixes 19.3.0: `npm
   install` stopped with `ERESOLVE`.
 - **Queries and deletes of Parse's Android and Apple SDKs.** They send them as a `POST` with the real method in `_method`:
@@ -116,6 +126,13 @@
 - **Subqueries on a Relation:** `$inQuery` and `$notInQuery` on a Relation field look at its members. Before, the first
   matched no object and the second matched all of them.
 - **CAPTCHA:** a name in `captcha.functions` that is no function's protected nothing and nobody knew. The boot now says it.
+
+### Changed
+
+- **Client SDK: `ZenithMediaRoom.join()` settles when the room answers.** It resolves once inside and rejects with the
+  server's reason; it used to resolve when the socket opened. A socket closed because the session ended, the person was
+  taken out or joined from another tab no longer reconnects by itself.
+- **`GET /metering/usage.csv` has a last column, `units`.**
 
 ## [0.10.0] — 2026-12-25
 
