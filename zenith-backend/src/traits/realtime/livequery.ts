@@ -52,6 +52,7 @@ import {
   clientClassName,
   clientWhere,
   clpAllows,
+  clpRowAllows,
   type Doc,
   fieldList,
   isServerClass,
@@ -822,13 +823,14 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     return sub.tenantId !== undefined && typeof t === "string" && t === sub.tenantId;
   };
 
-  /** Whether `sub` may read `obj`: its customer and its ACL. */
-  const mayRead = (sub: Subscription, obj: Doc) =>
-    tenantAllows(sub, obj) && aclAllows(obj.ACL, "r", sub.caller);
+  /** Whether `sub` may read `obj`: its customer, its ACL and the pointer permissions of `find` (none in `clp` null). */
+  const mayRead = (sub: Subscription, obj: Doc, clp: Doc | null) =>
+    tenantAllows(sub, obj) && aclAllows(obj.ACL, "r", sub.caller) &&
+    clpRowAllows(clp, "find", sub.caller, obj);
 
   /** Whether `sub` sees `obj`: it matches and the subscriber may read it. */
-  const sees = (sub: Subscription, obj: Doc | undefined) =>
-    !!obj && matchesWhere(obj, sub.where) && mayRead(sub, obj);
+  const sees = (sub: Subscription, obj: Doc | undefined, clp: Doc | null) =>
+    !!obj && matchesWhere(obj, sub.where) && mayRead(sub, obj, clp);
 
   const deliver = async (
     conn: Connection,
@@ -891,20 +893,20 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
           continue;
         }
         if (op === "create") {
-          if (sees(sub, object)) await deliver(conn, sub, "create", object, undefined, clp);
+          if (sees(sub, object, clp)) await deliver(conn, sub, "create", object, undefined, clp);
         } else if (op === "delete") {
-          if (sees(sub, object)) await deliver(conn, sub, "delete", object, undefined, clp);
+          if (sees(sub, object, clp)) await deliver(conn, sub, "delete", object, undefined, clp);
         } else {
-          const before = sees(sub, original);
-          const after = sees(sub, object);
+          const before = sees(sub, original, clp);
+          const after = sees(sub, object, clp);
           if (before && after) await deliver(conn, sub, "update", object, original, clp);
           else if (after) await deliver(conn, sub, "enter", object, undefined, clp);
           else if (before) {
-            // Left because it stopped matching: the subscriber still reads it, as in Parse. Left because its ACL no
-            // longer lets the subscriber read it: `leave` names it and nothing more. Before, it carried the object
+            // Left because it stopped matching: the subscriber still reads it, as in Parse. Left because its ACL or
+            // its pointers no longer let the subscriber read it: `leave` names it and nothing more. Before, it carried the object
             // after the write, so a change that made it private still sent its new fields.
             // An object moved to another customer is not readable either: `leave` names it only.
-            const readable = mayRead(sub, object);
+            const readable = mayRead(sub, object, clp);
             const out = readable ? object : { objectId: object.objectId };
             await deliver(conn, sub, "leave", out, original, clp);
           }

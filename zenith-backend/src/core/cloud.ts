@@ -1811,7 +1811,20 @@ interface CloudCrud {
     // deno-lint-ignore no-explicit-any
   ): any;
   cloudDelete(className: string, objectId: string, caller: Caller, run: CloudRun): Promise<unknown>;
-  cloudMayWrite(className: string, op: "update" | "delete", caller: Caller): Promise<void>;
+  cloudMayWrite(
+    className: string,
+    op: "update" | "delete",
+    caller: Caller,
+    objectId: string,
+  ): Promise<void>;
+  cloudReadFilter(
+    className: string,
+    op: "find" | "count",
+    // deno-lint-ignore no-explicit-any
+    where: Record<string, any>,
+    caller: Caller,
+    // deno-lint-ignore no-explicit-any
+  ): Promise<Record<string, any>>;
 }
 
 /**
@@ -1822,6 +1835,24 @@ function crudOf(options?: { targetAppId?: string }): CloudCrud | null {
   const appId = options?.targetAppId ?? zenithContext.getStore()?.appId;
   const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
   return typeof app?.crud?.cloudCreate === "function" ? app.crud : null;
+}
+
+/** The `where` of a Zen.DB read with what the class's pointer permissions let the request's user see. */
+async function withPointers(
+  className: string,
+  op: "find" | "count",
+  // deno-lint-ignore no-explicit-any
+  where: Record<string, any>,
+  options?: { targetAppId?: string; useMasterKey?: boolean },
+) {
+  const crud = crudOf(options);
+  if (!crud?.cloudReadFilter || zenServer(options?.useMasterKey)) return where;
+  return await crud.cloudReadFilter(
+    className,
+    op,
+    where,
+    await zenWriter(options?.useMasterKey),
+  );
 }
 
 /**
@@ -2212,9 +2243,14 @@ export const ZenDB: ZenDBAPI = {
     // ACL: always, also without a `where` (before, a query without one skipped the filter).
     query = {
       ...query,
-      where: scopedWhere(
-        ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
-        zenScope(className, options?.useMasterKey),
+      where: await withPointers(
+        className,
+        "find",
+        scopedWhere(
+          ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+          zenScope(className, options?.useMasterKey),
+        ),
+        options,
       ),
     };
 
@@ -2246,9 +2282,14 @@ export const ZenDB: ZenDBAPI = {
     // ACL: always, also without a `where` (before, a query without one skipped the filter).
     query = {
       ...query,
-      where: scopedWhere(
-        ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
-        zenScope(className, options?.useMasterKey),
+      where: await withPointers(
+        className,
+        "find",
+        scopedWhere(
+          ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+          zenScope(className, options?.useMasterKey),
+        ),
+        options,
       ),
     };
 
@@ -2276,9 +2317,14 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
     checkQuery("count", className, query);
-    const where = scopedWhere(
-      ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
-      zenScope(className, options?.useMasterKey),
+    const where = await withPointers(
+      className,
+      "count",
+      scopedWhere(
+        ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+        zenScope(className, options?.useMasterKey),
+      ),
+      options,
     );
     if (typeof adapter.count === "function") return await adapter.count(className, where);
     return (await adapter.find(className, { where })).length;
@@ -2425,7 +2471,12 @@ export const ZenDB: ZenDBAPI = {
     // The class and its CLP, as `update` checks them (it runs no triggers: the write is one atomic step).
     const crud = crudOf(options);
     if (crud && !zenServer(options?.useMasterKey)) {
-      await crud.cloudMayWrite(className, "update", await zenWriter(options?.useMasterKey));
+      await crud.cloudMayWrite(
+        className,
+        "update",
+        await zenWriter(options?.useMasterKey),
+        id,
+      );
     }
     if (!adapter.updateIf) {
       throw new Error(
@@ -2493,7 +2544,12 @@ export const ZenDB: ZenDBAPI = {
     // The class and its CLP, as `update` checks them (no triggers: the write is one atomic step).
     const crud = crudOf(options);
     if (crud && !zenServer(options?.useMasterKey)) {
-      await crud.cloudMayWrite(className, "update", await zenWriter(options?.useMasterKey));
+      await crud.cloudMayWrite(
+        className,
+        "update",
+        await zenWriter(options?.useMasterKey),
+        id,
+      );
     }
     if (typeof adapter.increment !== "function" && typeof adapter.updateIf !== "function") {
       throw new Error(`Zen.DB Error: the active database adapter cannot increment atomically.`);

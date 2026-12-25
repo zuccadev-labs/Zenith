@@ -39,7 +39,7 @@ máquina. Un error es siempre `{"code": <número>, "error": "<mensaje>"}` con un
       "clearAllDataFromClass": true,
       "exportClass": false,
       "editClassLevelPermissions": true,
-      "editPointerPermissions": false
+      "editPointerPermissions": true
     },
     "settings": { "securityCheck": false }
   },
