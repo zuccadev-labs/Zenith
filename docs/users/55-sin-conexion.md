@@ -41,8 +41,8 @@ await offline.unpin(mine[0], "inicio");
 await offline.unpinAll("inicio");
 ```
 
-`offline.query` evalúa en el dispositivo las condiciones habituales: comparaciones, listas, `or`, expresiones
-regulares, subconsultas y orden. Lo que solo sabe resolver el servidor (geografía, texto completo y relaciones) falla
+`offline.query` evalúa en el dispositivo las condiciones habituales: comparaciones, listas, `or`,
+`startsWith`, `endsWith`, `contains`, subconsultas y orden. Lo que solo sabe resolver el servidor (geografía, texto completo, relaciones y las demás expresiones regulares) falla
 con el código 102 en vez de devolver una lista equivocada.
 
 Las escrituras que esperan ya se ven en lo que lees: un objeto borrado con `destroyEventually` desaparece, y uno nuevo
@@ -169,6 +169,9 @@ const offline = new ZenithOffline({ store: new AsyncStorageOfflineStore(AsyncSto
 
 Para otro almacén, escribe un `OfflineStore`: `read` devuelve entradas por prefijo y `transact` lee y escribe en un
 solo paso.
+
+Si no queda sitio, o el navegador no deja guardar, `saveEventually` falla y el objeto conserva sus cambios. `find` sigue
+respondiendo con lo que dé el servidor.
 
 El navegador puede borrar IndexedDB si le falta espacio. Si tu app guarda trabajo que no puede perderse, pide que lo
 conserve con `await navigator.storage.persist()`.

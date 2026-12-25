@@ -27,7 +27,7 @@
   "scripts": {
     "build": "tsc",
     "test": "tsc && node --test test/",
-    "e2e": "tsc && node --test e2e/offline.e2e.mjs",
+    "e2e": "tsc && node --test --test-timeout=180000 e2e/offline.e2e.mjs",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {

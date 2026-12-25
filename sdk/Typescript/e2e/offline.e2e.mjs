@@ -80,7 +80,9 @@ async function onServer(where = {}, className = "Note") {
   const res = await fetch(`${zenith.url}/classes/${className}?order=createdAt&where=${encodeURIComponent(JSON.stringify(where))}`, {
     headers: { "X-Parse-Application-Id": zenith.appId },
   });
-  return (await res.json()).results;
+  const text = await res.text();
+  assert.equal(res.status, 200, text);
+  return JSON.parse(text).results;
 }
 const change = (id, body) =>
   fetch(`${zenith.url}/classes/Note/${id}`, {
@@ -171,26 +173,42 @@ for (const locks of [true, false]) {
   test(`two tabs share the queue and send it once (${locks ? "Web Locks" : "without them"})`, async () => {
     if (!locks) await context.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
     const [a, b] = [await tab(), await tab()];
+    // Counted by the net itself, so that no retry falls between its return and the count.
     const writes = [];
-    context.on("request", (r) => r.method() === "POST" && zenithOnly().test(r.url()) && writes.push(JSON.parse(r.postData()).title));
-    await context.route(zenithOnly(), (route) => route.abort());
+    let net = false;
+    await context.route(zenithOnly(), async (route) => {
+      if (!net) return await route.abort();
+      if (route.request().method() === "POST") writes.push(JSON.parse(route.request().postData()).title);
+      await route.continue();
+    });
     const name = `tabs-${locks}`;
     for (let i = 0; i < 6; i++) await (i % 2 ? a : b).evaluate((title) => t.add(title), `${name} ${i}`);
     assert.equal(await a.evaluate(() => t.waiting()), 6);
-    await context.unroute(zenithOnly());
-    writes.length = 0;
+    net = true;
     await Promise.all([a, b].map((p) => p.evaluate(() => t.offline.flush())));
     await sent(a);
     const expected = Array.from({ length: 6 }, (_, i) => `${name} ${i}`);
     assert.deepEqual((await onServer({ title: { $regex: `^${name}` } })).map((n) => n.title), expected);
     assert.deepEqual(writes, expected, "each one left the browser once, in order");
-    // A tab that closes leaves its write to the other one.
-    await context.route(zenithOnly(), (route) => route.abort());
-    await b.evaluate((title) => t.add(title), `${name} left`);
-    await b.close();
+    // A tab that closes while it sends, its write already on the server: the other one ends the work, once.
+    let reached;
+    const there = new Promise((r) => (reached = r));
     await context.unroute(zenithOnly());
+    // It must be that tab: the other one, whose retry could come first, has no network until then.
+    await a.route(zenithOnly(), (route) => route.abort());
+    await b.route(zenithOnly(), async (route) => {
+      if (route.request().method() !== "POST") return await route.continue();
+      await route.fetch().catch(() => {});
+      reached();
+    });
+    await b.evaluate((title) => t.add(title), `${name} left`);
+    await there;
+    await a.unroute(zenithOnly());
+    await a.evaluate((title) => t.add(title), `${name} next`);
+    assert.equal(await a.evaluate(() => t.waiting()), 2);
+    await b.close();
     await sent(a);
-    assert.equal((await onServer({ title: `${name} left` })).length, 1);
+    assert.deepEqual((await onServer({ title: { $regex: `^${name} (left|next)` } })).map((n) => n.title), [`${name} left`, `${name} next`]);
   });
 }
 
@@ -259,8 +277,15 @@ test("users: a live query feeds the store, the next user sees nothing, and signi
   await signIn("luis");
   assert.deepEqual(await stored(), []);
   assert.equal(await page.evaluate(() => t.waiting()), 0);
-  await signIn("ana");
+  // With the network back, hers do not go out while he is the one signed in.
+  const authors = [];
   await context.unroute(zenithOnly());
+  page.on("request", (r) => r.method() === "POST" && zenithOnly().test(r.url()) && authors.push(JSON.parse(r.postData()).title));
+  await page.evaluate(() => t.add("luis's"));
+  await sent(page);
+  await page.evaluate(() => t.offline.flush());
+  assert.deepEqual(authors, ["luis's"]);
+  await signIn("ana");
   await sent(page);
   assert.equal((await onServer({ title: "ana's" })).length, 0, "nobody else reads it");
   assert.deepEqual(await page.evaluate(async () => t.titles(await t.Notes().equalTo("title", "ana's").find())), ["ana's"]);

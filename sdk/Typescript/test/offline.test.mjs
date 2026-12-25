@@ -192,6 +192,85 @@ for (const locks of [true, false]) {
   });
 }
 
+test("a repeat the server is still applying keeps its write until the result is known", async () => {
+  const off = tab();
+  let answers = 0;
+  api.answer = ({ method }) => method === "POST" && ++answers <= 3 && new Response(JSON.stringify({ code: 159, error: "Duplicate request", pending: true }), { status: 409 });
+  await off.saveEventually(note({ title: "once" }));
+  for (let i = 0; i < 3; i++) {
+    await until(() => answers === i + 1, "a request");
+    assert.deepEqual((await off.pending()).map((w) => [w.kind, w.error]), [["create", undefined]]);
+    await off.flush();
+  }
+  await settle(off);
+  assert.deepEqual([...api.rows.values()].map((r) => r.title), ["once"]);
+});
+
+test("without Web Locks, a tab that dies while it sends leaves the write to the other, which does not repeat it", async () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const clock = Date.now;
+  Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
+  const network = globalThis.fetch;
+  try {
+    let posts = 0;
+    // The first request reaches the server and its tab never hears of it again.
+    globalThis.fetch = async (url, init) => {
+      if (init.method !== "POST" || ++posts > 1) return await network(url, init);
+      await network(url, init);
+      return await new Promise(() => {});
+    };
+    const [dead, alive] = [tab(), tab()];
+    await dead.saveEventually(note({ title: "n0" }));
+    await until(() => posts === 1 && api.rows.size === 1, "the server has the first");
+    await alive.saveEventually(note({ title: "n1" }));
+    await alive.flush();
+    assert.equal((await alive.pending()).length, 2, "the other one still holds the turn");
+    Date.now = () => clock() + 60_000;
+    await settle(alive);
+    assert.deepEqual([...api.rows.values()].map((r) => r.title), ["n0", "n1"]);
+  } finally {
+    Date.now = clock;
+    Object.defineProperty(globalThis, "navigator", real);
+  }
+});
+
+test("the device has no room: the save says so, keeps the change, and nothing is written twice", async () => {
+  const off = tab();
+  const real = store.transact;
+  const full = () => Promise.reject(new DOMException("full", "QuotaExceededError"));
+  const mine = note({ title: "big" });
+  store.transact = full;
+  await assert.rejects(() => off.saveEventually(mine), { name: "QuotaExceededError" });
+  store.transact = real;
+  assert.deepEqual(await off.pending(), []);
+  // No room left once the server has it: the write waits, and its repeat is not a second one.
+  const network = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const answer = await network(url, init);
+    if (init.method === "POST") store.transact = full;
+    return answer;
+  };
+  await off.saveEventually(mine);
+  await until(() => store.transact === full, "the server has it");
+  await off.flush();
+  globalThis.fetch = network;
+  store.transact = real;
+  assert.equal((await off.pending()).length, 1);
+  await settle(off);
+  assert.deepEqual([[...api.rows.values()].map((r) => r.title), mine.objectId], [["big"], "srv1"]);
+});
+
+test("a browser that refuses to store: find still answers with the server, and a save is an error", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const refuse = () => Promise.reject(new DOMException("denied", "SecurityError"));
+  api.put("n1", { c: "Note", title: "there" });
+  const off = new ZenithOffline({ store: { read: refuse, transact: refuse } });
+  open.push(off);
+  assert.deepEqual(titles(await off.find(Notes())), ["there"]);
+  assert.equal(warn.mock.callCount(), 1);
+  await assert.rejects(() => off.saveEventually(note({ title: "x" })), { name: "SecurityError" });
+});
+
 async function conflict(policy) {
   api.put("n1", { c: "Note", title: "first", n: 1 });
   const off = tab({ conflict: policy });
@@ -414,13 +493,18 @@ test("AsyncStorage, versions 2 and 3: the same store, one transaction after anot
 
 test("matches and sortBy: the server's meaning", () => {
   const p = { __type: "Pointer", className: "User", objectId: "u" };
-  const row = { a: 5, tags: ["x", "y"], owner: { objectId: "u", className: "User", __type: "Pointer" }, at: { __type: "Date", iso: "2026-01-02T00:00:00.000Z" }, deep: { k: null } };
+  const row = { a: 5, tags: ["x", "y"], owner: { objectId: "u", className: "User", __type: "Pointer" }, at: { __type: "Date", iso: "2026-01-02T00:00:00.000Z" }, deep: { k: null }, path: { to: "a.b" } };
   const yes = [{ tags: "x" }, { owner: p }, { a: { $gt: 4, $lte: 5 } }, { at: { $gt: { __type: "Date", iso: "2026-01-01T00:00:00.000Z" } } }, { "deep.k": null }, { missing: null },
     { tags: { $all: ["x", "y"] } }, { a: { $in: [1, 5] } }, { tags: { $regex: "^X", $options: "i" } }, { $or: [{ a: 1 }, { a: 5 }] }, { missing: { $exists: false } }, { a: { $ne: 4 } },
+    { tags: { $regex: "^\\Qx\\E$" } }, { "path.to": { $regex: "a\\.b" } },
     { owner: { $inQuery: { className: "User", where: { ok: true } } } }];
   const no = [{ tags: "z" }, { a: { $gt: "4" } }, { a: { $nin: [5] } }, { $nor: [{ a: 5 }] }, { missing: { $gt: 0 } }, { owner: { $notInQuery: { className: "User", where: {} } } }];
   const rowsOf = () => [{ objectId: "u", ok: true }];
   for (const w of yes) assert.equal(matches(row, w, rowsOf), true, JSON.stringify(w));
   for (const w of no) assert.equal(matches(row, w, rowsOf), false, JSON.stringify(w));
+  // As LiveQuery on the server: text only, never a pattern that could hang the page.
+  for (const w of [{ $regex: "(a+)+$" }, { $regex: "x.*" }, { $regex: "x", $options: "s" }, { $regex: "x".repeat(257) }, { $regex: 5 }]) {
+    assert.throws(() => matches(row, { tags: w }, rowsOf), (e) => e.code === 102, JSON.stringify(w));
+  }
   assert.deepEqual(sortBy([{ n: 2, k: "b" }, { n: 2, k: "a" }, {}, { n: 3 }], "-n,k").map((r) => [r.n, r.k]), [[3, undefined], [2, "a"], [2, "b"], [undefined, undefined]]);
 });

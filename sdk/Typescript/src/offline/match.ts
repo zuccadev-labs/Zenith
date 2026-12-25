@@ -47,6 +47,69 @@ function compare(a: any, b: any): number | null {
 const unknown = (op: string) =>
   new ZenithError(ZenithErrorCode.INVALID_QUERY, `The local store cannot evaluate ${op}: ask the server.`);
 
+const META = new Set([..."\\^$.|?*+()[]{}"]);
+
+/**
+ * The literal text of a `$regex`, or null if it is anything else: what LiveQuery accepts on the server
+ * (`literalRegex` in its realtime piece). A pattern may come from a link or a search box, and JavaScript's engine can
+ * take for ever on some; so only what `startsWith`, `endsWith` and `contains` build is matched here, without that
+ * engine: text, escaped or in `\Q…\E`, with `^` and `$` at its ends.
+ */
+function literalRegex(src: string): { text: string; start: boolean; end: boolean } | null {
+  if (src.length > 256) return null;
+  let i = 0;
+  let endAt = src.length;
+  const start = src.startsWith("^");
+  if (start) i = 1;
+  let text = "";
+  let end = false;
+  while (i < endAt) {
+    const c = src[i];
+    if (c === "\\") {
+      const n = src[i + 1];
+      if (n === undefined) return null;
+      if (n === "Q") {
+        const close = src.indexOf("\\E", i + 2);
+        const stop = close < 0 ? src.length : close;
+        text += src.slice(i + 2, stop);
+        i = close < 0 ? src.length : close + 2;
+        continue;
+      }
+      if (n === "E") {
+        i += 2; // a \E with no \Q open closes nothing (the SDKs write \E\\E\Q for a literal \E)
+        continue;
+      }
+      if (/[A-Za-z0-9]/.test(n)) return null; // \d, \w, \b, \1…: classes, anchors and backreferences
+      text += n;
+      i += 2;
+      continue;
+    }
+    if (c === "$" && i === endAt - 1) {
+      end = true;
+      endAt = i;
+      break;
+    }
+    if (META.has(c)) return null;
+    text += c;
+    i++;
+  }
+  return { text, start, end };
+}
+
+function regex(source: any, options: any): (value: any) => boolean {
+  const p = typeof source === "string" ? literalRegex(source) : null;
+  if (!p) throw unknown("a $regex that is not literal text");
+  if (!["", "i"].includes(options ?? "")) throw unknown(`$options "${options}"`);
+  const fold = (s: string) => (options ? s.toLowerCase() : s);
+  const text = fold(p.text);
+  return (value) => {
+    if (typeof value !== "string") return false;
+    const v = fold(value);
+    if (p.start && p.end) return v === text;
+    return p.start ? v.startsWith(text) : p.end ? v.endsWith(text) : v.includes(text);
+  };
+}
+
 function condition(field: any, cond: any, rowsOf: RowsOf): boolean {
   if (!isObject(cond) || !Object.keys(cond).some((k) => k.startsWith("$"))) return holds(field, cond);
   const some = (ok: (d: number) => boolean, v: any) =>
@@ -69,10 +132,7 @@ function condition(field: any, cond: any, rowsOf: RowsOf): boolean {
       case "$nin": return !v.some((x: any) => holds(field, x));
       case "$all": return Array.isArray(field) && v.every((x: any) => holds(field, x));
       case "$exists": return (field !== undefined) === v;
-      case "$regex": {
-        const pattern = new RegExp(v, String(cond.$options ?? "").replace(/[gy]/g, ""));
-        return (Array.isArray(field) ? field : [field]).some((e) => typeof e === "string" && pattern.test(e));
-      }
+      case "$regex": return (Array.isArray(field) ? field : [field]).some(regex(v, cond.$options));
       case "$options": return true;
       case "$inQuery": return inQuery(v);
       case "$notInQuery": return !inQuery(v);

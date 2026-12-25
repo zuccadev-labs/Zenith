@@ -378,7 +378,7 @@ export class ZenithOffline {
   /**
    * Runs a query on the server and keeps the answer. `onStored` gets the answer kept from the last time, at once.
    * Without a connection it resolves with that one, and throws when there is none. The writes that wait are applied to
-   * both.
+   * both. When the device refuses to store (no room, a private window), the server's answer comes all the same.
    */
   async find<T extends ZenithObject = ZenithObject>(
     query: ZenithQuery<T>,
@@ -388,9 +388,10 @@ export class ZenithOffline {
     const params = query["_buildParams"]();
     const name = JSON.stringify([Zenith.tenantId ?? "", query.className, params]);
     const key = `${who.scope}c/${name}`;
-    const kept: { results: Doc[] } | undefined = (await this.store.read([key])).get(key);
+    const none = (): OfflineEntries => new Map();
+    const kept: { results: Doc[] } | undefined = (await this.store.read([key]).catch(none)).get(key);
     const show = async (results: Doc[]) => {
-      const entries = await this.store.read([`${who.scope}q/`, `${who.scope}a/`]);
+      const entries = await this.store.read([`${who.scope}q/`, `${who.scope}a/`]).catch(none);
       if (who.epoch !== this.epoch) throw new NoUserError();
       return this.view(who, entries).over(query.className, results, params).map((r) => toObject<T>(query.className, r));
     };
@@ -414,6 +415,9 @@ export class ZenithOffline {
       // With `select` the answer has only some fields: it is no new version of a pinned object.
       if (!params.keys) changes.push(...this.refreshed(who, entries, query.className, results));
       return { changes, result: undefined };
+    }).catch((e) => {
+      if (e instanceof NoUserError) throw e;
+      console.warn("[ZenithOffline] the answer could not be stored:", e);
     });
     return await show(results);
   }
@@ -446,7 +450,7 @@ export class ZenithOffline {
         const who = await start;
         if (who && who.epoch === this.epoch) await step(who);
       }).catch((e) => {
-        if (!isPassing(e)) console.error("[ZenithOffline] a live query could not be stored:", e);
+        if (!isPassing(e) || (e as Error)?.name === "QuotaExceededError") console.error("[ZenithOffline] a live query could not be stored:", e);
       });
     };
     const listen: [Parameters<typeof subscription.on>[0], (o: ZenithObject) => void][] = [
@@ -696,7 +700,9 @@ export class ZenithOffline {
     const who = await this.who();
     if (!queueOf(await this.store.read([`${who.scope}q/`]), who).some(([, w]) => !w.error)) return;
     await this.alone(`${who.scope}sending`, async (stillMine) => {
-      while (!this.closed && who.epoch === this.epoch && await stillMine()) {
+      while (!this.closed && who.epoch === this.epoch) {
+        // It may close before it is done: this one tries again later.
+        if (!await stillMine()) throw new TypeError("Another tab took over.");
         const entries = await this.store.read([`${who.scope}q/`, `${who.scope}a/`]);
         const next = this.next(who, entries);
         if (!next) return;

@@ -23,6 +23,8 @@ const { handler } = await createZenithApp({
   port: 1,
   databaseURI: `${MONGO}/${appId}?directConnection=true`,
   features: {},
+  // The tests may be repeated in a row, all from this machine.
+  rateLimit: { requestsPerMinute: 100_000 },
   ...(ea
     ? {
       engineAuth: {

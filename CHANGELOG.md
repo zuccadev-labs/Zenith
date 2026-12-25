@@ -10,6 +10,12 @@
 
 ### Added
 
+- **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
+  `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at
+  a time; new objects and the pointers between them; `conflict` to choose what happens with a newer version on the
+  server; `find()`, which answers with what is stored first; and `follow()`, which keeps a query stored with a live
+  query. IndexedDB, React Native's AsyncStorage, memory or a store of your own. Each user's data is separate and
+  signing out erases it.
 - **`zen types`:** the TypeScript types of the classes of a server (fields, required ones, pointers and relations with their
   class), always the same bytes for the same classes, with `--check` for a pipeline. In the SDK, `ZenithObject<Fields>` and
   `ZenithQuery<Post>` check names and values; without types both take anything, as before.
@@ -26,6 +32,11 @@
   the 507 operations describe theirs, with the status they really use; the other 158 say `2XX` with no schema. A test
   refuses a new route that does not say what it answers.
 
+### Fixed
+
+- **The client SDK installs in a project with any React 19.** It asked for 19.3.1 or later, and Expo 58 fixes 19.3.0: `npm
+  install` stopped with `ERESOLVE`.
+
 ## [0.10.0] — 2026-12-25
 
 **Before you upgrade:** passwords older versions kept in `_User` are deleted at boot (accounts live in engine-auth and are
@@ -35,12 +46,6 @@ shape, a failed workflow step stops its run, and `/push` without engine-push ans
 
 ### Added
 
-- **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
-  `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at
-  a time; new objects and the pointers between them; `conflict` to choose what happens with a newer version on the
-  server; `find()`, which answers with what is stored first; and `follow()`, which keeps a query stored with a live
-  query. IndexedDB, React Native's AsyncStorage, memory or a store of your own. Each user's data is separate and
-  signing out erases it.
 - **Writes that run once:** `POST`, `PUT` and `DELETE` on `/classes` with `Zen-Request-Id` (or Parse's
   `X-Parse-Request-Id`) are applied once across replicas. A repeat answers 159 (`Duplicate request`), as Parse Server,
   plus `result` with the `objectId` and dates of the first one. Remembered 30 days; `idempotency` in the app's
@@ -189,8 +194,6 @@ shape, a failed workflow step stops its run, and `/push` without engine-push ans
   message. Any other text under `code` stays hidden.
 - **`createdBy` of an API key says who used the master access**: `Zen-Operator` names the person, for that field and the
   audit log only. The developer's dashboard sends it.
-- **The client SDK installs in a project with any React 19.** It asked for 19.3.1 or later, and Expo 58 fixes 19.3.0: `npm
-  install` stopped with `ERESOLVE`.
 - **`timeseries` reads what every replica wrote, before and after a restart.** Queries only saw the points of their own
   process. Points now live in a MongoDB time-series collection (`_TimeSeries`), or in ScyllaDB with
   `timeseries: { uri: "scylla://…" }`, with `retentionDays`. Queries take `interval` and `limit`, writes take up to 5000
