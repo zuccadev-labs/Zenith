@@ -42,10 +42,12 @@ function until(child: ChildProcess, pattern: RegExp, name: string): Promise<RegE
 async function watch(target: string): Promise<{ server: Server; url: string }> {
   const kinds = ["x-parse-master-key", "zen-internal-token", "x-parse-session-token"];
   const seen: { path: string; credentials: string[] }[] = [];
+  const { hostname, port } = new URL(target);
   const server = createServer((req, res) => {
     if (req.url === "/__seen") return void res.end(JSON.stringify(seen.splice(0)));
     seen.push({ path: req.url!, credentials: kinds.filter((k) => k in req.headers) });
-    const out = request(new URL(req.url!, target), { method: req.method, headers: req.headers }, (answer) => {
+    // Always to Zenith: a path such as `//other` must not choose the host.
+    const out = request({ hostname, port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
       res.writeHead(answer.statusCode!, answer.headers);
       answer.pipe(res);
     });
