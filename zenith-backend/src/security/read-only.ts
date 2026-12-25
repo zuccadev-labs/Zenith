@@ -50,6 +50,7 @@ export const READABLE_PIECE_CLASSES: ReadonlySet<string> = new Set([
   ...["Contact", "Lead", "Deal", "Account", "Pipeline", "Campaign", "Activity", "CRM_Insight"],
   ...[
     "Product",
+    "Supplier",
     "Warehouse",
     "Inventory",
     "ErpOrder",
