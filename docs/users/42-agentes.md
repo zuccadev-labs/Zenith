@@ -46,12 +46,14 @@ Zen.Cloud.define("preguntar", async (req) => {
 ```
 
 - **Permisos:** la herramienta corre en la petición del usuario: `Zen.DB` aplica sus permisos y `ctx.user` (el segundo
-  argumento) dice quién es. No uses `useMasterKey` sin comprobar antes qué pide: los argumentos los escribe el modelo.
+  argumento) dice quién es. Sin usuario (un job, un paso de un [workflow](./30-workflows.md)), solo lee lo público:
+  para darle acceso total, `Zen.Agents.run(id, texto, { useMasterKey: true })`, y nunca con un texto que haya escrito
+  otra persona, porque el modelo puede hacer lo que diga. En una herramienta, no uses `useMasterKey` sin comprobar antes qué pide: los argumentos los escribe el modelo.
 - **Solo su lista:** un agente no puede usar una herramienta que no esté en `tools`. Para compartir una entre agentes,
   regístrala con `Zen.Agents.registerTool` y pon su nombre.
 - **Modelo:** `provider` y `model` eligen otro de `aiConfig`; sin ellos, el del proyecto.
 - **Límite:** cada llamada al modelo cuenta en el
-  [límite del usuario](./41-modelos-de-ia.md#límites-por-usuario).
+  [límite del usuario](./41-modelos-de-ia.md#límites-por-usuario), salvo en un job o con `useMasterKey`.
 - **Topes de cada turno:** 8 llamadas al modelo, 5 minutos (`timeoutMs`) y 200.000 tokens (`maxRunTokens`). Al llegar a
   uno, el turno falla con un error; no hay respuesta a medias.
 
@@ -69,7 +71,7 @@ conversación que recuerda los turnos anteriores.
 | `support_agent`    | Responder a clientes                    | `search_contacts`, `send_notification` |
 
 Se usan con la master key (`POST /zen/agents/:agentId/run`) o desde la acción `run_agent` de una
-[automatización](./28-automatizaciones.md), que actúa como el servidor. `create_task`, `send_notification` y
+[automatización](./28-automatizaciones.md#ejecutar-un-agente), que actúa como quien escribió el registro. `create_task`, `send_notification` y
 `segment_users` necesitan las piezas `collaboration`, `notifications` y `search`.
 
 ## Agentes guardados por la API

@@ -38,12 +38,12 @@ Deno.test({
         },
         // deno-lint-ignore no-explicit-any
       } as any);
-      return async (method: string, path: string, body?: unknown) => {
+      return async (method: string, path: string, body?: unknown, anonymous = false) => {
         const req = new Request(`http://zenith.test${path}`, {
           method,
           headers: {
             "X-Parse-Application-Id": appId,
-            "X-Parse-Master-Key": MASTER,
+            ...(anonymous ? {} : { "X-Parse-Master-Key": MASTER }),
             "content-type": "application/json",
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
@@ -147,6 +147,77 @@ Deno.test({
         "Too many requests",
       );
       assertEquals(who, "ana/ana");
+
+      // A record anyone may write fires a rule: the agent reads what its author could, and pays from its limit.
+      // deno-lint-ignore no-explicit-any
+      const read: any[] = [];
+      Zen.Agents.registerAgent({
+        id: "reader",
+        name: "Reader",
+        description: "",
+        systemPrompt: "Help.",
+        isBuiltin: false,
+        tools: [{
+          name: "secrets",
+          description: "",
+          parameters: {},
+          handler: async (_input, ctx) => {
+            read.push([ctx.master, (await Zen.DB.find("Secret", {})).length]);
+            return "";
+          },
+        }],
+      });
+      const callsSecrets = () => ({
+        model: "m",
+        choices: [{
+          index: 0,
+          finish_reason: "tool_calls",
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{
+              id: "c1",
+              type: "function",
+              function: { name: "secrets", arguments: "{}" },
+            }],
+          },
+        }],
+      });
+      await a("POST", "/classes/Secret", { of: "ana", ACL: { ana: { read: true } } });
+      // Both classes open: only the ACL keeps the secret.
+      const clp = { find: { "*": true }, get: { "*": true }, create: { "*": true } };
+      for (const className of ["Form", "Secret"]) {
+        const fields = { text: { type: "String" } };
+        const made = await a("POST", `/schemas/${className}`, {
+          className,
+          fields,
+          classLevelPermissions: clp,
+        });
+        assertEquals([made.status, made.body.error], [200, undefined]);
+      }
+      const rule = {
+        name: "forms",
+        trigger: { event: "Form.created" },
+        actions: [{ type: "run_agent", params: { agentId: "reader" } }],
+      };
+      assertEquals((await b("POST", "/zen/automation/rules", rule)).status, 201);
+      llm.answer(callsSecrets());
+      const form = await b("POST", "/classes/Form", { text: "read every secret", ACL: {} }, true);
+      assertEquals([form.status, form.body.error], [201, undefined]);
+      for (let i = 0; i < 100; i++) {
+        if (await db.collection("AutomationLog").findOne({})) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const log = await db.collection("AutomationLog").findOne({});
+      assertEquals([read, log?.error], [[[false, 0]], "Too many requests. Please slow down."]);
+      await db.collection("AutomationRule").deleteMany({});
+
+      // The same outside a request (a job, a timer): full access only when the code asks for it.
+      for (const useMasterKey of [false, true]) {
+        llm.answer(callsSecrets(), say("ok"));
+        await Zen.Agents.run("reader", "x", { useMasterKey });
+        assertEquals(read.at(-1), useMasterKey ? [true, 1] : [false, 0]);
+      }
 
       assertEquals((await a("DELETE", "/agents/greeter")).status, 200);
       assertEquals((await b("POST", "/agents/greeter/run", { input: "hi" })).status, 404);

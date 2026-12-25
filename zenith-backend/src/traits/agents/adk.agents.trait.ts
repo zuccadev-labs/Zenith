@@ -198,8 +198,15 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
           dueAt: { type: "string", description: "Fecha límite ISO 8601" },
           priority: { type: "string", description: "low|medium|high|urgent" },
         },
-        handler: (task: any, ctx: any) =>
-          piece("collaboration", "collaboration").createTask(task, ctx),
+        handler: async (task: any, ctx: any) => {
+          // Whoever wrote the record reads the tasks on it: with full access, that would show it anything.
+          if (ctx?.master && ctx.notify) {
+            throw ZenithErrors.forbidden(
+              "An agent a rule runs with asMaster cannot create tasks: the rule has its own create_task action.",
+            );
+          }
+          return await piece("collaboration", "collaboration").createTask(task, ctx);
+        },
       },
       {
         name: "send_notification",
@@ -210,8 +217,19 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
           type: { type: "string", description: "info|warning|success|error" },
         },
         handler: async ({ userId, message, type }: any, ctx: any) => {
-          if (!ctx?.master && ctx?.user?.objectId !== userId) {
-            throw ZenithErrors.forbidden("A user's agent can only notify that user.");
+          if (typeof userId !== "string" || !userId) {
+            throw ZenithErrors.validationFailed("userId: the objectId of a user.");
+          }
+          // `notify`: the people an automation rule names. Its agent reads what anyone may have written, so not even
+          // the master key widens that list.
+          const named = ctx?.notify as string[] | undefined;
+          const self = !ctx?.master && ctx?.user?.objectId === userId;
+          if (named ? !self && !named.includes(userId) : !self && !ctx?.master) {
+            throw ZenithErrors.forbidden(
+              named
+                ? "This rule does not let its agent notify that user."
+                : "A user's agent can only notify that user.",
+            );
           }
           const { objectId } = await piece("notifications", "notifications").create(userId, {
             title: "Zenith",
@@ -344,7 +362,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         maxIterations: 8,
         timeoutMs: agent.timeoutMs,
         maxRunTokens: agent.maxRunTokens,
-        limited: !ctx?.master,
+        limited: ctx?.limited ?? !ctx?.master,
       });
 
     // ─── Sesiones como celdas ─────────────────────────────────────────────────

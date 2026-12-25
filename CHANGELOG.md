@@ -78,6 +78,10 @@
   the schema declares, and the declared ones that are missing.
 - **`Zen.Agents`** (`agents` piece): your own agents and tools from Cloud Code, run as the request's user and within
   its limit of model calls. `DELETE /agents/:name` deletes a stored agent, and `GET /agents` gives the definitions.
+- **The automation action `run_agent` acts as the user whose write fired the rule,** with its permissions and its limit
+  of model calls; without a user it reads only what is public. It acted as the server over a text anyone may have
+  written. Full access is the rule's choice (`asMaster: true`), it notifies only the people the rule names, and a rule
+  runs its agent 60 times an hour at most (`maxRunsPerHour`).
 - **A run of an agent has limits:** 8 or 10 model calls, 5 minutes (`timeoutMs`) and 200,000 tokens (`maxRunTokens`).
 
 ### Changed

@@ -3279,6 +3279,8 @@ export interface ZenAgentResult {
 /**
  * `Zen.Agents` (agents piece): your own agents and tools, registered when Cloud Code loads, and runs of any agent.
  * A run acts as the request's user: its tools get that user in `ctx.user`, and `Zen.DB` applies its permissions.
+ * Without a user (a job, a workflow's step) it reads only what is public: the text an agent gets may tell it what to
+ * do, so it has full access only with `useMasterKey: true`.
  *
  * @example
  * Zen.Agents.registerAgent({
@@ -3300,10 +3302,19 @@ export const ZenAgents: {
   registerAgent: (agent) => void agentsPiece().registerAgent(agent),
   registerTool: (tool) => void agentsPiece().registerTool(tool),
   run: async (agentId, input, { sessionId, useMasterKey } = {}) => {
-    const { master, user, tenantId } = await zenWriter(useMasterKey);
-    const ctx = { master, user: user ?? undefined, tenantId };
-    if (sessionId) await agentsPiece().authorizeSession(agentId, sessionId, ctx);
-    return await agentsPiece().run(agentId, input, ctx, sessionId);
+    const store = zenithContext.getStore();
+    const master = useMasterKey === true;
+    // The run's own context, so that Zen.DB in a tool has the same access. `job` and `masterKey` would be the server.
+    const { job, masterKey: _key, ...request } = store ??
+      { appId: Array.from(ZenAppRegistry.keys())[0] ?? "" };
+    return await zenithContext.run(master ? { ...request, masterKey: true } : request, async () => {
+      const { user, tenantId } = await zenWriter();
+      // A job is the project's own work: nobody can start more of them.
+      const limited = !master && !!store && !job;
+      const ctx = { master, user: user ?? undefined, tenantId, limited };
+      if (sessionId) await agentsPiece().authorizeSession(agentId, sessionId, ctx);
+      return await agentsPiece().run(agentId, input, ctx, sessionId);
+    });
   },
 };
 

@@ -859,8 +859,12 @@ export async function createZenithApp(
 
     // Automation rules across replicas: a change in one is read by the others at once, not when their copy expires.
     const automation = engineCaps["automation"] as
-      | { useRuleBus?: (bus: LiveQueryFanout) => void }
+      | {
+        useRuleBus?: (bus: LiveQueryFanout) => void;
+        configure?: (o: { appId: string }) => void;
+      }
       | undefined;
+    automation?.configure?.({ appId: config.appId });
     if (automation?.useRuleBus && liveQueryFanoutKind(config) === "mongo") {
       automation.useRuleBus(
         mongoFanout(appDb, { collection: "_AutomationSignal", sizeBytes: 1024 * 1024 }),
