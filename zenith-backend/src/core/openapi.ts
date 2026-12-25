@@ -8,6 +8,7 @@
  * fuente de verdad que el router HTTP de Barrits.
  */
 
+import { DEFAULT_PORT } from "./defaults.ts";
 import { generateOpenApiFromState } from "./openapi-generator.ts";
 import { collectTraitRoutes, hasTraitHealthRoute, HEALTH_ROUTE } from "./route-collection.ts";
 import { apiKeyRouteSpecs } from "../security/api-keys/routes.ts";
@@ -636,7 +637,7 @@ export function generateOpenApiSchema(
     description =
       "Auto-generated from Barrits Trait AST. Parse Server–compatible Backend-as-a-Service.",
     version = "1.0.0",
-    serverURL = "http://localhost:23614",
+    serverURL = `http://localhost:${DEFAULT_PORT}`,
     appId = "zenith",
   } = options;
 
