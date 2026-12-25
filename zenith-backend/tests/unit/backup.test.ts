@@ -28,7 +28,17 @@ Deno.test("backup: every server class the engine names is decided, in or out", a
 });
 
 Deno.test("backup: classes and relations of the app go; sessions, keys and what is not a class do not", () => {
-  for (const c of ["Post", "_User", "_Role", "_File", "_Join:users:_Role", "_Join:likes:Post"]) {
+  for (
+    const c of [
+      "Post",
+      "_User",
+      "_Role",
+      "_File",
+      "_AgentDefinition",
+      "_Join:users:_Role",
+      "_Join:likes:Post",
+    ]
+  ) {
     assertEquals(leftOut(c), null, c);
   }
   for (

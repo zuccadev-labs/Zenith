@@ -35434,7 +35434,7 @@
       "get": {
         "operationId": "get_zen_backup",
         "summary": "Lo que entra en una copia de la app y lo que no",
-        "description": "Clases y relaciones con su número de filas, los esquemas guardados los campos sensibles (que salen descifrados) y, en `excluded`, lo que se queda fuera con su motivo.",
+        "description": "Clases y relaciones con su número de filas, los esquemas guardados, los campos sensibles (que salen descifrados) y, en `excluded`, lo que se queda fuera con su motivo.",
         "tags": [
           "Backup"
         ],

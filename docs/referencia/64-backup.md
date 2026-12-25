@@ -25,7 +25,7 @@ Rutas de Backup.
 
 **Acceso:** master key.
 
-Clases y relaciones con su número de filas, los esquemas guardados los campos sensibles (que salen descifrados) y, en `excluded`, lo que se queda fuera con su motivo.
+Clases y relaciones con su número de filas, los esquemas guardados, los campos sensibles (que salen descifrados) y, en `excluded`, lo que se queda fuera con su motivo.
 
 **Respuestas**
 
