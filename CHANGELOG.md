@@ -10,6 +10,10 @@
 
 ### Added
 
+- **`sms`: text messages from Cloud Code** (off by default): `Zen.SMS.send({ to, text })`, through Twilio, an HTTP endpoint
+  of the project's own or an object with `send`. Only the calling prefixes in `sms.countries` are open, each with its
+  messages per day, and a number gets 5 an hour and 10 a day unless `sms.perNumber` says otherwise. Replicas share the
+  counts, which hold a hash of the number.
 - **`captcha`: Turnstile, hCaptcha or reCAPTCHA** (off by default) on sign-up, sign-in, password reset, the verification
   e-mail and the Cloud Code functions the project names. The answer travels in `Zen-Captcha-Token` and is checked on the
   server: site, action, score and single use across replicas. `onUnavailable` says what happens when the provider does

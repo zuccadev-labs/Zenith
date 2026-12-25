@@ -187,6 +187,12 @@ export interface ZenithConfig {
   };
 
   /**
+   * Text messages from Cloud Code (features.sms): who delivers them, the countries that are open with their messages
+   * per day, and the limit per number. The provider's credential is only read from the environment.
+   */
+  readonly sms?: import("../traits/sms/sms.trait.ts").SmsConfig;
+
+  /**
    * Where the account e-mails' links point (the app's own pages), with `{token}` and `{email}` filled in. The page
    * calls `POST /account/resetPassword` or `POST /account/verifyEmail` with them.
    */
