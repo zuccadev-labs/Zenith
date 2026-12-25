@@ -8,7 +8,7 @@
 # - cli:         typecheck and tests of zenith-cli with its lock frozen; JSR dry-run; docs coverage.
 # - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client.
 # - dashboard:   format, lint, typecheck and tests of the dashboards, the build, a real browser against a real Zenith, and
-#                the Docker build of the developer's one.
+#                the Docker build of both. The business one's browser tests need engine-auth: they run in that job.
 # - image:       Docker build, Trivy scan (CRITICAL/HIGH with a fix available fail the build) and SBOM.
 # - chart:       Helm lint/render, kubeconform, promtool on the alert rules, and the rules copy in sync.
 # - terraform:   fmt -check and validate of the AWS (envs/prod) and DigitalOcean (envs/do-test) modules, no credentials.
@@ -243,10 +243,22 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: zenith-dashboard-dev/package-lock.json
+          cache-dependency-path: zenith-dashboard-*/package-lock.json
       - name: Dashboard, with users
         if: steps.creds.outputs.ok == 'true'
         working-directory: zenith-dashboard-dev
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run e2e
+      # Its people sign in through engine-auth, so its browser tests only run here.
+      - name: Business dashboard, in a browser
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: zenith-dashboard-admin
         env:
           ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
           ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
@@ -324,7 +336,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: zenith-dashboard-dev/package-lock.json
+          cache-dependency-path: zenith-dashboard-*/package-lock.json
       - name: "Server: format, lint, typecheck and tests"
         working-directory: zenith-dashboard-core
         run: |
@@ -367,6 +379,24 @@ jobs:
           npm run e2e
       - name: Docker image
         run: docker build -f zenith-dashboard-dev/Dockerfile -t zenith-dashboard-dev:ci .
+      - name: "Server of the business dashboard: format, lint, typecheck and tests"
+        working-directory: zenith-dashboard-admin/server
+        run: |
+          deno fmt --check . ../tests/server ../e2e/zenith.ts ../e2e/cloud
+          deno lint . ../tests/server
+          deno check --frozen main.ts ../tests/server/*.ts
+          deno audit --lock=deno.lock
+          deno test --frozen --allow-net --allow-read --allow-write --allow-env ../tests/server/
+      - name: "Business dashboard: install, typecheck, tests and build"
+        working-directory: zenith-dashboard-admin
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm run check
+          npm test
+          npm run build
+      - name: Docker image of the business dashboard
+        run: docker build -f zenith-dashboard-admin/Dockerfile -t zenith-dashboard-admin:ci .
 
   image:
     name: Docker image and Trivy scan
@@ -522,11 +552,16 @@ jobs:
               > "$RUNNER_TEMP/chart/$v.rules.yaml"
             test -s "$RUNNER_TEMP/chart/$v.rules.yaml"
           done
+      # The schemas come from GitHub, which refuses some downloads now and then: each run starts with those of the last one.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/schemas
+          key: kubeconform-v0.8.0-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kubeconform-v0.8.0-
       - name: Kubernetes manifests (kubeconform)
         run: |
           # CRDs (ServiceMonitor, PrometheusRule, ExternalSecret…) validate against the datree catalog.
-          # The schemas come from GitHub, which refuses some downloads now and then: what arrived stays in the cache, and
-          # a failure is tried again. An invalid manifest fails the three times.
+          # A refused download is tried again with what already arrived. An invalid manifest fails the three times.
           mkdir -p "$RUNNER_TEMP/schemas"
           check() {
             docker run --rm -u "$(id -u)" -v "$RUNNER_TEMP/chart:/m:ro" -v "$RUNNER_TEMP/schemas:/schemas" ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e -strict -summary \
@@ -536,6 +571,11 @@ jobs:
               /m/values.yaml /m/values-prod.yaml
           }
           check || { sleep 20; check; } || { sleep 60; check; }
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: ${{ runner.temp }}/schemas
+          key: kubeconform-v0.8.0-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Kubernetes policies (Checkov on the rendered manifests; reviewed skips in .checkov.yaml)
         run: |
           cp .checkov.yaml "$RUNNER_TEMP/chart/"

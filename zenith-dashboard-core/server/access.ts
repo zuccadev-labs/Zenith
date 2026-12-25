@@ -22,7 +22,8 @@ export function proxyPath(raw: string): string[] | null {
   return out.length ? out : null;
 }
 
-const matches = (pattern: string, path: string[]): boolean => {
+/** Whether a path is the one of the pattern: `*` is one segment and a final `**`, any that follow. */
+export const matches = (pattern: string, path: string[]): boolean => {
   const want = pattern.split("/").slice(1);
   if (want.at(-1) === "**") {
     return path.length >= want.length - 1 && want.slice(0, -1).every((p, i) => p === "*" || p === path[i]);
