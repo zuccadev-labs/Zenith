@@ -59,6 +59,33 @@ export class ZenithFile {
   }
 
   /**
+   * The address of an image at another size or format, from any URL the server gave for it (the `images` piece of the
+   * server; without it, that address gives the original). Sizes and qualities are those the server lists; ask for a
+   * `quality` only when it is not the server's default.
+   *
+   * @example
+   * img.src = ZenithFile.imageUrl(file.url!, { width: 256, height: 256, fit: "cover", format: "webp" });
+   */
+  public static imageUrl(
+    url: string,
+    image: {
+      width?: number;
+      height?: number;
+      fit?: "contain" | "cover" | "fill";
+      quality?: number;
+      format?: "webp" | "avif" | "jpeg" | "png";
+    },
+  ): string {
+    // Always in this order: a CDN keeps one copy per address.
+    const { width, height, fit, quality, format } = image;
+    const query = Object.entries({ width, height, fit: fit === "contain" ? undefined : fit, quality, format })
+      .filter(([, value]) => value !== undefined)
+      .map(([name, value]) => `${name}=${encodeURIComponent(String(value))}`)
+      .join("&");
+    return query ? `${url}${url.includes("?") ? "&" : "?"}${query}` : url;
+  }
+
+  /**
    * Shares a file: sets its ACL (`PUT /zen/files/:name/acl`), in Parse's form (`{"<userId>": {read: true}, "*": …}`).
    * Whoever may write it under its current ACL (by default, who uploaded it) may change it; otherwise code 119.
    */

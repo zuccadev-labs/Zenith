@@ -87,6 +87,9 @@
   file goes on from the last byte after a cut, a restart or on another replica, on disk or S3. Same policy, permissions and
   file triggers as an ordinary upload, with a limit of unfinished uploads and cleaning of abandoned ones. In the SDK,
   `ZenithUpload` with progress, pause, resume and cancel; `ZenithError.status` gives the HTTP status.
+- **`images` piece** (off by default): `?width=`, `height`, `fit`, `quality` and `format` on any URL that downloads an
+  image give it resized, cropped or as WebP, AVIF, JPEG or PNG. Made once, kept with the files and purged from the CDN with
+  the original. Only listed sizes and qualities, with limits of pixels, bytes and time. In the SDK, `ZenithFile.imageUrl`.
 
 ### Changed
 
@@ -150,6 +153,7 @@
   Parse JavaScript SDK still does, up to 100 MiB.
 - **`beforeSaveFile` and `afterSaveFile` receive who uploads** (`user`, `master`). Without them, `requireUser` in their
   validator refused every upload.
+- **SVG and XML files can be uploaded when `files.allowedTypes` lists them.** They were refused as HTML.
 
 ### Security
 

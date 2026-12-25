@@ -80,6 +80,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Roles y segmentos](./24-roles-y-segmentos.md)                 | ¿Cómo sabe una app qué roles y segmentos tiene su usuario?           |
 | [Varias bases de datos](./25-varias-bases-de-datos.md)         | ¿Cómo guardo unas clases en otra base de datos?                      |
 | [CMS](./26-cms.md)                                             | ¿Cómo publico contenido con borradores, versiones e idiomas?         |
+| [Imágenes](./47-imagenes.md)                                   | ¿Cómo sirvo imágenes a su tamaño?                                    |
 | [CDN](./27-cdn.md)                                             | ¿Cómo pongo mi CDN delante de los archivos?                          |
 | [Automatizaciones](./28-automatizaciones.md)                   | ¿Cómo automatizo algo cuando cambian mis datos?                      |
 | [Rutas para paneles](./43-api-para-paneles.md)                 | ¿Qué rutas usa un panel de administración?                           |

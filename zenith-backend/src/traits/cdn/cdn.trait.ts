@@ -234,8 +234,10 @@ export const CdnTrait: AnyTraitDescriptor = createTraitDescriptor({
     const purgeFile = async (file: any): Promise<void> => {
       if (!settings?.provider) return;
       // Both: some caches keep a copy per Origin that only the tag reaches, and some have no tags.
+      const url = `${settings.base}${pathOf(file)}`;
+      const variants = await deps.traits["storage"].variantQueries?.(file) ?? [];
       await enqueue(
-        [`${settings.base}${pathOf(file)}`],
+        [url, ...variants.map((query: string) => `${url}?${query}`)],
         tagsSupported() ? [fileTag(file)] : [],
         PURGE_DELAY_MS,
       );

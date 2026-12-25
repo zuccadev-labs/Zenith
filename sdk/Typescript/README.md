@@ -180,6 +180,7 @@ await ZenithBatch.run([{ method: "POST", path: "/classes/Todo", body: { title: "
 await ZenithInstallation.save({ deviceType: "web", channels: ["news"] }); // stable id in Zen-Installation-Id
 await ZenithFile.signedUrl("report.pdf", 600); // signed URL; setACL(name, acl) to share
 await new ZenithUpload("video.mp4", blob, { onProgress }).start(); // a large file that survives cuts: pause(), resume(), cancel()
+ZenithFile.imageUrl(url, { width: 256, format: "webp" }); // an image at another size (`images` piece)
 await ZenithSearch.search("ana", { types: ["Contact"], limit: 10 });
 await ZenithGraphQL.query("{ objects { edges { node { objectId } } } }");
 await ZenithWorkspaces.members(workspaceId); // invite, accept, updateMember, removeMember

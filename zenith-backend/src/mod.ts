@@ -416,6 +416,8 @@ export type {
   AutomationRule,
   ConditionOp,
 } from "./traits/automation/automation.trait.ts";
+export { ImagesTrait } from "./traits/images/images.trait.ts";
+export type { ImagesConfig } from "./traits/images/image-params.ts";
 export { CdnTrait } from "./traits/cdn/cdn.trait.ts";
 export type { CdnApi, CdnConfig, CdnPurge } from "./traits/cdn/cdn.trait.ts";
 export type {
@@ -1127,6 +1129,10 @@ export async function createZenithApp(
         "[ZenithBoot] ⚠️ publicServerURL is not set: file URLs start with the origin each request arrived at (behind a TLS proxy that may be http://).",
       );
     }
+
+    // Image variants (features.images): an invalid configuration stops the boot here.
+    (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["images"]
+      ?.configure?.(config.images);
 
     // The customer's CDN (features.cdn): an invalid configuration or a missing credential stops the boot here.
     const cdn = (engine as unknown as Record<

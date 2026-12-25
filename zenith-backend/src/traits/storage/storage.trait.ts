@@ -10,6 +10,7 @@ import { callerOf } from "../rest/crud.trait.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
+import type { FileImages } from "../images/images.trait.ts";
 import { createResumableUploads, UPLOAD_CLASS } from "./resumable.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { PRIVATE_NO_STORE, serveFile } from "./serve-file.ts";
@@ -217,6 +218,7 @@ export const FileStorageTrait = createTraitDescriptor({
     let policy: FileUploadPolicy = uploadPolicy();
     let publicBase: string | undefined;
     let publicUrls: PublicFileUrls | undefined;
+    let images: FileImages | undefined;
     // Each file is read from where it was written (`store` in its record; without it, the directory), so an app that
     // moves to a bucket keeps the files it had.
     const disk = diskStore(filesDir);
@@ -344,9 +346,38 @@ export const FileStorageTrait = createTraitDescriptor({
         bucket = s3 ? s3Store(s3FilesSettings(s3, opts.appId ?? "zenith")) : undefined;
       },
 
-      /** The `_File` as the answer to a GET or HEAD (validators, one range), or null if its content is missing. */
+      /**
+       * The `_File` as the answer to a GET or HEAD (validators, one range), or null if its content is missing. With the
+       * `images` piece, the variant its query asks for.
+       */
       respond: (req: Request, file: Doc, headers: Record<string, string>) =>
-        answered(async () => await fileResponse(storeOf(file), req, file, headers)),
+        answered(async () => {
+          const query = new URL(req.url).searchParams;
+          const sent = await images?.variant(query, file, async () => {
+            const store = storeOf(file);
+            const size = await store.size(contentId(file));
+            const body = size === null ? null : await store.read(contentId(file), 0, size);
+            return body && await bytesOf(body);
+          });
+          return await fileResponse(
+            storeOf(sent?.file ?? file),
+            req,
+            sent?.file ?? file,
+            // Only the address a purge knows may stay in a shared cache.
+            sent?.canonical === false ? { ...headers, "cache-control": PRIVATE_NO_STORE } : headers,
+          );
+        }),
+
+      /** The `images` piece: variants of the files, made on read. */
+      useImages: (piece: FileImages) => {
+        images = piece;
+      },
+
+      /** The query strings a file is also served under (its variants), for a purge. */
+      variantQueries: async (file: Doc): Promise<string[]> => await images?.queries(file) ?? [],
+
+      /** Where contents go now, and where a recorded one is. For pieces that keep something next to the files. */
+      contents: () => ({ current: () => bucket ?? disk, of: storeOf }),
 
       /** The `cdn` piece: lasting URLs for public files, and notice of those that stop being public. */
       usePublicUrls: (urls: PublicFileUrls) => {
@@ -501,6 +532,9 @@ export const FileStorageTrait = createTraitDescriptor({
         await storeOf(file).remove(contentId(file)).catch((e) =>
           console.warn(`[Files] The content of a deleted file stays: ${(e as Error).message}`)
         );
+        await images?.forget(file).catch((e) =>
+          console.warn(`[Files] The variants of a deleted file stay: ${(e as Error).message}`)
+        );
         if (cloud?.runFileTrigger) await cloud.runFileTrigger("afterDelete", { file, user: null });
         return true;
       },
@@ -519,6 +553,7 @@ export const FileStorageTrait = createTraitDescriptor({
             await Promise.all(
               rows.slice(i, i + 20).map(async (file) => {
                 if (isPublicFile(file)) await publicUrls?.retire(file);
+                await images?.forget(file);
                 await storeOf(file).remove(contentId(file));
                 await db.delete("_File", { objectId: file.objectId });
               }),

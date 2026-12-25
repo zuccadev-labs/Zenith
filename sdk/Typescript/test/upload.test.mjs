@@ -2,7 +2,7 @@
 // server is tested in zenith-backend/tests/integration/files-resumable*.test.ts. Runs on the build: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Zenith, ZenithUpload } from "../dist/index.js";
+import { Zenith, ZenithFile, ZenithUpload } from "../dist/index.js";
 
 Zenith.initialize({ appId: "up-app", serverURL: "http://zenith.invalid" });
 
@@ -100,6 +100,13 @@ test("cancel deletes what arrived, and a refusal is final", async () => {
   const no = serve(() => new Response('{"code":130,"error":"too large"}', { status: 413 }));
   await assert.rejects(new ZenithUpload("v.txt", blob("x")).start(), (e) => e.code === 130 && e.status === 413);
   assert.equal(no.calls.length, 1);
+});
+
+test("imageUrl adds what is asked, always in the same order", () => {
+  const url = "http://zenith.invalid/files/1/a.png";
+  assert.equal(ZenithFile.imageUrl(url, { format: "webp", width: 64, fit: "contain" }), `${url}?width=64&format=webp`);
+  assert.equal(ZenithFile.imageUrl(`${url}?sig=a`, { fit: "cover", height: 64, width: 32 }), `${url}?sig=a&width=32&height=64&fit=cover`);
+  assert.equal(ZenithFile.imageUrl(url, {}), url);
 });
 
 test("gives up after the failures it is told to", async () => {

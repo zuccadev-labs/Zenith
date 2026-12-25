@@ -308,6 +308,7 @@ La respuesta a una URL inválida es la misma en los tres casos, para que la URL 
 ## Relacionado
 
 - [Seguridad](./05-seguridad.md): ACL y API keys.
+- [Imágenes](./47-imagenes.md): servirlas redimensionadas y en WebP o AVIF.
 - Código: `zenith-backend/src/traits/storage/storage.trait.ts`, `zenith-backend/src/traits/storage/resumable.ts` y `zenith-backend/src/adapters/storage/s3-content.ts`.
 
 ## Lo que no he comprobado
