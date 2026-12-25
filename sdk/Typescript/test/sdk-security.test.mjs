@@ -32,7 +32,10 @@ test("a media room sends the session in its first message, never in the URL", as
       this.sent = [];
       setTimeout(() => this.onopen?.(), 0);
     }
-    send(m) { this.sent.push(JSON.parse(m)); }
+    send(m) {
+      this.sent.push(JSON.parse(m));
+      setTimeout(() => this.onmessage({ data: JSON.stringify({ type: "joined", participantId: "u" }) }), 0);
+    }
     close() {}
   };
   const room = new ZenithMediaRoom({ roomId: "r/1", username: "ana" });

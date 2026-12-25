@@ -17,6 +17,10 @@
     "./offline": {
       "types": "./dist/offline/mod.d.ts",
       "import": "./dist/offline/mod.js"
+    },
+    "./livekit": {
+      "types": "./dist/livekit/mod.d.ts",
+      "import": "./dist/livekit/mod.js"
     }
   },
   "files": [
@@ -28,10 +32,12 @@
     "build": "tsc",
     "test": "tsc && node --test test/",
     "e2e": "tsc && node --test --test-timeout=180000 e2e/offline.e2e.mjs",
+    "e2e:sfu": "tsc && node --test --test-timeout=300000 e2e/sfu.e2e.mjs",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
+    "livekit-client": "^2.26.3",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "typescript": "^7.0.2"
@@ -40,6 +46,7 @@
   "license": "MIT",
   "peerDependencies": {
     "@types/react": "^19.0.0",
+    "livekit-client": "^2.26.3",
     "react": "^19.0.0"
   },
   "peerDependenciesMeta": {
@@ -47,6 +54,9 @@
       "optional": true
     },
     "@types/react": {
+      "optional": true
+    },
+    "livekit-client": {
       "optional": true
     }
   },
