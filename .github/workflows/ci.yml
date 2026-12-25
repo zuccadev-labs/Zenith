@@ -235,7 +235,8 @@ jobs:
             tests/integration/realtime-e2e.test.ts tests/integration/admin-apps-devices.test.ts \
             tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts \
             tests/integration/engine-auth-identities.test.ts tests/integration/device-cookie-e2e.test.ts \
-            tests/integration/native-feature-exit.test.ts tests/integration/parse-mobile-sdks.test.ts
+            tests/integration/native-feature-exit.test.ts tests/integration/parse-mobile-sdks.test.ts \
+            tests/integration/graphql-parse-mongo.test.ts
       # The dashboard's browser tests again, here with users who can sign in and have sessions.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.creds.outputs.ok == 'true'
@@ -551,11 +552,16 @@ jobs:
               > "$RUNNER_TEMP/chart/$v.rules.yaml"
             test -s "$RUNNER_TEMP/chart/$v.rules.yaml"
           done
+      # The schemas come from GitHub, which refuses some downloads now and then: each run starts with those of the last one.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/schemas
+          key: kubeconform-v0.8.0-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kubeconform-v0.8.0-
       - name: Kubernetes manifests (kubeconform)
         run: |
           # CRDs (ServiceMonitor, PrometheusRule, ExternalSecret…) validate against the datree catalog.
-          # The schemas come from GitHub, which refuses some downloads now and then: what arrived stays in the cache, and
-          # a failure is tried again. An invalid manifest fails the three times.
+          # A refused download is tried again with what already arrived. An invalid manifest fails the three times.
           mkdir -p "$RUNNER_TEMP/schemas"
           check() {
             docker run --rm -u "$(id -u)" -v "$RUNNER_TEMP/chart:/m:ro" -v "$RUNNER_TEMP/schemas:/schemas" ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e -strict -summary \
@@ -565,6 +571,11 @@ jobs:
               /m/values.yaml /m/values-prod.yaml
           }
           check || { sleep 20; check; } || { sleep 60; check; }
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: ${{ runner.temp }}/schemas
+          key: kubeconform-v0.8.0-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Kubernetes policies (Checkov on the rendered manifests; reviewed skips in .checkov.yaml)
         run: |
           cp .checkov.yaml "$RUNNER_TEMP/chart/"

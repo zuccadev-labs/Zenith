@@ -1,7 +1,7 @@
 ---
 title: "GraphQL (API)"
 sidebar_label: "GraphQL"
-description: "Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama."
+description: "El esquema GraphQL de Parse Server con tus clases, y operaciones genéricas, con los permisos de quien llama."
 tipo: referencia
 sidebar_position: 12
 generado: zen generate docs
@@ -9,12 +9,12 @@ generado: zen generate docs
 
 # GraphQL
 
-Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama.
+El esquema GraphQL de Parse Server con tus clases, y operaciones genéricas, con los permisos de quien llama.
 
 | Operación                              | Ruta            | Acceso  |
 | -------------------------------------- | --------------- | ------- |
 | [GraphQL por GET](#get-graphql)        | `GET /graphql`  | Usuario |
-| [GraphQL sobre el CRUD](#post-graphql) | `POST /graphql` | Usuario |
+| [GraphQL sobre el CRUD](#post-graphql) | `POST /graphql` | Pública |
 
 ## GraphQL por GET {#get-graphql}
 
@@ -39,9 +39,9 @@ curl "http://localhost:1409/graphql" \
 
 `POST /graphql`
 
-**Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+**Acceso:** pública, sin credenciales.
 
-Con los permisos de quien llama.
+Con los permisos de quien llama. Sin sesión solo acepta una mutación de alta o de inicio de sesión.
 
 **Cuerpo** (`application/json`)
 
@@ -59,7 +59,6 @@ Con los permisos de quien llama.
 ```bash
 curl -X POST "http://localhost:1409/graphql" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"<query>"}'
 ```

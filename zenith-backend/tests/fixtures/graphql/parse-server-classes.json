@@ -1,0 +1,231 @@
+[
+  {
+    "className": "_User",
+    "fields": {
+      "objectId": {
+        "type": "String"
+      },
+      "createdAt": {
+        "type": "Date"
+      },
+      "updatedAt": {
+        "type": "Date"
+      },
+      "ACL": {
+        "type": "ACL"
+      },
+      "username": {
+        "type": "String"
+      },
+      "password": {
+        "type": "String"
+      },
+      "email": {
+        "type": "String"
+      },
+      "emailVerified": {
+        "type": "Boolean"
+      },
+      "authData": {
+        "type": "Object"
+      }
+    }
+  },
+  {
+    "className": "_Role",
+    "fields": {
+      "objectId": {
+        "type": "String"
+      },
+      "createdAt": {
+        "type": "Date"
+      },
+      "updatedAt": {
+        "type": "Date"
+      },
+      "ACL": {
+        "type": "ACL"
+      },
+      "name": {
+        "type": "String"
+      },
+      "users": {
+        "type": "Relation",
+        "targetClass": "_User"
+      },
+      "roles": {
+        "type": "Relation",
+        "targetClass": "_Role"
+      }
+    }
+  },
+  {
+    "className": "Author",
+    "fields": {
+      "objectId": {
+        "type": "String"
+      },
+      "createdAt": {
+        "type": "Date"
+      },
+      "updatedAt": {
+        "type": "Date"
+      },
+      "ACL": {
+        "type": "ACL"
+      },
+      "name": {
+        "type": "String",
+        "required": true
+      },
+      "born": {
+        "type": "Date"
+      }
+    }
+  },
+  {
+    "className": "Tag",
+    "fields": {
+      "objectId": {
+        "type": "String"
+      },
+      "createdAt": {
+        "type": "Date"
+      },
+      "updatedAt": {
+        "type": "Date"
+      },
+      "ACL": {
+        "type": "ACL"
+      },
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  {
+    "className": "Post",
+    "fields": {
+      "objectId": {
+        "type": "String"
+      },
+      "createdAt": {
+        "type": "Date"
+      },
+      "updatedAt": {
+        "type": "Date"
+      },
+      "ACL": {
+        "type": "ACL"
+      },
+      "title": {
+        "type": "String",
+        "required": true
+      },
+      "score": {
+        "type": "Number"
+      },
+      "live": {
+        "type": "Boolean"
+      },
+      "at": {
+        "type": "Date"
+      },
+      "photo": {
+        "type": "File"
+      },
+      "place": {
+        "type": "GeoPoint"
+      },
+      "area": {
+        "type": "Polygon"
+      },
+      "raw": {
+        "type": "Bytes"
+      },
+      "meta": {
+        "type": "Object"
+      },
+      "list": {
+        "type": "Array"
+      },
+      "author": {
+        "type": "Pointer",
+        "targetClass": "Author"
+      },
+      "owner": {
+        "type": "Pointer",
+        "targetClass": "_User"
+      },
+      "tags": {
+        "type": "Relation",
+        "targetClass": "Tag"
+      },
+      "fans": {
+        "type": "Relation",
+        "targetClass": "_User"
+      }
+    }
+  },
+  {
+    "className": "sheep",
+    "fields": {
+      "objectId": {
+        "type": "String"
+      },
+      "createdAt": {
+        "type": "Date"
+      },
+      "updatedAt": {
+        "type": "Date"
+      },
+      "ACL": {
+        "type": "ACL"
+      },
+      "wool": {
+        "type": "Number"
+      }
+    }
+  },
+  {
+    "className": "Person",
+    "fields": {
+      "objectId": {
+        "type": "String"
+      },
+      "createdAt": {
+        "type": "Date"
+      },
+      "updatedAt": {
+        "type": "Date"
+      },
+      "ACL": {
+        "type": "ACL"
+      },
+      "boss": {
+        "type": "Pointer",
+        "targetClass": "Person"
+      }
+    }
+  },
+  {
+    "className": "Category",
+    "fields": {
+      "objectId": {
+        "type": "String"
+      },
+      "createdAt": {
+        "type": "Date"
+      },
+      "updatedAt": {
+        "type": "Date"
+      },
+      "ACL": {
+        "type": "ACL"
+      },
+      "OR": {
+        "type": "String"
+      }
+    }
+  }
+]

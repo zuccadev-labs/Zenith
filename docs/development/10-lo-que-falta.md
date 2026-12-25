@@ -102,7 +102,9 @@ Lo que la guía de uso dice al lector como límite ([Migrar desde Parse Server](
 con lo que hay detrás en el código:
 
 - **Sin listar `/sessions`:** las sesiones están en engine-auth.
-- **Esquema GraphQL de Parse:** `/graphql` existe, pero con un esquema genérico, no el de Parse Server.
+- **Esquema GraphQL de Parse:** está ([GraphQL](../users/63-graphql.md)). Faltan los filtros `text`, `containedBy` y
+  `geoIntersects`, que el CRUD tampoco tiene (`$text`, `$containedBy`, `$geoIntersects`), `challenge` y
+  `/graphql-config`.
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
   no hay usuarios anónimos; `authData` va por los proveedores de engine-auth 0.2.3.
 

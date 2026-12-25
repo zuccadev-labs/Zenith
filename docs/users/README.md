@@ -99,6 +99,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Series temporales](./37-series-temporales.md)                 | ¿Cómo guardo medidas en el tiempo y las consulto?                    |
 | [Eventos y Kafka](./39-eventos-y-kafka.md)                     | ¿Cómo guardo los eventos y los mando a Kafka?                        |
 | [gRPC](./40-grpc.md)                                           | ¿Cómo llamo a Zenith por gRPC?                                       |
+| [GraphQL](./63-graphql.md)                                     | ¿Cómo uso GraphQL?                                                   |
 | [CAPTCHA](./51-captcha.md)                                     | ¿Cómo pido un CAPTCHA para frenar a los bots?                        |
 | [SMS](./52-sms.md)                                             | ¿Cómo envío un SMS?                                                  |
 | [Modelos de IA](./41-modelos-de-ia.md)                         | ¿Cómo uso un modelo de IA en mi app?                                 |

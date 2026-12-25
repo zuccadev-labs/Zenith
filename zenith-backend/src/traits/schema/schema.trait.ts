@@ -432,6 +432,25 @@ export const SchemaManagementTrait = createTraitDescriptor({
     // Definitions live in _SCHEMA; every instance re-reads them at most every 30 s.
     const SCHEMA_TTL_MS = 30_000;
     const loaded = new Map<string, { at: number; schema: any }>();
+    /** Changes this instance has made to its classes. */
+    let revision = 0;
+    const changed = (className: string) => {
+      loaded.delete(className);
+      revision++;
+    };
+    /** The definitions stored in _SCHEMA, by class. */
+    const storedSchemas = async (): Promise<Map<string, any>> => {
+      const stored = new Map<string, any>();
+      for (let skip = 0;; skip += 1000) {
+        const page: any[] = await db.find("_SCHEMA", {}, {
+          limit: 1000,
+          skip,
+          sort: { objectId: 1 },
+        });
+        for (const s of page) if (s?.className) stored.set(s.className, s);
+        if (page.length < 1000) return stored;
+      }
+    };
     // The classes the engine registers, as it does.
     const registered = new Map<string, any>();
     // The classes the engine's traits of this composition define (defineTraitSchema).
@@ -530,7 +549,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         }
         claimTraitClass(trait, className);
         traitClasses.set(className, { trait, fields, options: options ?? {} });
-        loaded.delete(className);
+        changed(className);
       },
 
       registerSystemClass: (className: string, fields: Record<string, any>) => {
@@ -591,7 +610,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         );
         traitApi.schemas.set(className, schemaRecord);
         await db.upsert("_SCHEMA", { className }, schemaRecord);
-        loaded.delete(className);
+        changed(className);
         await traitApi.applyIndexes(className, specs, schemaRecord.fields);
         return schemaRecord;
       },
@@ -726,7 +745,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         }
         if (stored) await db.delete("_SCHEMA", { className });
         traitApi.schemas.delete(className);
-        loaded.delete(className);
+        changed(className);
         if (typeof db.supports !== "function" || db.supports("dropClass")) {
           await db.dropClass?.(className);
           // The join collections of its Relations (Parse Server drops them too).
@@ -751,7 +770,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         schema.fields[fieldName] = { type: fieldType, ...options };
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
-        loaded.delete(className);
+        changed(className);
         return schema;
       },
 
@@ -762,7 +781,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         delete schema.fields[fieldName];
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
-        loaded.delete(className);
+        changed(className);
         return schema;
       },
 
@@ -783,7 +802,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         schema.fields[fieldName] = { ...schema.fields[fieldName], ...patch };
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
-        loaded.delete(className);
+        changed(className);
         return schema;
       },
 
@@ -832,7 +851,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         schema.clp = { ...base, ...clp };
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
-        loaded.delete(className);
+        changed(className);
         return schema;
       },
 
@@ -908,22 +927,30 @@ export const SchemaManagementTrait = createTraitDescriptor({
           .map((c) => codeSchema(c)),
       ],
 
+      /** Counts the changes this instance has made to its classes: what is built from them is stale when it moves. */
+      revision: () => revision,
+
+      /**
+       * The classes as they are now, as `loadSchemas` answers them plus the ones the engine registers, without
+       * touching what this instance has loaded: it may run at any time, also while a class is being changed.
+       */
+      readSchemas: async (): Promise<any[]> => {
+        const stored = await storedSchemas();
+        const out = new Map<string, any>(registered);
+        for (const c of [...definedSchemaNames(), ...traitClasses.keys()]) {
+          out.set(c, codeSchema(c));
+        }
+        for (const [className, s] of stored) out.set(className, s);
+        return [...out.values()];
+      },
+
       /**
        * Every class, read from _SCHEMA: also those another instance, or a previous run of this one, defined. A class
        * dropped elsewhere is forgotten here.
        */
       loadSchemas: async (): Promise<any[]> => {
         const known = new Set<string>(traitApi.schemas.keys());
-        const stored = new Map<string, any>();
-        for (let skip = 0;; skip += 1000) {
-          const page: any[] = await db.find("_SCHEMA", {}, {
-            limit: 1000,
-            skip,
-            sort: { objectId: 1 },
-          });
-          for (const s of page) if (s?.className) stored.set(s.className, s);
-          if (page.length < 1000) break;
-        }
+        const stored = await storedSchemas();
         const at = Date.now();
         for (const [className, schema] of stored) {
           traitApi.schemas.set(className, schema);
@@ -1215,7 +1242,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
             }
             schema.updatedAt = new Date().toISOString();
             await db.upsert("_SCHEMA", { className }, schema);
-            loaded.delete(className);
+            changed(className);
             await traitApi.applyIndexes(className, specs, body.fields ?? {});
           }
           return json(parseSchema(traitApi.getSchema(className)));

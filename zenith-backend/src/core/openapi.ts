@@ -116,8 +116,12 @@ const ZENITH_SCHEMAS: Record<string, unknown> = {
   GraphQLRequest: {
     type: "object",
     properties: {
-      query: { type: "string", example: "{ findGameScores(limit: 5) { objectId score } }" },
+      query: {
+        type: "string",
+        example: "{ gameScores(first: 5) { edges { node { objectId score } } } }",
+      },
       variables: { type: "object" },
+      operationName: { type: "string" },
     },
   },
 };
@@ -534,7 +538,7 @@ function routeSpec(method: string, path: string): RouteSpec {
     return {
       summary: "GraphQL Endpoint",
       description:
-        "Executes GraphQL queries and mutations. Schema is auto-generated from all registered Zenith classes. Supports introspection.",
+        "Runs a GraphQL operation: Parse Server's typed schema, built from the classes, and the generic get, find, create, update and delete. Without a session, only one sign-in mutation. Files go in a multipart form.",
       tags: ["GraphQL"],
       requestBody: {
         required: true,

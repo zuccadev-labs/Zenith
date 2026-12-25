@@ -25,6 +25,7 @@
     "npm:graphql@^17.1.0": "17.1.0",
     "npm:mongodb@^7.10.1": "7.10.1",
     "npm:openai@^7.82.1": "7.82.1",
+    "npm:pluralize@8.0.0": "8.0.0",
     "npm:standardwebhooks@1.4.2": "1.4.2",
     "npm:typescript@^6.0.3": "6.0.3"
   },
@@ -798,6 +799,9 @@
     "openai@7.82.1": {
       "integrity": "sha512-wp8iUrN4FgrT591fiB1LRBJ8DA30R3cO2CfCpBoARePYtbtVz4u3jTTqY7q5FRdC2w/ZK8fpRPDBn2ZhjfOEtA=="
     },
+    "pluralize@8.0.0": {
+      "integrity": "sha512-Nc3IT5yHzflTfbjgqWcCPpo7DaKy4FnpB0l/zCAW0Tc7jxAiuqSxHasntB3D7887LSrA93kDJ9IXovxJYxyLCA=="
+    },
     "protobufjs@7.6.6": {
       "integrity": "sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==",
       "dependencies": [
@@ -944,6 +948,7 @@
       "npm:graphql@^17.1.0",
       "npm:mongodb@^7.10.1",
       "npm:openai@^7.82.1",
+      "npm:pluralize@8.0.0",
       "npm:standardwebhooks@1.4.2"
     ]
   }
