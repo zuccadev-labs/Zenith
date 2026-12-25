@@ -167,10 +167,10 @@ export const ParseConfigTrait = createTraitDescriptor({
             logs: { level: false, size: false, order: false, until: false, from: false },
             push: {
               immediatePush: push,
-              scheduledPush: false,
-              storedPushData: false,
-              pushAudiences: false,
-              localization: false,
+              scheduledPush: push,
+              storedPushData: push,
+              pushAudiences: push,
+              localization: push,
             },
             schemas: {
               addField: true,

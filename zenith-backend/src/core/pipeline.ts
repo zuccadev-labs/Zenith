@@ -555,6 +555,7 @@ export const CORS_ALLOW_HEADERS = [
 export const CORS_EXPOSE_HEADERS = [
   "Zen-Job-Status-Id",
   "X-Parse-Job-Status-Id",
+  "X-Parse-Push-Status-Id",
   "Zen-Max-Records",
   "Retry-After",
 ].join(", ");

@@ -473,7 +473,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "push",
     group: "integrations",
     default: false,
-    summary: "Notificaciones push (FCM y APNs)",
+    summary: "Notificaciones push como en Parse (FCM y APNs, por enginePush)",
     traits: [PushTrait],
   },
   {

@@ -15,17 +15,25 @@ Enviar notificaciones push.
 Pieza opcional: estas rutas se montan con `features.push: true` en `zen.config.ts`.
 :::
 
-| Operación                                 | Ruta         | Acceso |
-| ----------------------------------------- | ------------ | ------ |
-| [Envía una notificación push](#post-push) | `POST /push` | Master |
+| Operación                                                     | Ruta                                | Acceso |
+| ------------------------------------------------------------- | ----------------------------------- | ------ |
+| [Envía o programa una notificación push](#post-push)          | `POST /push`                        | Master |
+| [Lista las audiencias guardadas](#get-push-audiences)         | `GET /push_audiences`               | Master |
+| [Guarda una audiencia](#post-push-audiences)                  | `POST /push_audiences`              | Master |
+| [Lee una audiencia](#get-push-audiences-objectid)             | `GET /push_audiences/{objectId}`    | Master |
+| [Cambia una audiencia](#put-push-audiences-objectid)          | `PUT /push_audiences/{objectId}`    | Master |
+| [Borra una audiencia](#delete-push-audiences-objectid)        | `DELETE /push_audiences/{objectId}` | Master |
+| [Lista los envíos](#get-push-statuses)                        | `GET /push_statuses`                | Master |
+| [Lee un envío](#get-push-statuses-objectid)                   | `GET /push_statuses/{objectId}`     | Master |
+| [Cancela un envío programado](#delete-push-statuses-objectid) | `DELETE /push_statuses/{objectId}`  | Master |
 
-## Envía una notificación push {#post-push}
+## Envía o programa una notificación push {#post-push}
 
 `POST /push`
 
 **Acceso:** master key.
 
-Como en Parse: channels y/o where sobre \_Installation, y data. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos; solos, envían a todas las instalaciones de esos usuarios. segments necesita la pieza segmentation.
+Como en Parse: channels y/o where sobre \_Installation (o audience_id), data, push_time, y expiration_time o expiration_interval. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos. Responde `{ result, pushStatusId, status, targets, sent, failed, deliveryLog }` y la cabecera X-Parse-Push-Status-Id. Sin engine-push, 503 (115).
 
 La especificación no describe el cuerpo.
 
@@ -36,6 +44,224 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/push" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lista las audiencias guardadas {#get-push-audiences}
+
+`GET /push_audiences`
+
+**Acceso:** master key.
+
+Como en Parse: `{ results: [{ objectId, name, query, timesUsed, lastUsed? }] }`, por nombre. Con limit, skip y count=1.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/push_audiences" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Guarda una audiencia {#post-push-audiences}
+
+`POST /push_audiences`
+
+**Acceso:** master key.
+
+Cuerpo: `{ name, query }`, con query como objeto o como texto JSON: una consulta sobre \_Installation. Responde `{ objectId, createdAt }`.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/push_audiences" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lee una audiencia {#get-push-audiences-objectid}
+
+`GET /push_audiences/{objectId}`
+
+**Acceso:** master key.
+
+Con su query como objeto.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/push_audiences/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cambia una audiencia {#put-push-audiences-objectid}
+
+`PUT /push_audiences/{objectId}`
+
+**Acceso:** master key.
+
+name y query, los que lleguen. Responde `{ updatedAt }`.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/push_audiences/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Borra una audiencia {#delete-push-audiences-objectid}
+
+`DELETE /push_audiences/{objectId}`
+
+**Acceso:** master key.
+
+Los envíos programados que la usan ya tienen su consulta.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/push_audiences/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lista los envíos {#get-push-statuses}
+
+`GET /push_statuses`
+
+**Acceso:** master key.
+
+`{ results, count }`: los \_PushStatus, el más nuevo primero. Con status (scheduled, running, succeeded o failed), limit y skip.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/push_statuses" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lee un envío {#get-push-statuses-objectid}
+
+`GET /push_statuses/{objectId}`
+
+**Acceso:** master key.
+
+Su \_PushStatus: a cuántos llegó, cuántos fallaron y por qué.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/push_statuses/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cancela un envío programado {#delete-push-statuses-objectid}
+
+`DELETE /push_statuses/{objectId}`
+
+**Acceso:** master key.
+
+Solo si no ha empezado; si no, 409 (115).
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/push_statuses/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

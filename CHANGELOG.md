@@ -10,6 +10,9 @@
 
 ### Added
 
+- **`push`: scheduled and expiring pushes** (`push_time`, `expiration_time`, `expiration_interval`), kept in
+  `_PushStatus` with their counts and reasons, sent once across replicas and resumed after a restart; `badge` and
+  languages (`alert-es`) as Parse; `/push_audiences` as Parse; and `/push_statuses` to list, read and cancel them.
 - **`workflow`: an HTTP trigger that works** (`POST /workflow-hooks/:path`, with the workflow's own token and
   `Idempotency-Key`), conditions per step (`when`), `continueOnError`, and routes to list, change, delete and read the
   history of the workflows.
@@ -21,6 +24,8 @@
 
 ### Changed
 
+- **`PUSH_MISCONFIGURED` is 115,** as in Parse, in the engine and the SDK; it was 113. A push without `channels`, `where`
+  or another target is refused with it. `_PushStatus` replaces `_PushDelivery`, which is no longer written.
 - **`workflow`: a failed step stops the run,** which is retried from that step up to `retry.maxAttempts` (5); before, the
   rest ran as if nothing had happened. A non-2xx answer is a failure. `defineWorkflow`, `enable` and `disable` are
   asynchronous now, and Cloud Code functions run with the server's access, as jobs do.
@@ -29,6 +34,8 @@
 
 ### Fixed
 
+- **`POST /push` without engine-push answers 503** (115); before, it answered `sent: N` with nothing sent. `sent` is now
+  what was delivered to the provider, and `targets` how many installations were tried.
 - **`workflow` reads cron expressions:** `*/5 * * * *` ran every 5 seconds and any other every minute. Definitions and
   runs are stored, so a restart loses nothing and each time runs once across replicas; `send-webhook` was ignored.
 

@@ -82,6 +82,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [CDN](./27-cdn.md)                                             | ¿Cómo pongo mi CDN delante de los archivos?                          |
 | [Automatizaciones](./28-automatizaciones.md)                   | ¿Cómo automatizo algo cuando cambian mis datos?                      |
 | [Workflows](./30-workflows.md)                                 | ¿Cómo encadeno pasos y los lanzo a una hora o desde fuera?           |
+| [Notificaciones push](./32-push.md)                            | ¿Cómo envío una notificación push?                                   |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un

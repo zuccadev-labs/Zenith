@@ -27,7 +27,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | `timeseries`                              | Las consultas leen solo lo que escribió ese proceso                                                                             |
   | `events`                                  | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
   | `grpc`                                    | No escucha en ningún puerto                                                                                                     |
-  | `push` sin engine-push                    | Responde que ha enviado sin enviar                                                                                              |
   | Interruptores de función (`featureflags`) | Lista fija en el código, sin ruta para cambiarla. No son los de `/zen/features`, que sí van                                     |
 
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
