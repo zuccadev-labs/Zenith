@@ -73,6 +73,10 @@ async function withServer(
     if (url.pathname === "/aggregate/Todo") {
       return Response.json({ results: [{ objectId: TOKEN, all: [TOKEN, { a: SEALED }], note: `was ${TOKEN}.` }] });
     }
+    if (url.pathname === "/zen/export/Todo") {
+      const lines = `{"objectId":"1","note":"${TOKEN}"}\n{"objectId":"2"}\n`;
+      return new Response(lines, { headers: { "content-type": "application/x-ndjson" } });
+    }
     if (url.pathname === "/zen/csv/export/Todo") {
       const lines = `objectId,note\n1,${TOKEN}\n2,plain`;
       const parts = [lines.slice(0, 30), lines.slice(30, 60), lines.slice(60)].map((p) => new TextEncoder().encode(p));
@@ -333,7 +337,10 @@ Deno.test("app: read-only access has no files, logs, views nor the admin panel",
     for (
       const path of [
         "/files/a.png",
+        "/scriptlog",
         "/zen/api-keys",
+        "/zen/cloud-code/files",
+        "/zen/cloud-code/file?path=cloud/main.ts",
         "/zen/logs",
         "/zen/logs/stream",
         "/zen/views",
@@ -360,6 +367,8 @@ Deno.test("app: sessions are read as rows only, and nobody filters or sorts by a
           `/aggregate/Todo?${q({ pipeline: [{ $lookup: { from: "_Session", as: "s" } }] })}`,
           "/classes/_Session?distinct=user",
           "/zen/csv/export/_Session",
+          "/zen/export/_Session",
+          `/zen/export/Todo?${q({ where: inside })}`,
           `/classes/_Session?${q({ where: like })}`,
           `/classes/_Session?${q({ where: '{"session\\u0054oken":{"$exists":true}}' })}`,
           `/classes/_Session?${q({ where: { $or: [{ tokenHash: "x" }] } })}`,
@@ -393,6 +402,10 @@ Deno.test("app: a value with the shape of a token is masked under any name, in a
     });
     // The token arrives cut between two pieces.
     assertEquals(await (await get("/zen/csv/export/Todo")).text(), "objectId,note\n1,[hidden]\n2,plain");
+    assertEquals(
+      await (await get("/zen/export/Todo")).text(),
+      '{"objectId":"1","note":"[hidden]"}\n{"objectId":"2"}\n',
+    );
   }));
 
 Deno.test("app: Zenith's own classes are not written, neither directly nor inside a batch", () =>
@@ -566,6 +579,7 @@ Deno.test("app: preventSchemaEdits and preventDataExport are enforced here", () 
           .status;
       assertEquals(await at("/schemas/Todo", "PUT"), 403);
       assertEquals(await at("/zen/csv/export/Todo", "GET"), 403);
+      assertEquals(await at("/zen/export/Todo", "GET"), 403);
       assertEquals(await at("/schemas", "GET"), 200);
     },
     {},

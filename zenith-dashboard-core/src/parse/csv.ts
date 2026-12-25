@@ -51,6 +51,8 @@ export function parseCsv(text: string): string[][] {
 export interface ImportRow {
   /** The row's own id, to update that object instead of creating one. */
   objectId?: string;
+  /** The dates the file gives it, kept only by an engine that imports. */
+  dates?: { createdAt?: unknown; updatedAt?: unknown };
   data: Record<string, unknown>;
 }
 export interface ImportProblem {
@@ -64,6 +66,8 @@ export interface ImportPlan {
   /** Columns of the file the class does not have. */
   unknown: string[];
 }
+
+const DATES = ["createdAt", "updatedAt"];
 
 const plan = (
   records: readonly Record<string, unknown>[],
@@ -84,7 +88,12 @@ const plan = (
       }
     }
     const id = record.objectId;
-    return { data, ...(typeof id === "string" && id ? { objectId: id } : {}) };
+    const dates = Object.fromEntries(DATES.flatMap((n) => record[n] ? [[n, record[n]]] : []));
+    return {
+      data,
+      ...(typeof id === "string" && id ? { objectId: id } : {}),
+      ...(Object.keys(dates).length ? { dates } : {}),
+    };
   });
   return { rows, problems, unknown: names.filter((n) => !fields[n]) };
 };

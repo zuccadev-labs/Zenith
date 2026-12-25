@@ -246,6 +246,10 @@ export const es: { [K in keyof typeof en]: string } = {
   import: "Importar",
   importTitle: "Importar en {name}",
   importHint: "Una fila con objectId cambia ese objeto; una sin él añade uno nuevo.",
+  importWholeHint:
+    "Se conservan los ids y las fechas. Una fila cuyo objectId existe cambia ese objeto; las demás se añaden.",
+  importWholePlan: "{created} sin id, {updated} con id.",
+  importTriggers: "Correr los triggers de Cloud Code en cada fila",
   importRows: "Importar {count, plural, one {# fila} other {# filas}}",
   chooseImport: "Elige un archivo CSV o JSON",
   importFormats: "CSV con los nombres de los campos en la primera línea, o JSON con una lista de objetos. 50 MB como máximo.",

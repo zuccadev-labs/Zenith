@@ -1,6 +1,6 @@
 import { useAtomValue, useStore } from "jotai";
 import { useRef, useState } from "react";
-import { Alert, Button, Field, FileUpload, Progress, SegmentedControl, useToast } from "@zuccadev-labs/zuix/zui";
+import { Alert, Button, Checkbox, Field, FileUpload, Progress, SegmentedControl, useToast } from "@zuccadev-labs/zuix/zui";
 import type { BatchOperation, BatchResult } from "@core/api/zenith";
 import { type ImportPlan, planCsv, planJson } from "@core/parse/csv";
 import { InvalidValue } from "@core/parse/values";
@@ -15,6 +15,7 @@ import {
   dialogAtom,
   reloadRowsAtom,
   schemaAtom,
+  serverFeaturesAtom,
   viewAtom,
   whereAtom,
   zenithAtom,
@@ -94,6 +95,9 @@ export function ExportDialog({ dialog: { ids } }: { dialog: Extract<Dialog, { ki
   );
 }
 
+/** The server's classes that Zenith imports; `_User` lives in engine-auth and goes object by object. */
+const SERVER_CLASSES = new Set(["_Role", "_Installation", "_Product"]);
+
 const MAX_FILE = 50 * 1024 * 1024;
 
 export function ImportDialog() {
@@ -102,6 +106,9 @@ export function ImportDialog() {
   const store = useStore();
   const zenith = useAtomValue(zenithAtom)!;
   const { className, fields } = useAtomValue(schemaAtom)!;
+  const imports = useAtomValue(serverFeaturesAtom).schemas?.exportClass === true;
+  const whole = imports && !zenith.asUser && (className[0] !== "_" || SERVER_CLASSES.has(className));
+  const [triggers, setTriggers] = useState(false);
   const [file, setFile] = useState<File>();
   const [plan, setPlan] = useState<ImportPlan>();
   const [unread, setUnread] = useState<string>();
@@ -121,14 +128,16 @@ export function ImportDialog() {
   };
   const updates = plan?.rows.filter((r) => r.objectId).length ?? 0;
   const run = useAction(async () => {
-    const operations = plan!.rows.map((r): BatchOperation =>
+    const operations = () => plan!.rows.map((r): BatchOperation =>
       r.objectId
         ? { method: "PUT", path: `/classes/${className}/${r.objectId}`, body: r.data }
         : { method: "POST", path: `/classes/${className}`, body: r.data }
     );
     setDone(0);
     try {
-      const answer = await zenith.batch(operations, setDone);
+      const answer = whole
+        ? await zenith.import(className, plan!.rows, triggers, setDone)
+        : await zenith.batch(operations(), setDone);
       if (answer.failed.length) {
         setResult(answer);
         return;
@@ -144,7 +153,7 @@ export function ImportDialog() {
   return (
     <FormModal
       title={t("importTitle", { name: className })}
-      description={t("importHint")}
+      description={t(whole ? "importWholeHint" : "importHint")}
       action={plan ? t("importRows", { count: plan.rows.length }) : t("import")}
       busy={run.busy}
       error={run.error}
@@ -163,7 +172,10 @@ export function ImportDialog() {
       />
       {unread ? <Alert tone="danger" role="alert" title={t("fileUnread")}>{unread}</Alert> : null}
       {plan && !plan.problems.length && !result
-        ? <p role="status">{t("importPlan", { created: plan.rows.length - updates, updated: updates })}</p>
+        ? <p role="status">{t(whole ? "importWholePlan" : "importPlan", { created: plan.rows.length - updates, updated: updates })}</p>
+        : null}
+      {whole && !result
+        ? <Checkbox checked={triggers} onCheckedChange={(on) => setTriggers(on === true)}>{t("importTriggers")}</Checkbox>
         : null}
       {plan?.unknown.length
         ? <Alert tone="warning" title={t("unknownColumns")}>{plan.unknown.join(", ")}</Alert>

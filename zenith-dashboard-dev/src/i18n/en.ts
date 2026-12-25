@@ -244,6 +244,10 @@ export const en = {
   import: "Import",
   importTitle: "Import into {name}",
   importHint: "A row with an objectId updates that object; one without it adds a new one.",
+  importWholeHint:
+    "Ids and dates are kept. A row whose objectId exists changes that object; the others are added.",
+  importWholePlan: "{created} without an id, {updated} with one.",
+  importTriggers: "Run Cloud Code triggers for each row",
   importRows: "Import {count, plural, one {# row} other {# rows}}",
   chooseImport: "Choose a CSV or JSON file",
   importFormats: "CSV with the field names in the first line, or JSON with a list of objects. 50 MB at most.",

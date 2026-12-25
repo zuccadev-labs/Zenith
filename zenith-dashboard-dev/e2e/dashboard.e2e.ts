@@ -237,6 +237,15 @@ describe("the class browser", () => {
     expect(text).toContain('"one, more",1');
     expect(text).toContain("'=2+2,2");
 
+    // The file goes back in as it came out: the same objects, with an old one that was never here.
+    await more("Import data");
+    const old = "neverHere1,2020-01-02T03:04:05.000Z,back,7\n";
+    await dialog.locator("input[type=file]").setInputFiles(file(`objectId,createdAt,title,units\n${old}`));
+    await dialog.getByText("0 without an id, 1 with one.").waitFor();
+    await dialog.getByRole("button", { name: "Import 1 row" }).click();
+    await page.getByText("3 rows", { exact: true }).waitFor();
+    await page.locator("tbody tr").filter({ hasText: "neverHere1" }).filter({ hasText: "2020" }).waitFor();
+
     await more("Delete class");
     await dialog.getByRole("textbox").fill("Invented");
     await dialog.getByRole("button", { name: "Delete class" }).click();

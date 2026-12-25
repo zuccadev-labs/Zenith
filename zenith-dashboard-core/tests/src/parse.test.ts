@@ -161,9 +161,9 @@ describe("CSV and JSON", () => {
     expect(plan.problems).toEqual([{ row: 1, field: "price", reason: "number" }]);
     expect(plan.unknown).toEqual(["colour"]);
   });
-  it("reads Parse's JSON export without the fields the server writes", () => {
+  it("reads Parse's JSON export with its ids and dates apart", () => {
     const plan = planJson('{"results":[{"objectId":"1","createdAt":"2026-01-01T00:00:00Z","name":"x"}]}', FIELDS);
-    expect(plan.rows).toEqual([{ objectId: "1", data: { name: "x" } }]);
+    expect(plan.rows).toEqual([{ objectId: "1", dates: { createdAt: "2026-01-01T00:00:00Z" }, data: { name: "x" } }]);
     expect(() => planJson('{"a":1}', FIELDS)).toThrow(InvalidValue);
   });
 });

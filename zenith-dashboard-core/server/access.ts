@@ -60,6 +60,8 @@ const READ_ONLY = [
   "/ready",
   "/schemas",
   "/schemas/*",
+  "/schemas/*/indexes",
+  "/security",
   "/serverInfo",
   "/tenants",
   "/tenants/**",
@@ -67,7 +69,9 @@ const READ_ONLY = [
   "/zen/automation/**",
   "/zen/cells",
   "/zen/cells/*",
+  "/zen/cloud-code",
   "/zen/csv/export/*",
+  "/zen/export/*",
   "/zen/features",
   "/zen/migrations/status",
   "/zen/webhooks",
@@ -156,7 +160,7 @@ export function refusal(r: AccessRequest): string | null {
   if (r.preventSchemaEdits && !read && (r.path[0] === "schemas" || (r.path[0] === "zen" && r.path[1] === "metadata"))) {
     return "Schema edits are turned off for this app.";
   }
-  if (r.preventDataExport && r.path[0] === "zen" && r.path[1] === "csv" && r.path[2] === "export") {
+  if (r.preventDataExport && r.path[0] === "zen" && (r.path[1] === "csv" ? r.path[2] : r.path[1]) === "export") {
     return "Data export is turned off for this app.";
   }
   return null;

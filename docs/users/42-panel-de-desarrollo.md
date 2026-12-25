@@ -106,7 +106,9 @@ no lo hace, y entonces esos usuarios no ven nada. Quien solo mira no abre archiv
   buscador para los punteros, subida de archivos y permisos del objeto.
 - **Seguir punteros y relaciones**, y añadir o quitar objetos de una relación.
 - **Añadir, clonar y borrar** filas; cambiar un campo o borrar en todas las seleccionadas.
-- **Exportar e importar** en CSV o JSON. Una fila importada con `objectId` cambia ese objeto; sin él, crea uno.
+- **Exportar e importar** en CSV o JSON. La importación conserva los ids y las fechas: una fila cuyo `objectId` existe
+  cambia ese objeto y las demás se añaden. No corre los triggers de Cloud Code salvo que lo marques. Con un Zenith que
+  aún no tiene `POST /zen/import`, y siempre en `_User`, las filas se guardan una a una y las fechas no se conservan.
 - **Editar el esquema**: crear y borrar clases y campos, marcar campos obligatorios y sus valores por defecto, vaciar
   una clase.
 - **Permisos de la clase** y campos protegidos, por usuario, rol o tenant.

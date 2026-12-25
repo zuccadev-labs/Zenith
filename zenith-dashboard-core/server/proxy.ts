@@ -217,7 +217,7 @@ export async function answer(upstream: Response, file = false): Promise<Response
       return Response.json({ code: 1, error: "Zenith did not answer with JSON." }, { status: 502 });
     }
   }
-  // Files are the app's own and stay byte by byte; any other text is a report: CSV, metrics, a log.
-  const report = !file && /^text\//.test(headers.get("content-type") ?? "");
+  // Files are the app's own and stay byte by byte; any other text is a report: CSV, NDJSON, metrics, a log.
+  const report = !file && /^text\/|\bx-ndjson\b/.test(headers.get("content-type") ?? "");
   return new Response(report && upstream.body ? maskLines(upstream.body) : upstream.body, { status, headers });
 }

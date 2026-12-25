@@ -1,5 +1,6 @@
 /** One app's Zenith, through the dashboard's proxy, with Parse's routes. */
 import type { ClassLevelPermissions, Field, ParseFile, ParseObject, Pointer, Schema } from "../parse/types";
+import type { ImportRow } from "../parse/csv";
 import { typeOf } from "../parse/values";
 import { ApiError, base, type BrowsingAs, request, type RequestOptions, send } from "./client";
 
@@ -27,6 +28,9 @@ export interface BatchOperation {
 /** Operations Zenith takes in one `/batch`. */
 const BATCH = 50;
 const PAGE = 1000;
+/** Rows and characters Zenith takes in one import: 10 MiB, at up to three bytes a character. */
+const IMPORT_ROWS = 1000;
+const IMPORT_SIZE = 3_000_000;
 /** Server classes every app has. Zenith may not describe them in `/schemas`: these are Parse's fields. */
 const BASE: Record<string, Field> = {
   objectId: { type: "String" },
@@ -169,6 +173,37 @@ export class Zenith {
         else out.done++;
       });
       progress?.(Math.min(i + BATCH, operations.length));
+    }
+    return out;
+  }
+
+  /**
+   * Imports rows with their ids and dates: one whose id exists is changed, the others are added. As in Parse, no
+   * trigger runs unless asked. Needs master access and `schemas.exportClass` in `/serverInfo`.
+   */
+  async import(
+    className: string,
+    rows: readonly ImportRow[],
+    triggers: boolean,
+    progress?: (done: number) => void,
+  ): Promise<BatchResult> {
+    const out: BatchResult = { done: 0, failed: [] };
+    const lines = rows.map((r) => JSON.stringify({ ...r.data, ...r.dates, objectId: r.objectId }));
+    for (let i = 0; i < lines.length;) {
+      let end = i, size = 0;
+      while (end < lines.length && end - i < IMPORT_ROWS && (end === i || size + lines[end]!.length < IMPORT_SIZE)) {
+        size += lines[end++]!.length;
+      }
+      const { results } = await this.call<{ results: { success?: unknown; error?: { error: string } }[] }>(
+        `/zen/import/${className}`,
+        {
+          method: "POST",
+          query: { mode: "overwrite", triggers: triggers ? "true" : undefined },
+          body: new Blob([lines.slice(i, end).join("\n")], { type: "application/x-ndjson" }),
+        },
+      );
+      results.forEach((a, j) => a.error ? out.failed.push({ index: i + j, error: a.error.error }) : out.done++);
+      progress?.(i = end);
     }
     return out;
   }
