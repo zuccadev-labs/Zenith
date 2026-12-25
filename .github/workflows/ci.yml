@@ -242,10 +242,22 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: zenith-dashboard-dev/package-lock.json
+          cache-dependency-path: zenith-dashboard-*/package-lock.json
       - name: Dashboard, with users
         if: steps.creds.outputs.ok == 'true'
         working-directory: zenith-dashboard-dev
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run e2e
+      # Its people sign in through engine-auth, so its browser tests only run here.
+      - name: Business dashboard, in a browser
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: zenith-dashboard-admin
         env:
           ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
           ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
@@ -323,7 +335,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: zenith-dashboard-dev/package-lock.json
+          cache-dependency-path: zenith-dashboard-*/package-lock.json
       - name: "Server: format, lint, typecheck and tests"
         working-directory: zenith-dashboard-core
         run: |
@@ -358,6 +370,24 @@ jobs:
         run: npm run e2e
       - name: Docker image
         run: docker build -f zenith-dashboard-dev/Dockerfile -t zenith-dashboard-dev:ci .
+      - name: "Server of the business dashboard: format, lint, typecheck and tests"
+        working-directory: zenith-dashboard-admin/server
+        run: |
+          deno fmt --check . ../tests/server ../e2e/zenith.ts ../e2e/cloud
+          deno lint . ../tests/server
+          deno check --frozen main.ts ../tests/server/*.ts
+          deno audit --lock=deno.lock
+          deno test --frozen --allow-net --allow-read --allow-write --allow-env ../tests/server/
+      - name: "Business dashboard: install, typecheck, tests and build"
+        working-directory: zenith-dashboard-admin
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm run check
+          npm test
+          npm run build
+      - name: Docker image of the business dashboard
+        run: docker build -f zenith-dashboard-admin/Dockerfile -t zenith-dashboard-admin:ci .
 
   image:
     name: Docker image and Trivy scan
