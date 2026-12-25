@@ -2,71 +2,125 @@
 
 **English** | [Español](https://github.com/zuccadev-labs/Zenith/blob/main/zenith-backend/README.es.md)
 
-The Zenith engine: a Parse Server–compatible backend for Deno, composed from
-[barrits](https://jsr.io/@zuccadev-labs/barrits) traits. This is the **server SDK** together with the
-`zen` CLI ([`@zuccadev-labs/zenith-cli`](https://jsr.io/@zuccadev-labs/zenith-cli)). Apps that only
-talk to a running server use the client SDK, [`@zuccadev-labs/zenith-client`](https://www.npmjs.com/package/@zuccadev-labs/zenith-client).
+A backend as a service for [Deno](https://deno.com), compatible with the Parse Server SDKs and REST API. Classes,
+users, roles, permissions, files, live queries, cloud code, jobs and webhooks come with the engine. CMS, CRM, ERP,
+billing, video calls, vectors or multi-tenancy are pieces you switch on per project.
 
-You normally do not import this package by hand: `zen init` creates a project that depends on it.
+[Documentation](https://zuccadev-labs.github.io/Zenith/) ·
+[Changelog](https://github.com/zuccadev-labs/Zenith/blob/main/CHANGELOG.md) ·
+[Issues](https://github.com/zuccadev-labs/Zenith/issues)
+
+## Quick start
+
+You need Deno and a MongoDB on `localhost:27017`. For a local one:
+`docker run -d --name zenith-mongo -p 127.0.0.1:27017:27017 mongo:9`.
 
 ```bash
 deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
-zen init myapp && cd myapp && zen dev
+zen init my_app
+cd my_app
+zen dev                 # http://localhost:1409, with hot reload
 ```
 
-## Exports
+`zen init` writes the project and a random master key in `.env`. Save an object with it, from the project folder:
 
-| Path | Contents |
-|---|---|
-| `@zuccadev-labs/zenith` | `Zen` (Cloud, DB, Config, Logger, Shell, App…), `createZenithApp(config)`, `selectTraits`, the business traits and adapters |
-| `@zuccadev-labs/zenith/openapi` | `generateProjectOpenApi(config)`: the OpenAPI 3.1 spec of a project without starting it |
-| `@zuccadev-labs/zenith/plugin-signing` | Ed25519 plugin signing and trust store (used by `zen plugin`) |
+```bash
+set -a; . ./.env; set +a
 
-Cloud code in a project:
+curl http://localhost:1409/classes/Todo \
+  -H "X-Parse-Application-Id: $ZENITH_APP_ID" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Buy milk", "done": false}'
+```
+
+The API of your project, route by route, is at http://localhost:1409/swagger.
+
+## Which package do I need?
+
+| Package | Use it to |
+| --- | --- |
+| `@zuccadev-labs/zenith` (this one, JSR) | write cloud code, or embed the engine in your own Deno server |
+| [`@zuccadev-labs/zenith-cli`](https://jsr.io/@zuccadev-labs/zenith-cli) (JSR) | create, run, compile and operate a project with `zen` |
+| [`@zuccadev-labs/zenith-client`](https://www.npmjs.com/package/@zuccadev-labs/zenith-client) (npm) | call a running Zenith from the browser, Node, Deno or React |
+
+## Cloud code
+
+`cloud/main.ts` holds your server logic:
 
 ```ts
 import { Zen } from "@zuccadev-labs/zenith";
 
-// A function without a validator is master-only; requireUser opens it to signed-in users.
-Zen.Cloud.define("hello", (req) => ({ message: `hola ${req.params.name ?? "mundo"}` }), { requireUser: true });
-Zen.Cloud.beforeSave("Todo", (req) => { if (!req.object.title) throw new Error("title is required"); });
+// Callable by signed-in users. Without a validator, a function is for the master key only.
+Zen.Cloud.define(
+  "hello",
+  (request) => ({ message: `Hello, ${request.params.name ?? "world"}!` }),
+  { requireUser: true },
+);
+
+// Runs before every save of a Todo, whichever client sends it.
+Zen.Cloud.beforeSave("Todo", (request) => {
+  if (!request.object.title) throw new Error("title is required");
+});
 ```
+
+## Embed the engine
+
+Without the CLI, in a server of yours (`deno run -A --unstable-kv server.ts`):
+
+```ts
+import { createZenithApp } from "@zuccadev-labs/zenith";
+
+const port = 1409;
+const { handler } = await createZenithApp({
+  appId: "my_app",
+  masterKey: Deno.env.get("ZENITH_MASTER_KEY")!,
+  databaseURI: "mongodb://localhost:27017/my_app",
+  serverURL: `http://localhost:${port}`,
+  port,
+});
+if (!handler) throw new Error("Zenith started without HTTP routes");
+Deno.serve({ port }, handler);
+```
+
+## Configuration
+
+The options you will touch first; the rest are in the `ZenithConfig` type.
+
+| Option | What it does |
+| --- | --- |
+| `appId`, `masterKey` | Identify the app and its administrator. Keep the master key out of the code |
+| `databaseURI` | MongoDB of the app. The path names the database (`/my_app`); without it, `appId` does |
+| `port`, `serverURL` | Where it listens (1409 by default) and its URL |
+| `publicServerURL` | The address clients use, when a proxy sits in front |
+| `cloudCodePath`, `pluginsPath` | Your functions and triggers, and your own plugins |
+| `features` | Pieces on or off: `{ cms: true, crm: true }`. [The full list](https://zuccadev-labs.github.io/Zenith/docs/users/piezas) |
+| `engineAuth` | Accounts and sessions. Without it, the user routes answer 503 |
+
+## Security by default
+
+- **Every route declares who may call it:** public, a signed-in user, or master. One that declares nothing is for
+  master. `/openapi.json` documents exactly the routes that are mounted, with their access.
+- **The master key works only from localhost,** never through a proxy. Over the network, administration takes a signed
+  token that lasts five minutes at most.
+- **API keys reach only what their scopes allow,** can be tied to IP addresses, and none can create or revoke others.
+
+More in [Security](https://zuccadev-labs.github.io/Zenith/docs/users/seguridad).
 
 ## Requirements
 
-- Deno, run with `--unstable-kv` (the engine uses Deno KV). CI tests it on Deno 2.9.8; `create-zenith`
-  refuses anything older than 2.4.
-- MongoDB (the default database adapter). Without `databaseURI` the engine connects to
-  `mongodb://localhost:27614`.
-- Users and sessions come from engine-auth (`config.engineAuth`, ADR-012): a running engine-auth, and the
-  native library `libzutool_auth_core` (engine-auth 0.2.0; else the older `libzutool_auth` facade), which the
-  engine loads through FFI (`--allow-ffi`) from `engineAuth.libDir`, `$SYNCBIN_LIB_DIR` or `$ZUTOOL_LIB_DIR` to
-  verify access tokens. Without `engineAuth` the user routes
-  answer 503.
+- Deno 2.4 or later, with `--unstable-kv`. CI runs on 2.9.8; I have not tested the older ones.
+- MongoDB.
+- For accounts and sessions, a running engine-auth and its native library
+  ([how to set it up](https://zuccadev-labs.github.io/Zenith/docs/users/usuarios-y-sesiones)).
 
-I have not run the engine on Deno 2.4 itself; 2.9.8 is the version CI uses.
+## Exports
 
-## Access model
-
-Every route declares who may call it (ADR-013): `public`, `user` (session or API key) or `master`.
-Routes that declare nothing are `master`. The live `/openapi.json` documents exactly the routes the
-router mounts, with this access as its `security`.
-
-- **Master key:** the static key is accepted only from localhost. A forwarded address
-  (`X-Forwarded-For`, even from a trusted proxy) never counts as localhost. Master access over the network
-  takes a `Zen-Internal-Token`: an RS256 JWT signed with the app's key, living 5 minutes at most. In
-  production without Vault it is off unless `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`.
-- **API keys:** a key reaches a `user` route only within its scopes (`data:read`, `data:write`…), and
-  a route that declares no scope does not accept API keys. Any key may be locked to IPs or CIDR ranges
-  (`allowedIps`). Scope `*` acts as the master key, so it is only for secret keys (`sk_`), which must
-  then have an allowlist (not `0.0.0.0/0` or `::/0`) and expire within 90 days. No API key, not even
-  `*`, can create, rotate or revoke keys (ADR-015).
-- **Key storage:** with a MongoDB `databaseURI` (`mongodb://` or `mongodb+srv://`) keys are stored in
-  the database and shared by every instance; otherwise they live in memory and are lost on restart.
-- **Bootstrap key:** outside production mode (`--mode=production` or `ZENITH_MODE=production`), an app
-  with no active key gets one at boot: an `sk_live` key with scope `*`, valid for 24 hours and only from
-  `127.0.0.1` and `::1`, printed once to stdout. In production mode nothing is created; keys are
-  made with `zen api-keys create`.
+| Path | Contents |
+| --- | --- |
+| `@zuccadev-labs/zenith` | `Zen`, `createZenithApp`, the configuration types, the business traits and the adapters |
+| `@zuccadev-labs/zenith/openapi` | `generateProjectOpenApi(config)`: the OpenAPI 3.1 spec of a project without starting it |
+| `@zuccadev-labs/zenith/plugin-signing` | Ed25519 plugin signing and trust store, used by `zen plugin` |
 
 ## License
 

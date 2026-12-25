@@ -16,8 +16,21 @@
   start and finish.
 - **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
 
+### Changed
+
+- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
+  refuses a step longer than its field (`*/90`): use `every: "90m"`.
+
+## [0.9.1] — 2026-12-25
+
 ### Fixed
 
+- **An embedded engine accepts the master key from localhost.** With `Deno.serve({ port }, handler)`, as the package's
+  own example showed, the engine never learned the client's address and refused it. The handler now takes the second
+  argument `Deno.serve` gives it.
+- **1409 is the default port everywhere.** A server without `port`, the OpenAPI document and the examples still used
+  the previous one; without `databaseURI`, the engine now looks for MongoDB on its standard port, 27017.
+- **The front page on JSR and the README are new,** with examples that a test compiles.
 - **`GET /schemas` lists every stored class.** After a restart, or on another replica, a class made through the API was
   missing until something used it, and a dropped one could remain.
 - **`POST /schemas/<Class>` no longer replaces a class that exists:** it answers 103, as Parse does. Changing a field's
@@ -32,8 +45,6 @@
 
 ### Changed
 
-- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
-  refuses a step longer than its field (`*/90`): use `every: "90m"`.
 - **syncbin-ffi 0.3.2** keeps the engines' libraries mapped until the process ends, so Zenith's own workaround for the
   crash at exit is gone.
 
