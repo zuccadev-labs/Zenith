@@ -114,8 +114,10 @@ navegador.
 - Protege las puertas de Zenith. Si publicas engine-auth en Internet, sus propias rutas (`/api/login`, `/api/signup`) no
   pasan por aquí.
 - Con `login` protegido, lo que inicia sesión sin un navegador delante (un cliente que usa `loginUser`, por ejemplo) deja
-  de poder entrar. El panel de desarrollo pinta el widget si le das
-  [su clave de sitio](./42-panel-de-desarrollo.md#si-tu-zenith-pide-un-captcha-para-entrar).
+  de poder entrar. Los dos paneles, el
+  [de desarrollo](./42-panel-de-desarrollo.md#si-tu-zenith-pide-un-captcha-para-entrar) y el
+  [del negocio](./60-panel-del-negocio.md#si-tu-zenith-pide-un-captcha-para-entrar), pintan el widget si les das su clave
+  de sitio.
 
 ## Probarlo
 

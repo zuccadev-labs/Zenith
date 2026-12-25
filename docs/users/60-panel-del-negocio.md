@@ -62,6 +62,7 @@ npm start -- --appId miapp --serverURL http://127.0.0.1:1409
 | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
 | `apps[].appId`, `serverURL`, `appName`                 | Qué app es y dónde responde. Dos apps con el mismo nombre: usa `appNameForURL` |
 | `apps[].production`                                    | La marca como producción debajo de su nombre                                   |
+| `apps[].captcha`                                       | El CAPTCHA que pide tu Zenith al entrar (abajo)                                |
 | `host`, `port`, `mountPath`                            | Dónde escucha: `127.0.0.1`, `4041` y la raíz                                   |
 | `sslKey`, `sslCert`, `trustProxy`, `allowInsecureHTTP` | HTTPS propio, un proxy delante, o aceptar HTTP desde fuera                     |
 | `cookieSessionSecret`, `cookieSessionMaxAge`           | Clave de las sesiones (32 caracteres; la misma en cada réplica) y cuánto duran |
@@ -70,6 +71,21 @@ Es el formato de Parse Dashboard. Si pones `masterKey`, `readOnlyMasterKey`, `in
 arranca y te dice que sobran.
 
 Con varias apps, cada una tiene su propia sesión: entrar en una no abre las demás.
+
+### Si tu Zenith pide un CAPTCHA para entrar
+
+Si protegiste `login` con la [pieza `captcha`](./51-captcha.md), dile al panel qué widget pintar, dentro de la app:
+
+```json
+{ "captcha": { "provider": "turnstile", "siteKey": "TU_SITEKEY" } }
+```
+
+`provider` es el mismo que en Zenith (`turnstile`, `hcaptcha`, `recaptcha` o `recaptcha-v3`), y `siteKey`, la clave
+pública, no el secreto. Añade el dominio del panel en la cuenta del proveedor y en `captcha.hostnames` de Zenith.
+
+El widget sale en el primer intento, cuando Zenith lo pide, y cada respuesta sirve para uno. Corre en un marco aparte, el
+único que puede hablar con el proveedor. Sin `captcha` nadie puede entrar con contraseña, y el panel lo dice; las
+passkeys y el segundo factor no lo piden.
 
 ## Dar acceso a alguien
 
@@ -143,6 +159,7 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 
 - El panel contra un Zenith en otra máquina o con varias réplicas.
 - Una passkey de un teléfono o una llave física de verdad: se ha probado con el autenticador virtual de Chrome.
+- El CAPTCHA con un proveedor de verdad: se ha probado con un widget de prueba en lugar del suyo.
 - Navegadores distintos de Chrome, y lectores de pantalla.
 
 ## Relacionado

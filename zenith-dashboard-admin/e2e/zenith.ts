@@ -25,6 +25,20 @@ const ea = await EngineAuth.start({
 const nothing = () => Promise.resolve();
 const nowhere = { sendMail: nothing, sendPasswordResetEmail: nothing, sendVerificationEmail: nothing };
 
+// A CAPTCHA provider of our own, for the widget that the test puts in place of hCaptcha's. Off until a test turns it on.
+Deno.env.set("ZENITH_CAPTCHA_SECRET", "for the double");
+const captcha = {
+  provider: {
+    name: "double",
+    verify: ({ token }: { token: string }) =>
+      Promise.resolve(
+        token.startsWith("solved-") ? { result: "passed", hostname: "localhost" } : { result: "refused", codes: [] },
+      ),
+  },
+  hostnames: ["localhost"],
+  routes: ["login"],
+};
+
 const { handler } = await createZenithApp({
   appId,
   masterKey,
@@ -34,9 +48,10 @@ const { handler } = await createZenithApp({
   cloudCodePath: new URL("./cloud/main.ts", import.meta.url).pathname,
   // The dashboard's server is the proxy in front: the caller's address comes from it.
   trustedProxies: ["127.0.0.1"],
+  captcha,
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"segmentation":true,"featureFlags":true}',
+      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"segmentation":true,"featureFlags":true,"captcha":true}',
   ),
   // Without them the engine does not let anyone change their password: it has to tell them by mail.
   email: { from: "Lumen <no-reply@example.test>", adapter: nowhere },
@@ -297,6 +312,8 @@ async function close() {
 for (const s of ["SIGINT", "SIGTERM"] as const) Deno.addSignalListener(s, close);
 
 try {
+  // People sign in while the data is written.
+  await call("PUT", "/zen/features/captcha", { enabled: false });
   const ids = await seed();
   console.log(`ready ${JSON.stringify({ url, appId, masterKey, password: PASSWORD, ids })}`);
 } catch (e) {

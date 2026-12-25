@@ -5,6 +5,7 @@ import { parseAdminConfig } from "../../server/config.ts";
 
 const TOKENS: Record<string, string> = {
   ana: `r:${"a11ce5e5".repeat(8)}`,
+  carmen: `r:${"ca23e115".repeat(8)}`,
   mario: `r:${"3a2105e5".repeat(8)}`,
 };
 const MFA_TOKEN = "a-second-factor-token-of-zenith";
@@ -29,6 +30,8 @@ interface Test {
 async function withServer(fn: (t: Test) => Promise<void>, config: Record<string, unknown> = {}) {
   const seen: Seen[] = [], audit: Record<string, unknown>[] = [];
   const over = new Set<string>();
+  // The CAPTCHA answers Zenith takes, each once. It only asks carmen for one.
+  const answers = new Set(["one", "two"]);
   const zenith = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
     const url = new URL(req.url);
     const body = await req.text();
@@ -38,6 +41,11 @@ async function withServer(fn: (t: Test) => Promise<void>, config: Record<string,
       Response.json({ objectId: `id-${name}`, username: name, sessionToken: TOKENS[name] });
     if (url.pathname === "/login") {
       const { username, password } = JSON.parse(body);
+      const solved = req.headers.get("zen-captcha-token");
+      if (username === "carmen" && !(solved && answers.delete(solved))) {
+        const reason = solved ? "rejected" : "missing";
+        return Response.json({ code: 450, reason, error: "A CAPTCHA is needed." }, { status: 400 });
+      }
       if (password !== "right") return Response.json({ code: 101, error: "Invalid login." }, { status: 404 });
       if (username !== "mario") return signedIn(username);
       return Response.json({ code: 210, error: "MFA", mfaToken: MFA_TOKEN, methods: ["totp", "recovery"] }, {
@@ -68,6 +76,14 @@ async function withServer(fn: (t: Test) => Promise<void>, config: Record<string,
         serverURL: `http://127.0.0.1:${(zenith.addr as Deno.NetAddr).port}`,
       })),
       ...config,
+      ...(config.apps
+        ? {
+          apps: (config.apps as Record<string, unknown>[]).map((a) => ({
+            ...a,
+            serverURL: `http://127.0.0.1:${(zenith.addr as Deno.NetAddr).port}`,
+          })),
+        }
+        : {}),
     }),
     distDir: "/nowhere",
     audit: (line) => audit.push(line),
@@ -305,4 +321,60 @@ Deno.test("plain HTTP from another machine is refused, and HTTPS marks the cooki
     assertEquals(seen.at(-1)!.headers["x-forwarded-for"], "203.0.113.7");
     await res.body?.cancel();
   }, { trustProxy: true });
+});
+
+const CAPTCHA = { provider: "hcaptcha", siteKey: "10000000-ffff-ffff-ffff-000000000001" };
+const withCaptcha = (captcha?: unknown) => ({ apps: [{ appId: "app-one", appName: "one", captcha }] });
+
+Deno.test("captcha: the sign-in takes the widget's answer to Zenith, and each one serves once", () =>
+  withServer(async ({ post, seen, audit }) => {
+    const enter = async (body: Record<string, unknown>) => {
+      const res = await post("/api/apps/one/login", { username: "carmen", password: "right", ...body });
+      const { reason, captcha } = await res.json();
+      return [res.status, reason, captcha];
+    };
+    assertEquals(await enter({}), [400, "captcha", "missing"]);
+    assertEquals(await enter({ captcha: "one", password: "bad" }), [400, "bad_credentials", undefined]);
+    assertEquals(await enter({ captcha: "one" }), [400, "captcha", "rejected"]);
+    assertEquals(await enter({ captcha: "two" }), [200, undefined, undefined]);
+    assertEquals(seen.at(-1)!.headers["zen-captcha-token"], "two");
+    assertFalse(seen.at(-1)!.body.includes("two"));
+    assertFalse(JSON.stringify(audit).includes("two"));
+  }, withCaptcha(CAPTCHA)));
+
+Deno.test("captcha: an attempt without it counts, and the limit holds before Zenith is asked", () =>
+  withServer(async ({ post, seen }) => {
+    const enter = (captcha?: string) => post("/api/apps/one/login", { username: "carmen", password: "right", captcha });
+    for (let i = 0; i < 5; i++) assertEquals((await (await enter()).json()).captcha, "missing");
+    const res = await enter("one");
+    assertEquals([res.status, (await res.json()).reason], [429, "rate_limited"]);
+    assertEquals(seen.length, 5);
+  }, withCaptcha(CAPTCHA)));
+
+Deno.test("captcha: only its frame opens to the provider, and only in an app that has it", async () => {
+  await withServer(async ({ call }) => {
+    const frame = await call("/api/apps/one/captcha?theme=dark&lang=es");
+    const policy = frame.headers.get("content-security-policy")!;
+    assertEquals(frame.status, 200);
+    assertMatch(policy, /script-src 'nonce-[^']+' https:\/\/hcaptcha\.com/);
+    assertMatch(policy, /frame-ancestors 'self'/);
+    assertMatch(await frame.text(), /lang="es"/);
+    // Any other answer keeps the policy of the page.
+    const other = await call("/api/apps");
+    const page = other.headers.get("content-security-policy")!;
+    await other.body?.cancel();
+    assertFalse(page.includes("hcaptcha"));
+    assertMatch(page, /frame-ancestors 'none'/);
+    assertFalse(/frame-src 'none'/.test(page));
+    const post = await call("/api/apps/one/captcha", { method: "POST" });
+    assertEquals(post.status, 401);
+    await post.body?.cancel();
+  }, withCaptcha(CAPTCHA));
+  await withServer(async ({ call, post }) => {
+    const frame = await call("/api/apps/one/captcha");
+    assertEquals(frame.status, 401);
+    await frame.body?.cancel();
+    const res = await post("/api/apps/one/login", { username: "carmen", password: "right" });
+    assertEquals((await res.json()).captcha, "not_configured");
+  });
 });

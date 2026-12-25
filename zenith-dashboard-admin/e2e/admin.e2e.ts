@@ -133,6 +133,63 @@ describe("signing in", () => {
     await signInButton().waitFor();
   });
 
+  it("solves the CAPTCHA that Zenith asks for, once per attempt, or says that it is not set up", async () => {
+    const piece = async (enabled: boolean) => {
+      const res = await fetch(`${inject("zenith")}/zen/features/captcha`, {
+        method: "PUT",
+        headers: { "X-Parse-Application-Id": inject("appId"), "X-Parse-Master-Key": masterKey, "content-type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      expect(res.status).toBe(200);
+    };
+    await open();
+    // In place of hCaptcha's script: a button that gives a new answer each time.
+    let answers = 0;
+    await context.exposeFunction("nextAnswer", () => `solved-${++answers}`);
+    await context.route("https://js.hcaptcha.com/**", (r) =>
+      r.fulfill({
+        contentType: "text/javascript",
+        body: `window.hcaptcha = { render: (id, o) => {
+          const b = document.createElement("button");
+          b.textContent = "I am human";
+          b.onclick = async () => o.callback(await nextAnswer());
+          document.getElementById(id).append(b);
+        } }; widgetReady();`,
+      }));
+    await piece(true);
+    try {
+      await page.goto(`${url}/apps/lumen/`);
+      await give("vera", "not her password");
+      const widget = page.frameLocator("iframe").getByRole("button", { name: "I am human" });
+      await widget.waitFor();
+      // Being asked is no error, and there is nothing to send until it is solved.
+      expect(await page.getByRole("alert").count()).toBe(0);
+      expect(await signInButton().isDisabled()).toBe(true);
+      await shot("login-captcha");
+      await widget.click();
+      await page.getByText("Check done").waitFor();
+      await signInButton().click();
+      // The wrong password spent the answer: another is needed.
+      await page.getByRole("alert").getByText("not right").waitFor();
+      await widget.waitFor();
+      expect(await signInButton().isDisabled()).toBe(true);
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await widget.click();
+      await page.getByText("Check done").waitFor();
+      await signInButton().click();
+      await home();
+      expect(answers).toBe(2);
+
+      // The other app has no widget configured.
+      await page.goto(`${url}/apps/test/`);
+      await give("vera");
+      await page.getByRole("alert").getByText("has none set up").waitFor();
+      expect(await page.locator("iframe").count()).toBe(0);
+    } finally {
+      await piece(false);
+    }
+  });
+
   it("each app has its own session", async () => {
     await open();
     await enter("vera");

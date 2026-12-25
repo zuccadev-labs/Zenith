@@ -1,5 +1,5 @@
 /** This dashboard's server as the browser sees it: apps, the sign-in and Zenith as the person who signed in. */
-import { ApiError, request, setCsrf } from "@core/api/client";
+import { ApiError, base, request, setCsrf } from "@core/api/client";
 
 export interface AppInfo {
   slug: string;
@@ -57,10 +57,18 @@ export const signOut = (slug: string): Promise<{ closedInZenith: boolean }> =>
 const post = <T>(slug: string, step: string, body: unknown): Promise<T> =>
   request<T>(`${at(slug)}/login${step}`, { method: "POST", body });
 
+/** The frame of the CAPTCHA that the sign-in may ask for. */
+export const captchaPage = (slug: string): string => `${base()}${at(slug)}/captcha`;
+
 /** Opens the session, or says which second factor is needed. */
-export async function signIn(slug: string, username: string, password: string): Promise<Session | SecondFactor> {
+export async function signIn(
+  slug: string,
+  username: string,
+  password: string,
+  captcha?: string,
+): Promise<Session | SecondFactor> {
   try {
-    return keep(await post<Session>(slug, "", { username, password }));
+    return keep(await post<Session>(slug, "", { username, password, captcha }));
   } catch (e) {
     if (!(e instanceof ApiError) || e.reason !== "mfa_required") throw e;
     return { ticket: String(e.detail.ticket), methods: (e.detail.methods as string[] | undefined) ?? [] };
