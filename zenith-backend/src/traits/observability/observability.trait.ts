@@ -428,6 +428,11 @@ export const ObservabilityTrait = createTraitDescriptor({
       },
       /** Whether `/scriptlog` answers for every replica and past a restart. */
       logsStored: () => store !== null,
+      /** A page of the log, newest first, and how many entries match. */
+      pageLogs: async (q: LogQuery) => {
+        const results = await queryLogs({ ...q, order: "desc" });
+        return { results, count: await (store ?? logBuffer).count(q) };
+      },
       startBackground: async () => {
         if (logs?.captureConsole) {
           release();

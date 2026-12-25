@@ -72,6 +72,13 @@ const ROUTES: Record<string, string[]> = {
     "/admin/push",
     "/admin/push/audiences",
     "/admin/push/reach",
+    // The server.
+    "/admin/logs",
+    "/admin/system",
+    "/admin/system/jobs",
+    "/admin/system/runs",
+    "/admin/system/schedules",
+    "/admin/system/traffic",
     // People and security.
     "/admin/audit",
     "/admin/roles",
@@ -97,6 +104,8 @@ const ROUTES: Record<string, string[]> = {
     "/admin/automations",
     "/admin/workflows/*/run",
     "/admin/workflows/*/runs/*/retry",
+    "/admin/system/jobs/*/retry",
+    "/admin/system/schedules/*/run",
     "/admin/push",
     "/admin/community/categories",
     "/admin/workspaces/*/members",

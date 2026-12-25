@@ -36,6 +36,7 @@ Las diferencias con Parse, una por una, están en [Migrar desde Parse Server](./
 | [Panel del negocio](./60-panel-del-negocio.md)                   | ¿Cómo doy a mi equipo un panel para llevar el negocio?                              |
 | [Clientes y dinero](./64-clientes-y-dinero.md)                   | ¿Cómo llevo mis clientes y lo que pagan desde el panel?                             |
 | [Automatización y comunidad](./72-automatizacion-y-comunidad.md) | ¿Cómo automatizo tareas, aviso a mis usuarios y modero la comunidad?                |
+| [El servidor en el panel](./73-el-servidor-en-el-panel.md)       | ¿Cómo sé si el servidor funciona, sin entrar en él?                                 |
 | [Personas y permisos](./71-personas-y-permisos.md)               | ¿Cómo decido quién puede hacer qué, y veo qué ha hecho cada uno?                    |
 | [Ventas y gestión](./61-ventas-y-gestion.md)                     | ¿Cómo llevo las ventas y la gestión desde el panel?                                 |
 | [Contenidos en el panel](./62-contenidos.md)                     | ¿Cómo escribo y publico contenido desde el panel?                                   |

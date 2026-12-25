@@ -126,21 +126,35 @@ export class LogStore {
     };
   }
 
-  /** The matching entries of every replica, newest or oldest first. */
-  async query(q: LogQuery): Promise<LogEntry[]> {
-    await this.flush();
+  /** What a query asks of the database. */
+  #where(q: LogQuery): Doc {
     const at = {
       ...(q.since ? { $gte: date(q.since) } : {}),
       ...(q.until ? { $lte: date(q.until) } : {}),
     };
     const has = q.search &&
       { $regex: q.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
-    const rows: Doc[] = await this.#db.find(LOG_CLASS, {
+    return {
       ...(Object.keys(at).length ? { at } : {}),
       ...(q.level ? { severity: { $gte: LOG_LEVELS.indexOf(q.level) } } : {}),
       ...(q.service ? { service: q.service } : {}),
       ...(has ? { $or: [{ message: has }, { args: has }] } : {}),
-    }, { limit: q.limit ?? 100, order: q.order === "asc" ? "at,seq" : "-at,-seq" });
+    };
+  }
+
+  /** How many entries of every replica match, whatever the page. */
+  async count(q: LogQuery): Promise<number> {
+    return await this.#db.count(LOG_CLASS, this.#where(q));
+  }
+
+  /** The matching entries of every replica, newest or oldest first. */
+  async query(q: LogQuery): Promise<LogEntry[]> {
+    await this.flush();
+    const rows: Doc[] = await this.#db.find(LOG_CLASS, this.#where(q), {
+      limit: q.limit ?? 100,
+      ...(q.skip ? { skip: q.skip } : {}),
+      order: q.order === "asc" ? "at,seq" : "-at,-seq",
+    });
     return rows.map((r) => ({
       seq: Number(r.seq),
       timestamp: isoOf(r.at),

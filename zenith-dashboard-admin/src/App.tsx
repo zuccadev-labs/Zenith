@@ -41,6 +41,9 @@ const ForumCategories = lazy(() => import("./engage/CategoriesPage"));
 const Premium = lazy(() => import("./engage/PremiumPage"));
 const Workspaces = lazy(() => import("./engage/WorkspacesPage"));
 const Workspace = lazy(() => import("./engage/WorkspacePage"));
+const Server = lazy(() => import("./operate/ServerPage"));
+const Background = lazy(() => import("./operate/BackgroundPage"));
+const ServerLog = lazy(() => import("./operate/LogPage"));
 const People = lazy(() => import("./team/PeoplePage"));
 const Person = lazy(() => import("./team/PersonPage"));
 const Roles = lazy(() => import("./team/RolesPage"));
@@ -135,6 +138,9 @@ function InApp() {
             <Route index element={<Workspaces />} />
             <Route path=":id" element={<Workspace />} />
           </Route>
+          <Route path="server" element={<Server />} />
+          <Route path="background" element={<Background />} />
+          <Route path="server-log" element={<ServerLog />} />
           <Route path="people">
             <Route index element={<People />} />
             <Route path=":id" element={<Person />} />

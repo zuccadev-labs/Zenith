@@ -31,6 +31,8 @@ Deno.test("only the routes of the screens go through, each with its method", () 
       ["PUT", "/admin/community/premium/u1"],
       ["POST", "/admin/workspaces/sales/members"],
       ["DELETE", "/admin/workspaces/invitations/i1"],
+      ["GET", "/admin/logs"],
+      ["POST", "/admin/system/jobs/j1/retry"],
       ["GET", "/zen/cms/entries/e1"],
       ["PUT", "/zen/cms/entries/e1"],
       ["POST", "/zen/cms/entries/e1/versions/3/restore"],
@@ -44,6 +46,9 @@ Deno.test("only the routes of the screens go through, each with its method", () 
       // What Zenith keeps for good, and what no screen does.
       ["DELETE", "/admin/workflows/w1"],
       ["POST", "/push"],
+      ["GET", "/zen/logs"],
+      ["GET", "/queue/jobs"],
+      ["GET", "/metrics"],
       ["GET", "/zen/automation/rules"],
       ["DELETE", "/admin/erp/invoices/i1"],
       ["DELETE", "/admin/erp/employees/e1"],

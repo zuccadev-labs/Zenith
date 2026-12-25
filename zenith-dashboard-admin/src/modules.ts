@@ -6,9 +6,9 @@ import type { IconName } from "@zuccadev-labs/zuix/zicon/core";
 
 import { type BookId, BOOKS } from "./books/definitions";
 
-export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | "users" | "roles-area" | "audit" | "automations" | "workflows" | "campaigns" | "blog" | "forum" | "premium" | "workspaces" | BookId;
+export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | "users" | "roles-area" | "audit" | "automations" | "workflows" | "campaigns" | "blog" | "forum" | "premium" | "workspaces" | "server" | "background" | "serverLog" | BookId;
 /** What the areas of the menu have in common. */
-export type GroupId = "sales" | "operations" | "contentGroup" | "community" | "reach" | "customersGroup" | "team";
+export type GroupId = "sales" | "operations" | "contentGroup" | "community" | "reach" | "customersGroup" | "team" | "serverGroup";
 
 export interface Module {
   id: ModuleId;
@@ -55,4 +55,7 @@ export const MODULES: readonly Module[] = [
   { id: "users", path: "people", icon: "users", needs: "users:read", group: "team" },
   { id: "roles-area", path: "roles", icon: "shield-check", needs: "roles:read", group: "team" },
   { id: "audit", path: "activity-log", icon: "clipboard", needs: "audit:read", piece: "compliance", group: "team" },
+  { id: "server", path: "server", icon: "server-stack", needs: "system:read", group: "serverGroup" },
+  { id: "background", path: "background", icon: "queue-list", needs: "system:read", group: "serverGroup" },
+  { id: "serverLog", path: "server-log", icon: "command-line", needs: "logs:read", group: "serverGroup" },
 ];

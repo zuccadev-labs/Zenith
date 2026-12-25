@@ -6,7 +6,7 @@ import type { Permission } from "./data";
 import { phrase, type TeamText, teamTexts } from "./texts";
 
 /** The areas in the order of the menu; the ones a piece or the app's own code adds go after. */
-const ORDER = ["tenants", "licenses", "plans", "usage", "users", "roles", "audit", "crm", "erp", "employees", "cms", "community", "workspaces", "automation", "push", "apps", "devices"];
+const ORDER = ["tenants", "licenses", "plans", "usage", "users", "roles", "audit", "crm", "erp", "employees", "cms", "community", "workspaces", "automation", "push", "apps", "devices", "system", "logs"];
 const areaOf = (permission: string): string => permission.split(":")[0]!;
 
 export function areasOf(catalogue: readonly Permission[]): [string, Permission[]][] {

@@ -166,7 +166,8 @@ export interface JobSchedulesDeps {
   ) => Promise<{ jobStatusId: string } | null>;
 }
 
-export function jobScheduleRoutes(deps: JobSchedulesDeps) {
+/** The schedules and how to run one now: what the routes and the operator's team (`/admin/system`) share. */
+export function jobSchedules(deps: JobSchedulesDeps) {
   const db = deps.db;
 
   /** A stored schedule as the routes answer it. */
@@ -211,6 +212,40 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
 
   const storedRows = (): Promise<StoredSchedule[]> =>
     db().find(SCHEDULE_CLASS, { source: "api" }, { order: "createdAt", limit: 1000 });
+
+  /** Every schedule: the ones of Cloud Code first. */
+  const list = async () => {
+    const now = Date.now();
+    const declared = await Promise.all(
+      deps.declared().map(async (s) => declaredView(s, await deps.recordOf(s, now))),
+    );
+    return [...declared, ...(await storedRows()).map(view)];
+  };
+
+  /** Runs one now with its own params, without moving its next run. */
+  const run = async (objectId: string): Promise<{ jobStatusId: string }> => {
+    const row = await db().read(SCHEDULE_CLASS, objectId);
+    const schedule = row?.source === "api"
+      ? storedSchedule(row)
+      : deps.declared().find((s) => s.name === row?.name);
+    if (!schedule) throw ZenithErrors.notFound(SCHEDULE_CLASS, objectId);
+    if (schedule.tenant) throw invalid("This schedule runs for customers: wait for its time.");
+    const started = await deps.startJob(schedule.job, structuredClone(schedule.params), {
+      schedule: schedule.name,
+      scheduleId: objectId,
+    });
+    if (!started) throw new ZenithError(ZenithErrorCode.SCRIPT_FAILED, "Invalid job.", 400);
+    return { jobStatusId: started.jobStatusId };
+  };
+
+  return { list, run, storedRows };
+}
+
+export function jobScheduleRoutes(
+  deps: JobSchedulesDeps,
+  { list, run: runNow, storedRows }: ReturnType<typeof jobSchedules> = jobSchedules(deps),
+) {
+  const db = deps.db;
 
   /** The stored schedule `id`, for a write: one declared in the code changes there. */
   const editable = async (id: string): Promise<StoredSchedule> => {
@@ -290,13 +325,7 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
       "/cloud_code/jobs",
       "Lista los horarios de jobs",
       "Los guardados (source: api) y los que declara Cloud Code (source: code, de solo lectura), con su próxima ejecución y la última.",
-      async () => {
-        const now = Date.now();
-        const declared = await Promise.all(
-          deps.declared().map(async (s) => declaredView(s, await deps.recordOf(s, now))),
-        );
-        return jsonRes({ results: [...declared, ...(await storedRows()).map(view)] });
-      },
+      async () => jsonRes({ results: await list() }),
     ),
     route(
       "GET",
@@ -408,20 +437,7 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
       "/cloud_code/jobs/:objectId/run",
       "Lanza ya el job de un horario",
       "Con los params del horario, sin mover su próxima ejecución. Responde { jobStatusId }. Un horario por cliente (tenant) no se lanza así: 142.",
-      async (_req, { objectId }) => {
-        const row = await db().read(SCHEDULE_CLASS, objectId);
-        const schedule = row?.source === "api"
-          ? storedSchedule(row)
-          : deps.declared().find((s) => s.name === row?.name);
-        if (!schedule) throw ZenithErrors.notFound(SCHEDULE_CLASS, objectId);
-        if (schedule.tenant) throw invalid("This schedule runs for customers: wait for its time.");
-        const started = await deps.startJob(schedule.job, structuredClone(schedule.params), {
-          schedule: schedule.name,
-          scheduleId: objectId,
-        });
-        if (!started) throw new ZenithError(ZenithErrorCode.SCRIPT_FAILED, "Invalid job.", 400);
-        return jsonRes({ jobStatusId: started.jobStatusId });
-      },
+      async (_req, { objectId }) => jsonRes(await runNow(objectId)),
     ),
   ];
 

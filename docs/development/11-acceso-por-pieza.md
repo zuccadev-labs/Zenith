@@ -214,6 +214,20 @@ Pruebas: `tests/integration/admin-people-mongo.test.ts`.
 
 Los errores salen sin credenciales ni direcciones completas. Pruebas: `tests/integration/admin-engage-mongo.test.ts`.
 
+## El servidor para el operador
+
+`src/traits/admin/admin-operate.ts`, con la pieza `admin`:
+
+- **Estado, tráfico y trabajos** (`/admin/system/…`, `system:read`). El tráfico son los contadores del proceso, por
+  plantilla de ruta y nunca por dirección. De un trabajo se dice el tipo, el estado y el error sin credenciales; ni sus
+  datos, ni su resultado, ni los parámetros de un horario.
+- **Reintentar y lanzar** (`system:manage`): solo un trabajo que falló, o un horario que ya existe con sus parámetros. No se
+  encola nada nuevo ni se eligen parámetros. Un horario por cliente es un 142.
+- **Registro** (`/admin/logs`, `logs:read`): el que ya guarda el motor sin credenciales. Es texto libre, así que ningún
+  patrón lo abre.
+
+Pruebas: `tests/integration/admin-operate-mongo.test.ts`.
+
 ## Los clientes y el dinero del operador
 
 Con la pieza `admin`, las rutas master de clientes, licencias, planes y consumo se abren por permiso, y se añaden estas
