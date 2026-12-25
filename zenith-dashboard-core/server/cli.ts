@@ -98,6 +98,11 @@ export async function loadConfig(args: string[], env: Env): Promise<DashboardCon
   return parseConfig(raw, env);
 }
 
+/** Writes a new secret to the operator's terminal, and only there: `console` may be captured as a log. */
+const tell = (text: string): void => {
+  Deno.stdout.writeSync(new TextEncoder().encode(`${text}\n`));
+};
+
 /** Reads a line without showing it. */
 function secretPrompt(label: string): string {
   if (!Deno.stdin.isTerminal()) return prompt(label) ?? "";
@@ -128,19 +133,19 @@ async function createUser(): Promise<void> {
     ? btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))))
     : secretPrompt("Password:");
   if (pass.length < 12) throw new ConfigError("The password needs at least 12 characters.");
-  if (generate) console.log(`Password (shown only now): ${pass}`);
+  if (generate) tell(`Password (shown only now): ${pass}`);
   const mfa = confirm("Add a one-time code (TOTP)?") ? newTotpSecret() : undefined;
-  if (mfa) console.log(`Add it to your authenticator:\n${otpauthUrl(user, mfa)}`);
-  console.log("\nAdd this to users[]:");
-  console.log(JSON.stringify({ user, pass: await hashPassword(pass), ...(mfa ? { mfa } : {}) }, null, 2));
+  if (mfa) tell(`Add it to your authenticator:\n${otpauthUrl(user, mfa)}`);
+  tell("\nAdd this to users[]:");
+  tell(JSON.stringify({ user, pass: await hashPassword(pass), ...(mfa ? { mfa } : {}) }, null, 2));
 }
 
 function createMFA(): void {
   const user = prompt("User name:")?.trim();
   if (!user) throw new ConfigError("A user name is required.");
   const mfa = newTotpSecret();
-  console.log(`Add it to your authenticator:\n${otpauthUrl(user, mfa)}\n\nAdd this to the user's entry in users[]:`);
-  console.log(JSON.stringify({ mfa }, null, 2));
+  tell(`Add it to your authenticator:\n${otpauthUrl(user, mfa)}\n\nAdd this to the user's entry in users[]:`);
+  tell(JSON.stringify({ mfa }, null, 2));
 }
 
 /** Runs the command; the server keeps listening. */
