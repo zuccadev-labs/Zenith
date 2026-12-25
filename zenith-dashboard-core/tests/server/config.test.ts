@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertMatch, assertRejects, assertThrows } from "@std/assert";
 import { ConfigError, parseConfig, publicApp } from "../../server/config.ts";
 import { loadConfig } from "../../server/cli.ts";
 import { hashPassword, verifyPassword } from "../../server/passwords.ts";
@@ -8,6 +8,20 @@ const app = { appId: "a", serverURL: "http://127.0.0.1:1409/parse/", masterKey: 
 // Made with bcryptjs and @node-rs/argon2, not with the code under test. Both are "a long password".
 const HASH = "$2b$10$.iDiRW1DsFkbZdxODgIVNemh3SlFSouetQWP.MY5d96R/iXrYLolq";
 const ARGON2 = "$argon2id$v=19$m=19456,t=2,p=1$f1oUXkpz0i43OimsaeHm1Q$7dbFkAnZpAL/HRUoAj+n7+IiMvsSFI0UpQ71pVQp6LM";
+
+Deno.test("mediaHosts takes host names and nothing that could change the page's policy", () => {
+  const app = { appId: "a", serverURL: "http://127.0.0.1:1409", masterKey: "m" };
+  const read = (mediaHosts: unknown) => parseConfig({ apps: [{ ...app, mediaHosts }] }).apps[0].mediaHosts;
+  assertEquals(read(["https://CDN.example.com/", "*.example.org", "localhost:9000"]), [
+    "cdn.example.com",
+    "*.example.org",
+    "localhost:9000",
+  ]);
+  assertEquals(publicApp(parseConfig({ apps: [app] }).apps[0], true).mediaHosts, []);
+  for (const bad of ["*", "a b", "a.example; script-src *", "http://a.example", "a.example/path", "'self'", 3, ""]) {
+    assertThrows(() => read([bad]), ConfigError, "mediaHosts");
+  }
+});
 
 Deno.test("config: defaults are this machine, port 4040 and no mount path", () => {
   const c = parseConfig({ apps: [app] });
@@ -123,4 +137,120 @@ Deno.test("totp: RFC 6238 vectors, base32 and the window of one step", async () 
   const code = await totpAt(secret, 100);
   assertEquals(await matchTotp(secret, code, {}, 101 * 30_000), 100);
   assertEquals(await matchTotp(secret, code, {}, 103 * 30_000), null);
+});
+
+Deno.test("config: the keys, colours and storage of Parse Dashboard", () => {
+  const app = { appId: "a", serverURL: "http://127.0.0.1:1409", masterKey: "m" };
+  const read = (more: Record<string, unknown>) =>
+    parseConfig({
+      cookieSessionSecret: "x".repeat(40),
+      apps: [{ ...app, ...more }],
+      users: [{ user: "ana", pass: "x" }],
+    }).apps[0];
+  const given = read({ masterKey: () => "k", masterKeyTtl: "60", primaryBackgroundColor: "rgb(255, 0, 0)" });
+  assertEquals([typeof given.masterKey, given.masterKeyTtl], ["function", 60]);
+  const seen = JSON.stringify(publicApp(given, false, "ana"));
+  assertEquals([seen.includes("masterKey"), seen.includes("rgb(255, 0, 0)")], [false, true]);
+  for (const bad of ["url(https://x.example)", "red; background: url(x)", "var(--x)", "red}"]) {
+    assertThrows(() => read({ primaryBackgroundColor: bad }), ConfigError, "CSS colour");
+  }
+  const editors = read({ config: { className: "DashboardConfig", editors: ["ana"] } });
+  assertEquals(publicApp(editors, false, "ana").settings, { editable: true });
+  assertEquals(publicApp(editors, false, "eva").settings, { editable: false });
+  assertEquals(publicApp(editors, true, "ana").settings, { editable: false });
+  assertEquals(publicApp(read({}), false, "ana").settings, null);
+  assertThrows(() => read({ config: { className: "_User" } }), ConfigError, "className");
+  assertThrows(() => read({ config: { className: "A", editors: ["bob"] } }), ConfigError, "bob");
+  const rule = { title: "x", classes: [{ name: "A", fields: [{ name: "b", validator: (v: number) => v > 1 }] }] };
+  assertMatch(JSON.stringify(read({ scripts: [rule] }).scripts), /"validator":"\(v\) *=> *v > 1"/);
+});
+
+Deno.test("config: a module may give it, and a file that does not is told", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const app = `{ appId: "a", serverURL: "http://127.0.0.1:1409", masterKey: () => "k" }`;
+    await Deno.writeTextFile(`${dir}/a.ts`, `export default { port: 5000, apps: [${app}] };`);
+    await Deno.writeTextFile(`${dir}/b.mjs`, `export default async () => ({ apps: [${app}] });`);
+    await Deno.writeTextFile(`${dir}/c.js`, "export const apps = [];");
+    const load = (name: string, ...more: string[]) =>
+      loadConfig(["--config", `${dir}/${name}`, ...more], () => undefined);
+    const config = await load("a.ts", "--port", "5001");
+    assertEquals([config.port, typeof config.apps[0].masterKey], [5001, "function"]);
+    assertEquals((await load("b.mjs")).apps[0].appId, "a");
+    await assertRejects(() => load("c.js"), ConfigError, "by default");
+    await assertRejects(() => load("none.ts"), ConfigError, "Cannot read");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("config: Parse Dashboard's variables start it too, after the ones of this dashboard, and HOST does not", async () => {
+  const env: Record<string, string> = {
+    PARSE_DASHBOARD_APP_ID: "shop",
+    PARSE_DASHBOARD_SERVER_URL: "http://127.0.0.1:1409",
+    PARSE_DASHBOARD_MASTER_KEY: "from-parse",
+    PARSE_DASHBOARD_APP_NAME: "Shop",
+    PARSE_DASHBOARD_USER_ID: "ana",
+    PARSE_DASHBOARD_USER_PASSWORD: "a long password",
+    PORT: "4040",
+    MOUNT_PATH: "/dashboard",
+    HOST: "my-machine",
+  };
+  const config = await loadConfig([], (name) => env[name]);
+  assertEquals([config.port, config.host, config.mountPath], [4040, "127.0.0.1", "/dashboard"]);
+  assertEquals([config.apps[0].appId, config.apps[0].masterKey, config.users[0].user], ["shop", "from-parse", "ana"]);
+  env.ZENITH_DASHBOARD_MASTER_KEY = "ours";
+  assertEquals((await loadConfig([], (name) => env[name])).apps[0].masterKey, "ours");
+});
+
+Deno.test("config: the class of the settings is one of its own, signed with a stable secret, and the same in every entry", () => {
+  const settings = (config: unknown, twin?: unknown, secret: string | undefined = "x".repeat(40)) => () =>
+    parseConfig({
+      cookieSessionSecret: secret,
+      apps: [{ ...app, config }, ...(twin ? [{ ...app, appName: "twin", config: twin }] : [])],
+      users: [{ user: "ana", pass: "a long password" }],
+    });
+  const own = { className: "DashboardConfig" };
+  settings(own, own)();
+  assertThrows(settings(own, { ...own, editors: ["ana"] }), ConfigError, "the same app");
+  assertThrows(settings({ className: "api_keys" }), ConfigError, "className");
+  assertThrows(settings(own, undefined, ""), ConfigError, "cookieSessionSecret");
+});
+
+Deno.test("config: actionHosts and mediaHosts take no whole top-level domain and no impossible port", () => {
+  for (const key of ["actionHosts", "mediaHosts"]) {
+    const given = (host: string) => () => parseConfig({ apps: [{ ...app, [key]: [host] }] });
+    for (const host of ["*.example.com", "*.example.com:8443", "cdn.example.com:65535", "localhost:3000"]) {
+      given(host)();
+    }
+    for (const host of ["*.com", "*.com:443", "cdn.example.com:65536", "cdn.example.com:0", "*"]) {
+      assertThrows(given(host), ConfigError, "host names", host);
+    }
+  }
+});
+
+Deno.test("config: neither a key that cannot travel nor a module that fails is quoted in the error", async () => {
+  const secret = "a-key-nobody-may-read";
+  const e = assertThrows(() => parseConfig({ apps: [{ ...app, masterKey: `${secret}\nmore` }] }), ConfigError);
+  assert(!e.message.includes(secret));
+  const dir = await Deno.makeTempDir();
+  try {
+    const bad = [
+      `throw new Error("${secret}")`,
+      `export default { key: "${secret}" "x" }`,
+      `export default () => { throw "${secret}"; }`,
+    ];
+    for (const [i, code] of bad.entries()) {
+      const file = `${dir}/${i}.mjs`;
+      await Deno.writeTextFile(file, code);
+      const failed = await assertRejects(
+        () => loadConfig(["--config", file], () => undefined),
+        ConfigError,
+        "failed while",
+      );
+      assert(!failed.message.includes(secret) && failed.cause === undefined);
+    }
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });

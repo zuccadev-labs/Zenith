@@ -22,7 +22,15 @@ export function typeOf(value: unknown): FieldType | null {
 }
 
 /** A value on one line, as the table and the CSV show it. */
+/** A value as one line of text. What says it is of a type and has not its shape is shown as it came. */
 export function toText(value: unknown): string {
+  try {
+    const text: unknown = textOf(value);
+    if (typeof text === "string") return text;
+  } catch { /* Not what its `__type` says. */ }
+  return JSON.stringify(value) ?? "";
+}
+function textOf(value: unknown): string {
   switch (typeOf(value)) {
     case null:
       return "";
@@ -44,7 +52,7 @@ export function toText(value: unknown): string {
     case "Object":
       return JSON.stringify(value);
     default:
-      return String(value);
+      return typeof value === "object" ? JSON.stringify(value) : String(value);
   }
 }
 

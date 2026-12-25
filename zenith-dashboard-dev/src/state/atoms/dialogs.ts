@@ -2,6 +2,8 @@ import { atom } from "jotai";
 import type { ParseObject } from "@core/parse/types";
 import type { ApiKey, Endpoint, License, Rule, Tenant } from "./zenith";
 import type { Script } from "./scripts";
+import type { Graph } from "@core/parse/graph";
+import type { FieldType } from "@core/parse/types";
 import type { SavedView } from "./views";
 import type { Audience, ConfigParam, Hook, Schedule } from "./tools";
 
@@ -50,8 +52,16 @@ export type Dialog =
   | { kind: "members"; tenant: Tenant }
   | { kind: "deleteTenant"; tenant: Tenant }
   | { kind: "license"; license?: License }
-  | { kind: "script"; script: Script; className: string; ids: readonly string[] }
+  | { kind: "unsigned" }
+  | { kind: "script"; script: Script; className: string; ids: readonly string[]; field?: string }
   /** `view` is where the form starts; with `saved`, it replaces the one of that name. */
-  | { kind: "view"; view?: Partial<SavedView>; saved?: string };
+  | { kind: "view"; view?: Partial<SavedView>; saved?: string }
+  /** A chart over rows with these columns. */
+  | { kind: "graph"; graph?: Graph; columns: readonly GraphColumn[]; save: (graph: Graph) => void; remove?: () => void };
+
+export interface GraphColumn {
+  name: string;
+  type: FieldType;
+}
 
 export const dialogAtom = atom<Dialog | null>(null);

@@ -12,6 +12,7 @@ import {
   reloadRowsAtom,
   rowsAtom,
   savedFiltersAtom,
+  settingsAtom,
   schemaAtom,
   selectionAtom,
   viewAtom,
@@ -208,6 +209,7 @@ export function RelateDialog() {
 }
 
 export function SaveFilterDialog() {
+  const inZenith = useAtomValue(settingsAtom) !== null;
   const t = texts.useText();
   const { filters, match } = useAtomValue(viewAtom);
   const saved = useAtomValue(savedFiltersAtom);
@@ -220,11 +222,14 @@ export function SaveFilterDialog() {
     <FormModal
       size="sm"
       title={t("saveFilterTitle")}
-      description={t("saveFilterHint")}
+      description={t(inZenith ? "saveFilterHintShared" : "saveFilterHint")}
       action={t("saveFilter")}
       disabled={!clean || taken}
       onSubmit={() => {
-        change((list) => [...list.filter((f) => f.name !== clean), { name: clean, filters, match }]);
+        change((list) => [
+          ...list.filter((f) => f.name !== clean),
+          { id: list.find((f) => f.name === clean)?.id ?? crypto.randomUUID(), name: clean, filters, match },
+        ]);
         close(null);
       }}
     >

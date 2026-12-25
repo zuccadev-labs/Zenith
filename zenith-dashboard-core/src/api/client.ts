@@ -15,6 +15,8 @@ export interface AppInfo {
   serverURL: string;
   production: boolean;
   iconName?: string;
+  primaryBackgroundColor?: string;
+  secondaryBackgroundColor?: string;
   supportedPushLocales: string[];
   preventSchemaEdits: boolean;
   preventDataExport: boolean;
@@ -24,6 +26,12 @@ export interface AppInfo {
   scripts: unknown[];
   infoPanel: unknown[];
   agent: boolean;
+  /** Hosts whose images, video and audio may be shown. */
+  mediaHosts: string[];
+  /** Hosts the buttons of an information panel may call. */
+  actionHosts: string[];
+  /** Set when views, filters and preferences are kept in Zenith, with whether this operator may change the shared ones. */
+  settings: { editable: boolean } | null;
   readOnly: boolean;
 }
 
@@ -119,6 +127,19 @@ const keep = (session: Session): Session => {
   setCsrf(session.csrf);
   return session;
 };
+
+/** The dashboard's settings kept in Zenith, by key: everyone's, and this operator's own. */
+export interface Settings {
+  shared: Record<string, unknown>;
+  mine: Record<string, unknown>;
+  /** For who may change the shared ones: what this server did not write. It is not used until somebody saves it. */
+  unsigned?: Record<string, unknown>;
+}
+const settingsOf = (slug: string) => `/apps/${encodeURIComponent(slug)}/settings`;
+export const readSettings = (slug: string, signal?: AbortSignal): Promise<Settings> => request(settingsOf(slug), { signal });
+/** Saves a setting; null deletes it. */
+export const writeSetting = (slug: string, key: string, value: unknown): Promise<unknown> =>
+  request(settingsOf(slug), { method: "PUT", body: { key, value } });
 
 export const readSession = async (): Promise<Session> => keep(await request<Session>("/session"));
 export const signIn = async (user: string, pass: string, otp?: string): Promise<Session> =>
