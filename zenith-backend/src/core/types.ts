@@ -214,6 +214,14 @@ export interface ZenithConfig {
    */
   readonly fieldEncryption?: FieldEncryptionConfig;
 
+  /** Parse Server's security checks: `GET /security` (traits/parse-config/security-check.ts). */
+  readonly security?: {
+    /** Whether `GET /security` answers its report, to master access. Off by default. */
+    readonly enableCheck?: boolean;
+    /** Whether the checks that fail are also written to the log when the server starts. */
+    readonly enableCheckLog?: boolean;
+  };
+
   /** The server's log, as `/scriptlog` and `/zen/logs` show it (traits/observability/log-store.ts). */
   readonly logs?: {
     /** Keeps it in the app's database: it survives a restart and covers every replica. Off by default. MongoDB. */

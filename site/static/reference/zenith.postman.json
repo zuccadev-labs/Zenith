@@ -3528,6 +3528,32 @@
           "response": []
         },
         {
+          "name": "Informe de seguridad del servidor, como en Parse",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/security",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "security"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Versión y funciones del servidor, como en Parse",
           "request": {
             "method": "GET",

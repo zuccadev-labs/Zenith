@@ -1108,9 +1108,9 @@ export async function createZenithApp(
     // What GET /serverInfo says of this server: the values in force, environment overrides applied.
     const parseConfig = (engine as unknown as Record<
       string,
-      { configure?: (o: ServerSettings) => void }
+      { configure?: (o: ServerSettings, config: ZenithConfig) => void }
     >)["parse-config"];
-    parseConfig?.configure?.(serverSettings(config, isProductionMode()));
+    parseConfig?.configure?.(serverSettings(config, isProductionMode()), config);
 
     // Upload limits of POST /files/:filename and the public URL file links start with. An invalid value stops the
     // boot here.

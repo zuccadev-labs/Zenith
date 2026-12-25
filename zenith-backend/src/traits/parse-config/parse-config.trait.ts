@@ -6,6 +6,7 @@
  * - **`PUT /config`** (master): `{params, masterKeyOnly?}`. Each parameter is set, or removed with
  *   `{"__op": "Delete"}`; the others are kept. Answers `{result: true}`.
  * - **`GET /serverInfo`** (master): the server version and features in Parse's shape, and Zenith's own (server-info.ts).
+ * - **`GET /security`** (master, with `security.enableCheck`): Parse's security report (security-check.ts).
  *
  * The parameters live in one `_GlobalConfig` object (`objectId` "params"). Each replica keeps them for 5 s, so a change
  * reaches every replica within that time; the replica that changes them sees it at once. Cloud Code reads them
@@ -15,6 +16,8 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import type { RuntimeFeatures } from "../../core/runtime-features.ts";
+import type { ZenithConfig } from "../../core/types.ts";
+import { type SecurityReport, securityReport } from "./security-check.ts";
 import { serverInfo, type ServerSettings } from "./server-info.ts";
 
 export const CONFIG_CLASS = "_GlobalConfig";
@@ -127,6 +130,7 @@ export const ParseConfigTrait = createTraitDescriptor({
     const db = deps.traits["db"];
     const features = deps.traits["runtime-features"] as RuntimeFeatures | undefined;
     let settings: ServerSettings | undefined;
+    let app: { config: ZenithConfig; production: boolean } | undefined;
     let cached: { at: number; value: ParseConfig } | null = null;
 
     const load = async (): Promise<ParseConfig> => {
@@ -158,8 +162,37 @@ export const ParseConfigTrait = createTraitDescriptor({
         return next;
       },
       /** The settings `/serverInfo` shows; createZenithApp calls it at boot. */
-      configure: (next: ServerSettings) => {
+      configure: (next: ServerSettings, config = {} as ZenithConfig) => {
         settings = next;
+        app = { config, production: next.production };
+      },
+      /** The report of `GET /security` (security-check.ts); 119 unless `security.enableCheck` is on. */
+      securityReport: async (): Promise<SecurityReport> => {
+        if (!app?.config.security?.enableCheck) {
+          throw new ZenithError(
+            ZenithErrorCode.OPERATION_FORBIDDEN,
+            "Security check is not enabled: set security.enableCheck.",
+            403,
+          );
+        }
+        const keys = deps.traits["api-key-manager"]?.() ?? null;
+        return securityReport({
+          ...app,
+          env: (name) => Deno.env.get(name),
+          schemas: await deps.traits["schema"].loadSchemas(),
+          apiKeys: keys ? await keys.listByApp(app.config.appId) : null,
+        });
+      },
+      /** `security.enableCheckLog`: what fails, to the log, once the server is up. */
+      startBackground: async () => {
+        const wanted = app?.config.security;
+        if (!wanted?.enableCheck || !wanted.enableCheckLog) return;
+        const { groups } = await api.securityReport();
+        for (const c of groups.flatMap((g) => g.checks)) {
+          if (c.state === "fail") {
+            console.warn(`[Security] ${c.title}: ${c.warning} ${c.solution}`);
+          }
+        }
       },
       /** The answer of `GET /serverInfo` (server-info.ts). */
       serverInfo: (o: { readOnly?: boolean } = {}) =>
@@ -167,6 +200,7 @@ export const ParseConfigTrait = createTraitDescriptor({
           pieces: features?.pieces() ?? [],
           settings,
           readOnly: o.readOnly === true,
+          securityCheck: app?.config.security?.enableCheck === true,
         }),
     };
 
@@ -216,6 +250,19 @@ export const ParseConfigTrait = createTraitDescriptor({
         },
         // deno-lint-ignore no-explicit-any
         handler: (_req: Request, ctx: any) => json(api.serverInfo({ readOnly: ctx?.readOnly })),
+      },
+      {
+        method: "GET" as const,
+        path: "/security",
+        // Names of settings, classes and fields, never a value.
+        readOnly: true,
+        _openapi: {
+          tag: "Config",
+          summary: "Informe de seguridad del servidor, como en Parse",
+          description:
+            "{ report: { version, state, groups: [{ name, state, checks }] } }. Hay que encenderlo con security.enableCheck.",
+        },
+        handler: async () => json({ report: await api.securityReport() }),
       },
     ];
 
