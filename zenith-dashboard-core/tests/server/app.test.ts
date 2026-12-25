@@ -5,6 +5,7 @@ import { verifyInternalToken } from "../../../zenith-backend/src/security/intern
 import { createDashboard } from "../../server/app.ts";
 import { parseConfig } from "../../server/config.ts";
 import { hashPassword } from "../../server/passwords.ts";
+import { CONSOLE_PAGE, consoleFile, securityHeaders } from "../../server/static.ts";
 import { totpAt } from "../../server/totp.ts";
 
 const MASTER = "master-key-that-must-never-travel";
@@ -365,6 +366,8 @@ Deno.test("app: sessions are read as rows only, and nobody filters or sorts by a
         const path of [
           `/aggregate/_Session?${q({ $project: { x: "$sessionToken" } })}`,
           `/aggregate/Todo?${q({ pipeline: [{ $lookup: { from: "_Session", as: "s" } }] })}`,
+          `/aggregate/Todo?${q({ pipeline: [{ $lookup: { from: "api_keys", as: "s" } }] })}`,
+          `/aggregate/Todo?${q({ pipeline: [{ $unionWith: "_AuditKey" }] })}`,
           "/classes/_Session?distinct=user",
           "/zen/csv/export/_Session",
           "/zen/export/_Session",
@@ -416,7 +419,7 @@ Deno.test("app: Zenith's own classes are not written, neither directly nor insid
         (await call(`/api/apps/shop/z${path}`, { method, headers: json(s), body: JSON.stringify(body) })).status;
       const inBatch = (method: string, path: string) =>
         send("POST", "/batch", { requests: [{ method, path, body: {} }] });
-      for (const name of ["_SCHEMA", "_GlobalConfig", "_Join:users:_Role", "%5FSCHEMA"]) {
+      for (const name of ["_SCHEMA", "_GlobalConfig", "_Join:users:_Role", "%5FSCHEMA", "_TenantKey", "api_keys"]) {
         assertEquals(await send("POST", `/classes/${name}`), 403, name);
         assertEquals(await send("PUT", `/classes/${name}/x`), 403, name);
         assertEquals(await inBatch("POST", `/classes/${name}`), 403, name);
@@ -658,3 +661,25 @@ Deno.test("app: under mountPath, only that path answers and the cookie is limite
     });
     assertMatch(res.headers.get("set-cookie")!, /Path=\/panel;/);
   }, { mountPath: "/panel" }));
+
+Deno.test("app: the JavaScript console has an origin of its own, no network, and frames only here", async () => {
+  const dist = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(`${dist}/js-console.html`, "<!doctype html>");
+    await Deno.writeTextFile(`${dist}/js-console.js`, "1");
+    const page = (await consoleFile(dist, CONSOLE_PAGE))!;
+    securityHeaders(page.headers, false);
+    const csp = page.headers.get("content-security-policy")!;
+    assertMatch(csp, /^sandbox allow-scripts; default-src 'none';/);
+    assertEquals(/connect-src|allow-same-origin/.test(csp), false);
+    assertEquals(page.headers.get("x-frame-options"), "SAMEORIGIN");
+    const script = (await consoleFile(dist, "/js-console.js"))!;
+    securityHeaders(script.headers, false);
+    assertEquals(script.headers.get("cross-origin-resource-policy"), "cross-origin");
+    assertEquals(await consoleFile(dist, "/index.html"), null);
+    await page.body?.cancel();
+    await script.body?.cancel();
+  } finally {
+    await Deno.remove(dist, { recursive: true });
+  }
+});

@@ -31,5 +31,5 @@
       "vitest": ["./node_modules/vitest"]
     }
   },
-  "include": ["src", "tests", "e2e/*.e2e.ts", "e2e/setup.ts", "e2e/vitest.config.ts", "../zenith-dashboard-core/src", "../zenith-dashboard-core/tests/src", "vite.config.ts"]
+  "include": ["src", "console", "vite.console.config.ts", "tests", "e2e/*.e2e.ts", "e2e/setup.ts", "e2e/vitest.config.ts", "../zenith-dashboard-core/src", "../zenith-dashboard-core/tests/src", "vite.config.ts"]
 }

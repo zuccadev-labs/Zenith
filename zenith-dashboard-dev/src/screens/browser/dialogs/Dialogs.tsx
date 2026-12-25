@@ -1,12 +1,16 @@
 import { useAtomValue } from "jotai";
+import { lazy } from "react";
 import { dialogAtom } from "../../../state";
 import { BrowseAsDialog } from "./BrowseAsDialog";
 import { DeleteClassDialog, FieldsDialog, NewClassDialog, PurgeDialog } from "./class-dialogs";
 import { ColumnsDialog } from "./ColumnsDialog";
+import { IndexesDialog } from "./IndexesDialog";
 import { ObjectDialog } from "./ObjectDialog";
 import { PermissionsDialog } from "./PermissionsDialog";
 import { DeleteRowsDialog, RelateDialog, SaveFilterDialog, SetFieldDialog, ValueDialog } from "./row-dialogs";
 import { ExportDialog, ImportDialog } from "./transfer-dialogs";
+
+const ToolDialogs = lazy(() => import("../../tools/ToolDialogs"));
 
 /** Draws whichever dialog the state asks for. */
 export default function Dialogs() {
@@ -32,6 +36,8 @@ export default function Dialogs() {
       return <FieldsDialog />;
     case "permissions":
       return <PermissionsDialog />;
+    case "indexes":
+      return <IndexesDialog />;
     case "export":
       return <ExportDialog dialog={dialog} />;
     case "import":
@@ -42,7 +48,9 @@ export default function Dialogs() {
       return <DeleteClassDialog />;
     case "browseAs":
       return <BrowseAsDialog />;
-    default:
+    case undefined:
       return null;
+    default:
+      return <ToolDialogs dialog={dialog!} />;
   }
 }

@@ -7,8 +7,9 @@ import { AccountMenu } from "@core/ui/AccountMenu";
 import { coreTexts } from "@core/i18n/core";
 import { sessionAtom } from "@core/state/session";
 import { texts } from "../i18n";
-import { appAtom, dialogAtom } from "../state";
+import { appAtom, dialogAtom, sectionAtom } from "../state";
 import { ClassList } from "./ClassList";
+import { Nav } from "./Nav";
 import { ShellMenuContext } from "./shell-menu";
 import { useLinks } from "./navigation";
 
@@ -53,6 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const c = coreTexts.useText();
   const [open, setOpen] = useState(true);
   const [overlay, setOverlay] = useState(false);
+  const section = useAtomValue(sectionAtom);
   const { pathname } = useLocation();
   // Going to another class from the drawer closes it.
   const [seen, setSeen] = useState(pathname);
@@ -80,7 +82,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           content: (
             <div className="side">
               <div className="side__head"><AppSwitcher /></div>
-              <ClassList />
+              <Nav />
+              {section === "browser" ? <ClassList /> : <div className="grow" />}
               <div className="side__foot"><AccountMenu /></div>
             </div>
           ),
