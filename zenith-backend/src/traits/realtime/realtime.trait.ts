@@ -155,6 +155,8 @@ export const RealtimeTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/livequery",
+        // Events leave without the redaction of JSON answers.
+        readOnly: false,
         // The route is open so the socket can be upgraded; the protocol authenticates: `connect` and
         // `subscribe` carry the session, and nothing is sent without one (or the master key).
         access: "public",

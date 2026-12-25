@@ -96,10 +96,12 @@ export function applyConfigUpdate(current: ParseConfig, body: unknown): ParseCon
 }
 
 /** What a caller reads of the config: master-only parameters only with the master key. */
-export function visibleConfig(c: ParseConfig, master: boolean) {
-  if (master) return { params: c.params, masterKeyOnly: c.masterKeyOnly };
+export function visibleConfig(c: ParseConfig, master: boolean, readOnly = false) {
+  if (master && !readOnly) return { params: c.params, masterKeyOnly: c.masterKeyOnly };
   return {
     params: Object.fromEntries(Object.entries(c.params).filter(([k]) => !c.masterKeyOnly[k])),
+    // Read-only master access learns which parameters are master-only, not their values: they may be secrets.
+    ...(master ? { masterKeyOnly: c.masterKeyOnly } : {}),
   };
 }
 
@@ -194,6 +196,7 @@ export const ParseConfigTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/config",
+        readOnly: true,
         access: "public" as const,
         _openapi: {
           tag: "Config",
@@ -202,7 +205,7 @@ export const ParseConfigTrait = createTraitDescriptor({
         },
         // deno-lint-ignore no-explicit-any
         handler: async (_req: Request, ctx: any) =>
-          json(visibleConfig(await load(), isMaster(ctx))),
+          json(visibleConfig(await load(), isMaster(ctx), ctx?.readOnly === true)),
       },
       {
         method: "PUT" as const,
@@ -224,6 +227,7 @@ export const ParseConfigTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/serverInfo",
+        readOnly: true,
         _openapi: { tag: "Config", summary: "Versión y funciones del servidor, como en Parse" },
         handler: () => json(api.serverInfo()),
       },

@@ -576,6 +576,7 @@ export const VectorDBTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/vectordb/collections",
+        readOnly: true,
         access: "master" as const,
         _openapi: { summary: "Lista las colecciones de vectores" },
         handler: run(async () => jsonRes({ results: await api.listCollections() })),
@@ -661,6 +662,8 @@ export const VectorDBTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/vectordb/collections/:name/search",
+        // Its filter could ask about any value kept with a vector.
+        readOnly: false,
         access: "master" as const,
         _openapi: {
           summary: "Busca en una colección por texto o vector",

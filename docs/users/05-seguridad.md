@@ -333,6 +333,53 @@ La master key se salta todos los permisos: ACL, CLP y el acceso de cada ruta. La
 
 Para acceso de administración desde otra máquina, usa un [Zen-Internal-Token](#acceso-master-por-red).
 
+### Acceso master de solo lectura
+
+Ve lo mismo que la master key (todas las clases, los esquemas, los agregados, el estado del servidor) y no puede
+cambiar nada. Es el que conviene a un panel de consulta. Hay dos formas de darlo:
+
+```ts title="Un token corto, desde otra máquina"
+const token = engine.mintInternalToken!({ sub: "panel", ttlSec: 60, readonly: true });
+```
+
+```ts title="zen.config.ts: la readOnlyMasterKey de Parse"
+export default {
+  // …
+  readOnlyMasterKey: Deno.env.get("ZENITH_READ_ONLY_MASTER_KEY"),
+};
+```
+
+La `readOnlyMasterKey` va en la misma cabecera que la master key y sigue sus mismas reglas: solo desde la máquina del
+servidor, sin cabeceras de proxy, y apagada en producción salvo `ZENITH_MASTER_KEY_HTTP=on`. Tiene que ser distinta de
+la master key; si es igual o está vacía, el servidor no arranca. `signInternalToken` acepta también `readonly: true`.
+
+- **Lo que escribe responde 403 con el código 119**, también dentro de `/batch` y de `/graphql`. Quedan fuera las
+  funciones, los jobs, el inicio de sesión, LiveQuery y cualquier ruta que no esté marcada como de lectura. Entre las
+  cerradas están las rutas propias de blog, foro, calendario, correo, colaboración, vistas y CMS: sus clases se leen por
+  `/classes`.
+- **No ve secretos.** Sale como `"[redacted]"` un campo con nombre de secreto (`sessionToken`, `password`, `apiKey`,
+  `token`, `authData`, `pin`, un `code` de texto…), un campo que su clase declara `sensitive: true`, el
+  `installationId` de un dispositivo y todo lo que hay dentro de `headers`. De una URL se tapan el usuario, la
+  contraseña y los parámetros con nombre de secreto; de las de webhooks y hooks solo se ve el origen.
+- **Tampoco puede preguntar por ellos** en `where`, `order`, `$select`, `distinct` o un `pipeline`, ni en las listas de
+  CRM y ERP: responde 119.
+- **Lo que no cubre:** un secreto escrito en un campo de texto con otro nombre, como `notes`, se lee y se puede buscar.
+  Declara ese campo `sensitive: true` para cerrarlo.
+- **Clases:** las tuyas que tienen esquema y las de negocio de las piezas (`Contact`, `Invoice`, `Note`…). De las del
+  servidor, `_User`, `_Role`, `_Session`, `_Installation`, `_Product`, `_Audience`, `_JobStatus`, `_JobSchedule` y
+  `_PushStatus`. Las que guardan credenciales del motor, como `ZenithWebhook`, responden 119 por cualquier ruta.
+- **`/aggregate`** acepta un conjunto cerrado de etapas y operadores. Un campo que puede ser un objeto (declarado
+  `Object` o `Array`, o sin declarar en el esquema) sale entero y censurado, pero no se puede comparar, ordenar,
+  agrupar ni convertir en texto: responde 119. Lo mismo en `order` y `distinct`. Declara el tipo del campo para usarlo.
+- **Archivos:** ve su nombre, sin una URL firmada, y no los descarga. Un panel enseña el nombre y avisa de que abrir el
+  archivo pide una sesión con acceso completo.
+- **`GET /queue/jobs`** le llega sin `data` ni `result`, y los intentos de un webhook sin `response`: pueden llevar una
+  copia de cualquier objeto. `GET /zen/logs` no lo acepta.
+- **Una respuesta que no es JSON** (una página, un CSV, un stream) solo le llega si su ruta declara `"as-is"`.
+- **`GET /config`** dice qué parámetros son `masterKeyOnly`, sin su valor.
+- **Tus rutas** (`Zen.API.defineRoute`) no lo aceptan hasta que declaras
+  [`readOnly: true`](./07-cloud-code.md#rutas-http-propias).
+
 ### Comprobar quién usó el acceso master
 
 Cada petición de red que entra como master deja una línea JSON (ECS) con `event.dataset: "zenith.master"`. Las
@@ -345,6 +392,8 @@ llamadas internas (Cloud Code con master, jobs) no pasan por la API HTTP y no de
 | `api_key.used`                  | Una API key con scope `*` dio acceso master                   | `key.id` (la parte pública), `key.env`                               |
 | `master_key.refused`            | Llegó una master key y se rechazó                             | `reason`: `http_off`, `not_loopback`, `proxy_headers`, `wrong_value` |
 | `master_key.refused_suppressed` | Se descartaron rechazos por el límite en un minuto ya cerrado | `zenith.suppressed`: cuántos, por motivo                             |
+
+Con acceso de solo lectura, las tres primeras llevan además `zenith.read_only: true`.
 
 Todas salvo `master_key.refused_suppressed` llevan `http.request.method`, `url.path` (la ruta sin la query, cortada
 a 256 caracteres), `client.ip` (cortada a 256), `zenith.client_ip_source` y `zenith.app_id`. Nunca llevan la master

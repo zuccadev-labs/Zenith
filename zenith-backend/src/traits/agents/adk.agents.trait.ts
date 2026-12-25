@@ -532,12 +532,14 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       {
         method: "GET" as const,
         path: "/zen/agents",
+        readOnly: true,
         _openapi: { summary: "Lista los agentes ADK", tags: ["Agents"] },
         handler: (_req: Request, _ctx: any) => jsonRes(api.listAgents()),
       },
       {
         method: "GET" as const,
         path: "/zen/agents/:agentId",
+        readOnly: true,
         _openapi: { summary: "Lee la definición de un agente", tags: ["Agents"] },
         handler: (req: Request, _ctx: any) => {
           try {
@@ -584,6 +586,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/agents/:agentId/sessions/:sessionId/messages",
+        readOnly: false,
         _openapi: { summary: "Historial de una sesión de conversación", tags: ["Agents"] },
         handler: async (req: Request, ctx: any) => {
           try {

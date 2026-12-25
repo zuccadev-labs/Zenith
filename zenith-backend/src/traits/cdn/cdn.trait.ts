@@ -295,6 +295,7 @@ export const CdnTrait: AnyTraitDescriptor = createTraitDescriptor({
     const fileRoute = (method: "GET" | "HEAD", summary: string) => ({
       method,
       path: "/cdn/files/:objectId/:version/:filename",
+      readOnly: false,
       access: "public" as const,
       // The CDN sends no app header (nor does whoever opens the URL).
       appIdOptional: true,

@@ -713,15 +713,16 @@ Zen.API.defineRoute({
 });
 ```
 
-| Campo                    | Qué hace                                                                      |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| `access`                 | `public`, `user` o `master` (por defecto)                                     |
-| `scope`                  | El scope que necesita una API key                                             |
-| `security.requireRoles`  | Además, uno de esos roles: 401 sin sesión, 403 sin el rol                     |
-| `security.requireApiKey` | Además, tiene que venir con una API key                                       |
-| `maxBodyBytes`           | El cuerpo más grande que lee, en bytes (1 MiB por defecto; 50 MiB como mucho) |
-| `app`, `tenantFrom`      | Ruta entrante de una micro-app (webhooks): ver abajo                          |
-| `_openapi`               | `summary` y `description` para `/openapi.json`                                |
+| Campo                    | Qué hace                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `access`                 | `public`, `user` o `master` (por defecto)                                                |
+| `scope`                  | El scope que necesita una API key                                                        |
+| `security.requireRoles`  | Además, uno de esos roles: 401 sin sesión, 403 sin el rol                                |
+| `security.requireApiKey` | Además, tiene que venir con una API key                                                  |
+| `readOnly`               | `true` si no escribe nada ni devuelve secretos: la abre al acceso master de solo lectura |
+| `maxBodyBytes`           | El cuerpo más grande que lee, en bytes (1 MiB por defecto; 50 MiB como mucho)            |
+| `app`, `tenantFrom`      | Ruta entrante de una micro-app (webhooks): ver abajo                                     |
+| `_openapi`               | `summary` y `description` para `/openapi.json`                                           |
 
 - El `handler` recibe la `Request` y el contexto: `ctx.params`, `ctx.user` (con
   `roles`) y `ctx.master`.

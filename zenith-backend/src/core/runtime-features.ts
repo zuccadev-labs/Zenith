@@ -195,6 +195,7 @@ export function runtimeFeaturesTrait(
           method: "GET" as const,
           path: "/zen/features",
           access: "master" as const,
+          readOnly: true,
           _openapi: { tag: "Features", summary: "Piezas cargadas y si están encendidas" },
           handler: async () => json({ results: registry.list() }),
         },

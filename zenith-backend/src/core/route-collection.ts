@@ -11,6 +11,7 @@
 
 import type { ApiKeyScope } from "../security/api-keys/types.ts";
 import type { InboundSpec } from "./inbound.ts";
+import type { RouteReadOnly } from "../security/read-only.ts";
 
 /** Who may call a route. Unset means "master": closed unless the trait opens it. */
 export type RouteAccess = "public" | "user" | "master";
@@ -35,6 +36,11 @@ export interface TraitRoute {
    * the header, the request is the server's app. Access is still the route's.
    */
   appIdOptional?: boolean;
+  /**
+   * Whether read-only master access reaches the route (security/read-only.ts). Unset, only a `GET` that is not
+   * `master` is served; a route that writes nothing and answers no secrets declares `true`.
+   */
+  readOnly?: RouteReadOnly;
   /** An inbound route of a micro-app: verified by `tenantFrom`, licensed and metered (core/inbound.ts). */
   inbound?: InboundSpec;
   _openapi?: Record<string, unknown>;
@@ -76,6 +82,7 @@ export function collectTraitRoutes(
 export const HEALTH_ROUTE: TraitRoute = {
   method: "GET",
   path: "/health",
+  readOnly: true,
   access: "public",
   _openapi: {
     tag: "Meta",

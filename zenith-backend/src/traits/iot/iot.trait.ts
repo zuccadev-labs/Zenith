@@ -274,6 +274,7 @@ export const IoTTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/iot/devices",
+        readOnly: true,
         _openapi: { summary: "Lista los dispositivos IoT registrados" },
         handler: async () =>
           new Response(JSON.stringify({ devices: traitApi.listDevices() }), {

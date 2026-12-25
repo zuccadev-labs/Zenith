@@ -47,6 +47,11 @@ export interface InternalTokenClaims {
   iss?: string;
   /** Unique token id; with a replay cache, each `jti` is accepted once. */
   jti?: string;
+  /**
+   * Read-only master access (security/read-only.ts). Anything but absent or `false` counts as `true`, so a malformed
+   * claim never widens the token.
+   */
+  readonly?: boolean;
   /** Other claims, passed through untouched. */
   [k: string]: unknown;
 }
@@ -210,11 +215,12 @@ export function verifyInternalToken(
 
 /**
  * Mints a `Zen-Internal-Token` with the app's private key, for the app `appId`. `ttlSec` defaults to 60 and cannot
- * exceed {@link INTERNAL_TOKEN_MAX_LIFETIME_SEC}. It carries `iss`, `aud`, a random `jti` and the key's `kid`.
+ * exceed {@link INTERNAL_TOKEN_MAX_LIFETIME_SEC}. It carries `iss`, `aud`, a random `jti` and the key's `kid`. With
+ * `readonly`, the server refuses every write made with it and answers no secrets (security/read-only.ts).
  */
 export function signInternalToken(
   privateKeyPem: string,
-  opts: { sub: string; appId: string; ttlSec?: number; now?: number },
+  opts: { sub: string; appId: string; ttlSec?: number; now?: number; readonly?: boolean },
 ): string {
   if (!opts.sub) {
     throw new Error("signInternalToken: `sub` (the calling node or service) is required");
@@ -236,6 +242,7 @@ export function signInternalToken(
     iat,
     exp: iat + ttl,
     jti: b64urlEncode(crypto.getRandomValues(new Uint8Array(16))),
+    ...(opts.readonly ? { readonly: true } : {}),
   };
   const head = b64urlEncode(
     JSON.stringify({ alg: "RS256", typ: "JWT", kid: internalTokenKeyId(privateKeyPem) }),

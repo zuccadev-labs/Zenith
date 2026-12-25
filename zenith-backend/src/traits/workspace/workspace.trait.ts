@@ -276,6 +276,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/workspace/:workspaceId/members",
+        readOnly: false,
         _openapi: { summary: "Lista los miembros del workspace", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -291,6 +292,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/workspace/members/:objectId",
+        readOnly: false,
         _openapi: { summary: "Lee un miembro", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {

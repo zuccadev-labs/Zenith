@@ -466,6 +466,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/health",
+        readOnly: true,
         _openapi: { summary: "Sonda de vida (liveness)" },
         handler: async () =>
           new Response(JSON.stringify(await traitApi.health()), {
@@ -477,6 +478,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/ready",
+        readOnly: true,
         _openapi: { summary: "Sonda de disponibilidad (readiness)" },
         handler: async () => {
           const r = await traitApi.ready();
@@ -489,6 +491,7 @@ export const ObservabilityTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/metrics",
+        readOnly: "as-is" as const,
         _openapi: { summary: "Métricas para Prometheus" },
         handler: async () =>
           new Response(metrics.toPrometheus(), {
@@ -500,6 +503,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/version",
+        readOnly: true,
         _openapi: { summary: "Versión del servicio" },
         handler: async () =>
           new Response(
@@ -511,6 +515,8 @@ export const ObservabilityTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/logs",
+        // What Cloud Code writes is free text: nothing in it says which part is a secret.
+        readOnly: false,
         _openapi: {
           tag: "Observability",
           summary: "Últimas entradas del log del motor",
@@ -538,6 +544,8 @@ export const ObservabilityTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/logs/stream",
+        // A stream leaves without the redaction of JSON answers.
+        readOnly: false,
         _openapi: {
           tag: "Observability",
           summary: "Log del motor en directo (SSE)",

@@ -633,15 +633,16 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         method: "GET" | "POST" | "PUT" | "DELETE",
         path: string,
         summary: string,
-        run: (req: Request, p: Record<string, string>) => Promise<Response>,
+        run: (req: Request, p: Record<string, string>, ctx: any) => Promise<Response>,
       ) => ({
         method,
         path,
         access: "master" as const,
+        ...(method === "GET" ? { readOnly: "mask-urls" as const } : {}),
         _openapi: { summary, tags: ["Webhooks"] },
-        handler: async (req: Request) => {
+        handler: async (req: Request, ctx: any) => {
           try {
-            return await run(req, pathParams(path, req.url) ?? {});
+            return await run(req, pathParams(path, req.url) ?? {}, ctx);
           } catch (e) {
             return errRes(e);
           }
@@ -731,7 +732,13 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           "GET",
           "/zen/webhooks/:objectId/messages/:messageId/attempts",
           "Intentos de entrega de un mensaje",
-          async (_r, p) => jsonRes(await api.attempts(p.objectId, p.messageId)),
+          async (_r, p, ctx) => {
+            const { results } = await api.attempts(p.objectId, p.messageId);
+            // What a receiver answers may repeat the record it was sent, in any form.
+            return jsonRes({
+              results: ctx?.readOnly ? results.map(({ response: _, ...a }: any) => a) : results,
+            });
+          },
         ),
         route(
           "POST",

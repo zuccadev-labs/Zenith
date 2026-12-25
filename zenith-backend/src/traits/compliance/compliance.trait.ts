@@ -212,6 +212,7 @@ export const ComplianceTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/compliance/audit",
+        readOnly: true,
         _openapi: {
           summary: "Consulta el registro de auditoría, de lo más reciente a lo más antiguo",
           parameters: ["actor", "resource", "from", "to", "limit"].map((name) => ({

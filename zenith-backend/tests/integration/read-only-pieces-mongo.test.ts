@@ -1,0 +1,181 @@
+/**
+ * Read-only master access through the pieces, on MongoDB: the CRM and ERP lists follow the rules of `/classes`, the
+ * schemas keep the default value of a secret, installations keep their credential, and jobs and webhooks answer no
+ * copy of a record.
+ *
+ *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27017 deno test -A --unstable-kv tests/integration/read-only-pieces-mongo.test.ts
+ */
+import { assert, assertEquals } from "@std/assert";
+import { createZenithApp } from "../../src/mod.ts";
+
+const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
+// deno-lint-ignore no-explicit-any
+type Any = any;
+
+Deno.test({
+  name: "read-only master access: CRM, ERP, schemas, installations and jobs",
+  ignore: !MONGO,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const appId = `rop${Date.now()}`;
+    const [masterKey, readOnlyMasterKey] = [crypto.randomUUID(), crypto.randomUUID()];
+    const { MongoClient } = await import("mongodb");
+    const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+    const db = client.db(appId);
+    try {
+      const { handler } = await createZenithApp({
+        appId,
+        masterKey,
+        readOnlyMasterKey,
+        serverURL: "http://localhost:1/parse",
+        port: 1,
+        databaseURI: `${MONGO}/${appId}?directConnection=true`,
+        features: {
+          ...{ crm: true, erp: true, queue: true, multiTenant: true, licenses: true },
+          ...{ compliance: true, webhooks: true, automation: true },
+        },
+      } as Any);
+      const call = async (
+        path: string,
+        key = readOnlyMasterKey,
+        method = "GET",
+        body?: unknown,
+      ) => {
+        const req = new Request(`http://zenith.test${path}`, {
+          method,
+          headers: {
+            "X-Parse-Application-Id": appId,
+            "X-Parse-Master-Key": key,
+            "content-type": "application/json",
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        (req as Any).__socketAddr = { hostname: "127.0.0.1" };
+        const r = await handler!(req);
+        return { status: r.status, body: await r.json() as Any };
+      };
+      const row = { apiKey: "sk-1", extra: { n: 1 }, tier: "gold", createdAt: new Date() };
+      const lists: Record<string, string> = {
+        Contact: "/zen/crm/contacts",
+        Lead: "/zen/crm/leads",
+        Deal: "/zen/crm/deals",
+        Product: "/zen/erp/products",
+        Employee: "/zen/erp/employees",
+        Invoice: "/zen/erp/invoices",
+        ErpOrder: "/zen/erp/orders",
+      };
+      const q = (v: unknown) => encodeURIComponent(JSON.stringify(v));
+      for (const [cls, path] of Object.entries(lists)) {
+        await db.collection(cls).insertOne({ _id: "r1" as Any, ...row });
+        const { body } = await call(path);
+        assertEquals(body.results?.length, 1, `${path} ${JSON.stringify(body)}`);
+        assertEquals([body.results[0].apiKey, body.results[0].tier], ["[redacted]", "gold"], path);
+        for (
+          const bad of [
+            `where=${q({ apiKey: { $regex: "^sk" } })}`,
+            `where=${q({ $or: [{ apiKey: "sk-1" }] })}`,
+            `where=${q({ $expr: { $eq: ["$apiKey", "sk-1"] } })}`,
+            `where=${q({ $where: "this.apiKey == 'sk-1'" })}`,
+            `where=${q({ tier: { $where: "1" } })}`,
+            "order=apiKey",
+            "order=-extra",
+          ]
+        ) {
+          const r = await call(`${path}?${bad}`);
+          assert(r.status >= 400 && !r.body.results, `${path}?${bad} ${r.status}`);
+        }
+        // A server-side script is refused to everyone.
+        assert(
+          (await call(`${path}?where=${q({ $where: "1" })}`, masterKey)).status >= 400,
+          `${path} $where`,
+        );
+        assertEquals((await call(`${path}?limit=0`)).body.results, []);
+        if (cls === "Employee") continue;
+        assertEquals((await call(`${path}/r1`)).body.apiKey, "[redacted]", path);
+        assertEquals((await call(`${path}/r1`, masterKey)).body.apiKey, "sk-1", path);
+      }
+
+      // The default value of a secret is in its schema.
+      const made = await call("/schemas/Conn", masterKey, "POST", {
+        fields: {
+          apiKey: { type: "String", defaultValue: "sk-d" },
+          site: { type: "String", defaultValue: "https://u:p@h.test/" },
+          color: { type: "String", defaultValue: "red" },
+        },
+      });
+      assertEquals(made.status, 200, JSON.stringify(made.body));
+      for (
+        const s of [
+          (await call("/schemas/Conn")).body,
+          (await call("/schemas")).body.results.find((c: Any) => c.className === "Conn"),
+        ]
+      ) {
+        assertEquals(s.fields.apiKey, { type: "String", defaultValue: "[redacted]" });
+        assertEquals(s.fields.site.defaultValue, "https://[redacted]@h.test/");
+        assertEquals(s.fields.color.defaultValue, "red");
+      }
+      assertEquals(
+        (await call("/schemas/Conn", masterKey)).body.fields.apiKey.defaultValue,
+        "sk-d",
+      );
+
+      // The id of an installation is what lets a device change it.
+      for (const cls of ["_Installation", "_Session"]) {
+        await db.collection(cls).insertOne(
+          { _id: "i1" as Any, installationId: "inst-1", deviceType: "ios" } as Any,
+        );
+        assertEquals((await call(`/classes/${cls}`)).body.results[0].installationId, "[redacted]");
+        for (const bad of [`where=${q({ installationId: "inst-1" })}`, "order=installationId"]) {
+          assertEquals((await call(`/classes/${cls}?${bad}`)).body.code, 119, `${cls} ${bad}`);
+        }
+      }
+
+      // The other pieces: a mark kept where each one may hold a secret comes out of none of its routes.
+      const M = "canary";
+      const secret = { token: M, headers: { "X-Any": M }, url: `https://u:${M}@h.test/?sig=${M}` };
+      const at = new Date().toISOString();
+      const seed: Record<string, Any> = {
+        _Job: {
+          jobId: "j1",
+          type: "t",
+          status: "completed",
+          data: { free: M },
+          result: M,
+          createdAt: at,
+        },
+        _Tenant: { tenantId: "t1", name: "T", status: "active", metadata: secret, oauth: secret },
+        _License: { tenantId: "t1", app: "a", plan: "p", metadata: secret },
+        _AuditLog: { actor: "a", resource: "r", timestamp: at, metadata: secret },
+        ZenithWebhook: { ...secret, name: "w", secret: M, events: ["*"] },
+        ZenithWebhookAttempt: { endpointId: "s1", messageId: "m1", attempt: 1, response: M },
+        AutomationRule: { name: "r", actions: [{ type: "webhook", params: secret }] },
+      };
+      for (const [cls, doc] of Object.entries(seed)) {
+        await db.collection(cls).insertOne({ _id: "s1" as Any, ...doc });
+      }
+      for (
+        const path of [
+          "/queue/jobs",
+          "/tenants",
+          "/tenants/t1",
+          "/licenses",
+          "/compliance/audit",
+          "/zen/webhooks",
+          "/zen/webhooks/s1",
+          "/zen/webhooks/s1/messages/m1/attempts",
+          "/zen/automation/rules",
+          "/zen/automation/rules/s1",
+        ]
+      ) {
+        const full = await call(path, masterKey);
+        assert(JSON.stringify(full.body).includes(M), `${path} ${JSON.stringify(full.body)}`);
+        const r = await call(path);
+        assertEquals([r.status, JSON.stringify(r.body).includes(M)], [200, false], path);
+      }
+    } finally {
+      await client.db(appId).dropDatabase();
+      await client.close();
+    }
+  },
+});

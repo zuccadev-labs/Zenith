@@ -2547,6 +2547,7 @@ export function userRoutes(
       access: "public" as const,
       method: "GET" as const,
       path: "/login",
+      readOnly: false,
       _openapi: {
         summary: "Rechazado",
         description: "Las credenciales van con POST /login.",
@@ -2580,6 +2581,7 @@ export function userRoutes(
       access: "public" as const,
       method: "GET" as const,
       path: "/users/me",
+      readOnly: false,
       _openapi: { summary: "Usuario actual", tags: ["User Management"] },
       handler: async (req: Request, ctx: Ctx) => {
         try {
@@ -2593,6 +2595,7 @@ export function userRoutes(
       access: "public" as const,
       method: "GET" as const,
       path: "/sessions/me",
+      readOnly: false,
       _openapi: { summary: "Sesión actual (Parse Server)", tags: ["User Management"] },
       handler: async (req: Request, ctx: Ctx) => {
         try {
@@ -2734,6 +2737,7 @@ export function userRoutes(
       access: "user" as const,
       method: "GET" as const,
       path: "/account/mfa",
+      readOnly: false,
       _openapi: {
         summary: "Estado del segundo factor del usuario de la sesión",
         description:
@@ -2830,6 +2834,7 @@ export function userRoutes(
       access: "user" as const,
       method: "GET" as const,
       path: "/account/socials",
+      readOnly: false,
       _openapi: {
         summary: "Proveedores de inicio de sesión vinculados a la cuenta",
         description:
@@ -2845,6 +2850,7 @@ export function userRoutes(
       access: "user" as const,
       method: "GET" as const,
       path: "/account/passkeys",
+      readOnly: false,
       _openapi: {
         summary: "Passkeys de la cuenta",
         description:
@@ -2923,6 +2929,7 @@ export function userRoutes(
       access: "user" as const,
       method: "GET" as const,
       path: "/account/sessions",
+      readOnly: false,
       _openapi: {
         summary: "Sesiones abiertas del usuario de la sesión",
         description:
@@ -2970,6 +2977,7 @@ export function userRoutes(
       access: "master" as const,
       method: "GET" as const,
       path: "/account/users/:objectId/sessions",
+      readOnly: true,
       _openapi: {
         summary: "Sesiones abiertas de un usuario (master)",
         description:
@@ -3077,6 +3085,7 @@ export function userRoutes(
       access: "user" as const,
       method: "GET" as const,
       path: "/device/verify",
+      readOnly: false,
       _openapi: {
         summary: "Muestra qué dispositivo pide acceso",
         description:
@@ -3134,6 +3143,7 @@ export function userRoutes(
       access: "user" as const,
       method: "GET" as const,
       path: "/account/device-keys",
+      readOnly: false,
       _openapi: {
         summary: "Lista mis claves de dispositivo",
         description:

@@ -19,6 +19,11 @@
   search runs as the request's user: only the vectors of its customer whose ACL lets it read.
 - **`vectordb.store`:** the vectors in Qdrant or SurrealDB 3 instead of the project's MongoDB. New routes list and delete
   collections and delete a vector; `upsert` also takes a `text` to embed, an `ACL` and a `tenantId`.
+- **Read-only master access:** `readonly: true` in `mintInternalToken` and `signInternalToken`, and Parse's
+  `readOnlyMasterKey`, under the master key's own loopback rules. It writes nothing (403, code 119, also inside `/batch`
+  and GraphQL) and reads no secrets: fields named as one, those declared `sensitive` and every header value come redacted
+  and cannot be queried, file links are not signed, and the engine's own classes stay closed. A route declares
+  `readOnly` to be reached by it; `Zen.API.defineRoute` takes the same option.
 
 ### Changed
 
@@ -41,6 +46,8 @@
 - **CRM: a lead's insight holds a real embedding,** one per lead. Without an embedder nothing is stored; before, every
   save added a made-up vector.
 - **Erasing a customer (`eraseData`) also deletes its vectors.**
+- **`GET /zen/erp/products` and `/zen/erp/employees`** take `where` and `order` with the rules of `/classes`: no `$where`,
+  `$expr` or other server-side operator, and paging in the database. `limit=0` answers an empty list in CRM and ERP.
 
 ### Security
 

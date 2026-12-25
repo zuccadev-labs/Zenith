@@ -28,10 +28,13 @@ import {
   checkWorkspace,
   isOwner,
   listQuery,
+  readOnlyRules,
   readQuery,
   recordAcl,
   recordFor,
+  shownTo,
 } from "../rest/owned-records.ts";
+import { checkReadOnlyFields } from "../../security/read-only.ts";
 import { aclBackfillMigration, aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 // ─── Schemas CRM (fuente de verdad única, registrados al crear el Trait) ───────
@@ -283,6 +286,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         db.create(className, applyFields(className, CRM_SCHEMAS[className].fields as any, doc))
       );
     const cloud = deps.traits["cloud"];
+    const rulesFor = (cls: string, ctx: any) => readOnlyRules(deps.traits["schema"], cls, ctx);
     const events = deps.traits["events"];
     const obs = deps.traits["telemetry"];
 
@@ -371,11 +375,12 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     const list = async (cls: CrmClass, query: Record<string, any>, ctx: any) => {
       const a = await accessOf(db, ctx);
       await cloud?.runBeforeFind?.(cls, { query, ...hookCtx(ctx) });
-      const { where, order, limit, skip } = listQuery(query);
+      const rules = await rulesFor(cls, ctx);
+      const { where, order, limit, skip } = listQuery(query, rules);
       const filtered = readQuery(where, a);
-      const results = await db.find(cls, filtered, { limit, skip, order });
+      const results = limit > 0 ? await db.find(cls, filtered, { limit, skip, order }) : [];
       await cloud?.runAfterFind?.(cls, { results, ...hookCtx(ctx) });
-      const resp: Record<string, any> = { results };
+      const resp: Record<string, any> = { results: shownTo(rules, results) };
       if (query.count === "1" || query.count === 1) {
         resp.count = await db.count(cls, filtered);
       }
@@ -387,7 +392,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       await cloud?.runBeforeFind?.(cls, { objectId, ...hookCtx(ctx) });
       const obj = await recordFor(db, cls, objectId, a);
       await cloud?.runAfterFind?.(cls, { object: obj, ...hookCtx(ctx) });
-      return obj;
+      return shownTo(await rulesFor(cls, ctx), obj);
     };
 
     const createOne = async (cls: CrmClass, body: unknown, ctx: any) => {
@@ -511,6 +516,10 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     /** Deals the caller may read, grouped by stage with their totals. */
     const pipelineSummary = async (pipelineId: unknown, ctx: any) => {
       const a = await accessOf(db, ctx);
+      const rules = await rulesFor("Deal", ctx);
+      if (rules) {
+        checkReadOnlyFields("Deal", ["title", "stage", "amount", "pipeline"], rules.fields);
+      }
       const where: Record<string, any> = {};
       if (typeof pipelineId === "string" && pipelineId) where.pipeline = pipelineId;
       const deals = await db.find("Deal", readQuery(where, a));
@@ -649,6 +658,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           access: "user" as const,
           method: "GET" as const,
           path: base,
+          readOnly: true,
           _openapi: {
             summary: `Lista ${label.all}`,
             description:
@@ -668,6 +678,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           access: "user" as const,
           method: "GET" as const,
           path: one,
+          readOnly: true,
           _openapi: {
             summary: `Lee ${label.one}`,
             tags: ["CRM"],
@@ -856,6 +867,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/crm/pipeline/summary",
+        readOnly: true,
         _openapi: {
           summary: "Resumen del pipeline (Kanban)",
           description: "Deals que el usuario puede leer, agrupados por stage con totales.",

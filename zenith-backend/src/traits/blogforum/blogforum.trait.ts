@@ -885,6 +885,8 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       access,
       method,
       path,
+      // Read-only master access reads these classes through /classes, which checks them.
+      readOnly: false,
       _openapi: { summary, tags },
       handler: async (req: Request, ctx: any) => {
         try {

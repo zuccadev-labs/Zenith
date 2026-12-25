@@ -69,6 +69,8 @@ export const EventStreamingTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/events/replay",
+        // Whole payloads, whatever they hold.
+        readOnly: false,
         _openapi: { summary: "Reproduce el registro de eventos" },
         handler: async (req: Request) => {
           const url = new URL(req.url);

@@ -327,6 +327,7 @@ export const McpTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/mcp",
+        readOnly: false,
         access: "public" as const,
         appIdOptional: true,
         handler: notAllowed,
@@ -349,6 +350,7 @@ export const McpTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/t/:tenantId/mcp",
+        readOnly: false,
         access: "public" as const,
         appIdOptional: true,
         handler: notAllowed,
@@ -361,6 +363,7 @@ export const McpTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/.well-known/oauth-protected-resource/t/:tenantId/mcp",
+        readOnly: false,
         access: "public" as const,
         appIdOptional: true,
         _openapi: {

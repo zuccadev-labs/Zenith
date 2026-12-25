@@ -48,9 +48,11 @@ están en la [guía de agentes](./README.md#reglas).
 2. Declara `scope` (`data:read`, `files:write`…, tipo `ApiKeyScope` en `security/api-keys/types.ts`) solo si una API
    key debe llegar; `"per-operation"` solo si el handler comprueba cada operación, como `/batch`.
 3. Si la ruta lee más de 1 MiB, declara `maxBodyBytes: <bytes>`; si lee en streaming con su propio límite, `"own"`.
-4. Para un registro de otra clase, usa `canReadRecord` (`traits/rest/record-access.ts`) en lugar de leerlo sin
+4. Todo `GET` declara `readOnly` (`security/read-only.ts`): `true` si no escribe, no pasa a la base de datos un `where`
+   u `order` sin comprobar y no devuelve un secreto con otro nombre; si dudas, `false`.
+5. Para un registro de otra clase, usa `canReadRecord` (`traits/rest/record-access.ts`) en lugar de leerlo sin
    comprobar el CLP y el ACL.
-5. Prueba la ruta por el router real con `routerFor`, `memDb`, `user`, `master`, `anon` y `keyOnly` de
+6. Prueba la ruta por el router real con `routerFor`, `memDb`, `user`, `master`, `anon` y `keyOnly` de
    `tests/unit/_route_harness.ts`.
 
 **Comprueba:** 1, 2, 3 (incluye `openapi-parity.test.ts`), 5, 7 con `--write` antes, 8, 9. Si la ruta toca la base

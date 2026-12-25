@@ -799,6 +799,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       access,
       method,
       path,
+      // Read-only master access reads these classes through /classes, which checks them.
+      readOnly: false,
       _openapi: { summary, tags: ["Calendar"] },
       handler: async (req: Request, ctx: any) => {
         try {

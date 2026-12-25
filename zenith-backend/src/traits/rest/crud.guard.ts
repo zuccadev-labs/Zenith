@@ -28,6 +28,8 @@ export type Acl = Record<string, { r?: true; w?: true }>;
 /** The caller as the CRUD sees it. `null` user: an API key without a user session, or nobody. */
 export interface Caller {
   master: boolean;
+  /** Master access that only reads, and never secrets (security/read-only.ts). */
+  readOnly?: true;
   user: { objectId: string; roles: string[] } | null;
   /**
    * No session, no API key, no master key: a request that only names the app (Parse's public reads). It reads

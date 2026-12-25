@@ -614,6 +614,7 @@ export async function createZenithApp(
         access: "public",
         method: "GET",
         path: "/openapi.json",
+        readOnly: "as-is",
         // Browsers and doc tools fetch these without the app header; only these exact paths skip it.
         appIdOptional: true,
         handler: (_req: Request, _ctx: unknown) =>
@@ -630,6 +631,7 @@ export async function createZenithApp(
         access: "public",
         method: "GET",
         path: "/swagger",
+        readOnly: "as-is",
         // Browsers and doc tools fetch these without the app header; only these exact paths skip it.
         appIdOptional: true,
         handler: (_req: Request, _ctx: unknown) =>

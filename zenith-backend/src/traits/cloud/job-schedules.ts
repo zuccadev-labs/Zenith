@@ -256,6 +256,7 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
     method,
     path,
     access: "master" as const,
+    readOnly: method === "GET",
     _openapi: { summary, description, tags: ["Jobs"] },
     // deno-lint-ignore no-explicit-any
     handler: async (req: Request, ctx: any) => {

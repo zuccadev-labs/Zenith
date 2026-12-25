@@ -375,6 +375,7 @@ export const UserManagementTrait = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/users/me/roles",
+        readOnly: false,
         _openapi: {
           summary: "Roles y segmentos del usuario de la sesión",
           description:

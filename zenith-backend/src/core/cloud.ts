@@ -3233,6 +3233,11 @@ export interface CustomRouteConfig {
    * verified (the integration whose secret signs the body), never from an unauthenticated header.
    */
   tenantFrom?: InboundSpec["tenantFrom"];
+  /**
+   * `true` lets read-only master access in (a read-only token or `readOnlyMasterKey`): for a route that writes
+   * nothing. Without it that access is refused, whatever the method.
+   */
+  readOnly?: boolean;
   /** OpenAPI metadata (`summary`, `description`, `tags`…), as trait routes have. */
   _openapi?: Record<string, unknown>;
 }
@@ -3251,6 +3256,7 @@ export const customRouteTable: Array<{
   scope?: RouteScope;
   maxBodyBytes?: number;
   inbound?: InboundSpec;
+  readOnly?: boolean;
   // deno-lint-ignore no-explicit-any
   handler: (req: Request, ctx: any) => Promise<Response>;
   _openapi: Record<string, unknown>;
@@ -3363,6 +3369,7 @@ export const ZenAPI = {
       ...(config.scope ? { scope: config.scope } : {}),
       ...(config.maxBodyBytes !== undefined ? { maxBodyBytes: config.maxBodyBytes } : {}),
       ...(inbound ? { inbound } : {}),
+      ...(config.readOnly !== undefined ? { readOnly: config.readOnly === true } : {}),
       handler: guardCustomRoute(config),
       _openapi: { tags: ["Custom"], summary: `${method} ${config.path}`, ...config._openapi },
     };

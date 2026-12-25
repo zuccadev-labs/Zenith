@@ -418,6 +418,8 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         scope: "per-operation" as const,
         method: "GET" as const,
         path: "/zen/csv/export/:className",
+        // The rows come redacted from the CRUD.
+        readOnly: "as-is" as const,
         _openapi: {
           summary: "Exporta a CSV",
           description: "Descarga los registros que quien llama puede leer.",
@@ -475,6 +477,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/csv/schema",
+        readOnly: true,
         _openapi: { summary: "Clases y campos que admite el CSV", tags: ["CSV"] },
         handler: async (_req: Request, _ctx: any) => jsonRes(api.schema()),
       },

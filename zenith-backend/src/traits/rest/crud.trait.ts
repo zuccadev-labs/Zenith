@@ -63,6 +63,16 @@ import {
 } from "./installations.ts";
 import { isOwnProfile, ownProfileWrite, publicProfile, USER } from "./users-self.ts";
 import { checkProtectedQuery, hideProtectedFields } from "./protected-fields.ts";
+import {
+  checkReadOnlyClass,
+  checkReadOnlyComparison,
+  checkReadOnlyFields,
+  checkReadOnlyPipeline,
+  queryKeys,
+  readOnlyRefusal,
+  redactSecrets,
+  sensitiveNames,
+} from "../../security/read-only.ts";
 import { invalidateRoleCaches } from "../../security/roles.ts";
 import {
   deleteInTenant,
@@ -96,6 +106,7 @@ export function callerOf(ctx: any): Caller {
   const requestTenant = tenantOfRequest(ctx);
   return {
     master,
+    ...(master && ctx?.readOnly ? { readOnly: true as const } : {}),
     user,
     ...(anonymous ? { anonymous: true } : {}),
     ...(tenantId ? { tenantId } : {}),
@@ -160,6 +171,9 @@ export const MAX_RELATED = 10_000;
 export const MAX_INCLUDED_OBJECTS = 2000;
 /** Stages of one `/aggregate` pipeline. */
 export const MAX_AGGREGATE_STAGES = 20;
+
+/** The operations of a CLP that read-only master access never runs. */
+const CRUD_WRITES = new Set<ClpOp>(["create", "update", "delete", "addField"]);
 
 /** Objects `DELETE /purge/:className` reads per round. */
 const PURGE_PAGE = 500;
@@ -269,6 +283,16 @@ export const RestCrudTrait = createTraitDescriptor({
     /** Checks that `caller` may run `op` on `className`; returns its schema (or null for the master key). */
     const classFor = async (className: string, op: ClpOp, caller: Caller, creating = false) => {
       clientClassName(className);
+      if (caller.readOnly) {
+        if (CRUD_WRITES.has(op)) throw readOnlyRefusal(op);
+        checkReadOnlyClass(className);
+        // A collection nobody declared as a class is a piece's own state.
+        if (!isServerClass(className) && !await schema.resolve(className)) {
+          throw forbidden(
+            `Class ${className} has no schema: read-only master access cannot read it.`,
+          );
+        }
+      }
       if (caller.master) return null;
       // A device registers, reads and updates its own installation (installations.ts); the rest is master.
       if (className === INSTALLATION && (op === "create" || op === "get" || op === "update")) {
@@ -303,9 +327,50 @@ export const RestCrudTrait = createTraitDescriptor({
       return ((def ?? await schema.resolve?.(className))?.clp ?? null) as Doc | null;
     };
 
-    /** `row` as `caller` may see it: without the fields the class's `protectedFields` hide from it. */
-    const shown = (className: string, clp: Doc | null, caller: Caller, row: Doc) =>
-      clp ? hideProtectedFields(className, clp, caller, row) : row;
+    /**
+     * `row` as `caller` may see it: without the fields the class's `protectedFields` hide from it, and without
+     * secrets for read-only master access.
+     */
+    const shown = (
+      className: string,
+      clp: Doc | null,
+      caller: Caller,
+      row: Doc,
+      hide?: ReadonlySet<string>,
+    ) =>
+      caller.readOnly
+        ? redactSecrets(row, { hide }) as Doc
+        : clp
+        ? hideProtectedFields(className, clp, caller, row)
+        : row;
+
+    /** The declared fields of a class, by name. */
+    const fieldsOf = async (className: string): Promise<Doc> =>
+      (await schema.resolve(className))?.fields ?? {};
+
+    /** The `sensitive` fields of a class, which read-only master access does not see; none for any other caller. */
+    const hiddenOf = async (className: string, caller: Caller) =>
+      caller.readOnly ? sensitiveNames(await fieldsOf(className)) : undefined;
+
+    /** The `where` of a query as `caller` may send it: only the master key with full access skips the checks. */
+    const whereFor = async (
+      className: string,
+      where: unknown,
+      caller: Caller,
+      order?: string,
+      extra: string[] = [],
+    ): Promise<Doc> => {
+      if (caller.master && !caller.readOnly) return (where ?? {}) as Doc;
+      const checked = clientWhere(where);
+      if (caller.readOnly) {
+        checkReadOnlyFields(className, [
+          ...queryKeys(checked),
+          ...(order ? order.split(",") : []),
+          ...extra,
+        ], await fieldsOf(className));
+      }
+      return checked;
+    };
 
     /**
      * Expands the `include`d pointers of `objs` that the caller may read; the others stay pointers. `includes` comes
@@ -360,13 +425,14 @@ export const RestCrudTrait = createTraitDescriptor({
               : readFilter(className, { objectId: { $in: [...ids] } }, caller),
             { limit: ids.size },
           );
+          const hide = await hiddenOf(className, caller);
           for (const r of rows) {
             const readable = self
               ? isOwnProfile(r, "r", caller)
               : rowReadable(className, r, caller);
             if (readable) {
               found.set(`${className}$${r.objectId}`, {
-                ...shown(className, clp, caller, self ? publicProfile(r) : r),
+                ...shown(className, clp, caller, self ? publicProfile(r) : r, hide),
                 __type: "Object",
                 className,
               });
@@ -680,7 +746,13 @@ export const RestCrudTrait = createTraitDescriptor({
       }
       const className = sub.className;
       const def = await classFor(className, "find", caller);
-      const inner = caller.master ? (sub.where ?? {}) : clientWhere(sub.where);
+      const inner = await whereFor(
+        className,
+        sub.where,
+        caller,
+        undefined,
+        selectKey ? [selectKey] : [],
+      );
       // A subquery may not match on, or collect, a field the class protects from the caller.
       checkProtectedQuery(
         className,
@@ -746,6 +818,8 @@ export const RestCrudTrait = createTraitDescriptor({
      * caller may read. `ctx.fileUrlBase` is set by the routes from the request; other callers get publicServerURL.
      */
     const signFiles = async (objects: Doc[], caller: Caller, ctx: any) => {
+      // A signed link opens the file by itself: read-only access gets the name, not the content.
+      if (caller.readOnly) return;
       const storage = deps.traits["storage"];
       if (typeof storage?.signFileFields !== "function" || objects.length === 0) return;
       await storage.signFileFields(objects, caller, { base: ctx?.fileUrlBase, appId: ctx?.appId });
@@ -758,6 +832,7 @@ export const RestCrudTrait = createTraitDescriptor({
 
     /** API keys only do what their scopes cover; batch operations go through here too. */
     const keyMayDo = (ctx: any, op: DataOperation, className: string) => {
+      if (ctx?.readOnly && op !== "read") throw readOnlyRefusal(op);
       const why = missingKeyScope(ctx ?? {}, dataScope(op, className));
       if (why) throw new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, why, 403);
     };
@@ -1049,8 +1124,11 @@ export const RestCrudTrait = createTraitDescriptor({
         const wantCount = query.count === "1" || query.count === 1 || query.count === true;
         const clp = await clpFor(className, caller, await classFor(className, "find", caller));
         if (wantCount) await classFor(className, "count", caller);
-        const where = caller.master ? (query.where ?? {}) : clientWhere(query.where);
         const order = clientOrder(query.order);
+        const where = await whereFor(className, query.where, caller, order);
+        if (caller.readOnly && order) {
+          checkReadOnlyComparison(className, order.split(","), await fieldsOf(className));
+        }
         checkProtectedQuery(className, clp, caller, where, order);
         const { limit, skip } = clientPaging(query.limit, query.skip);
         const includes = includeList(query.include);
@@ -1071,7 +1149,10 @@ export const RestCrudTrait = createTraitDescriptor({
         results = results.filter((r) => rowReadable(className, r, caller)); // defence in depth
         await expandAll(results, includes, caller);
         // Hidden before `keys` projects: a `userField:` needs its pointer even when `keys` leaves it out.
-        results = results.map((r) => forClient(project(shown(className, clp, caller, r), keys)));
+        const hide = await hiddenOf(className, caller);
+        results = results.map((r) =>
+          forClient(project(shown(className, clp, caller, r, hide), keys))
+        );
         await signFiles(results, caller, ctx);
 
         const response: Doc = { results };
@@ -1100,7 +1181,9 @@ export const RestCrudTrait = createTraitDescriptor({
         await cloud.runBeforeFind(className, { objectId, query, ...hooks(caller) });
         const read = await readFor(className, objectId, "r", caller, ctx);
         await expandAll([read], includeList(query.include), caller);
-        const obj = forClient(shown(className, clp, caller, read));
+        const obj = forClient(
+          shown(className, clp, caller, read, await hiddenOf(className, caller)),
+        );
         await cloud.runAfterFind(className, { object: obj, ...hooks(caller) });
         const visible = className === USER && !caller.master ? publicProfile(obj) : obj;
         const out = project(visible, fieldList(query.keys ?? query.fields));
@@ -1212,6 +1295,7 @@ export const RestCrudTrait = createTraitDescriptor({
        */
       purge: async (className: string, ctx: any) => {
         if (!callerOf(ctx).master) throw forbidden("purge needs the master key.");
+        if (ctx?.readOnly) throw readOnlyRefusal("purge");
         clientClassName(className);
         if (isServerClass(className)) {
           throw forbidden(`${className} is a server class and cannot be purged.`);
@@ -1235,8 +1319,9 @@ export const RestCrudTrait = createTraitDescriptor({
        * `objectId`). Stages that write (`$out`, `$merge`) are refused. The database stops it after its time limit.
        */
       aggregate: async (className: string, query: Record<string, any>, ctx: any) => {
-        if (!callerOf(ctx).master) throw forbidden("aggregate needs the master key.");
-        clientClassName(className);
+        const caller = callerOf(ctx);
+        if (!caller.master) throw forbidden("aggregate needs the master key.");
+        await classFor(className, "find", caller);
         const parse = (v: unknown, what: string) => {
           if (typeof v !== "string") return v;
           try {
@@ -1248,7 +1333,16 @@ export const RestCrudTrait = createTraitDescriptor({
         if (query.distinct !== undefined) {
           const field = fieldList(query.distinct);
           if (field.length !== 1) throw ZenithErrors.invalidQuery("distinct takes one field.");
-          const where = parse(query.where, "where") ?? {};
+          const where = await whereFor(
+            className,
+            parse(query.where, "where") ?? {},
+            caller,
+            undefined,
+            field,
+          );
+          if (caller.readOnly) {
+            checkReadOnlyComparison(className, field, await fieldsOf(className));
+          }
           return { results: await db.distinct(className, field[0], where) };
         }
         const raw = parse(query.pipeline, "pipeline");
@@ -1274,7 +1368,15 @@ export const RestCrudTrait = createTraitDescriptor({
           }
           return { [op]: v };
         });
-        return { results: forClient({ r: await db.aggregate(className, pipeline) }).r };
+        if (caller.readOnly) {
+          checkReadOnlyPipeline(className, pipeline, await fieldsOf(className));
+          for (const s of pipeline) {
+            if (s.$match !== undefined) await whereFor(className, s.$match, caller);
+          }
+        }
+        const rows = forClient({ r: await db.aggregate(className, pipeline) }).r;
+        const hide = await hiddenOf(className, caller);
+        return { results: caller.readOnly ? redactSecrets(rows, { hide }) : rows };
       },
 
       increment: async (
@@ -1393,6 +1495,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: `/classes/${INSTALLATION}/:objectId`,
+        readOnly: true,
         access: "public",
         _openapi: { summary: "Lee la instalación de este dispositivo", parameters: [idParam] },
         handler: async (req: Request, ctx: any) =>
@@ -1415,6 +1518,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/classes/:className",
+        readOnly: true,
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
@@ -1434,6 +1538,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/classes/:className/:objectId",
+        readOnly: true,
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
@@ -1517,6 +1622,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/aggregate/:className",
+        readOnly: true,
         // Master key only, as in Parse Server (no `access`).
         _openapi: {
           summary: "Agrega los objetos de una clase",
@@ -1550,6 +1656,8 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/batch",
+        // Each operation runs through the CRUD, which refuses the writes of read-only master access.
+        readOnly: true,
         access: "public",
         scope: "per-operation" as const,
         _openapi: {

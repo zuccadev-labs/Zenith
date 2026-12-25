@@ -420,6 +420,8 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
       access: "user" as const,
       method,
       path,
+      // Read-only master access reads these classes through /classes, which checks them.
+      readOnly: false,
       _openapi: { summary, tags: ["Tags"] },
       handler: async (req: Request, ctx: any) => {
         try {
@@ -436,6 +438,7 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/favorites",
+        readOnly: false,
         _openapi: { summary: "Lista los favoritos del usuario", tags: ["Favorites"] },
         handler: async (_req: Request, ctx: any) => {
           try {

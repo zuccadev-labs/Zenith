@@ -1,6 +1,8 @@
 /**
  * Parse Server-compatible schema management: add/update/delete columns, set CLP (class-level permissions), validate objects against schema, system class protection.
  */
+import { isSecretField, redactSecrets } from "../../security/read-only.ts";
+import { REDACTED } from "../../security/sanitize.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -354,6 +356,26 @@ function wireIndexes(className: string, indexes: unknown): Record<string, unknow
 export function parseSchema(schema: any): any {
   if (!schema) return schema;
   return { ...schema, classLevelPermissions: schema.clp ?? {} };
+}
+
+/** A schema as `ctx` may see it: read-only master access does not learn the default value of a secret. */
+function shownSchema(schema: any, ctx: any): any {
+  const out = parseSchema(schema);
+  if (!ctx?.readOnly) return out;
+  return {
+    ...out,
+    fields: Object.fromEntries(
+      Object.entries<any>(out.fields ?? {}).map(([name, def]) => [
+        name,
+        def?.defaultValue === undefined ? def : {
+          ...def,
+          defaultValue: def.sensitive === true || isSecretField(name)
+            ? REDACTED
+            : redactSecrets(def.defaultValue),
+        },
+      ]),
+    ),
+  };
 }
 
 /** A class an engine trait defines with `defineTraitSchema`: its fields, options and owner. */
@@ -1059,6 +1081,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/schemas/:className",
+        readOnly: "as-is" as const,
         _openapi: { summary: "Lee el esquema de una clase", parameters: classParam },
         handler: async (req: Request, ctx: any) => {
           const className = classOf(req, ctx);
@@ -1069,14 +1092,17 @@ export const SchemaManagementTrait = createTraitDescriptor({
               error: `Class ${className} does not exist.`,
             }, 404);
           }
-          return json(parseSchema(schema));
+          return json(shownSchema(schema, ctx));
         },
       },
       {
         method: "GET" as const,
         path: "/schemas",
+        // Names of fields; the only values, the default ones, are redacted by shownSchema.
+        readOnly: "as-is" as const,
         _openapi: { summary: "Lista los esquemas" },
-        handler: async () => json({ results: (await traitApi.loadSchemas()).map(parseSchema) }),
+        handler: async (_req: Request, ctx: any) =>
+          json({ results: (await traitApi.loadSchemas()).map((s: any) => shownSchema(s, ctx)) }),
       },
       {
         method: "PUT" as const,

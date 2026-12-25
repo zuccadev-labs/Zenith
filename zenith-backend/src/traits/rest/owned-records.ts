@@ -15,6 +15,12 @@
  *
  * Reads filter in the query (`readQuery`), so paging counts only what the caller may read.
  */
+import {
+  checkReadOnlyQuery,
+  type Fields,
+  redactSecrets,
+  sensitiveNames,
+} from "../../security/read-only.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import {
   type Acl,
@@ -175,8 +181,30 @@ export function checkWorkspace(a: Access, workspaceId: string | null | undefined
   }
 }
 
-/** `where`, `order`, `limit` and `skip` of a list request, with the `/classes` rules for client queries. */
-export function listQuery(q: Record<string, any>): {
+/** What read-only master access may see and ask of `className`, by its schema; undefined for any other caller. */
+export interface ReadOnlyRules {
+  className: string;
+  fields: Fields;
+}
+
+export async function readOnlyRules(
+  schema: any,
+  className: string,
+  ctx: any,
+): Promise<ReadOnlyRules | undefined> {
+  if (!ctx?.readOnly) return undefined;
+  return { className, fields: (await schema?.resolve?.(className))?.fields ?? {} };
+}
+
+/** A record, or a list of them, as those rules show it. */
+export const shownTo = <T>(rules: ReadOnlyRules | undefined, value: T): T =>
+  rules ? redactSecrets(value, { hide: sensitiveNames(rules.fields) }) as T : value;
+
+/**
+ * `where`, `order`, `limit` and `skip` of a list request, with the `/classes` rules for client queries, and those of
+ * read-only master access when `rules` come.
+ */
+export function listQuery(q: Record<string, any>, rules?: ReadOnlyRules): {
   where: Doc;
   order?: string;
   limit: number;
@@ -193,7 +221,9 @@ export function listQuery(q: Record<string, any>): {
   const { limit, skip } = clientPaging(q.limit, q.skip);
   const checked = clientWhere(where);
   noSubqueries(checked);
-  return { where: checked, order: clientOrder(q.order), limit, skip };
+  const order = clientOrder(q.order);
+  if (rules) checkReadOnlyQuery(rules.className, checked, order, rules.fields);
+  return { where: checked, order, limit, skip };
 }
 
 /** Subqueries (`$inQuery`, `$notInQuery`, `$select`, `$dontSelect`) are resolved by the `/classes` CRUD only; here they would reach the database. */
