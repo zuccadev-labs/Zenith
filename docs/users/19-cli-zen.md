@@ -22,9 +22,8 @@ Sin instalar: `deno run -A --unstable-kv jsr:@zuccadev-labs/zenith-cli/zen <coma
 
 ### Una versión publicada hace menos de 24 horas
 
-Si el `deno.json` que Deno usa al instalar (el de tu proyecto o el del anfitrión de micro-apps) fija
-`minimumDependencyAge`, Deno no elige versiones más nuevas que esa edad: un `zen` publicado hoy no aparece y se queda
-el anterior. Para esa instalación:
+Deno no elige versiones publicadas hace menos de 24 horas (la edad se cambia con `minimumDependencyAge` en
+`deno.json`): un `zen` publicado hoy no aparece y se queda el anterior. Para esa instalación:
 
 ```bash
 # Sin edad mínima solo para este comando (Deno 2.9: la opción es inestable y se llama --min-dep-age)
@@ -40,7 +39,8 @@ O, para no repetirlo, exclúyelo en ese `deno.json`:
 }
 ```
 
-Excluye también `jsr:@zuccadev-labs/zenith` si quieres el motor del mismo día: el CLI lo importa.
+Los proyectos que crea `zen init` ya excluyen el motor, barrits y syncbin-ffi. El resto de dependencias sigue esperando
+un día.
 
 ## Comandos
 

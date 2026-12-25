@@ -322,7 +322,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "featureFlags",
     group: "platform",
     required: true,
-    summary: "Flags por plan y kill switches",
+    summary: "Interruptores de función: por porcentaje, rol, segmento o canal beta",
     traits: [FeatureFlagsTrait],
   },
   {
@@ -336,7 +336,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "iot",
     group: "integrations",
     default: false,
-    summary: "IoT: MQTT, registro de dispositivos y SenML",
+    summary: "IoT: dispositivos, telemetría por HTTP o MQTT y reglas de alerta",
     traits: [IoTTrait],
   },
   {
