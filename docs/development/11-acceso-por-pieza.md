@@ -69,8 +69,8 @@ los clientes GraphQL de Parse.
 
 Para un índice de OpenSearch, el adaptador guarda con cada documento quién puede leerlo (`_readers`, sacado de su
 ACL) y una búsqueda que pasa `caller` filtra por los principales de ese usuario antes de paginar. El CLP de la clase
-no está en el índice: quien busque en nombre de un usuario comprueba antes el CLP `find`. `/zen/search` no usa
-OpenSearch todavía; busca en la base de datos.
+no está en el índice: quien busque en nombre de un usuario comprueba antes el CLP `find`. `/zen/search`
+vuelve a leer por el CRUD, con el contexto de la petición, cada objeto que propone OpenSearch o el índice de vectores.
 
 **Lo que cuelga de un registro.** Una nota, un comentario, una tarea o un adjunto apuntan a un registro de cualquier
 clase (`targetClassName` y `targetId`). Decidí que se vean exactamente como el registro: un usuario los lee y los

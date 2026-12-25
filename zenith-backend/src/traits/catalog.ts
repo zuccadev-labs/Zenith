@@ -238,7 +238,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     feature: "ecommerce",
     group: "data",
     default: false,
-    summary: "Búsqueda de catálogo (OpenSearch)",
+    summary: "OpenSearch para la búsqueda",
     traits: [OpenSearchTrait],
   },
   {
@@ -541,7 +541,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     summary: "Línea de tiempo de actividad",
     traits: [TimelineTrait],
   },
-  { id: "search", group: "data", default: true, summary: "Búsqueda global", traits: [SearchTrait] },
+  {
+    id: "search",
+    group: "data",
+    default: true,
+    summary: "Búsqueda en varias clases, por palabras o por significado",
+    traits: [SearchTrait],
+  },
   {
     id: "metadata",
     group: "data",

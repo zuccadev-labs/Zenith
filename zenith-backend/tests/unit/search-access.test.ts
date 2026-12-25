@@ -3,8 +3,9 @@
  * read ACL in the query, server classes and closed (trait) classes skipped for users; the master key sees all.
  * Also the OpenSearch adapter's read-ACL filter (`_readers`).
  */
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertThrows } from "@std/assert";
 import { RestCrudTrait } from "../../src/traits/rest/crud.trait.ts";
+import { RateLimitTrait } from "../../src/traits/security/ratelimit.trait.ts";
 import { SearchTrait } from "../../src/traits/search/search.trait.ts";
 import {
   createOpenSearchAdapter,
@@ -92,19 +93,84 @@ Deno.test("search: anonymous is a 401; an API key reads public records with data
   assertEquals(ids(k.body), ["n1"]);
 });
 
-Deno.test("search: semantic mode is the master key's; a user gets the text search", async () => {
+Deno.test("search: by meaning, a user gets only what it may read, whatever the index proposes", async () => {
+  const db = queryDb({
+    Note: [
+      { objectId: "n1", title: "alpha" },
+      { objectId: "n2", title: "secret", ACL: { u1: { r: true } } },
+    ],
+  });
+  const schema = schemaOf({ Note: { fields: { title: { type: "String" } } } });
+  const { crud } = (RestCrudTrait as any).create({ traits: { db, schema, cloud: cloudStub() } });
+  const asked: any[] = [];
+  const vectordb = {
+    embed: async () => [1, 0],
+    listCollections: async () => [{ name: "search-Note" }],
+    // A stale index: it proposes an object that changed its ACL, and one that no longer exists.
+    search: async (...a: any[]) => {
+      asked.push(a);
+      return ["n2", "gone", "n1"].map((id, i) => ({ id, score: 1 - i / 10, metadata: {} }));
+    },
+  };
+  const s = (SearchTrait as any).create({ traits: { db, schema, crud, vectordb } });
+  const call = routerFor(s.search_routes);
+  const off = await call(master, "GET", "/zen/search?q=alpha&mode=semantic");
+  assertEquals(
+    [off.status, off.body.code],
+    [501, 502],
+    "not configured: an error, not a text search",
+  );
+  s.search.configure({ semantic: { classes: ["Note"] } }, { appId: "a" });
+  const u2 = await call(user("u2", ["team"]), "GET", "/zen/search?q=first letter&mode=semantic");
+  assertEquals(ids(u2.body), ["n1"]);
+  assertEquals(asked[0][2].filter, { readers: ["*", "u2", "role:team"] });
+  const m = await call(master, "GET", "/zen/search?q=first letter&mode=semantic");
+  assertEquals(m.body.results.map((r: any) => r.objectId), ["n2", "n1"]);
+  const other = await call(master, "GET", "/zen/search?q=x&mode=semantic&types=Contact");
+  assertEquals(other.status, 400);
+});
+
+Deno.test("search: by meaning, each caller has a limit; the master key and text searches do not", async () => {
   const db = queryDb({ Note: [{ objectId: "n1", title: "alpha" }] });
   const schema = schemaOf({ Note: { fields: { title: { type: "String" } } } });
   const { crud } = (RestCrudTrait as any).create({ traits: { db, schema, cloud: cloudStub() } });
-  let vectorCalls = 0;
-  const vectordb = { search: async () => (vectorCalls++, { results: ["leak"] }) };
-  const s = (SearchTrait as any).create({ traits: { db, schema, crud, vectordb } });
+  const { ratelimit } = (RateLimitTrait as any).create({ traits: {} });
+  let paid = 0;
+  const vectordb = {
+    embed: async () => (paid++, [1, 0]),
+    listCollections: async () => [],
+    search: async () => [],
+  };
+  const s = (SearchTrait as any).create({ traits: { db, schema, crud, vectordb, ratelimit } });
   const call = routerFor(s.search_routes);
-  const u = await call(user("u1"), "GET", "/zen/search?q=alpha&types=Note&mode=semantic");
-  assertEquals(ids(u.body), ["n1"]);
-  assertEquals(vectorCalls, 0);
-  await call(master, "GET", "/zen/search?q=alpha&mode=semantic");
-  assertEquals(vectorCalls, 1);
+  const search = (who: any, mode = "&mode=semantic") =>
+    call(who, "GET", `/zen/search?q=alpha${mode}`);
+  const statuses = async (who: any, n: number) => {
+    const all = [];
+    for (let i = 0; i < n; i++) all.push((await search(who)).status);
+    return all;
+  };
+  // One window: the clock may pass to the next minute halfway.
+  const left = 60_000 - (Date.now() % 60_000);
+  if (left < 5_000) await new Promise((r) => setTimeout(r, left));
+  s.search.configure({ semantic: { classes: ["Note"], perUserPerMinute: 2 } }, { appId: "a" });
+  assertEquals(await statuses(user("u1"), 3), [200, 200, 429]);
+  assertEquals((await search(user("u1"))).body.code, 155);
+  assertEquals(await statuses(keyOnly, 3), [200, 200, 429]);
+  assertEquals(await statuses(user("u2"), 1), [200]);
+  assertEquals(paid, 5, "a refused search pays for nothing");
+  assertEquals(await statuses(master, 4), [200, 200, 200, 200]);
+  await s.search.semanticSearch("alpha");
+  assertEquals((await search(user("u1"), "")).status, 200);
+
+  s.search.configure({ semantic: { classes: ["Note"] } }, { appId: "a" });
+  assertEquals((await statuses(user("u3"), 21)).indexOf(429), 20);
+  assertThrows(
+    () =>
+      s.search.configure({ semantic: { classes: ["Note"], perUserPerMinute: 0 } }, { appId: "a" }),
+    Error,
+    "perUserPerMinute",
+  );
 });
 
 Deno.test("opensearch: documents carry their read principals; a caller's search is filtered by them", async () => {

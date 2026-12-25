@@ -13491,6 +13491,63 @@
           "response": []
         },
         {
+          "name": "Estado de los índices de búsqueda",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/search/indexes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "search",
+                "indexes"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rehace los índices de búsqueda",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/search/indexes/rebuild",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "search",
+                "indexes",
+                "rebuild"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Sugerencias de búsqueda",
           "request": {
             "method": "GET",

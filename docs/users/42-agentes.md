@@ -71,8 +71,9 @@ conversación que recuerda los turnos anteriores.
 | `support_agent`    | Responder a clientes                    | `search_contacts`, `send_notification` |
 
 Se usan con la master key (`POST /zen/agents/:agentId/run`) o desde la acción `run_agent` de una
-[automatización](./28-automatizaciones.md#ejecutar-un-agente), que actúa como quien escribió el registro. `create_task`, `send_notification` y
-`segment_users` necesitan las piezas `collaboration`, `notifications` y `search`.
+[automatización](./28-automatizaciones.md#ejecutar-un-agente), que actúa como quien escribió el registro.
+`create_task`, `send_notification` y `segment_users` necesitan las piezas `collaboration`, `notifications` y `search`,
+esta con la [búsqueda por significado](./44-busqueda.md#buscar-por-significado) en `Contact` o `Lead`.
 
 ## Agentes guardados por la API
 

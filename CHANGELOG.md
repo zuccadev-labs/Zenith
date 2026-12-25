@@ -97,6 +97,10 @@
   written. Full access is the rule's choice (`asMaster: true`), it notifies only the people the rule names, and a rule
   runs its agent 60 times an hour at most (`maxRunsPerHour`).
 - **A run of an agent has limits:** 8 or 10 model calls, 5 minutes (`timeoutMs`) and 200,000 tokens (`maxRunTokens`).
+- **Search by meaning** (`search.semantic`) for users too, and **OpenSearch behind `/zen/search`** (`search.opensearch`).
+  Both indexes follow the database by themselves, whoever writes, and the results are read again as the caller. Master
+  routes: `GET /zen/search/indexes` and `POST /zen/search/indexes/rebuild`.
+  A user or API key may search by meaning 20 times a minute (`search.semantic.perUserPerMinute`), 429 past it.
 
 ### Changed
 
@@ -111,6 +115,7 @@
   `message`. Before, it returned whatever each provider sent.
 - **Agents use the project's model.** `provider` in an agent is now a name of `aiConfig.providers`, and `model` is
   optional; the built-in agents no longer name one.
+- **`/zen/search?mode=semantic` without `search.semantic` answers 501.** It ran a text search and did not say so.
 
 ### Fixed
 
@@ -165,6 +170,7 @@
 - **Agents stored with `POST /agents` live in the database.** They were lost on a restart and unknown to other replicas.
   Their tool calls work with every provider.
 - **Agent sessions without the `cells` piece remember the conversation.**
+- **The OpenSearch adapter is connected.** No option configured it, and nothing used it.
 
 ### Security
 

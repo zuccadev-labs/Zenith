@@ -19,6 +19,8 @@ const INTERNAL = [
   ...["_AuthPurgeSync", "_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest"],
   "_RateLimit",
   "_AgentDefinition",
+  "_SearchIndex",
+  "_SearchDoc",
 ];
 
 Deno.test("the collections only the engine uses are not classes, not even for the master key", () => {

@@ -369,6 +369,9 @@ export interface ZenithConfig {
    */
   readonly vectordb?: import("../traits/vectordb/vectordb.trait.ts").VectorDBConfig;
 
+  /** The search piece: the classes searched by meaning (`vectordb`) or in OpenSearch. */
+  readonly search?: import("../traits/search/search.trait.ts").SearchConfig;
+
   /** The ai piece: model providers, by name, and the limit per user. Their keys come from the environment. */
   readonly aiConfig?: import("../traits/ai/providers.ts").AiConfig;
 
@@ -779,6 +782,14 @@ export interface SearchAdapter {
     limit?: number,
     caller?: SearchCaller,
   ): Promise<any[]>;
+  /** Stores several documents at once; answers the ones refused. */
+  bulkIndex?(
+    index: string,
+    documents: Array<{ id: string; document: Record<string, unknown> }>,
+  ): Promise<Array<{ id: string; error: string }>>;
+  /** Creates the index if it is missing, with those text fields; adds them if it exists. */
+  prepareIndex?(index: string, textFields: string[]): Promise<void>;
+  deleteIndex?(index: string): Promise<void>;
   /** Declares the field the read-ACL filter uses (OpenSearch: `_readers` as `keyword`). */
   ensureAclMapping?(index: string): Promise<void>;
   deleteDocument(index: string, id: string): Promise<void>;

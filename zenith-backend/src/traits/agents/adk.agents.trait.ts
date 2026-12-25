@@ -250,8 +250,20 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
             required: true,
           },
         },
-        handler: ({ criteria }: any, ctx: any) =>
-          piece("search", "search").semanticSearch(criteria, ["Contact", "Lead"], 20, ctx),
+        handler: async ({ criteria }: any, ctx: any) => {
+          const search = piece("search", "search");
+          const crm = search.semanticClasses().filter((c: string) =>
+            ["Contact", "Lead"].includes(c)
+          );
+          // None configured: the search itself says what is missing.
+          const { results } = await search.semanticSearch(
+            criteria,
+            crm.length ? crm : undefined,
+            20,
+            ctx,
+          );
+          return { results };
+        },
       },
     ];
 

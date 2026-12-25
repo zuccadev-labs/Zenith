@@ -129,10 +129,6 @@ y con su razón. Los dos casos que se podrían abrir más adelante con trabajo p
 - **Automatizaciones:** una regla ejecuta acciones con el acceso del servidor. Abrirla pediría ejecutar cada acción
   con los permisos de quien la escribió.
 
-`/zen/search` busca en la base, con el ACL y el CLP de `/classes`. El adaptador de OpenSearch ya guarda y filtra
-por los lectores de cada documento, pero nada indexa en cada escritura: un proyecto que quiera OpenSearch indexa
-desde sus triggers.
-
 ## Riesgos aceptados
 
 - **Una ruta local en el historial de Git.** El historial de este repositorio público contiene una ruta absoluta de
