@@ -24,7 +24,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | `agents`                                  | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
   | `ai`                                      | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
   | `vectordb`                                | Los vectores viven en la memoria del proceso y se pierden al reiniciar. El adaptador de Qdrant no se usa                        |
-  | `workflow`                                | Las definiciones se pierden al reiniciar y el cron se interpreta mal                                                            |
   | `timeseries`                              | Las consultas leen solo lo que escribió ese proceso                                                                             |
   | `events`                                  | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
   | `grpc`                                    | No escucha en ningún puerto                                                                                                     |

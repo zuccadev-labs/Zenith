@@ -360,7 +360,7 @@ export interface ZenithConfig {
     readonly iot?: boolean; // Activa IoTTrait (MQTT, CoAP, device shadow)
     readonly agents?: boolean; // Activa AgentOrchestratorTrait (multi-agent workflows)
     readonly timeseries?: boolean; // Activa TimeSeriesTrait (InfluxDB, TimescaleDB, Scylla)
-    readonly workflow?: boolean; // Activa WorkflowTrait (BPMN, state machines, cron)
+    readonly workflow?: boolean; // Activa WorkflowTrait (event, cron or HTTP trigger, and steps)
     readonly multiTenant?: boolean; // Activa TenantTrait (row-level isolation, tenant routing)
     readonly compliance?: boolean; // Activa ComplianceTrait (SOC2, HIPAA, GDPR reporting)
 
