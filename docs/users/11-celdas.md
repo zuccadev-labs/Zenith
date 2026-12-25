@@ -244,6 +244,9 @@ llama a `retry()`) vuelven a la cola de trabajos con su espera.
 `POST /zen/cells/bindings` no es de administración: es por donde vuelven las celdas de workerd, y responde 401 a quien
 no trae la [credencial de una llamada](#la-vuelta-a-zenith).
 
+Si algo falla, la respuesta lleva el número de Parse en `code` y la palabra del `CellError` en `reason`: una celda que no
+existe es `{ "code": 101, "reason": "not_found", "error": "…" }`. Dentro del código, `CellError.code` sigue siendo la palabra.
+
 ## Agentes
 
 Con `cells` activa, cada sesión de `ZenithADKAgents` es la celda `ZenithAgentSession` (binding `AGENT_SESSIONS`,

@@ -4,6 +4,8 @@
  * app sets `cacheURI` (`REDIS_URI` in the multi-app server).
  */
 import { describeAnswers, object } from "../../core/openapi-body.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { errRes } from "../../core/trait-utils.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
   type CacheBackend,
@@ -152,6 +154,15 @@ export const CacheTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     };
 
+    /** The key of `/cache/:key`, decoded: `user%3A1%2Fname` is `user:1/name`. */
+    const keyOf = (req: Request): string => {
+      try {
+        return decodeURIComponent(new URL(req.url).pathname.split("/")[2]);
+      } catch {
+        throw ZenithErrors.invalidRequest("The key is not valid percent-encoding.");
+      }
+    };
+
     const cache_routes = [
       {
         method: "GET" as const,
@@ -163,18 +174,19 @@ export const CacheTrait: AnyTraitDescriptor = createTraitDescriptor({
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
-          const key = new URL(req.url).pathname.split("/")[2];
-          const value = await traitApi.get(key);
-          if (value === null) {
-            return new Response(JSON.stringify({ error: "not found" }), {
-              status: 404,
+          try {
+            const key = keyOf(req);
+            const value = await traitApi.get(key);
+            if (value === null) {
+              throw new ZenithError(ZenithErrorCode.OBJECT_NOT_FOUND, "not found", 404);
+            }
+            return new Response(JSON.stringify({ key, value }), {
+              status: 200,
               headers: { "content-type": "application/json" },
             });
+          } catch (e) {
+            return errRes(e);
           }
-          return new Response(JSON.stringify({ key, value }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
         },
       },
       {
@@ -185,9 +197,12 @@ export const CacheTrait: AnyTraitDescriptor = createTraitDescriptor({
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
-          const key = new URL(req.url).pathname.split("/")[2];
-          await traitApi.delete(key);
-          return new Response(null, { status: 204 });
+          try {
+            await traitApi.delete(keyOf(req));
+            return new Response(null, { status: 204 });
+          } catch (e) {
+            return errRes(e);
+          }
         },
       },
     ];

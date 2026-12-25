@@ -199,3 +199,41 @@ Deno.test("crm: anonymous callers and API keys without a session are refused", a
     403,
   );
 });
+
+Deno.test("crm: wonAt and lostAt follow the stage of the deal, also backwards", async () => {
+  const { call } = setup();
+  const u = user("u1");
+  const isNow = (v: string) => Math.abs(Date.now() - Date.parse(v)) < 5000;
+  const made = (await call(u, "POST", "/zen/crm/deals", { title: "A", stage: "proposal" })).body;
+  assertEquals([made.wonAt, made.lostAt], [null, null]);
+  const move = async (body: Record<string, unknown>, who: any = u) =>
+    (await call(who, "PUT", `/zen/crm/deals/${made.objectId}`, body)).body;
+
+  const won = await move({ stage: "won" });
+  assertEquals([isNow(won.wonAt), won.lostAt], [true, null]);
+  // Saving it again, with the same stage or without one, keeps the date.
+  await new Promise((r) => setTimeout(r, 5));
+  assertEquals((await move({ stage: "won", title: "B" })).wonAt, won.wonAt);
+  assertEquals((await move({ amount: 5 })).wonAt, won.wonAt);
+  const lost = await move({ stage: "lost" });
+  assertEquals([lost.wonAt, isNow(lost.lostAt)], [null, true]);
+  const open = await move({ stage: "negotiation" });
+  assertEquals([open.wonAt, open.lostAt], [null, null]);
+  // The master key may write the real date; a user may not.
+  const dated = await move({ stage: "won", wonAt: "2026-01-02T00:00:00.000Z" }, master);
+  assertEquals(dated.wonAt, "2026-01-02T00:00:00.000Z");
+  assertEquals(
+    (await call(u, "PUT", `/zen/crm/deals/${made.objectId}`, { wonAt: null })).status,
+    400,
+  );
+
+  const born = await call(u, "POST", "/zen/crm/deals", { title: "C", stage: "won" });
+  assertEquals(isNow(born.body.wonAt), true);
+  const contact =
+    (await call(u, "POST", "/zen/crm/contacts", { name: "N", email: "n@x.test" })).body;
+  const lead = (await call(u, "POST", "/zen/crm/leads", { contactId: contact.objectId })).body;
+  const converted = await call(u, "POST", `/zen/crm/leads/${lead.objectId}/convert`, {
+    stage: "won",
+  });
+  assertEquals(isNow(converted.body.deal.wonAt), true);
+});

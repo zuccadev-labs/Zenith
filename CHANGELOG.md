@@ -134,6 +134,8 @@
 
 ### Changed
 
+- **`/zen/cells`: `code` is Parse's number** and the word it carried (`not_found`, `remote`…) goes in `reason`. Neither `zen` nor
+  the SDK read it. `CellError.code`, in the code, is still the word.
 - **Cells on workerd:** generate the project again. RPC now carries dates, bytes, `Map`, `Set` and `bigint`, and the code
   of an error.
 - **Cells KV has one space per customer.** Entries that a request of a customer wrote before are in the space without a
@@ -158,12 +160,20 @@
 
 - **`users:read` could ask about what it does not show.** The `where` of `GET /admin/users` ran with the authority of
   the master key, so a filter told whether a hidden field, or a record of another class, matched.
+- **Credentials of mailboxes and calendars, encrypted at rest** with `ZENITH_CHANNEL_SECRETS_KEY` (32 characters or more, the
+  same in every replica). Those already stored are encrypted when the engine starts with the key, or when the channel is
+  used. Without the key, production refuses to store them (503). An adapter's error is kept and logged without them.
 - **Cells ran as somebody else.** On the `local` provider, calls that reached a cell together all ran as the user of the
   first one, and an alarm ran as the user who set it. Each call now runs as its caller, and an alarm as the server in the
   customer of the call that set it.
 
 ### Fixed
 
+- **`wonAt` and `lostAt` of a deal** are written when it enters `won` or `lost`, and removed when it goes back. Nobody wrote them.
+- **Errors without a code:** the 404 of `/cache/:key` is a 101, and a script that fails in `/runner/execute`, a 141.
+  `/cache/:key` decodes the key: one with `/`, `:` or spaces could not be read or deleted.
+- **`/schemas` and GraphQL** show the fields of the classes of `emailSync`, `calendarSync`, `iot` and `automation`: they came
+  without their type, and GraphQL left them out.
 - **`Zen.Cloud.beforePublish` changing `request.sdp`** had no effect: the other member got the original description.
 - **Custom objects check what they hold.** The class of a custom object had types Parse does not know (`Currency`, `Select`…), a
   required field was not required and a pointer lost its class: a record with anything in it was accepted. Now the class

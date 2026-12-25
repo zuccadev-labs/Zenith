@@ -203,10 +203,14 @@ Deno.test("cells admin routes: stats, listing, RPC and hibernate (master only)",
       new Request("http://z/zen/cells/NOPE/x/rpc/greet", { method: "POST", body: "{}" }),
     );
     assertEquals(missing.status, 404);
+    const why = await missing.json();
+    assertEquals([why.code, why.reason], [101, "not_found"]);
     const bad = await route("POST", "/zen/cells/:binding/:name/rpc/:method").handler(
       new Request("http://z/zen/cells/G/x/rpc/nothing", { method: "POST", body: "{}" }),
     );
     assertEquals(bad.status, 400);
+    const no = await bad.json();
+    assertEquals([no.code, no.reason], [142, "bad_request"]);
   } finally {
     await z.close();
   }
