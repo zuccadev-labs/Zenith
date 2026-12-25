@@ -1,5 +1,6 @@
 import { Zenith } from "../core/Zenith.js";
 import { ZenithStorage } from "../core/StorageController.js";
+import { uuid } from "../core/uuid.js";
 import { RESTController } from "../rest/RESTController.js";
 
 /** The fields a client may write on its `_Installation` (Parse's device registry). */
@@ -47,7 +48,7 @@ export class ZenithInstallation {
     if (ctx.installationId) return ctx.installationId;
     let id = await ZenithStorage.getItem(ZenithInstallation.key()).catch(() => null);
     if (!id || !/^[A-Za-z0-9._:-]{1,128}$/.test(id)) {
-      id = crypto.randomUUID();
+      id = uuid();
       await ZenithStorage.setItem(ZenithInstallation.key(), id).catch(() => {});
     }
     ctx.installationId = id;
