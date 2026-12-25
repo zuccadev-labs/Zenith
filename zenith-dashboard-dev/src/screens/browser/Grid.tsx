@@ -73,6 +73,7 @@ export function Grid() {
     slug,
     className,
     zenith,
+    files: canWrite,
     dates: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" }),
     edit: canWrite ? (row, field) => open({ kind: "value", className, row, field }) : null,
   }), [t, slug, className, zenith, locale, canWrite, open]);

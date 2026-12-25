@@ -8,9 +8,15 @@ import { hashPassword } from "../../server/passwords.ts";
 import { totpAt } from "../../server/totp.ts";
 
 const MASTER = "master-key-that-must-never-travel";
-const TOKEN = "r:session-token-that-must-never-travel";
+const TOKEN = `r:${"5e55107e".repeat(8)}`;
+const READ_ONLY = "read-only-key-that-must-never-travel";
 const SEALED = `v1.${"x".repeat(80)}`;
 const MFA = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+const KEYS = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+});
 const PASS = await hashPassword("a long password");
 
 interface Seen {
@@ -26,15 +32,23 @@ async function withServer(
     signIn: (user?: string, extra?: Record<string, unknown>) => Promise<{ cookie: string; csrf: string }>;
     seen: Seen[];
     audit: Record<string, unknown>[];
+    waits: number[];
   }) => Promise<void>,
   over: Record<string, unknown> = {},
   appOver: Record<string, unknown> = {},
+  { revokedFile, limits = true }: { revokedFile?: string; limits?: boolean } = {},
 ) {
   const seen: Seen[] = [];
   const zenith = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
     const url = new URL(req.url);
     const headers = Object.fromEntries(req.headers);
     const body = await req.text();
+    if (url.pathname === "/zen/logs") {
+      // An engine older than read-only access answers this as it would to the full master.
+      return limits
+        ? Response.json({ code: 119, error: "read-only masterKey isn't allowed…" }, { status: 403 })
+        : Response.json({ lines: [] });
+    }
     seen.push({ method: req.method, url: url.pathname + url.search, headers, body });
     if (url.pathname === "/login") {
       const { password } = JSON.parse(body);
@@ -52,6 +66,14 @@ async function withServer(
         }],
       });
     }
+    if (url.pathname === "/aggregate/Todo") {
+      return Response.json({ results: [{ objectId: TOKEN, all: [TOKEN, { a: SEALED }], note: `was ${TOKEN}.` }] });
+    }
+    if (url.pathname === "/zen/csv/export/Todo") {
+      const lines = `objectId,note\n1,${TOKEN}\n2,plain`;
+      const parts = [lines.slice(0, 30), lines.slice(30, 60), lines.slice(60)].map((p) => new TextEncoder().encode(p));
+      return new Response(ReadableStream.from(parts), { headers: { "content-type": "text/csv" } });
+    }
     if (url.pathname === "/away") return Response.redirect("https://example.test/", 302);
     if (url.pathname === "/files/x.html") {
       return new Response("<script>1</script>", { headers: { "content-type": "text/html", "set-cookie": "a=b" } });
@@ -60,31 +82,36 @@ async function withServer(
   });
   const base = `http://127.0.0.1:${(zenith.addr as Deno.NetAddr).port}`;
   const audit: Record<string, unknown>[] = [];
+  const waits: number[] = [];
   const handler = createDashboard({
-    config: parseConfig({
-      host: "127.0.0.1",
-      cookieSessionSecret: "x".repeat(40),
-      apps: [
-        { appId: "a", appName: "shop", serverURL: base, masterKey: MASTER, ...appOver },
-        { appId: "b", appName: "other", serverURL: base, masterKey: MASTER },
-      ],
-      users: [
-        { user: "admin", pass: PASS },
-        { user: "viewer", pass: PASS, readOnly: true },
-        { user: "partial", pass: PASS, apps: [{ appId: "a", readOnly: true }] },
-        { user: "careful", pass: PASS, mfa: MFA },
-      ],
-      ...over,
-    }),
+    config: {
+      revokedFile,
+      ...parseConfig({
+        host: "127.0.0.1",
+        cookieSessionSecret: "x".repeat(40),
+        apps: [
+          { appId: "a", appName: "shop", serverURL: base, masterKey: MASTER, readOnlyMasterKey: READ_ONLY, ...appOver },
+          { appId: "b", appName: "other", serverURL: base, masterKey: MASTER, readOnlyMasterKey: READ_ONLY },
+        ],
+        users: [
+          { user: "admin", pass: PASS },
+          { user: "viewer", pass: PASS, readOnly: true },
+          { user: "partial", pass: PASS, apps: [{ appId: "a", readOnly: true }] },
+          { user: "careful", pass: PASS, mfa: MFA },
+        ],
+        ...over,
+      }),
+    },
     distDir: "/nonexistent",
     audit: (l) => audit.push(l),
+    wait: (ms) => (waits.push(ms), Promise.resolve()),
   });
   const call = async (path: string, init: RequestInit & { ip?: string } = {}) => {
     const { ip = "127.0.0.1", ...rest } = init;
     const res = await handler(new Request(`http://localhost:4040${path}`, rest), ip);
     // Whatever is asked, the credentials stay on the server.
     const wire = JSON.stringify([...res.headers]) + await res.clone().text();
-    assert(!wire.includes(MASTER) && !wire.includes(TOKEN), `a credential left the server: ${path}`);
+    assert([MASTER, TOKEN, READ_ONLY].every((c) => !wire.includes(c)), `a credential left the server: ${path}`);
     return res;
   };
   const signIn = async (user = "admin", extra = {}) => {
@@ -97,7 +124,7 @@ async function withServer(
     return { cookie: res.headers.get("set-cookie")!.split(";")[0], csrf: (await res.json()).csrf };
   };
   try {
-    await fn({ call, signIn, seen, audit });
+    await fn({ call, signIn, seen, audit, waits });
   } finally {
     await zenith.shutdown();
   }
@@ -201,25 +228,20 @@ Deno.test("app: the master key is added here, and the browser's own headers do n
   }, { allowInsecureHTTP: true }));
 
 Deno.test("app: with a signing key every request carries its own short internal token", async () => {
-  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
-    modulusLength: 2048,
-    privateKeyEncoding: { type: "pkcs8", format: "pem" },
-    publicKeyEncoding: { type: "spki", format: "pem" },
-  });
   await withServer(
     async ({ call, signIn, seen }) => {
       const s = await signIn();
       for (let i = 0; i < 2; i++) await call("/api/apps/shop/z/schemas", { headers: { cookie: s.cookie } });
       const tokens = seen.map((r) => r.headers["zen-internal-token"]);
       assertNotEquals(tokens[0], tokens[1]);
-      const checked = verifyInternalToken(tokens[0], publicKey, { appId: "a" });
+      const checked = verifyInternalToken(tokens[0], KEYS.publicKey, { appId: "a" });
       assert(checked.ok);
       assertEquals(checked.claims.sub, "dashboard:admin");
       assert(checked.claims.exp - checked.claims.iat <= 300);
       assertEquals(seen[0].headers["x-parse-master-key"], undefined);
     },
     {},
-    { internalTokenKey: privateKey },
+    { internalTokenKey: KEYS.privateKey },
   );
 });
 
@@ -250,6 +272,173 @@ Deno.test("app: a read-only user reads, and every kind of write is refused here"
       assertEquals(seen.length, before);
     }
   }));
+
+Deno.test("app: a read-only user never travels with the full master credential", async () => {
+  const read = (path: string) => async ({ call, signIn, seen }: Parameters<Parameters<typeof withServer>[0]>[0]) => {
+    for (const user of ["viewer", "partial"]) {
+      const s = await signIn(user);
+      assertEquals((await call(`/api/apps/shop/z${path}`, { headers: { cookie: s.cookie } })).status, 200);
+    }
+    assertEquals(seen.length, 2);
+    for (const { headers } of seen) {
+      if (headers["x-parse-master-key"]) assertEquals(headers["x-parse-master-key"], READ_ONLY);
+      else {
+        const checked = verifyInternalToken(headers["zen-internal-token"], KEYS.publicKey, { appId: "a" });
+        assert(checked.ok);
+        assertEquals(checked.claims.readonly, true);
+      }
+    }
+  };
+  await withServer(read("/aggregate/Todo"));
+  // With only the signing key, the token says so.
+  await withServer(read("/aggregate/Todo"), {}, {
+    masterKey: undefined,
+    readOnlyMasterKey: undefined,
+    internalTokenKey: KEYS.privateKey,
+  });
+});
+
+Deno.test("app: a Zenith that does not limit read-only access gives a read-only user nothing", () =>
+  withServer(
+    async ({ call, signIn, seen }) => {
+      const get = async (user: string) =>
+        await call("/api/apps/shop/z/classes/Todo", { headers: { cookie: (await signIn(user)).cookie } });
+      const res = await get("viewer");
+      assertEquals([res.status, (await res.json()).reason], [502, "read_only_unsupported"]);
+      assertEquals(seen.length, 0);
+      assertEquals((await get("admin")).status, 200);
+    },
+    {},
+    {},
+    { limits: false },
+  ));
+
+Deno.test("app: read-only access has no files, logs, views nor the admin panel", () =>
+  withServer(async ({ call, signIn, seen }) => {
+    const { cookie } = await signIn("viewer");
+    for (const path of ["/files/a.png", "/zen/logs", "/zen/logs/stream", "/zen/views", "/zen/views/x", "/admin/me"]) {
+      assertEquals((await call(`/api/apps/shop/z${path}`, { headers: { cookie } })).status, 403, path);
+    }
+    assertEquals(seen.length, 0);
+  }));
+
+Deno.test("app: sessions are read as rows only, and nobody filters or sorts by a token", () =>
+  withServer(async ({ call, signIn, seen }) => {
+    const q = (o: Record<string, unknown>) =>
+      new URLSearchParams(Object.entries(o).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)]));
+    const like = { sessionToken: { $regex: "^r:5" } };
+    const inside = { user: { $inQuery: { className: "_Session", where: like } } };
+    for (const user of ["admin", "viewer"]) {
+      const s = await signIn(user);
+      for (
+        const path of [
+          `/aggregate/_Session?${q({ $project: { x: "$sessionToken" } })}`,
+          `/aggregate/Todo?${q({ pipeline: [{ $lookup: { from: "_Session", as: "s" } }] })}`,
+          "/classes/_Session?distinct=user",
+          "/zen/csv/export/_Session",
+          `/classes/_Session?${q({ where: like })}`,
+          `/classes/_Session?${q({ where: '{"session\\u0054oken":{"$exists":true}}' })}`,
+          `/classes/_Session?${q({ where: { $or: [{ tokenHash: "x" }] } })}`,
+          "/classes/_Session?order=-sessionToken",
+          "/classes/_Session?keys=user,sessionToken",
+          `/classes/Todo?${q({ where: inside })}`,
+        ]
+      ) assertEquals((await call(`/api/apps/shop/z${path}`, { headers: { cookie: s.cookie } })).status, 403, path);
+    }
+    const s = await signIn();
+    const batch = await call("/api/apps/shop/z/batch", {
+      method: "POST",
+      headers: json(s),
+      body: JSON.stringify({ requests: [{ method: "GET", path: "/classes/_Session", body: { where: like } }] }),
+    });
+    assertEquals(batch.status, 403);
+    assertEquals(seen.length, 0);
+    // What the dashboard itself asks for still works.
+    const rows = `/classes/_Session?${
+      q({ where: { user: { __type: "Pointer", className: "_User", objectId: "u" } } })
+    }`;
+    assertEquals((await call(`/api/apps/shop/z${rows}`, { headers: { cookie: s.cookie } })).status, 200);
+  }));
+
+Deno.test("app: a value with the shape of a token is masked under any name, in arrays and in CSV", () =>
+  withServer(async ({ call, signIn }) => {
+    const { cookie } = await signIn();
+    const get = (path: string) => call(`/api/apps/shop/z${path}`, { headers: { cookie } });
+    assertEquals(await (await get("/aggregate/Todo?x=1")).json(), {
+      results: [{ objectId: "[hidden]", all: ["[hidden]", { a: "[hidden]" }], note: "was [hidden]." }],
+    });
+    // The token arrives cut between two pieces.
+    assertEquals(await (await get("/zen/csv/export/Todo")).text(), "objectId,note\n1,[hidden]\n2,plain");
+  }));
+
+Deno.test("app: Zenith's own classes are not written, neither directly nor inside a batch", () =>
+  withServer(
+    async ({ call, signIn, seen }) => {
+      const s = await signIn();
+      const send = async (method: string, path: string, body: unknown = {}) =>
+        (await call(`/api/apps/shop/z${path}`, { method, headers: json(s), body: JSON.stringify(body) })).status;
+      const inBatch = (method: string, path: string) =>
+        send("POST", "/batch", { requests: [{ method, path, body: {} }] });
+      for (const name of ["_SCHEMA", "_GlobalConfig", "_Join:users:_Role", "%5FSCHEMA"]) {
+        assertEquals(await send("POST", `/classes/${name}`), 403, name);
+        assertEquals(await send("PUT", `/classes/${name}/x`), 403, name);
+        assertEquals(await inBatch("POST", `/classes/${name}`), 403, name);
+        assertEquals(await inBatch("DELETE", `/parse/classes/${name}/x`), 403, name);
+        assertEquals(await inBatch("GET", `/classes/${name}`), 403, name);
+      }
+      assertEquals(await inBatch("PUT", "/schemas/Todo"), 403);
+      assertEquals(await send("POST", "/batch", { requests: "x" }), 403);
+      assertEquals(seen.length, 0);
+      assertEquals(await inBatch("POST", "/classes/Todo"), 200);
+      assertEquals(JSON.parse(seen[0].body), { requests: [{ method: "POST", path: "/classes/Todo", body: {} }] });
+    },
+    {},
+    { preventSchemaEdits: true },
+  ));
+
+Deno.test("app: many failures from many addresses slow a user down and never lock it out", () =>
+  withServer(async ({ call, waits }) => {
+    const attempt = async (pass: string, ip: string) =>
+      (await call("/api/login", {
+        method: "POST",
+        ip,
+        headers: { "content-type": "application/json", "x-forwarded-proto": "https" },
+        body: JSON.stringify({ user: "careful", pass, otp: await totpAt(MFA, Math.floor(Date.now() / 30_000)) }),
+      })).status;
+    for (let i = 0; i < 26; i++) await attempt("wrong", `127.0.1.${i}`);
+    assert(waits.length === 6 && waits.every((ms) => ms > 0 && ms <= 10_000), String(waits.length));
+    assertEquals(await attempt("a long password", "127.0.0.9"), 200);
+  }));
+
+Deno.test("app: signing out outlives a restart when there is a file for it", async () => {
+  const folder = await Deno.makeTempDir();
+  const revokedFile = `${folder}/dashboard.json.signed-out.json`;
+  let cookie = "";
+  try {
+    await withServer(
+      async ({ call, signIn }) => {
+        const s = await signIn();
+        cookie = s.cookie;
+        assertEquals((await call("/api/logout", { method: "POST", headers: json(s) })).status, 200);
+      },
+      {},
+      {},
+      { revokedFile },
+    );
+    assertEquals((await Deno.stat(revokedFile)).mode! & 0o777, 0o600);
+    await withServer(
+      async ({ call, signIn }) => {
+        assertEquals((await call("/api/session", { headers: { cookie } })).status, 401);
+        assertEquals((await call("/api/session", { headers: { cookie: (await signIn()).cookie } })).status, 200);
+      },
+      {},
+      {},
+      { revokedFile },
+    );
+  } finally {
+    await Deno.remove(folder, { recursive: true });
+  }
+});
 
 Deno.test("app: a user sees and reaches only its own apps", () =>
   withServer(async ({ call, signIn }) => {

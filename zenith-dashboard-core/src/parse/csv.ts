@@ -4,10 +4,11 @@ import { SERVER_FIELDS } from "./types";
 import { fromText, InvalidValue, toText } from "./values";
 
 /** Spreadsheets run a cell that starts like a formula: a quote in front keeps it as text. */
-const FORMULA = /^[=+\-@\t\r]/;
+const FORMULA = /^[=+\-@\t\r\n]/;
 const cell = (value: unknown): string => {
   const raw = toText(value);
-  const text = typeof value === "string" && FORMULA.test(raw) ? `'${raw}` : raw;
+  // By what ends up in the cell, whatever its type: a file is its name and a pointer its id. A number is no formula.
+  const text = typeof value !== "number" && FORMULA.test(raw) ? `'${raw}` : raw;
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
@@ -96,7 +97,7 @@ export function planCsv(text: string, fields: Record<string, Field>): ImportPlan
   return plan(records, names, fields, (field, value) => {
     const cellText = String(value ?? "");
     if (field.type === "String" && !cellText) return null;
-    const unquoted = field.type === "String" && cellText[0] === "'" && FORMULA.test(cellText.slice(1))
+    const unquoted = cellText[0] === "'" && FORMULA.test(cellText.slice(1))
       ? cellText.slice(1)
       : cellText;
     return fromText(field.type, unquoted, field.targetClass);

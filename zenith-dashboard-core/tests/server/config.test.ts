@@ -27,6 +27,48 @@ Deno.test("config: plain passwords and no users are refused off loopback", () =>
   assertEquals(parseConfig({ ...open, users: [{ user: "u", pass: HASH }] }).users[0].user, "u");
 });
 
+Deno.test("config: a plain password is refused as soon as other machines may get in", () => {
+  const users = [{ user: "u", pass: "plain" }];
+  assertEquals(parseConfig({ apps: [app], users }).users.length, 1);
+  for (const over of [{ trustProxy: true }, { allowInsecureHTTP: true }, { sslKey: "k.pem", sslCert: "c.pem" }]) {
+    assertThrows(() => parseConfig({ apps: [app], users, ...over }), ConfigError, "not a hash");
+    assertEquals(parseConfig({ apps: [app], users: [{ user: "u", pass: HASH }], ...over }).users.length, 1);
+  }
+});
+
+Deno.test("config: a read-only user needs a read-only credential of every app it sees", () => {
+  const whole = { user: "u", pass: HASH, readOnly: true };
+  const one = { user: "u", pass: HASH, apps: [{ appId: "a", readOnly: true }] };
+  for (const user of [whole, one]) {
+    const start = (over: Record<string, unknown>) => parseConfig({ apps: [{ ...app, ...over }], users: [user] });
+    assertThrows(() => start({}), ConfigError, "readOnlyMasterKey");
+    assertThrows(() => start({ readOnlyMasterKey: app.masterKey }), ConfigError, "must not be the master key");
+    assertEquals(start({ readOnlyMasterKey: "ro" }).users.length, 1);
+    assertEquals(start({ internalTokenKey: "pem" }).users.length, 1);
+  }
+});
+
+Deno.test("config: the second factor cannot be weakened or switched off", () => {
+  const start = (over: Record<string, unknown>) =>
+    parseConfig({ apps: [app], users: [{ user: "u", pass: HASH, mfa: "GEZDGNBVGY3TQOJQ", ...over }] });
+  for (const over of [{ mfaDigits: 0 }, { mfaDigits: 5 }, { mfaDigits: 9 }, { mfaPeriod: 14 }, { mfaPeriod: 121 }]) {
+    assertThrows(() => start(over), ConfigError, "must be from", JSON.stringify(over));
+  }
+  assertEquals(start({ mfaDigits: 8, mfaPeriod: 60 }).users.length, 1);
+});
+
+Deno.test("config: signed-out sessions are kept next to the configuration file, when there is one", async () => {
+  const file = await Deno.makeTempFile({ suffix: ".json" });
+  try {
+    await Deno.writeTextFile(file, JSON.stringify({ apps: [app] }));
+    assertEquals((await loadConfig(["--config", file], () => undefined)).revokedFile, `${file}.signed-out.json`);
+    const env = { ZENITH_DASHBOARD_CONFIG: JSON.stringify({ apps: [app] }) } as Record<string, string>;
+    assertEquals((await loadConfig([], (n) => env[n])).revokedFile, undefined);
+  } finally {
+    await Deno.remove(file);
+  }
+});
+
 Deno.test("config: the master key alone is refused for a Zenith on another machine", () => {
   const remote = { ...app, serverURL: "https://zenith.example.test" };
   assertThrows(() => parseConfig({ apps: [remote] }), ConfigError, "internalTokenKey");

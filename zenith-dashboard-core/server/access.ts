@@ -30,10 +30,12 @@ const matches = (pattern: string, path: string[]): boolean => {
   return want.length === path.length && want.every((p, i) => p === "*" || p === path[i]);
 };
 
-/** GET and HEAD routes a read-only user may call. Nothing else, and no other method. */
+/**
+ * GET and HEAD routes a read-only user may call. Nothing else, and no other method. The second barrier: the first is
+ * the read-only credential, and what it cannot open (files, logs, views) is not here either.
+ */
 const READ_ONLY = [
   "/account/users/*/sessions",
-  "/admin/**",
   "/aggregate/*",
   "/classes/*",
   "/classes/*/*",
@@ -41,7 +43,6 @@ const READ_ONLY = [
   "/config",
   "/field-encryption/settings",
   "/field-encryption/status",
-  "/files/*",
   "/functions",
   "/health",
   "/hooks/functions",
@@ -69,11 +70,7 @@ const READ_ONLY = [
   "/zen/cells/*",
   "/zen/csv/export/*",
   "/zen/features",
-  "/zen/logs",
-  "/zen/logs/stream",
   "/zen/migrations/status",
-  "/zen/views",
-  "/zen/views/*",
   "/zen/webhooks",
   "/zen/webhooks/**",
 ];
@@ -95,11 +92,42 @@ const NEVER = [
 /** The operator's view of a user's sessions: the part of `/account` the dashboard does use. */
 const EXCEPT = ["/account/users/**"];
 
+/**
+ * Classes where Zenith keeps its own state: the schema, the app's signing key and the rows of each relation. Nobody
+ * reads or writes them as rows; the schema has its own route.
+ */
+const isReserved = (name: string): boolean => /^(_SCHEMA|_GlobalConfig|_Join:.*)$/s.test(name);
+const NAMES_RESERVED = /(?<!\w)(_SCHEMA|_GlobalConfig|_Join:)/;
+/** Fields of `_Session` that hold a live credential or its digest. */
+const NAMES_TOKEN = /(?<!\w)(sessionToken|_session_token|tokenHash|access|refresh)(?!\w)/;
+
+/** Text as Zenith will read it, with its `\\uXXXX` escapes undone, twice for JSON inside JSON. */
+const plain = (text: string): string => {
+  const undo = (t: string) => t.replace(/\\+u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  return undo(undo(text));
+};
+
+/** Why this query may not go to Zenith, or null. `className` is the class it is about, when there is one. */
+function queryRefusal(text: string, className?: string): string | null {
+  const said = plain(text);
+  if (NAMES_RESERVED.test(said)) return "This class belongs to Zenith and is not available from the dashboard.";
+  // Filtering or sorting by a token tells it bit by bit, also from another class through a subquery.
+  if ((className === "_Session" || /(?<!\w)_Session(?!\w)/.test(said)) && NAMES_TOKEN.test(said)) {
+    return "Session tokens are not available from the dashboard.";
+  }
+  return null;
+}
+
+/** Routes that copy, reshape or summarize a class: an answer from them no longer says which value was a token. */
+const RESHAPES = (path: string[]): boolean =>
+  path[0] === "aggregate" || (path[0] === "zen" && (path[1] === "export" || path[1] === "csv"));
+
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "DELETE"]);
 
 export interface AccessRequest {
   method: string;
   path: string[];
+  query?: URLSearchParams;
   readOnly: boolean;
   preventSchemaEdits?: boolean;
   preventDataExport?: boolean;
@@ -111,6 +139,17 @@ export function refusal(r: AccessRequest): string | null {
   if (NEVER.some((p) => matches(p, r.path)) && !EXCEPT.some((p) => matches(p, r.path))) {
     return "This route is not available from the dashboard.";
   }
+  if (r.path.some(isReserved)) return "This class belongs to Zenith and is not available from the dashboard.";
+  if (RESHAPES(r.path) && r.path.includes("_Session")) return "Sessions can only be read as rows.";
+  const className = r.path[0] === "classes" ? r.path[1] : undefined;
+  for (const [key, value] of r.query ?? []) {
+    if (r.path[0] === "aggregate" && /(?<!\w)_Session(?!\w)/.test(plain(value))) {
+      return "Sessions can only be read as rows.";
+    }
+    if (className === "_Session" && key === "distinct") return "Sessions can only be read as rows.";
+    const why = queryRefusal(value, className);
+    if (why) return why;
+  }
   const read = r.method === "GET" || r.method === "HEAD";
   if (r.readOnly && !(read && READ_ONLY.some((p) => matches(p, r.path)))) {
     return "Your dashboard user is read-only.";
@@ -120,6 +159,46 @@ export function refusal(r: AccessRequest): string | null {
   }
   if (r.preventDataExport && r.path[0] === "zen" && r.path[1] === "csv" && r.path[2] === "export") {
     return "Data export is turned off for this app.";
+  }
+  return null;
+}
+
+/** Routes whose body says what to do and to which class: it is read before it is forwarded. */
+export const hasOperations = (method: string, path: string[]): boolean =>
+  method !== "GET" && method !== "HEAD" && path.length === 1 && (path[0] === "batch" || path[0] === "graphql");
+
+/** Every text in a JSON value, names of fields included. */
+function* texts(value: unknown): Generator<string> {
+  if (typeof value === "string") yield value;
+  else if (Array.isArray(value)) { for (const v of value) yield* texts(v); }
+  else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      yield k;
+      yield* texts(v);
+    }
+  }
+}
+
+/** {@link refusal} for each operation of `/batch`, and for what a GraphQL document names. */
+export function bodyRefusal(r: AccessRequest, body: unknown): string | null {
+  if (r.path[0] === "graphql") return queryRefusal([...texts(body)].join("\n"));
+  const requests = (body as { requests?: unknown } | null)?.requests;
+  if (!Array.isArray(requests)) return "The body of /batch needs requests[].";
+  for (const op of requests as ({ method?: unknown; path?: unknown; body?: unknown } | null)[]) {
+    if (typeof op?.path !== "string") return "Each operation of /batch needs a path.";
+    const [address = "", search = ""] = op.path.split(/\?(.*)/s);
+    const path = proxyPath(address);
+    // As in Parse, a path may start with the server's own: only the CRUD of /classes runs inside a batch.
+    const at = path?.indexOf("classes") ?? -1;
+    if (!path || at < 0 || path.length > at + 3) return "/batch only takes operations on /classes.";
+    const query = new URLSearchParams(search);
+    const method = String(op.method ?? "GET").toUpperCase();
+    const why = refusal({ ...r, method, path: path.slice(at), query }) ??
+      (method === "GET" && path[at + 1] === "_Session" && (op.body as Record<string, unknown> | null)?.distinct
+        ? "Sessions can only be read as rows."
+        : null) ??
+      (method === "GET" ? queryRefusal([...texts(op.body)].join("\n"), path[at + 1]) : null);
+    if (why) return why;
   }
   return null;
 }

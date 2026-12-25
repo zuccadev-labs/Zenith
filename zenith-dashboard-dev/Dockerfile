@@ -19,7 +19,8 @@ RUN npm run build
 FROM denoland/deno:2.9.9@sha256:e67caa938875cd44bfa65eb1eca61b5a3f8468da63180d0bdbec293523af3458
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && install -d -o 1993 -g 1993 /config
 WORKDIR /app
 COPY zenith-backend/src/security/internal-token.ts zenith-backend/src/security/
 COPY zenith-dashboard-core/server/ zenith-dashboard-core/server/
@@ -32,5 +33,5 @@ ENV ZENITH_DASHBOARD_HOST=0.0.0.0 ZENITH_DASHBOARD_CONFIG_FILE=/config/dashboard
 EXPOSE 4040
 # The image's own `deno` user.
 USER 1993:1993
-ENTRYPOINT ["deno", "run", "--cached-only", "--frozen", "--allow-net", "--allow-read", "--allow-env", \
+ENTRYPOINT ["deno", "run", "--cached-only", "--frozen", "--allow-net", "--allow-read", "--allow-env", "--allow-write=/config", \
   "--config", "zenith-dashboard-dev/server/deno.json", "zenith-dashboard-dev/server/main.ts"]

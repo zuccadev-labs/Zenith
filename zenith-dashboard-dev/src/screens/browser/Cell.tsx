@@ -14,6 +14,8 @@ export interface CellContext {
   className: string;
   zenith: Zenith;
   dates: Intl.DateTimeFormat;
+  /** Whether files open: a read-only account sees their names. */
+  files: boolean;
   /** Opens the editor of a value; null when the operator cannot write. */
   edit: ((row: ParseObject, field: string) => void) | null;
 }
@@ -90,6 +92,7 @@ export function cell(name: string, field: Field, row: ParseObject, ctx: CellCont
     }
     case "File": {
       const { name: file } = value as ParseFile;
+      if (!ctx.files) return fileLabel(file);
       return (
         <a className="cell-link" href={ctx.zenith.fileUrl(file)} target="_blank" rel="noreferrer">
           <Icon name="paper-clip" size={14} />

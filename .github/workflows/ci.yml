@@ -302,7 +302,7 @@ jobs:
           deno lint
           deno check --frozen server/mod.ts tests/server/*.ts
           deno audit --lock=deno.lock
-          deno test --frozen --allow-net --allow-read --allow-env tests/server/
+          deno test --frozen --allow-net --allow-read --allow-write --allow-env tests/server/
       - name: "Server of the developer's dashboard: format, lint and typecheck"
         working-directory: zenith-dashboard-dev/server
         run: |

@@ -66,6 +66,8 @@ export interface DashboardConfig {
   cookieSessionSecret?: string;
   /** Seconds. Without it the cookie ends with the browser and the session after 12 hours. */
   cookieSessionMaxAge?: number;
+  /** Where signed-out sessions are remembered: next to the configuration file, when there is one. */
+  revokedFile?: string;
 }
 
 /** A configuration error: its message is for the operator and never carries a secret. */
@@ -113,6 +115,12 @@ const flag = (raw: Raw, key: string, where: string): boolean => {
   if (v === "1" || v === "true") return true;
   if (v === "0" || v === "false" || v === "") return false;
   throw new ConfigError(`${where}.${key} must be true or false.`);
+};
+
+const between = (raw: Raw, key: string, where: string, min: number, max: number): number | undefined => {
+  const n = count(raw, key, where);
+  if (n !== undefined && (n < min || n > max)) throw new ConfigError(`${where}.${key} must be from ${min} to ${max}.`);
+  return n;
 };
 
 const count = (raw: Raw, key: string, where: string): number | undefined => {
@@ -176,6 +184,9 @@ function appOf(value: unknown, i: number): DashboardApp {
     scripts: list(raw, "scripts", where),
     infoPanel: list(raw, "infoPanel", where),
   };
+  if (app.readOnlyMasterKey && app.readOnlyMasterKey === app.masterKey) {
+    throw new ConfigError(`${where}.readOnlyMasterKey must not be the master key.`);
+  }
   const minted = app.internalTokenKey || app.internalTokenKeyFile;
   if (!minted && !app.masterKey) {
     throw new ConfigError(`${where} needs masterKey (Zenith on this machine) or internalTokenKey.`);
@@ -204,8 +215,8 @@ function userOf(value: unknown, i: number): DashboardUser {
     pass,
     mfa: text(raw, "mfa", where),
     mfaAlgorithm: text(raw, "mfaAlgorithm", where),
-    mfaDigits: count(raw, "mfaDigits", where),
-    mfaPeriod: count(raw, "mfaPeriod", where),
+    mfaDigits: between(raw, "mfaDigits", where, 6, 8),
+    mfaPeriod: between(raw, "mfaPeriod", where, 15, 120),
     readOnly: flag(raw, "readOnly", where),
     apps: list(raw, "apps", where)?.map((a, j) => {
       const r = (a ?? {}) as Raw;
@@ -241,11 +252,28 @@ export function parseConfig(
   }
   const host = text(raw, "host", "config") ?? "127.0.0.1";
   const useEncryptedPasswords = flag(raw, "useEncryptedPasswords", "config");
+  for (const user of users) {
+    for (const { app, readOnly } of appsFor({ apps }, user)) {
+      const minted = app.internalTokenKey || app.internalTokenKeyFile;
+      if (!readOnly || minted || app.readOnlyMasterKey) continue;
+      throw new ConfigError(
+        `${user.user} is read-only and ${app.appName} has only masterKey, which can write: set readOnlyMasterKey ` +
+          "(also in Zenith) or internalTokenKey.",
+      );
+    }
+  }
+  const trustProxy = flag(raw, "trustProxy", "config");
+  const allowInsecureHTTP = flag(raw, "allowInsecureHTTP", "config");
+  const sslKey = text(raw, "sslKey", "config");
+  const sslCert = text(raw, "sslCert", "config");
+  if (!sslKey !== !sslCert) throw new ConfigError("config.sslKey and config.sslCert go together.");
+  // Any of these means that other machines get in, whatever `host` says.
+  const exposed = !isLoopbackHost(host) || trustProxy || allowInsecureHTTP || !!sslKey;
   const plain = users.filter((u) => !isPasswordHash(u.pass)).map((u) => u.user);
-  if (plain.length && (useEncryptedPasswords || !isLoopbackHost(host))) {
+  if (plain.length && (useEncryptedPasswords || exposed)) {
     throw new ConfigError(
       `The password of ${plain.join(", ")} is not a hash (argon2, scrypt or bcrypt). Create one with --createUser; ` +
-        "plain passwords only work while the dashboard listens on this machine.",
+        "plain passwords only work on this machine: host 127.0.0.1, without trustProxy, allowInsecureHTTP or sslKey.",
     );
   }
   if (plain.length) {
@@ -258,9 +286,6 @@ export function parseConfig(
   if (mount && !/^(\/[A-Za-z0-9._~-]+)+$/.test(mount)) {
     throw new ConfigError("config.mountPath must look like /dashboard.");
   }
-  const sslKey = text(raw, "sslKey", "config");
-  const sslCert = text(raw, "sslCert", "config");
-  if (!sslKey !== !sslCert) throw new ConfigError("config.sslKey and config.sslCert go together.");
   const secret = text(raw, "cookieSessionSecret", "config");
   if (secret && secret.length < 32) {
     throw new ConfigError("config.cookieSessionSecret needs at least 32 characters.");
@@ -271,12 +296,12 @@ export function parseConfig(
     apps,
     users,
     useEncryptedPasswords,
-    trustProxy: flag(raw, "trustProxy", "config"),
+    trustProxy,
     iconsFolder: text(raw, "iconsFolder", "config"),
     host,
     port,
     mountPath: mount,
-    allowInsecureHTTP: flag(raw, "allowInsecureHTTP", "config"),
+    allowInsecureHTTP,
     sslKey,
     sslCert,
     cookieSessionSecret: secret,
@@ -309,7 +334,7 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
 
 /** The apps a user sees, with `readOnly` resolved: the user's own flag, or the one of that app. */
 export function appsFor(
-  config: DashboardConfig,
+  config: Pick<DashboardConfig, "apps">,
   user: DashboardUser | null,
 ): { app: DashboardApp; readOnly: boolean }[] {
   if (!user) return config.apps.map((app) => ({ app, readOnly: false }));

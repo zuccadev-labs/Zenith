@@ -19,10 +19,11 @@ import {
   isLoopbackHost,
   publicApp,
 } from "./config.ts";
-import { proxyPath, refusal } from "./access.ts";
+import { bodyRefusal, hasOperations, proxyPath, refusal } from "./access.ts";
 import { hashPassword, safeEqual, verifyPassword } from "./passwords.ts";
-import { answer, callZenith, type Credential, UnreachableError } from "./proxy.ts";
+import { answer, callZenith, type Credential, ReadOnlyError, UnreachableError } from "./proxy.ts";
 import { FailureLimiter } from "./rate-limit.ts";
+import { Revoked } from "./revoked.ts";
 import {
   type BrowseAs,
   cookieHeader,
@@ -40,6 +41,8 @@ const AS_COOKIE = "zenith_dashboard_as";
 /** Longest life of "browse as": the user's own session in Zenith may be longer. */
 const AS_SECONDS = 60 * 60;
 const MAX_JSON = 16 * 1024;
+/** The largest `/batch` or `/graphql` body: Zenith's own limit. */
+const MAX_OPERATIONS = 1024 * 1024;
 const PROXY_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
 
 export interface DashboardOptions {
@@ -48,7 +51,11 @@ export interface DashboardOptions {
   distDir: string;
   /** Each line of the audit log; by default, one JSON line on stdout. */
   audit?: (line: Record<string, unknown>) => void;
+  /** How a sign-in is held back; a test passes its own. */
+  wait?: (ms: number) => Promise<void>;
 }
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface Client {
   ip: string;
@@ -59,7 +66,7 @@ interface Client {
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}, headers?: HeadersInit) =>
   Response.json({ error, ...extra }, { status, headers });
 
-async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+async function readJson(req: Request, max = MAX_JSON): Promise<Record<string, unknown> | null> {
   if (!/^application\/json\b/.test(req.headers.get("content-type") ?? "")) return null;
   const reader = req.body?.getReader();
   if (!reader) return null;
@@ -68,7 +75,7 @@ async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if ((size += value.length) > MAX_JSON) {
+    if ((size += value.length) > max) {
       await reader.cancel();
       return null;
     }
@@ -85,7 +92,7 @@ async function readJson(req: Request): Promise<Record<string, unknown> | null> {
 export type DashboardHandler = (req: Request, address: string) => Promise<Response>;
 
 /** Builds the request handler. `address` is the socket's: never a header, unless `trustProxy` is on. */
-export function createDashboard({ config, distDir, audit }: DashboardOptions): DashboardHandler {
+export function createDashboard({ config, distDir, audit, wait: hold = sleep }: DashboardOptions): DashboardHandler {
   if (!config.cookieSessionSecret) {
     console.warn("[dashboard] No cookieSessionSecret: everyone signs in again when this process restarts.");
   }
@@ -94,11 +101,11 @@ export function createDashboard({ config, distDir, audit }: DashboardOptions): D
   );
   const log = audit ?? ((line) => console.log(JSON.stringify({ "@timestamp": new Date().toISOString(), ...line })));
   const byAddress = new FailureLimiter(20);
-  // Per address and user, tight; per user from anywhere, loose: a stranger must not lock the real one out.
   const byPair = new FailureLimiter(5);
-  const byUser = new FailureLimiter(60);
-  /** Sessions signed out before they expired, and the last one-time code step of each user. */
-  const revoked = new Map<string, number>();
+  // Per user from anywhere: it only slows down. Refusing would let a stranger lock the real one out.
+  const byUser = new FailureLimiter(20);
+  const revoked = new Revoked(config.revokedFile);
+  /** The last one-time code step of each user. */
   const usedSteps = new Map<string, number>();
   const cookiePath = config.mountPath || "/";
   // The same work for a user that does not exist, so the answer's time does not tell which ones do.
@@ -150,7 +157,7 @@ export function createDashboard({ config, distDir, audit }: DashboardOptions): D
       return fail(400, "user and pass are required.");
     }
     const pair = `${client.ip}\0${name}`;
-    const wait = Math.max(byAddress.retryAfter(client.ip), byPair.retryAfter(pair), byUser.retryAfter(name));
+    const wait = Math.max(byAddress.retryAfter(client.ip), byPair.retryAfter(pair));
     if (wait) {
       return fail(429, "Too many attempts.", { reason: "rate_limited", retryAfter: wait }, {
         "retry-after": String(wait),
@@ -158,7 +165,10 @@ export function createDashboard({ config, distDir, audit }: DashboardOptions): D
     }
     byAddress.hit(client.ip);
     byPair.hit(pair);
+    // Up to 10 seconds, the longer the more attempts there are at this user.
+    const pressed = byUser.count(name);
     byUser.hit(name);
+    if (pressed >= byUser.limit) await hold(Math.min(10_000, 500 * (pressed - byUser.limit + 1)));
     const user = config.users.find((u) => u.user === name);
     const good = await verifyPassword(pass, user?.pass ?? (await decoy)!);
     const event = { "event.action": "dashboard.login", "client.ip": client.ip, "user.name": user?.user ?? "unknown" };
@@ -271,9 +281,7 @@ export function createDashboard({ config, distDir, audit }: DashboardOptions): D
       return await describe(session, user, await browseAs(req, session.sid));
     }
     if (path === "/api/logout" && req.method === "POST") {
-      const now = Date.now() / 1000;
-      for (const [sid, exp] of revoked) if (exp < now) revoked.delete(sid);
-      if (user) revoked.set(session.sid, session.exp);
+      if (user) await revoked.add(session.sid, session.exp);
       const res = Response.json({});
       for (const name of [SESSION_COOKIE, AS_COOKIE]) {
         res.headers.append(
@@ -314,13 +322,24 @@ export function createDashboard({ config, distDir, audit }: DashboardOptions): D
 
     const segments = proxyPath(route[3]);
     if (!segments) return fail(400, "Invalid path.");
-    const refused = refusal({
+    const search = new URL(req.url).search;
+    const asked = {
       method: req.method,
       path: segments,
+      query: new URLSearchParams(search),
       readOnly,
       preventSchemaEdits: app.preventSchemaEdits,
       preventDataExport: app.preventDataExport,
-    });
+    };
+    let refused = refusal(asked);
+    let body: BodyInit | null = read ? null : req.body;
+    if (!refused && hasOperations(req.method, segments)) {
+      const operations = await readJson(req, MAX_OPERATIONS);
+      if (!operations) return fail(400, "The body must be a JSON object of at most 1 MiB.");
+      refused = bodyRefusal(asked, operations);
+      // What was checked is what goes, not the bytes that came: both must mean the same to Zenith.
+      body = JSON.stringify(operations);
+    }
     if (refused) return fail(403, refused, { reason: "dashboard" });
 
     let credential: Credential = { kind: "master", user: session.user, readOnly };
@@ -341,12 +360,13 @@ export function createDashboard({ config, distDir, audit }: DashboardOptions): D
       });
     }
     return await answer(
-      await callZenith(app, route[3] + new URL(req.url).search, credential, {
+      await callZenith(app, route[3] + search, credential, {
         method: req.method,
         headers: req.headers,
-        body: read ? null : req.body,
+        body,
         signal: req.signal,
       }),
+      segments[0] === "files",
     );
   };
 
@@ -389,6 +409,14 @@ export function createDashboard({ config, distDir, audit }: DashboardOptions): D
     } catch (e) {
       if (req.signal.aborted) return new Response(null, { status: 499 });
       const down = e instanceof UnreachableError;
+      if (e instanceof ReadOnlyError) {
+        console.error("[dashboard]", e.message);
+        res = fail(502, "This Zenith does not limit read-only access: update it, or check readOnlyMasterKey.", {
+          reason: "read_only_unsupported",
+        });
+        securityHeaders(res.headers, client.https);
+        return res;
+      }
       console.error("[dashboard]", down ? "Zenith cannot be reached" : (e as Error)?.stack ?? e);
       res = down
         ? fail(502, "Zenith cannot be reached: check serverURL and that it is running.", { reason: "unreachable" })

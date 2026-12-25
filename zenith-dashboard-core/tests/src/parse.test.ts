@@ -143,6 +143,16 @@ describe("CSV and JSON", () => {
     expect(text).toBe("name,price\r\n'=1+1,-5\r\n");
     expect(planCsv(text, FIELDS).rows[0]!.data).toEqual({ name: "=1+1", price: -5 });
   });
+  it("guards what ends up in the cell, whatever its type", () => {
+    const row = {
+      objectId: "1",
+      photo: { __type: "File", name: "=cmd.png" },
+      owner: { __type: "Pointer", className: "_User", objectId: "@x" },
+      note: "\n=1+1",
+    } as never;
+    const cells = parseCsv(toCsv([row], ["photo", "owner", "note"]))[1]!;
+    expect(cells).toEqual(["'=cmd.png", expect.stringMatching(/^'@x|^_User/), "'\n=1+1"]);
+  });
   it("reads semicolons, the byte order mark and a last line without an end", () => {
     expect(parseCsv('\uFEFFa;b\r\n1;"x;y"')).toEqual([["a", "b"], ["1", "x;y"]]);
   });

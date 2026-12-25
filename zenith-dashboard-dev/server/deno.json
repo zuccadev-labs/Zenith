@@ -8,7 +8,7 @@
   "compilerOptions": { "strict": true },
   "nodeModulesDir": "none",
   "tasks": {
-    "start": "deno run --frozen --allow-net --allow-read --allow-env main.ts"
+    "start": "deno run --no-prompt --frozen --allow-net --allow-read --allow-env --allow-write=.. main.ts"
   },
   "fmt": { "lineWidth": 120, "include": ["main.ts"] },
   "lint": { "include": ["main.ts"] }

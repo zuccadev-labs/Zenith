@@ -11,6 +11,11 @@ export class FailureLimiter {
     return (this.#seen.get(key) ?? []).filter((t) => t > now - this.windowMs);
   }
 
+  /** Attempts in the window; never more than `limit * 2`. */
+  count(key: string, now = Date.now()): number {
+    return this.#recent(key, now).length;
+  }
+
   /** Seconds until the key may try again; 0 when it may now. */
   retryAfter(key: string, now = Date.now()): number {
     const hits = this.#recent(key, now);
@@ -21,7 +26,7 @@ export class FailureLimiter {
 
   /** Counts an attempt before its password is checked, so parallel guesses cannot outrun the count. */
   hit(key: string, now = Date.now()): void {
-    const hits = [...this.#recent(key, now), now].slice(-this.limit);
+    const hits = [...this.#recent(key, now), now].slice(-this.limit * 2);
     this.#seen.delete(key);
     if (this.#seen.size >= this.max) this.#seen.delete(this.#seen.keys().next().value!);
     this.#seen.set(key, hits);

@@ -95,7 +95,8 @@ export async function loadConfig(args: string[], env: Env): Promise<DashboardCon
     const value = pick(key, name);
     if (value !== undefined) raw[key] = value;
   }
-  return parseConfig(raw, env);
+  const config = parseConfig(raw, env);
+  return file ? { ...config, revokedFile: `${file}.signed-out.json` } : config;
 }
 
 /** Writes a new secret to the operator's terminal, and only there: `console` may be captured as a log. */

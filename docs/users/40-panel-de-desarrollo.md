@@ -78,13 +78,25 @@ npm start -- --createMFA    # da el secreto y la dirección otpauth:// para la a
 ```
 
 Las contraseñas se guardan con scrypt. También valen los hashes bcrypt de tu Parse Dashboard y los argon2. En texto
-plano solo valen mientras el panel escucha en tu máquina.
+plano solo valen en tu máquina: con `trustProxy`, `allowInsecureHTTP`, `sslKey` u otro `host`, el panel no arranca.
 
 ### Zenith en otra máquina
 
 Zenith no acepta la master key por la red. Dale al panel la clave privada con la que Zenith firma sus tokens internos
 (`internalTokenKeyFile`) y el panel firmará uno por petición, de cinco minutos como mucho y con el nombre de quien está
 usando el panel. Está explicado en [Seguridad](./05-seguridad.md).
+
+### Usuarios que solo miran
+
+`users[].readOnly` necesita una credencial de Zenith que tampoco pueda escribir, porque con la master key quien mira
+podría leerlo todo. Pon una de estas dos:
+
+- `apps[].readOnlyMasterKey`, con el mismo valor que `readOnlyMasterKey` en tu `zen.config.ts`, si Zenith está en la
+  misma máquina.
+- `internalTokenKey` o `internalTokenKeyFile`: el panel firma tokens de solo lectura.
+
+Sin ninguna, el panel no arranca y te lo dice. Antes de usarla comprueba que tu Zenith la limita de verdad; uno antiguo
+no lo hace, y entonces esos usuarios no ven nada. Quien solo mira no abre archivos ni ve los valores secretos.
 
 ## Qué puedes hacer
 
@@ -106,11 +118,16 @@ usuario… La interfaz está en español e inglés, con tema claro y oscuro.
 ## Seguridad
 
 - La master key, la clave de los tokens y los tokens de sesión de tus usuarios se quedan en el servidor del panel. Las
-  respuestas de Zenith pasan por un filtro que quita los tokens de sesión.
+  respuestas de Zenith pasan por un filtro que tapa lo que tenga forma de token, con cualquier nombre. Las sesiones
+  solo se leen como filas: ni agregados, ni CSV, ni filtros por el token.
+- `_SCHEMA`, `_GlobalConfig` y las tablas de relaciones son de Zenith: el panel no las abre ni las cambia.
 - Quien es `readOnly` solo puede hacer las consultas de una lista cerrada. Todo lo demás se rechaza en el servidor del
   panel, también `/batch`, `/graphql` y las funciones.
-- Tras varios intentos fallidos, la cuenta espera. Las sesiones van en una cookie cifrada que JavaScript no puede leer,
-  y cada escritura lleva un token contra peticiones de otras webs.
+- Tras varios intentos fallidos desde una dirección, esa dirección espera. Muchos intentos contra un usuario hacen más
+  lentas sus entradas, pero la contraseña y el código buenos siempre entran.
+- Cerrar sesión la anula en ese proceso y en un archivo junto a la configuración (`….signed-out.json`), que se lee al
+  arrancar; si el panel no puede escribirlo o tienes varias réplicas, cada una recuerda solo las suyas.
+- Las sesiones van en una cookie cifrada que JavaScript no puede leer, y cada escritura lleva un token contra peticiones de otras webs.
 - El acceso de escritura es el de la master key: **ninguna ACL lo frena**. Da `readOnly` a quien no lo necesite.
 
 ## En un contenedor
@@ -121,7 +138,8 @@ docker run -p 4040:4040 -v ./dashboard.json:/config/dashboard.json:ro zenith-das
 ```
 
 Ahí escucha en todas las interfaces, así que pide usuarios con contraseña cifrada y HTTPS: `sslKey` y `sslCert`, o un
-proxy con TLS delante y `trustProxy`.
+proxy con TLS delante y `trustProxy`. Para que cerrar sesión valga también tras recrear el contenedor, monta la
+carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 
 ## Diferencias con Parse Dashboard
 

@@ -262,6 +262,12 @@ describe("less than full access", () => {
       return answer.status;
     });
     expect(status).toBe(403);
+    // The engine itself gives it no secrets and no way around the list.
+    const [config, own] = await page.evaluate(async () => {
+      const get = async (path: string) => (await fetch(`/api/apps/Shop/z${path}`)).status;
+      return [await get("/config"), await get("/aggregate/_GlobalConfig")];
+    });
+    expect([config, own]).toEqual([200, 403]);
   });
 
   it.runIf(inject("withUsers"))("browses as a user, who sees fewer rows", async () => {

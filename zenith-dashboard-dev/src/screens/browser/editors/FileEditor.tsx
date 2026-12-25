@@ -5,7 +5,7 @@ import type { ParseFile } from "@core/parse/types";
 import { fileLabel } from "@core/parse/values";
 import { useAction } from "@core/ui/use-action";
 import { texts } from "../../../i18n";
-import { zenithAtom } from "../../../state";
+import { canWriteAtom, zenithAtom } from "../../../state";
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif)$/i;
 
@@ -16,6 +16,7 @@ export function FileEditor({ value, onChange, onBusy }: {
 }) {
   const t = texts.useText();
   const zenith = useAtomValue(zenithAtom)!;
+  const canOpen = useAtomValue(canWriteAtom);
   const [broken, setBroken] = useState("");
   const upload = useAction(async (file: File) => {
     onBusy(true);
@@ -30,12 +31,16 @@ export function FileEditor({ value, onChange, onBusy }: {
       {value
         ? (
           <div className="file__now">
-            {IMAGE.test(value.name) && broken !== value.name
+            {canOpen && IMAGE.test(value.name) && broken !== value.name
               ? <img src={zenith.fileUrl(value.name)} alt="" width={64} height={64} onError={() => setBroken(value.name)} />
               : null}
-            <a href={zenith.fileUrl(value.name)} target="_blank" rel="noreferrer" className="dash-clip">
-              {fileLabel(value.name)}
-            </a>
+            {canOpen
+              ? (
+                <a href={zenith.fileUrl(value.name)} target="_blank" rel="noreferrer" className="dash-clip">
+                  {fileLabel(value.name)}
+                </a>
+              )
+              : <span className="dash-clip">{fileLabel(value.name)}</span>}
             <Button size="sm" variant="ghost" onClick={() => onChange(null)}>{t("remove")}</Button>
           </div>
         )

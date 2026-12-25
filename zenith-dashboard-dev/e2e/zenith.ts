@@ -14,6 +14,7 @@ const MONGO = Deno.env.get("ZENITH_TEST_MONGO") ?? "mongodb://127.0.0.1:27017";
 const port = Number(Deno.args[0] ?? 0);
 const appId = `dash${Date.now()}`;
 const masterKey = crypto.randomUUID() + crypto.randomUUID();
+const readOnlyMasterKey = crypto.randomUUID();
 const databaseURI = `${MONGO}/${appId}?directConnection=true`;
 
 const ea = BIN && LIB_DIR ? await EngineAuth.start() : null;
@@ -21,6 +22,7 @@ const ea = BIN && LIB_DIR ? await EngineAuth.start() : null;
 const { handler } = await createZenithApp({
   appId,
   masterKey,
+  readOnlyMasterKey,
   serverURL: `http://127.0.0.1:${port}`,
   port,
   databaseURI,
@@ -145,7 +147,7 @@ for (const s of ["SIGINT", "SIGTERM"] as const) Deno.addSignalListener(s, close)
 
 try {
   await seed();
-  console.log(`ready ${JSON.stringify({ url, appId, masterKey, users: !!ea })}`);
+  console.log(`ready ${JSON.stringify({ url, appId, masterKey, readOnlyMasterKey, users: !!ea })}`);
 } catch (e) {
   console.error(e);
   await close();

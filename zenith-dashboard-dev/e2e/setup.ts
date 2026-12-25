@@ -59,9 +59,9 @@ export default async function setup(project: TestProject) {
     ]);
     children.push(engine);
     const ready = await until(engine, /^ready (\{.*\})$/m, "Zenith");
-    const { url, appId, masterKey, users } = JSON.parse(ready[1]!) as Record<string, string> & { users: boolean };
+    const { url, appId, masterKey, readOnlyMasterKey, users } = JSON.parse(ready[1]!) as Record<string, string> & { users: boolean };
 
-    const app = { appId, serverURL: url, masterKey };
+    const app = { appId, serverURL: url, masterKey, readOnlyMasterKey };
     const config = join(folder, "dashboard.json");
     await writeFile(config, JSON.stringify({
       port: 0,
@@ -80,6 +80,7 @@ export default async function setup(project: TestProject) {
       "--allow-net",
       "--allow-read",
       "--allow-env",
+      `--allow-write=${folder}`,
       "--config",
       join(repo, "zenith-dashboard-dev/server/deno.json"),
       join(repo, "zenith-dashboard-dev/server/main.ts"),
