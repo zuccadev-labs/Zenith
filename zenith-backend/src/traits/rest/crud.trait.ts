@@ -807,11 +807,27 @@ export const RestCrudTrait = createTraitDescriptor({
             if (--budget.left < 0) {
               throw ZenithErrors.invalidQuery(`At most ${MAX_SUBQUERIES} subqueries per query.`);
             }
-            extra.push(
-              op === "$select" || op === "$dontSelect"
-                ? { [k]: { [to]: await subqueryValues(op, sub, caller, budget) } }
-                : { [`${k}.objectId`]: { [to]: await subqueryIds(op, sub, caller, budget) } },
+            if (op === "$select" || op === "$dontSelect") {
+              extra.push({ [k]: { [to]: await subqueryValues(op, sub, caller, budget) } });
+              continue;
+            }
+            const ids = await subqueryIds(op, sub, caller, budget);
+            // A Relation holds no pointer to compare with: its members are in the join collection. Before, the
+            // condition was on a field that does not exist, so `$inQuery` found nothing and `$notInQuery` everything.
+            const members = await relationCondition(
+              className,
+              k,
+              {
+                [to]: ids.map((objectId) => ({
+                  __type: "Pointer",
+                  className: sub.className,
+                  objectId,
+                })),
+              },
+              caller,
+              budget,
             );
+            extra.push(members ?? { [`${k}.objectId`]: { [to]: ids } });
           }
           continue;
         }

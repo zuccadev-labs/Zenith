@@ -211,6 +211,9 @@ export interface ZenithConfig {
    */
   readonly captcha?: import("../traits/captcha/captcha.trait.ts").CaptchaConfig;
 
+  /** GraphQL (features.graphql): Parse Server's typed schema (on by default) and who may introspect it. */
+  readonly graphql?: import("../traits/graphql/parse-request.ts").GraphQLConfig;
+
   /**
    * engine-push (zutool): socket and timeout of the daemon that delivers notices to people. Without it,
    * the zutool convention (`ENGINE_PUSH_SOCKET`, `$XDG_RUNTIME_DIR/zutool/engine-push.sock`). When the

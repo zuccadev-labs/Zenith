@@ -226,6 +226,21 @@ function* texts(value: unknown): Generator<string> {
   }
 }
 
+/** Mutations of Parse's typed schema that answer with a session: what `/login` is among the routes. */
+const SIGNS_IN = /(?<!\w)(logIn|logInWith|signUp)(?!\w)/;
+const EDITS_SCHEMA = /(?<!\w)(create|update|delete)Class(?!\w)/;
+/** {@link NAMES_TOKEN}, also as the value of an `order`. */
+const ORDERS_TOKEN = /(?<!\w)(sessionToken|_session_token|tokenHash|access|refresh)(_ASC|_DESC)?(?!\w)/;
+
+/** The typed schema has names of its own: `sessions` for `_Session`, `createClass` for a `POST /schemas`. */
+function graphqlRefusal(r: AccessRequest, said: string): string | null {
+  const text = plain(said);
+  if (SIGNS_IN.test(text)) return "Signing in is not available from the dashboard's GraphQL console.";
+  if (/session/i.test(text) && ORDERS_TOKEN.test(text)) return "Session tokens are not available from the dashboard.";
+  if (r.preventSchemaEdits && EDITS_SCHEMA.test(text)) return "Schema edits are turned off for this app.";
+  return null;
+}
+
 /** {@link refusal} for each operation of `/batch`, and for what a GraphQL document names. */
 export function bodyRefusal(r: AccessRequest, body: unknown): string | null {
   if (r.path[0] === "graphql") {
@@ -233,7 +248,7 @@ export function bodyRefusal(r: AccessRequest, body: unknown): string | null {
     if (r.settingsClasses?.some((c) => plain(said).toLowerCase().includes(c.toLowerCase()))) {
       return "The dashboard keeps its settings in this class: it is not available here.";
     }
-    return queryRefusal(said);
+    return graphqlRefusal(r, said) ?? queryRefusal(said);
   }
   const requests = (body as { requests?: unknown } | null)?.requests;
   if (!Array.isArray(requests)) return "The body of /batch needs requests[].";

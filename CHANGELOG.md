@@ -18,6 +18,10 @@
   query. IndexedDB, React Native's AsyncStorage, memory or a store of your own. Each user's data is separate and
   signing out erases it.
 - **Guides for Android, iOS and Flutter** with Parse's own SDKs (`docs/users/57` to `59`).
+- **GraphQL: Parse Server's typed schema.** `/graphql` serves, next to the generic operations, the types, queries, Relay
+  connections, filters and mutations that Parse Server 9 builds from the classes, plus sign-up and sign-in, files, Cloud
+  Code functions, class schemas and config. Same CLP, ACL and limits as REST. Without a session it takes one sign-in
+  mutation and nothing else. On by default; `graphql.parseSchema: false` leaves only the generic operations.
 - **`zen types`:** the TypeScript types of the classes of a server (fields, required ones, pointers and relations with their
   class), always the same bytes for the same classes, with `--check` for a pipeline. In the SDK, `ZenithObject<Fields>` and
   `ZenithQuery<Post>` check names and values; without types both take anything, as before.
@@ -68,6 +72,8 @@
   with it, which was refused with 403. It is ignored, and the server sets the new one.
 - **Client SDK in React Native:** `ZenithInstallation` no longer needs `crypto.randomUUID`, which a page without HTTPS
   does not have either.
+- **Subqueries on a Relation:** `$inQuery` and `$notInQuery` on a Relation field look at its members. Before, the first
+  matched no object and the second matched all of them.
 - **CAPTCHA:** a name in `captcha.functions` that is no function's protected nothing and nobody knew. The boot now says it.
 
 ## [0.10.0] — 2026-12-25

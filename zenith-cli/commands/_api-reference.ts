@@ -133,7 +133,7 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
   [
     "GRAPHQL",
     "GraphQL",
-    "Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama.",
+    "El esquema GraphQL de Parse Server con tus clases, y operaciones genéricas, con los permisos de quien llama.",
   ],
   [
     "Search",

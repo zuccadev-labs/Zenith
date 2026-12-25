@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import { refusal } from "../../server/access.ts";
+import { bodyRefusal, refusal } from "../../server/access.ts";
 
 const GUARD = new URL("../../../zenith-backend/src/traits/rest/crud.guard.ts", import.meta.url);
 
@@ -25,4 +25,29 @@ Deno.test("access: every class the engine reserves is closed here, as a class an
     const pipeline = JSON.stringify([{ $lookup: { from: name, as: "x" } }]);
     assertEquals(asked(["aggregate", "Order"], { pipeline }), why, `${name} in $lookup`);
   }
+});
+
+Deno.test("access: Parse's typed GraphQL gives no session, no token and no way around preventSchemaEdits", () => {
+  const ask = (query: string, more: Record<string, unknown> = {}, variables?: unknown) =>
+    bodyRefusal({ method: "POST", path: ["graphql"], readOnly: false, ...more }, { query, variables });
+  for (
+    const query of [
+      `mutation { logIn(input: { username: "a", password: "b" }) { viewer { t: sessionToken } } }`,
+      `mutation { a: signUp(input: { fields: { username: "a" } }) { clientMutationId } }`,
+      `mutation { logInWith(input: { authData: {} }) { clientMutationId } }`,
+      `{ sessions { edges { node { t: sessionToken } } } }`,
+      `{ sessions(where: { tokenHash: { matchesRegex: "^a" } }) { count } }`,
+      `{ sessions(order: [sessionToken_ASC]) { edges { node { objectId } } } }`,
+    ]
+  ) assert(ask(query), query);
+  assert(ask("query ($o: [SessionOrder!]) { sessions(order: $o) { count } }", {}, { o: ["sessionToken_DESC"] }));
+  assertEquals(ask("{ sessions { edges { node { objectId createdAt } } } }"), null);
+  assertEquals(ask(`mutation { createNote(input: { fields: { title: "x" } }) { note { id } } }`), null);
+
+  const edit = `mutation { deleteClass(input: { name: "Note" }) { clientMutationId } }`;
+  assertEquals(ask(edit), null);
+  assert(ask(edit, { preventSchemaEdits: true }));
+  assert(
+    ask(`mutation { updateDashboardConfig(input: {}) { clientMutationId } }`, { settingsClasses: ["DashboardConfig"] }),
+  );
 });

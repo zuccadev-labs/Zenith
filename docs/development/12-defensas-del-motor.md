@@ -71,6 +71,11 @@ Los campos raíz (cada uno una llamada al CRUD) se contaban sobre la selección 
 ciclos) y comprueba los campos raíz (50), la profundidad (15) y los campos seleccionados en total (2000, cada alias
 y cada uso de un fragmento). Medir cuesta lo que mide el documento, no lo que mediría expandido.
 
+En el esquema tipado, un campo dentro de una lista es una consulta por objeto. `traits/graphql/parse-operations.ts` lo
+cuenta al ejecutar: 200 conexiones, 10 000 objetos en las anidadas, 50 escrituras con las de los objetos anidados y ocho
+lecturas a la vez. El esquema se construye una vez por conjunto de clases visibles, no por petición (16 en memoria, unos
+115 ms con 200 clases), y cada réplica mira las clases guardadas cada 5 segundos como mucho.
+
 ## Mensajes de error
 
 Un error que el código no pensó para el cliente (un fallo del driver, un `TypeError`) llevaba su mensaje a la
