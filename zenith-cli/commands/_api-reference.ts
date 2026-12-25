@@ -53,6 +53,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "compliance",
   "fieldEncryption",
   "push",
+  "sms",
   "cdn",
   "images",
   "metering",

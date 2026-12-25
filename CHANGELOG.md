@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+**Before you upgrade:** passwords older versions kept in `_User` are deleted at boot (accounts live in engine-auth and are
+not touched). `Zen.Shell` and `/shell/exec` only run the listed commands, and commands that read files need `shell.roots`.
+A node with `grpc` in its topology opens port 50051 and needs certificates in production. `/ai/chat` has one answer
+shape, a failed workflow step stops its run, and `/push` without engine-push answers 503.
+
 ### Added
 
 - **Writes that run once:** `POST`, `PUT` and `DELETE` on `/classes` with `Zen-Request-Id` (or Parse's
@@ -16,6 +21,10 @@
   configuration changes it or turns it off.
 - **`Zen-If-Updated-At`:** a `PUT` or `DELETE` over an object that changed since is refused with 409 and code 650
   (`OBJECT_CHANGED`) instead of overwriting it.
+- **`sms`: text messages from Cloud Code** (off by default): `Zen.SMS.send({ to, text })`, through Twilio, an HTTP endpoint
+  of the project's own or an object with `send`. Only the calling prefixes in `sms.countries` are open, each with its
+  messages per day, and a number gets 5 an hour and 10 a day unless `sms.perNumber` says otherwise. Replicas share the
+  counts, which hold a hash of the number.
 - **`captcha`: Turnstile, hCaptcha or reCAPTCHA** (off by default) on sign-up, sign-in, password reset, the verification
   e-mail and the Cloud Code functions the project names. The answer travels in `Zen-Captcha-Token` and is checked on the
   server: site, action, score and single use across replicas. `onUnavailable` says what happens when the provider does

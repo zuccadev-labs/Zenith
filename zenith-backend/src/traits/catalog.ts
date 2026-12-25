@@ -71,6 +71,7 @@ import { ERPTrait } from "./erp/erp.trait.ts";
 import { CollaborationTrait } from "./collaboration/collaboration.trait.ts";
 import { WorkspaceTrait } from "./workspace/workspace.trait.ts";
 import { ViewsTrait } from "./views/views.trait.ts";
+import { SmsTrait } from "./sms/sms.trait.ts";
 import { SearchTrait } from "./search/search.trait.ts";
 import { TimelineTrait } from "./timeline/timeline.trait.ts";
 import { MetadataTrait } from "./metadata/metadata.trait.ts";
@@ -485,6 +486,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: false,
     summary: "Notificaciones push como en Parse (FCM y APNs, por enginePush)",
     traits: [PushTrait],
+  },
+  {
+    id: "sms",
+    group: "integrations",
+    default: false,
+    summary: "SMS desde Cloud Code (Twilio o HTTP), con límites por número y por país",
+    traits: [SmsTrait],
   },
   {
     id: "queue",

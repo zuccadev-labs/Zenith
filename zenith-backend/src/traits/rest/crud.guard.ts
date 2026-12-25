@@ -86,6 +86,7 @@ const RESERVED_CLASSES = new Map([
     ...["_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest", "_RateLimit"],
     ...["_FileUpload", "_FileVariant"],
     ...["_SearchIndex", "_SearchDoc"],
+    "_SmsUsage",
   ].map((name) => [name, "only the engine uses it"] as const),
 ]);
 

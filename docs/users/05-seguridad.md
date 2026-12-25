@@ -486,7 +486,7 @@ ellas los workflows ni las reglas de automatización. En `/schemas` no se crean 
 | `_SCHEMA`                                                                                                                                          | Las clases: se leen y se cambian en `/schemas`         |
 | `_AgentDefinition`                                                                                                                                 | Los agentes: se leen y se cambian en `/agents`         |
 | `_FileUpload`, `_FileVariant`                                                                                                                      | Las subidas por partes y las variantes de las imágenes |
-| `_Migration`, `_ZenithFeature`, `_InboundDelivery`, `_IdempotencyRequest`, `_RateLimit`, `_SearchIndex`, `_SearchDoc`, `_AuthPurgeSync`, `_Join:*` | Estado del motor                                       |
+| `_Migration`, `_ZenithFeature`, `_InboundDelivery`, `_IdempotencyRequest`, `_RateLimit`, `_SmsUsage`, `_SearchIndex`, `_SearchDoc`, `_AuthPurgeSync`, `_Join:*` | Estado del motor                                       |
 
 ### Detrás de un proxy
 

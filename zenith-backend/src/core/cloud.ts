@@ -108,6 +108,7 @@ import {
   withinTolerance,
 } from "../security/inbound-replay.ts";
 import { type InboundSpec, type RequestWithRawBody, withRawBody } from "./inbound.ts";
+import type { SmsApi } from "../traits/sms/sms.trait.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
 import {
   declarePermissions,
@@ -3048,6 +3049,16 @@ export const ZenCDN: CdnApi = {
   tagHeaders: (tags) => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").tagHeaders(tags),
 };
 
+/**
+ * `Zen.SMS` (sms piece): text messages, limited per number and per country (`sms.countries`).
+ *
+ * @example
+ * await Zen.SMS.send({ to: "+34600000000", text: "Your order is on its way" });
+ */
+export const ZenSMS: SmsApi = {
+  send: async (draft) => await enginePiece<SmsApi>("Zen.SMS", "sms", "sms").send(draft),
+};
+
 /** `Zen.Channels`: messages between connected clients, and presence. */
 export interface ZenChannelsAPI {
   /**
@@ -3992,6 +4003,8 @@ export const Zen = {
   Cells: ZenCells,
   /** Purges of the customer's CDN (cdn piece). */
   CDN: ZenCDN,
+  /** Text messages, limited per number and per country (sms piece). */
+  SMS: ZenSMS,
   /** Realtime channels: who may use each one, and messages from the server (realtime piece). */
   Channels: ZenChannels,
   /** Language models: chat, streaming, tools, RAG (ai piece). */
