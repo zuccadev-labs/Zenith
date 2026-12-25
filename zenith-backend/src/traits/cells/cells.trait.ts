@@ -12,38 +12,36 @@
  * - **Admin API** (master key only): `GET /zen/cells`, `GET /zen/cells/:binding`,
  *   `POST /zen/cells/:binding/:name/rpc/:method` (`{ args }`) and
  *   `POST /zen/cells/:binding/:name/hibernate`.
+ * - **Calls back** of the cells on workerd: `POST /zen/cells/bindings`, with the grant of the call (grant.ts).
  */
-import { describeBodies } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, object } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
 import { type CellsApi, createCellsApi } from "./api.ts";
+import { cellStatus, opError } from "./bindings.ts";
+import type { GrantedCall } from "./grant.ts";
+import { cellDecode, cellEncode } from "./portable.ts";
 import type { JobQueueLike } from "./queue.ts";
 import { CellError } from "./types.ts";
 
-const STATUS: Record<string, number> = {
-  not_found: 404,
-  bad_id: 400,
-  bad_request: 400,
-  capacity: 503,
-  storage_limit: 507,
-  timeout: 504,
-  unsupported: 501,
-  closed: 503,
-  reset: 503,
-  remote: 502,
-};
-
 function cellErr(e: unknown): Response {
-  if (e instanceof CellError) {
-    return jsonRes({ code: e.code, error: e.message }, STATUS[e.code] ?? 500);
+  // An error of the runtime, also when a cell on workerd sent it (then it is not an instance).
+  const { name, code, message } = (e ?? {}) as CellError;
+  if (e instanceof CellError || (name === "CellError" && typeof code === "string")) {
+    return jsonRes({ code, error: message }, cellStatus(code));
   }
-  if (e instanceof TypeError || e instanceof SyntaxError) {
-    return jsonRes({ code: "bad_request", error: e.message }, 400);
+  // On workerd a cell's TypeError arrives as an Error with its name.
+  const remote = (e as { remote?: boolean })?.remote && ["TypeError", "SyntaxError"].includes(name);
+  if (e instanceof TypeError || e instanceof SyntaxError || remote) {
+    return jsonRes({ code: "bad_request", error: message }, 400);
   }
   return errRes(e);
 }
 
-/** The admin routes of `cells` (master key only). */
+/** What the call back of a cell reads: a page of 1000 objects is under it, and so is the longest conversation. */
+const CALL_BACK_BYTES = 1024 * 1024;
+
+/** The routes of `cells`: the admin ones (master key only) and the calls back of the cells on workerd. */
 export function cellsRoutes(cells: CellsApi): unknown[] {
   const tags = ["Cells"];
   const routes = [
@@ -143,10 +141,57 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
     },
   ];
 
-  describeBodies(routes, {
+  const back = {
+    method: "POST" as const,
+    path: "/zen/cells/bindings",
+    // Not public: `grantOf` refuses whoever has no grant signed by Zenith, before the body is read.
+    access: "public" as const,
+    maxBodyBytes: CALL_BACK_BYTES,
+    _openapi: {
+      summary: "Llamada de una celda de workerd a Zenith",
+      description:
+        "La hace el proyecto generado, con la cabecera Zen-Cells-Grant que Zenith firmó " +
+        "para esa llamada, esa clase, esa app y ese cliente. Sin ella responde 401.",
+      tags,
+    },
+    handler: async (req: Request) => {
+      let granted: GrantedCall;
+      try {
+        granted = await cells.grantOf(req);
+      } catch (e) {
+        return errRes(e);
+      }
+      try {
+        const body = await req.json();
+        if (typeof body?.op !== "string" || !Array.isArray(body.args)) {
+          throw new CellError("bad_request", "op: a text; args: a list");
+        }
+        const id = body.id;
+        if (id !== undefined && !(typeof id === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(id))) {
+          throw new CellError("bad_request", "id: 8 to 128 letters, digits, - or _");
+        }
+        const value = await cells.runOp(granted, body.op, cellDecode(body.args) as unknown[], id);
+        // Not jsonRes: it rewrites every ACL for the SDKs, and a cell reads what Zen.DB answers.
+        return Response.json({ value: cellEncode(value) });
+      } catch (e) {
+        const { name, message, code, httpStatus } = opError(e);
+        const pending = (e as { extra?: { pending?: boolean } })?.extra?.pending;
+        return jsonRes({ code, error: message, name, ...(pending ? { pending } : {}) }, httpStatus);
+      }
+    },
+  };
+  describeBodies([...routes, back], {
     "POST /zen/cells/:binding/:name/hibernate": null,
+    "POST /zen/cells/bindings": object({
+      op: "string! La operación: db.find, ai.chat, functions.run, agents.turn, queue.send…",
+      args: "array! Sus argumentos",
+      id: "string Id de la llamada: repetida con el mismo, una escritura no se hace dos veces",
+    }),
   });
-  return routes;
+  describeAnswers([back], {
+    "POST /zen/cells/bindings": object({ value: "any Lo que devuelve la operación" }),
+  });
+  return [back, ...routes];
 }
 
 /**
@@ -173,6 +218,8 @@ export const CellsTrait: AnyTraitDescriptor = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const cells = createCellsApi({}, {
       jobs: () => deps.traits?.["queue"] as JobQueueLike | undefined,
+      db: () => deps.traits?.["db"],
+      ai: () => deps.traits?.["ai"],
     });
     return { cells, "cells-routes": cellsRoutes(cells) };
   },

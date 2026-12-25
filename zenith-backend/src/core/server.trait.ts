@@ -171,6 +171,7 @@ export const ServerTrait = createTraitDescriptor({
         const rateLimit = applyRateLimit(
           caps["ratelimit"],
           requestsPerMinute(config.rateLimit?.requestsPerMinute),
+          caps["cells"]?.grantOf,
         );
         const authenticate = resolveAuthentication(caps["authentication"]);
 

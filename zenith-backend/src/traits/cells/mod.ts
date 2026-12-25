@@ -59,7 +59,14 @@ export {
   type AgentTurnOptions,
   type AgentTurnOutput,
 } from "./agent-cell.ts";
-export { type CellsApi, type CellsConfig, type CellsDeps, createCellsApi } from "./api.ts";
+export { CellSocket, type CellSocketEvent } from "./portable.ts";
+export {
+  type CellsApi,
+  type CellsAppConfig,
+  type CellsConfig,
+  type CellsDeps,
+  createCellsApi,
+} from "./api.ts";
 export {
   type CellDefinition,
   cellDefinitions,

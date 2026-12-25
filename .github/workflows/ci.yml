@@ -125,6 +125,17 @@ jobs:
             -e RUSTFS_ACCESS_KEY=zenith-ci -e RUSTFS_SECRET_KEY=zenith-ci \
             rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
           until curl -sf http://127.0.0.1:29001/health; do sleep 1; done
+      # The version of WORKERD_VERSION (traits/cells/workerd.ts): cells-parity runs the same suite on it.
+      - name: Get workerd and check it
+        run: |
+          version=$(sed -nE 's/^export const WORKERD_VERSION = "(.*)";$/\1/p' src/traits/cells/workerd.ts)
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/workerd.tgz" \
+            "https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/workerd-linux-64-$version.tgz"
+          test "$(openssl dgst -sha512 -binary "$RUNNER_TEMP/workerd.tgz" | base64 -w0)" = "$WORKERD_SHA512"
+          mkdir "$RUNNER_TEMP/workerd" && tar -xzf "$RUNNER_TEMP/workerd.tgz" -C "$RUNNER_TEMP/workerd"
+          echo "WORKERD_BIN=$RUNNER_TEMP/workerd/package/bin/workerd" >> "$GITHUB_ENV"
+        env:
+          WORKERD_SHA512: 6ireDdUoF4mykvpddXSOxGRAnsYAAtEHTNhKgM5fJOinZalq27RsMBib6pkKtEIhhsrECpRr3kO/T/fe/hOEWA==
       - name: Integration tests
         env:
           ZENITH_TEST_S3_URL: http://127.0.0.1:29001

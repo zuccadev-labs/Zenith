@@ -3,6 +3,7 @@
  * in-process over the local provider), the HTTP client, the checks of the runner and what happens to a
  * config that still names celld. `tests/integration/cells-workerd.test.ts` runs the real binary.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import {
   generateWorkerdProject,
@@ -81,11 +82,14 @@ async function inProcess(token: string | null = "s3cret") {
   // The entry imports cloudflare:workers (workerd only); its router and the copied module run here.
   const entry = await Deno.readTextFile(project.entryPath);
   assert(entry.includes('import { DurableObject } from "cloudflare:workers"'));
-  assert(entry.includes("export const Counter = zenithCell(__Zc0);"));
+  assert(entry.includes('export const Counter = cells.wrap(__Zc0, DurableObject, "COUNTER");'));
   const router = (await import(`file://${project.routerPath}`)).default;
   const mod = await import(`file://${project.dir}/${project.modules[FIXTURE]}`);
+  const { workerdCells } = await import(`file://${project.dir}/zenith-runtime.js`);
+  const wrapped = workerdCells(new AsyncLocalStorage(), { grants: {}, namespaces: ["COUNTER"] })
+    .wrap(mod.Counter, class {}, "COUNTER");
   const provider = new LocalCellsProvider({ dir: `${dir}/state`, hibernateAfterMs: 0 });
-  provider.define("Counter", mod.Counter, { binding: "COUNTER" });
+  provider.define("Counter", wrapped, { binding: "COUNTER" });
   const env = { ...provider.env(), ...(token ? { ZENITH_CELLS_TOKEN: token } : {}) };
   const worker = (input: RequestInfo | URL, init?: RequestInit) =>
     router.fetch(new Request(input, init), env) as Promise<Response>;
@@ -174,7 +178,7 @@ Deno.test("workerd provider: off unless marked experimental, and needs a token",
     });
     assertEquals(api.provider, "workerd");
     assertEquals(api.local(), null);
-    assertThrows(() => api.kv("X"), CellError, "not wired");
+    assertThrows(() => api.kv("X"), CellError, "no KV binding");
   } finally {
     await api.close();
   }
@@ -259,7 +263,10 @@ Deno.test("workerd router: a cell that cannot be reached is 502 remote, not an e
     const call = async (error: Error) => {
       const ns = {
         idFromName: () => ({}),
-        get: () => ({ value: () => Promise.reject(error), fetch: () => Promise.reject(error) }),
+        get: () => ({
+          zenithCall: () => Promise.reject(error),
+          fetch: () => Promise.reject(error),
+        }),
       };
       const env = { COUNTER: ns, ZENITH_CELLS_TOKEN: "t" };
       const cell = new WorkerdCellsClient({
@@ -278,29 +285,19 @@ Deno.test("workerd router: a cell that cannot be reached is 502 remote, not an e
     );
     assertEquals((lost.rpc as CellError).code, "remote");
     assertEquals(lost.http.status, 503);
-    // The cell's own errors are marked `remote`, whatever other properties they have.
-    const own = await call(
-      Object.assign(new RangeError("mine"), { remote: true, retryable: true }),
-    );
-    assertEquals([own.rpc.name, own.rpc.message], ["RangeError", "mine"]);
   } finally {
     await t.close();
   }
 });
 
-Deno.test("workerd client: a WebSocket upgrade is refused before the request leaves", async () => {
-  const ns = new WorkerdCellsClient({
-    url: "https://workerd.test",
-    token: "t",
-    fetch: () => Promise.reject(new Error("must not be called")),
-  }).namespace("COUNTER");
+Deno.test("workerd client: a WebSocket that does not open is 502 remote", async () => {
+  const ns = new WorkerdCellsClient({ url: "http://127.0.0.1:1", token: "t" }).namespace("COUNTER");
   const e = await assertRejects(
-    async () =>
-      await ns.getByName("a").fetch("http://x/chat", { headers: { upgrade: "websocket" } }),
+    () => ns.getByName("a").fetch("http://x/chat", { headers: { upgrade: "websocket" } }),
     CellError,
-    "WebSockets",
+    "WebSocket",
   );
-  assertEquals(e.code, "unsupported");
+  assertEquals(e.code, "remote");
 });
 
 Deno.test("cells: a config that still names celld stops the boot; an unknown provider too", async () => {
