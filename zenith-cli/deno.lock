@@ -22,6 +22,7 @@
     "npm:@aws-sdk/client-sesv2@^3.1194.0": "3.1197.0",
     "npm:@aws-sdk/s3-request-presigner@^3.1194.0": "3.1197.0",
     "npm:@grpc/grpc-js@^1.14.7": "1.14.7",
+    "npm:@grpc/proto-loader@~0.8.1": "0.8.1",
     "npm:@node-rs/argon2@^2.2.2": "2.2.2",
     "npm:bs58@6": "6.0.0",
     "npm:cassandra-driver@^4.10.0": "4.10.0",
