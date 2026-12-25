@@ -6,6 +6,7 @@
  * | `GET /api/session` | Who is signed in, its CSRF token and its apps |
  * | `POST /api/login`, `POST /api/logout` | Opens and closes the dashboard session |
  * | `POST`, `DELETE /api/apps/:app/as-user` | Browse as a Zenith user, and stop |
+ * | `GET`, `PUT /api/apps/:app/settings` | Views, filters and preferences kept in Zenith (`config.className`) |
  * | `/api/apps/:app/z/*` | Zenith, with the credential added here |
  * | `GET /appicons/*` | `iconsFolder` |
  * | Anything else | The front end |
@@ -21,7 +22,7 @@ import {
 } from "./config.ts";
 import { bodyRefusal, hasOperations, proxyPath, refusal } from "./access.ts";
 import { hashPassword, safeEqual, verifyPassword } from "./passwords.ts";
-import { answer, callZenith, type Credential, ReadOnlyError, UnreachableError } from "./proxy.ts";
+import { answer, callZenith, type Credential, KeyError, ReadOnlyError, UnreachableError } from "./proxy.ts";
 import { FailureLimiter } from "./rate-limit.ts";
 import { Revoked } from "./revoked.ts";
 import {
@@ -33,7 +34,8 @@ import {
   Sealer,
   type Session,
 } from "./session.ts";
-import { consoleFile, fileResponse, indexPage, securityHeaders } from "./static.ts";
+import { MAX_SETTING, readSettings, type SettingsRequest, writeSetting } from "./settings.ts";
+import { consoleFile, fileResponse, indexPage, policy, securityHeaders } from "./static.ts";
 import { matchTotp } from "./totp.ts";
 
 const SESSION_COOKIE = "zenith_dashboard";
@@ -111,6 +113,11 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
   const held = new Map<string, number>();
   let heldInAll = 0;
   const revoked = new Revoked(config.revokedFile);
+  /** The settings' classes of each Zenith app, whichever entry of `apps` names them: another one may lack `config`. */
+  const settingsClasses = new Map<string, string[]>();
+  for (const { appId, config: own } of config.apps) {
+    if (own) settingsClasses.set(appId, [...(settingsClasses.get(appId) ?? []), own.className]);
+  }
   /** The last one-time code step of each user. */
   const usedSteps = new Map<string, number>();
   const cookiePath = config.mountPath || "/";
@@ -245,7 +252,7 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       user: session.user,
       canSignOut: !!user,
       csrf: await sealer.digest("csrf", session.sid),
-      apps: appsFor(config, user).map(({ app, readOnly }) => publicApp(app, readOnly)),
+      apps: appsFor(config, user).map(({ app, readOnly }) => publicApp(app, readOnly, session.user)),
       browsingAs: as ? { app: as.app, username: as.username, objectId: as.objectId } : null,
     }, { headers: { "cache-control": "no-store" } });
 
@@ -320,7 +327,7 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       return res;
     }
 
-    const route = path.match(/^\/api\/apps\/([^/]+)\/(as-user$|z(?=\/))(.*)$/);
+    const route = path.match(/^\/api\/apps\/([^/]+)\/(as-user$|settings$|z(?=\/))(.*)$/);
     if (!route) return fail(404, "Not found.");
     let slug: string;
     try {
@@ -348,6 +355,29 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       });
     }
 
+    if (route[2] === "settings") {
+      if (!app.config) return fail(404, "Not found.");
+      const asked = {
+        app,
+        user: session.user,
+        readOnly,
+        signal: req.signal,
+        sign: (text) => sealer.signSetting(text),
+      } as SettingsRequest;
+      if (req.method === "GET") return await readSettings(asked);
+      if (req.method !== "PUT") return fail(405, "Method not allowed.");
+      const body = await readJson(req, MAX_SETTING);
+      if (!body) return fail(400, "The body must be a JSON object of at most 100 KiB.");
+      log({
+        "event.action": "dashboard.setting",
+        "client.ip": client.ip,
+        "user.name": session.user,
+        "zenith.app": app.appId,
+        "zenith.setting": String(body.key).slice(0, 200),
+      });
+      return await writeSetting(asked, body);
+    }
+
     const segments = proxyPath(route[3]);
     if (!segments) return fail(400, "Invalid path.");
     const search = new URL(req.url).search;
@@ -358,6 +388,7 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       readOnly,
       preventSchemaEdits: app.preventSchemaEdits,
       preventDataExport: app.preventDataExport,
+      settingsClasses: settingsClasses.get(app.appId),
     };
     let refused = refusal(asked);
     let body: BodyInit | null = read ? null : req.body;
@@ -425,9 +456,18 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
     if (path.startsWith("/assets/")) {
       return await fileResponse(distDir, path, "public, max-age=31536000, immutable") ?? fail(404, "Not found.");
     }
-    return await consoleFile(distDir, path) ||
-      (path !== "/index.html" && await fileResponse(distDir, path, "max-age=3600")) ||
-      await indexPage(distDir, config.mountPath);
+    const file = await consoleFile(distDir, path) ||
+      (path !== "/index.html" && await fileResponse(distDir, path, "max-age=3600"));
+    if (file) return file;
+    const page = await indexPage(distDir, config.mountPath);
+    // Only whoever is signed in learns the hosts of the apps it sees, and only its page opens to them.
+    const who = await sessionOf(req);
+    const apps = who ? appsFor(config, who.user) : [];
+    const media = apps.flatMap(({ app }) => app.mediaHosts ?? []);
+    // A panel's buttons are not for who only looks.
+    const actions = apps.flatMap(({ app, readOnly }) => (readOnly ? [] : app.actionHosts ?? []));
+    if (media.length || actions.length) page.headers.set("content-security-policy", policy(media, actions));
+    return page;
   };
 
   return async (req, address) => {
@@ -443,6 +483,12 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
         res = fail(502, "This Zenith does not limit read-only access: update it, or check readOnlyMasterKey.", {
           reason: "read_only_unsupported",
         });
+        securityHeaders(res.headers, client.https);
+        return res;
+      }
+      if (e instanceof KeyError) {
+        console.error("[dashboard]", e.message);
+        res = fail(502, "The dashboard could not get this app's key: see its log.", { reason: "no_key" });
         securityHeaders(res.headers, client.https);
         return res;
       }

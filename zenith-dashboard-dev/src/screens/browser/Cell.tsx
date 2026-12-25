@@ -13,6 +13,8 @@ export interface CellContext {
   slug: string;
   className: string;
   zenith: Zenith;
+  /** What stands for the objects of a class where something points to them, by `class id`. */
+  labels?: ReadonlyMap<string, string>;
   dates: Intl.DateTimeFormat;
   /** Whether files open: a read-only account sees their names. */
   files: boolean;
@@ -86,7 +88,7 @@ export function cell(name: string, field: Field, row: ParseObject, ctx: CellCont
             filters: [{ field: "objectId", constraint: "eq", compareTo: objectId }],
           })}
         >
-          {objectId}
+          {ctx.labels?.get(`${className} ${objectId}`) || objectId}
         </AppLink>
       );
     }

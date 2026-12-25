@@ -1,10 +1,12 @@
 /** Class data to and from CSV and JSON files. */
 import type { Field, ParseObject } from "./types";
-import { SERVER_FIELDS } from "./types";
-import { fromText, InvalidValue, toText } from "./values";
+import { type Pointer, SERVER_FIELDS } from "./types";
+import { fromText, InvalidValue, toText, typeOf } from "./values";
 
 /** Spreadsheets run a cell that starts like a formula: a quote in front keeps it as text. */
-const FORMULA = /^[=+\-@\t\r\n]/;
+const FORMULA = /^(\s*[=+\-@]|[\t\r\n])/;
+/** By its own name only: a column may be called `constructor`. */
+const own = <T>(of: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(of, name) ? of[name] : undefined);
 const cell = (value: unknown): string => {
   const raw = toText(value);
   // By what ends up in the cell, whatever its type: a file is its name and a pointer its id. A number is no formula.
@@ -13,7 +15,10 @@ const cell = (value: unknown): string => {
 };
 
 export const toCsv = (rows: readonly ParseObject[], columns: readonly string[]): string =>
-  [columns.map(cell).join(","), ...rows.map((r) => columns.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
+  csvOf([columns, ...rows.map((r) => columns.map((c) => own(r, c)))]);
+
+/** A table as CSV, its header first. */
+export const csvOf = (table: readonly (readonly unknown[])[]): string => table.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 
 /** RFC 4180, with `,` or `;` between cells (the one Excel writes in Spanish). */
 export function parseCsv(text: string): string[][] {
@@ -65,6 +70,31 @@ export interface ImportPlan {
   problems: ImportProblem[];
   /** Columns of the file the class does not have. */
   unknown: string[];
+  /** The fields that would hold them, by what they have in the file. One whose name or values fit no field is not here. */
+  creatable: Record<string, Field>;
+}
+
+const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+const ISO = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+/** The type of a cell of a CSV, that only has text. */
+function typeOfText(value: string): Field["type"] {
+  const text = value.trim();
+  // A long run of digits, or one that starts with 0, is a code: a number would change it.
+  if (/^-?(0|[1-9]\d{0,14})(\.\d{1,15})?$/.test(text)) return "Number";
+  if (/^(true|false)$/i.test(text)) return "Boolean";
+  return ISO.test(text) && !Number.isNaN(Date.parse(text)) ? "Date" : "String";
+}
+
+/** A field for the values of a column, or undefined when no field takes them all. */
+export function fieldFor(name: string, values: readonly unknown[], text: boolean): Field | undefined {
+  const some = values.filter((v) => v !== null && v !== undefined && v !== "");
+  if (!FIELD_NAME.test(name) || !some.length) return undefined;
+  const types = new Set(some.map((v) => (text ? typeOfText(String(v)) : typeOf(v)!)));
+  if (types.size > 1) return text ? { type: "String" } : undefined;
+  const type = [...types][0]!;
+  if (type !== "Pointer") return ["Relation", "ACL"].includes(type) ? undefined : { type };
+  const targets = new Set(some.map((v) => (v as Pointer).className));
+  return targets.size === 1 ? { type, targetClass: [...targets][0]! } : undefined;
 }
 
 const DATES = ["createdAt", "updatedAt"];
@@ -74,14 +104,15 @@ const plan = (
   names: readonly string[],
   fields: Record<string, Field>,
   read: (field: Field, value: unknown) => unknown,
+  text = false,
 ): ImportPlan => {
-  const known = names.filter((n) => fields[n] && !SERVER_FIELDS.has(n) && fields[n]!.type !== "Relation");
+  const known = names.filter((n) => own(fields, n) && !SERVER_FIELDS.has(n) && fields[n]!.type !== "Relation");
   const problems: ImportProblem[] = [];
   const rows = records.map((record, i) => {
     const data: Record<string, unknown> = {};
     for (const name of known) {
       try {
-        const value = read(fields[name]!, record[name]);
+        const value = read(fields[name]!, own(record, name));
         if (value !== null && value !== undefined) data[name] = value;
       } catch (e) {
         problems.push({ row: i + 1, field: name, reason: e instanceof InvalidValue ? e.reason : "json" });
@@ -95,7 +126,12 @@ const plan = (
       ...(Object.keys(dates).length ? { dates } : {}),
     };
   });
-  return { rows, problems, unknown: names.filter((n) => !fields[n]) };
+  const unknown = names.filter((n) => !own(fields, n));
+  const creatable = Object.fromEntries(unknown.flatMap((n) => {
+    const field = fieldFor(n, records.map((r) => own(r, n)), text);
+    return field ? [[n, field]] : [];
+  }));
+  return { rows, problems, unknown, creatable };
 };
 
 /** Reads a CSV (header first) against the class's fields: what would be written, and what does not fit. */
@@ -110,7 +146,7 @@ export function planCsv(text: string, fields: Record<string, Field>): ImportPlan
       ? cellText.slice(1)
       : cellText;
     return fromText(field.type, unquoted, field.targetClass);
-  });
+  }, true);
 }
 
 /** Reads a JSON file: a list of objects, or `{results: [...]}` as Parse exports it. */

@@ -53,23 +53,76 @@ Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté 
 
 `"env:NOMBRE"` lee el valor de una variable de entorno: así el archivo no lleva secretos.
 
-| Opción                                                 | Para qué                                                                       |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `apps[].appId`, `serverURL`, `appName`                 | Qué app es y dónde responde. Dos apps con el mismo nombre: usa `appNameForURL` |
-| `apps[].masterKey`                                     | Solo si Zenith está en la misma máquina que el panel                           |
-| `apps[].internalTokenKey`, `internalTokenKeyFile`      | Si Zenith está en otra máquina (abajo)                                         |
-| `apps[].preventSchemaEdits`, `preventDataExport`       | Prohíbe cambiar esquemas o exportar. Lo aplica el servidor del panel           |
-| `apps[].columnPreference`, `classPreference`           | Columnas y filtros guardados que ve todo el equipo                             |
-| `apps[].agent`                                         | Deja que el asistente lea filas y proponga cambios (abajo)                     |
-| `apps[].production`, `iconName`, `iconsFolder`         | Marca de producción y logotipo                                                 |
-| `users[].readOnly`, `users[].apps`                     | Quién solo mira, y qué apps ve cada cual                                       |
-| `host`, `port`, `mountPath`                            | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
-| `sslKey`, `sslCert`, `trustProxy`, `allowInsecureHTTP` | HTTPS propio, un proxy delante, o aceptar HTTP desde fuera                     |
-| `cookieSessionSecret`, `cookieSessionMaxAge`           | Clave de las sesiones (32 caracteres; la misma en cada réplica) y cuánto duran |
+| Opción                                                      | Para qué                                                                       |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `apps[].appId`, `serverURL`, `appName`                      | Qué app es y dónde responde. Dos apps con el mismo nombre: usa `appNameForURL` |
+| `apps[].masterKey`                                          | Solo si Zenith está en la misma máquina que el panel                           |
+| `apps[].masterKeyTtl`                                       | Cada cuántos segundos se vuelve a pedir una clave que da una función (abajo)   |
+| `apps[].internalTokenKey`, `internalTokenKeyFile`           | Si Zenith está en otra máquina (abajo)                                         |
+| `apps[].preventSchemaEdits`, `preventDataExport`            | Prohíbe cambiar esquemas o exportar. Lo aplica el servidor del panel           |
+| `apps[].columnPreference`, `classPreference`                | Columnas y filtros guardados que ve todo el equipo                             |
+| `apps[].agent`                                              | Deja que el asistente lea filas y proponga cambios (abajo)                     |
+| `apps[].config.className`, `config.editors`                 | Guarda vistas y filtros en Zenith, para todo el equipo (abajo)                 |
+| `apps[].scripts`, `infoPanel`                               | Tus funciones de Cloud Code sobre las filas (abajo)                            |
+| `apps[].mediaHosts`                                         | De qué servidores puede mostrar imágenes, vídeo y audio (abajo)                |
+| `apps[].actionHosts`                                        | A qué servidores pueden llamar los botones del panel de información (abajo)    |
+| `apps[].production`, `iconName`, `iconsFolder`              | Marca de producción y logotipo                                                 |
+| `apps[].primaryBackgroundColor`, `secondaryBackgroundColor` | Dos colores para distinguir la app en la lista y en su menú                    |
+| `users[].readOnly`, `users[].apps`                          | Quién solo mira, y qué apps ve cada cual                                       |
+| `host`, `port`, `mountPath`                                 | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
+| `sslKey`, `sslCert`, `trustProxy`, `allowInsecureHTTP`      | HTTPS propio, un proxy delante, o aceptar HTTP desde fuera                     |
+| `cookieSessionSecret`, `cookieSessionMaxAge`                | Clave de las sesiones (32 caracteres; la misma en cada réplica) y cuánto duran |
 
 Las opciones de arriba del todo también van por variables (`ZENITH_DASHBOARD_PORT`, `ZENITH_DASHBOARD_HOST`…) o por
 opciones de la línea de comandos; `--help` las lista. Gana la línea de comandos, después las variables y después el
 archivo.
+
+### La configuración como módulo
+
+`--config` también acepta un archivo `.ts`, `.js` o `.mjs` que exporta la configuración por defecto (o una función que la
+da). Así `masterKey` y `readOnlyMasterKey` pueden ser funciones, que leen la clave de donde la tengas:
+
+```ts
+export default {
+  apps: [{
+    appId: "miapp",
+    serverURL: "http://127.0.0.1:1409",
+    masterKey: async () => (await Deno.readTextFile("/run/secrets/miapp")).trim(),
+    masterKeyTtl: 300,
+  }],
+};
+```
+
+La clave se guarda en memoria `masterKeyTtl` segundos; sin él, hasta que el panel se reinicie. Si la función falla, las
+peticiones de esa app responden un error y el registro dice qué clave es, sin el motivo, que podría llevarla. El módulo
+corre con los permisos del panel: trátalo como código tuyo.
+
+### Vistas y filtros para todo el equipo
+
+Sin configurar nada, las vistas, los filtros y los gráficos se quedan en el navegador de cada uno. Con
+
+```json
+{ "config": { "className": "DashboardConfig", "editors": ["ana"] } }
+```
+
+en una app, se guardan en esa clase de Zenith y los ve cada usuario del panel. `editors` dice quién los cambia; sin él,
+todos menos los que solo miran. Las columnas, los atajos y el campo de los punteros van también ahí, pero cada cual ve
+los suyos. En «Ajustes» pasas a Zenith lo que ya tenía tu navegador.
+
+El panel crea la clase cerrada a tus clientes. Si ya existe y alguien puede llegar a ella sin la master key, no la usa y
+te lo dice, porque una vista puede llamar a tus funciones con acceso master. Sus filas solo se cambian desde el panel,
+con la forma que usa Parse Dashboard. Dale un nombre propio: una clase de tu app o de Zenith se rechaza.
+
+**Cada fila va firmada.** Una regla, un `beforeSave` o quien tenga la master key pueden escribir en cualquier clase, así
+que el panel firma lo que guarda y no usa una fila sin su firma o cambiada después. La clave sale de
+`cookieSessionSecret`, que aquí es obligatorio y debe ser el mismo en cada réplica. **Si lo cambias, las filas dejan de
+valer** hasta que un editor las revise.
+
+**Si vienes de Parse Dashboard**, sus filas no llevan firma. Un editor las trae una vez: en «Ajustes», «Revisar» enseña
+cada una entera, y las que marque quedan firmadas y las ven todos. Lee sobre todo las vistas que llaman a una
+función: corren con acceso master para quien las abre.
+
+La firma no evita que alguien con la master key borre una fila, o vuelva a poner un valor que ese mismo ajuste ya tuvo.
 
 ### Contraseñas y segundo factor
 
@@ -101,20 +154,30 @@ no lo hace, y entonces esos usuarios no ven nada. Quien solo mira no abre archiv
 
 ## Qué puedes hacer
 
-- **Ver las filas** de una clase: ordenar, filtrar, contar, pasar de página, mover y ocultar columnas. El filtro y el
+- **Ver las filas** de una clase: ordenar, filtrar, contar, pasar de página, mover y ocultar columnas. Un filtro también
+  puede ir por otra clase, si esta la apunta o ella apunta a esta: pedidos de clientes de Vigo, o clientes con algún
+  pedido sin pagar. «Lista sus valores distintos» enseña los valores de un campo en vez de las filas. El filtro y el
   orden están en la dirección de la página, así que un enlace lleva a otra persona a la misma vista (si tiene cuenta).
 - **Cambiar un valor** en la propia celda (Intro o doble clic) o en su editor: hay uno para cada tipo de Parse, con
   buscador para los punteros, subida de archivos y permisos del objeto.
 - **Seguir punteros y relaciones**, y añadir o quitar objetos de una relación.
 - **Añadir, clonar y borrar** filas; cambiar un campo o borrar en todas las seleccionadas.
 - **Exportar e importar** en CSV o JSON. La importación conserva los ids y las fechas: una fila cuyo `objectId` existe
-  cambia ese objeto y las demás se añaden. No corre los triggers de Cloud Code salvo que lo marques. Con un Zenith que
+  cambia ese objeto y las demás se añaden. Puedes pedir ids nuevos, saltar las filas que ya están o no importar nada si
+  hay alguna, crear las columnas que falten y parar en el primer error. No corre los triggers de Cloud Code salvo que lo marques. Con un Zenith que
   aún no tiene `POST /zen/import`, y siempre en `_User`, las filas se guardan una a una y las fechas no se conservan.
 - **Editar el esquema**: crear y borrar clases y campos, marcar campos obligatorios y sus valores por defecto, vaciar
   una clase.
 - **Índices** de una clase: los que tiene de verdad en la base de datos, crear uno y borrar los tuyos.
 - **Permisos de la clase** y campos protegidos, por usuario, rol o tenant.
 - **Navegar como un usuario**: entras con su cuenta y ves y cambias solo lo que él puede. Sirve para probar permisos.
+
+- **Fijar columnas** hasta la que elijas, y elegir **qué campo se ve en los punteros** a una clase en vez del id (el
+  nombre de un cliente, por ejemplo). Está en el menú de la cabecera de cada columna y en «Columnas».
+
+En «Ajustes» cambias o apagas los atajos: `R` actualiza las filas, `P` abre el panel de información, `S` ejecuta un script
+en las filas elegidas y `U` sube el panel de información. Ahí también exportas los filtros y las columnas de cada clase
+para pegarlos en `classPreference` y `columnPreference`.
 
 El botón derecho sobre una celda (o la tecla de menú) da más: copiar, filtrar por ese valor, ver las sesiones de un
 usuario… La interfaz está en español e inglés, con tema claro y oscuro.
@@ -160,9 +223,47 @@ Quien solo mira no tiene Registros, API keys ni Asistente.
 
 ### Vistas y gráficos
 
-Una vista es una pregunta sobre una clase: cuántos, la suma, la media, el mínimo o el máximo de un campo, por cada valor
-de otro o por día, mes o año. También puedes escribir el pipeline de agregación. Se ve como tabla, barras o línea y se
-guarda en tu navegador, no en Zenith. No se puede agrupar por un puntero: Zenith pierde a qué objeto apunta.
+Una **vista** es una pregunta guardada, en tu navegador o [en Zenith](#vistas-y-filtros-para-todo-el-equipo). Puede ser:
+
+- **Agrupar y medir**: cuántos, la suma, la media, el mínimo o el máximo de un campo, por cada valor de otro o por día,
+  mes o año.
+- **Un pipeline de agregación** sobre una clase.
+- **Una función de Cloud Code** que devuelve una lista de objetos. Puede pedir un texto y un archivo al abrirse: le
+  llegan en `params.text` y `params.fileData` (`{ name, type, size, data }`, con `data` en base64; hasta 700 KB). Corre
+  con acceso master, así que quien solo mira no la abre.
+
+Se ve como tabla, barras, línea, tarta o con un gráfico propio, y si quieres con el número de filas en el menú. El de
+una función sale después de abrir la vista, porque contarla sería ejecutarla. En la
+tabla, un valor con `__type` se dibuja según lo que es, con las mismas formas que en Parse Dashboard: `Pointer`, `Date`,
+`File`, `GeoPoint`, y
+
+```json
+[
+  { "__type": "Link", "url": "browser/Order", "isRelativeUrl": true, "urlQuery": "order=total", "text": "Pedidos" },
+  { "__type": "Image", "url": "https://cdn.example.com/a.png", "width": "50", "height": "50", "alt": "Foto" },
+  { "__type": "Video", "url": "https://cdn.example.com/a.mp4", "width": "320", "height": "240" }
+]
+```
+
+Un `Link` solo lleva a `http(s)` o, con `isRelativeUrl`, a una página de la misma app.
+
+**Imágenes de otros servidores.** El panel no carga nada de fuera hasta que lo permites, porque cada carga le dice a ese
+servidor quién está mirando y desde dónde. Con `"mediaHosts": ["cdn.example.com", "*.example.org"]` en una app, muestra
+imágenes, vídeo y audio de esos servidores, siempre por HTTPS, y nada más: ni scripts ni peticiones. De los demás da el
+enlace.
+
+**Los gráficos de una clase** se abren con el botón del gráfico y dibujan las filas en pantalla: barras, líneas, tarta,
+anillo, radar o dispersión, con series, grupos y un segundo eje. Un **valor calculado** sale de los campos de cada fila:
+suma, porcentaje, media, diferencia, razón o una fórmula, que puede usar los valores de encima:
+
+```text
+round((price - cost) / price * 100, 1)
+score > 50 ? score : 0
+```
+
+Valen `+ - * / % ^`, las comparaciones (dan 1 o 0), `and`, `or`, `not`, `? :` y `round`, `floor`, `ceil`, `trunc`,
+`abs`, `sign`, `min`, `max`, `sqrt`, `cbrt`, `exp`, `log`, `log10` y `log2`. Un campo que se llame como una función se
+escribe con `$` delante. La fórmula se lee, no se ejecuta como código.
 
 ### Scripts y panel de información
 
@@ -172,14 +273,53 @@ el puntero de la fila en `params.object`:
 ```json
 {
   "scripts": [
-    { "title": "Devolver", "classes": ["Order"], "cloudCodeFunction": "refund", "showConfirmationDialog": true }
+    { "title": "Devolver", "classes": ["Order"], "cloudCodeFunction": "refund", "showConfirmationDialog": true },
+    {
+      "title": "Reactivar",
+      "classes": [
+        { "name": "_User", "fields": [{ "name": "createdAt", "validator": "value => value > new Date('2026')" }] }
+      ],
+      "cloudCodeFunction": "reactivate",
+      "executionBatchSize": 5
+    }
   ],
   "infoPanel": [{ "title": "Cliente", "classes": ["_User"], "cloudCodeFunction": "customerSummary" }]
 }
 ```
 
-La función del panel responde `{ panel: { segments: [{ title, items }] } }`. Corren con acceso master y no salen para
-quien solo mira.
+- Con `fields`, el script solo sale en esas columnas (`"*"`, en todas), y con `validator`, solo si el valor lo cumple. El
+  validador corre en el mismo marco aislado que la consola y tiene un segundo para responder; si no, el script no se
+  ofrece. La función recibe el campo en `params.selectedField`.
+- Sobre varias filas, corre en la primera y después en las demás, de `executionBatchSize` en `executionBatchSize`. Si
+  alguna falla, sigue con las otras y te dice cuáles.
+- Si la función responde un `ScriptResponse`, el panel enseña su formulario una vez y llama con lo que escribas a
+  `form.cloudCodeFunction` por cada fila (`{ object, payload, formData }`). Los elementos son `dropDown`, `checkbox`,
+  `toggle` y `textInput`, como en Parse Dashboard.
+
+El **panel de información** pregunta a su función por la fila en la que estás, o por dos o tres a la vez. La función
+responde `{ panel: { segments: [{ title, items }] } }`, con los mismos elementos que en Parse Dashboard:
+
+| `type`                    | Qué enseña                                                                                           |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `text`, `table`           | Un texto, o `columns` y `rows`                                                                       |
+| `keyValue`                | Una pareja, con más valores en `values`; cada uno puede llevar `url` e `isRelativeUrl`               |
+| `image`, `video`, `audio` | La de `url`, si es un archivo de la app o su servidor está en `mediaHosts`; si no, el enlace         |
+| `button`                  | Un botón que hace la petición de `action` (`url`, `method`, `headers`, `body`) y enseña la respuesta |
+| `panel`                   | Otro panel dentro, que llama a su `cloudCodeFunction` al abrirlo                                     |
+
+- `style` y `titleStyle` aceptan color, texto, borde, espacio y tamaño. Lo que sacaría un elemento de su sitio o
+  cargaría una dirección no se aplica.
+- Un botón que llama a tu Zenith (la `serverURL` de la app) va por el servidor del panel con tu acceso, y si no es un
+  `GET` pregunta antes, con el método y la ruta. A otro servidor
+  la petición sale del navegador, sin cookies: ponlo en `"actionHosts": ["api.example.com"]` y haz que acepte CORS. **No
+  pongas claves en `headers`**: quien ve el panel las ve.
+- `prefetchObjects` pide por adelantado las filas siguientes cuando bajas de una en una (o a saltos iguales);
+  `prefetchStale` dice a los cuántos segundos caducan, y `prefetchImage`, `prefetchVideo` y `prefetchAudio` si trae
+  también los archivos.
+- «Desplazar solo» mueve el panel sin manos. Para fijar el ritmo, desplázalo con Comando o Control pulsado y suelta tras
+  la espera que quieras; Escape lo para.
+
+Scripts y paneles corren con acceso master y no salen para quien solo mira.
 
 ### El agente de datos
 
@@ -236,13 +376,21 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 ## Diferencias con Parse Dashboard
 
 - Escucha en `127.0.0.1` si no dices otra cosa; Parse Dashboard, en `0.0.0.0`.
+- Las variables `PARSE_DASHBOARD_*`, `PORT` y `MOUNT_PATH` sirven aquí; `HOST`, no, porque algunas terminales ponen en ella
+  el nombre de la máquina y el panel quedaría abierto a la red. Usa `ZENITH_DASHBOARD_HOST`.
+- No hay `--dev`: en `127.0.0.1` el panel ya funciona sin HTTPS, y fuera pide usuarios, y HTTPS salvo con `allowInsecureHTTP`.
+- `graphQLServerURL` y `enableSecurityChecks` no hacen falta: la consola usa el `/graphql` de tu `serverURL` y la sección
+  de seguridad está siempre. `clientKey`, `javascriptKey`, `restKey`, `windowsKey`, `webhookKey` y `fileKey` no se usan.
 - Un usuario nuevo de `_User` se registra con correo y contraseña, porque las cuentas viven en engine-auth.
 - Los permisos de clase por puntero no se muestran si tu Zenith no los tiene.
-- Los colores de fondo por app (`primaryBackgroundColor`) no se usan: distínguelas con `iconName` y `production`.
-- El panel de información muestra textos, pares y tablas. De una imagen, un vídeo o un audio da el enlace, y no ejecuta
-  botones ni subpaneles.
-- Un script no puede pedir datos con un formulario (`ScriptResponse`).
-- Una vista es sobre una clase: no puede venir de una función de Cloud Code.
+- Los colores de una app son una marca junto a su nombre, no el fondo: el texto se lee con cualquiera.
+- `enableResourceCache` no hace falta: el navegador ya guarda los archivos del panel, que cambian de nombre con cada
+  versión, y una actualización se ve al recargar.
+- Los botones del panel de información solo llaman a tu Zenith y a los servidores de `actionHosts`, y las imágenes, el
+  vídeo y el audio solo se cargan de los archivos de la app y de `mediaHosts`.
+- Las filas de `config.className` que escribió Parse Dashboard no se usan hasta que un editor las revisa.
+- Los gráficos usan los colores del tema, no los que elijas por serie, y la media de un valor calculado es la de todos
+  sus valores, no la suma repartida entre los campos.
 - La consola de JavaScript no sube archivos: hazlo desde la clase.
 - La sección de seguridad añade a `/security` un repaso propio de los permisos de tus clases, con un enlace a cada una.
 

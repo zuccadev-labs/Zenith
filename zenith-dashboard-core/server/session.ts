@@ -32,6 +32,7 @@ const enc = new TextEncoder();
 export class Sealer {
   #aes: Promise<CryptoKey>;
   #mac: Promise<CryptoKey>;
+  #settings: Promise<CryptoKey>;
 
   constructor(secret: string) {
     const root = crypto.subtle.importKey("raw", enc.encode(secret), "HKDF", false, ["deriveKey"]);
@@ -44,7 +45,9 @@ export class Sealer {
         uses,
       );
     this.#aes = derive("zenith-dashboard cookie", { name: "AES-GCM", length: 256 }, ["encrypt", "decrypt"]);
-    this.#mac = derive("zenith-dashboard csrf", { name: "HMAC", hash: "SHA-256", length: 256 }, ["sign"]);
+    const hmac = { name: "HMAC", hash: "SHA-256", length: 256 };
+    this.#mac = derive("zenith-dashboard csrf", hmac, ["sign"]);
+    this.#settings = derive("zenith-dashboard settings", hmac, ["sign"]);
   }
 
   /** `purpose` is authenticated: a value sealed for one cookie does not open as another. */
@@ -73,6 +76,11 @@ export class Sealer {
     } catch {
       return null;
     }
+  }
+
+  /** Signs a setting kept in Zenith ({@link ./settings.ts}), with a key that serves for nothing else. */
+  async signSetting(text: string): Promise<string> {
+    return Buffer.from(await crypto.subtle.sign("HMAC", await this.#settings, enc.encode(text))).toString("base64url");
   }
 
   /** A keyed digest: the CSRF token of a session, the stamp of a user's credentials. */

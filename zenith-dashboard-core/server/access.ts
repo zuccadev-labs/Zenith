@@ -131,7 +131,8 @@ const RESERVED = [
 ];
 /** Where the API keys are; an ordinary word, so only the name of a class counts. */
 const API_KEYS = "api_keys";
-const isReserved = (name: string): boolean => RESERVED.includes(name) || name === API_KEYS || name.startsWith("_Join:");
+export const isReserved = (name: string): boolean =>
+  RESERVED.includes(name) || name === API_KEYS || name.startsWith("_Join:");
 const NAMES_RESERVED = new RegExp(`(?<!\\w)(?:(?:${RESERVED.join("|")})(?!\\w)|_Join:)`);
 /** Fields of `_Session` that hold a live credential or its digest. */
 const NAMES_TOKEN = /(?<!\w)(sessionToken|_session_token|tokenHash|access|refresh)(?!\w)/;
@@ -166,6 +167,8 @@ export interface AccessRequest {
   readOnly: boolean;
   preventSchemaEdits?: boolean;
   preventDataExport?: boolean;
+  /** The classes of `config.className` in this Zenith app: read as any other, and written only through `/settings`. */
+  settingsClasses?: readonly string[];
 }
 
 /** Why the proxy refuses the request, or null to let it through. */
@@ -191,6 +194,10 @@ export function refusal(r: AccessRequest): string | null {
   const read = r.method === "GET" || r.method === "HEAD";
   if (r.readOnly && !(read && READ_ONLY.some((p) => matches(p, r.path)))) {
     return "Your dashboard user is read-only.";
+  }
+  // Its schema too: with its permissions open, the app's clients would reach it.
+  if (!read && r.settingsClasses?.some((c) => r.path.includes(c))) {
+    return "The dashboard keeps its settings in this class: change them where they are used.";
   }
   if (r.preventSchemaEdits && !read && (r.path[0] === "schemas" || (r.path[0] === "zen" && r.path[1] === "metadata"))) {
     return "Schema edits are turned off for this app.";
@@ -220,7 +227,13 @@ function* texts(value: unknown): Generator<string> {
 
 /** {@link refusal} for each operation of `/batch`, and for what a GraphQL document names. */
 export function bodyRefusal(r: AccessRequest, body: unknown): string | null {
-  if (r.path[0] === "graphql") return queryRefusal([...texts(body)].join("\n"));
+  if (r.path[0] === "graphql") {
+    const said = [...texts(body)].join("\n");
+    if (r.settingsClasses?.some((c) => plain(said).toLowerCase().includes(c.toLowerCase()))) {
+      return "The dashboard keeps its settings in this class: it is not available here.";
+    }
+    return queryRefusal(said);
+  }
   const requests = (body as { requests?: unknown } | null)?.requests;
   if (!Array.isArray(requests)) return "The body of /batch needs requests[].";
   for (const op of requests as ({ method?: unknown; path?: unknown; body?: unknown } | null)[]) {

@@ -8,6 +8,7 @@ import type { FromSandbox, ToSandbox } from "../../../console/protocol";
 import { browsingAsAtom, canWriteAtom, zenithAtom } from "../../state";
 import { tools } from "../../i18n/tools";
 import { useSlug } from "../../ui/navigation";
+import { sandboxUrl } from "../../ui/sandbox";
 import { Page } from "../../ui/Page";
 import { readObject, splitPath } from "./format";
 
@@ -246,7 +247,7 @@ function JavaScript() {
         tabIndex={-1}
         aria-hidden
         sandbox="allow-scripts"
-        src={new URL("js-console.html", document.baseURI).href}
+        src={sandboxUrl()}
       />
       <Work
         action={t("run")}

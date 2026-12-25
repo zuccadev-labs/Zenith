@@ -20,6 +20,11 @@ export function DashboardRoot({ name, children }: { name: string; children: Reac
     root.dataset.theme = theme;
     root.style.colorScheme = theme;
     root.lang = locale;
+    // The browser's own bars take the colour of the page, which only the theme's styles know.
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]') ?? document.createElement("meta");
+    meta.name = "theme-color";
+    meta.content = getComputedStyle(document.body).backgroundColor;
+    document.head.append(meta);
   }, [theme, locale]);
   return (
     <LocaleProvider locale={locale} messages={MESSAGES}>

@@ -43,9 +43,17 @@ function until(child: ChildProcess, pattern: RegExp, name: string): Promise<RegE
 /** Stands between the dashboard and Zenith, and notes the names of the credentials that go by, never their values. */
 async function watch(target: string): Promise<{ server: Server; url: string }> {
   const kinds = ["x-parse-master-key", "zen-internal-token", "x-parse-session-token"];
+  const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGNgYPiPB41KY0MADjtjnVd5oCgAAAAASUVORK5CYII=", "base64");
   const seen: { path: string; credentials: string[] }[] = [];
   const { hostname, port } = new URL(target);
   const server = createServer((req, res) => {
+    // An image on another server, for `mediaHosts`.
+    if (req.url!.startsWith("/__media.png")) return void res.setHeader("content-type", "image/png").end(picture);
+    // Another server's API, for a panel's button.
+    if (req.url === "/__echo") {
+      res.setHeader("access-control-allow-origin", "*").setHeader("access-control-allow-headers", "*");
+      return void res.end(JSON.stringify({ called: req.method, cookie: !!req.headers.cookie }));
+    }
     if (req.url === "/__seen") return void res.end(JSON.stringify(seen.splice(0)));
     seen.push({ path: req.url!, credentials: kinds.filter((k) => k in req.headers) });
     // Always to Zenith: a path such as `//other` must not choose the host.
@@ -93,8 +101,9 @@ export default async function setup(project: TestProject) {
     const between = await watch(url!);
     witness = between.server;
     const app = { appId, serverURL: url, masterKey, readOnlyMasterKey };
-    const config = join(folder, "dashboard.json");
-    await writeFile(config, JSON.stringify({
+    // A module, so that a key can be a function.
+    const config = join(folder, "dashboard.mjs");
+    const written = JSON.stringify({
       port: 0,
       cookieSessionSecret: crypto.randomUUID() + crypto.randomUUID(),
       apps: [
@@ -103,17 +112,42 @@ export default async function setup(project: TestProject) {
           serverURL: between.url,
           appName: "Shop",
           production: true,
-          scripts: [{ title: "Restock", classes: ["Product"], cloudCodeFunction: "restock", showConfirmationDialog: true }],
-          infoPanel: [{ title: "Product card", classes: ["Product"], cloudCodeFunction: "productCard" }],
+          mediaHosts: [new URL(between.url).host],
+          scripts: [
+            { title: "Restock", classes: ["Product"], cloudCodeFunction: "restock", showConfirmationDialog: true },
+            { title: "Set price", classes: ["Product"], cloudCodeFunction: "priceForm", executionBatchSize: 2 },
+            {
+              title: "Slow rule",
+              classes: [{ name: "Product", fields: [{ name: "releasedAt", validator: "() => { const end = Date.now() + 4000; while (Date.now() < end); return true; }" }] }],
+              cloudCodeFunction: "whichField",
+            },
+            {
+              title: "Old release",
+              classes: [{ name: "Product", fields: [{ name: "releasedAt", validator: "value => value < new Date('2026-06-01')" }] }],
+              cloudCodeFunction: "whichField",
+            },
+          ],
+          infoPanel: [{ title: "Product card", classes: ["Product"], cloudCodeFunction: "productCard", prefetchObjects: 2 }],
+          // Another name than the one in `serverURL`: another server, for the browser and for the dashboard.
+          actionHosts: [`localhost:${new URL(between.url).port}`],
         },
         // As when Zenith is on another machine: the dashboard signs a token per request.
-        { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test", agent: true, columnPreference: { Product: [{ name: "price", filterSortToTop: true }] } },
+        { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test", agent: true, config: { className: "DashboardConfig", editors: ["dev"] }, primaryBackgroundColor: "#0a7d4b", secondaryBackgroundColor: "rgb(255, 165, 0)", columnPreference: { Product: [{ name: "price", filterSortToTop: true }] } },
       ],
       users: [
         { user: "dev", pass: "dev-password" },
+        { user: "mate", pass: "mate-password" },
         { user: "viewer", pass: "viewer-password", readOnly: true },
       ],
-    }));
+    });
+    await writeFile(
+      config,
+      `const config = ${written};
+const key = config.apps[0].masterKey;
+config.apps[0].masterKey = async () => key;
+config.apps[0].masterKeyTtl = 60;
+export default config;`,
+    );
     const dashboard = spawn("deno", [
       "run",
       "--allow-net",
