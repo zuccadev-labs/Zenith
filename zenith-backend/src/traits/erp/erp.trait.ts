@@ -434,11 +434,16 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Product ──────────────────────────────────────────────────────────────
 
       listProducts: async (query: Record<string, any>, ctx: any) => {
-        await cloud?.runBeforeFind?.("Product", { query, user: ctx.user, master: ctx.master });
+        const caller = {
+          user: ctx.user,
+          master: ctx.master,
+          ...(ctx.readOnly ? { readOnly: true } : {}),
+        };
+        await cloud?.runBeforeFind?.("Product", { query, ...caller });
         const rules = await rulesFor("Product", ctx);
         const { where, order, limit, skip } = listQuery(query, rules);
         const results = limit > 0 ? await db.find("Product", where, { limit, skip, order }) : [];
-        await cloud?.runAfterFind?.("Product", { results, user: ctx.user, master: ctx.master });
+        await cloud?.runAfterFind?.("Product", { results, ...caller });
         return { results: shownTo(rules, results) };
       },
 

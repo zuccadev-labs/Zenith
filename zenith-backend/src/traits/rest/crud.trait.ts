@@ -68,10 +68,10 @@ import {
   checkReadOnlyComparison,
   checkReadOnlyFields,
   checkReadOnlyPipeline,
+  hiddenFields,
   queryKeys,
   readOnlyRefusal,
   redactSecrets,
-  sensitiveNames,
 } from "../../security/read-only.ts";
 import { invalidateRoleCaches } from "../../security/roles.ts";
 import {
@@ -251,7 +251,11 @@ export const RestCrudTrait = createTraitDescriptor({
     const cloud = deps.traits["cloud"];
     let allowClientClassCreation = false;
 
-    const hooks = (caller: Caller) => ({ user: caller.user ?? undefined, master: caller.master });
+    const hooks = (caller: Caller) => ({
+      user: caller.user ?? undefined,
+      master: caller.master,
+      ...(caller.readOnly ? { readOnly: true } : {}),
+    });
 
     /** Tells LiveQuery (realtime trait) about a write. It filters per subscriber; a failure never fails the write. */
     const liveQuery = (
@@ -350,7 +354,7 @@ export const RestCrudTrait = createTraitDescriptor({
 
     /** The `sensitive` fields of a class, which read-only master access does not see; none for any other caller. */
     const hiddenOf = async (className: string, caller: Caller) =>
-      caller.readOnly ? sensitiveNames(await fieldsOf(className)) : undefined;
+      caller.readOnly ? hiddenFields(className, await fieldsOf(className)) : undefined;
 
     /** The `where` of a query as `caller` may send it: only the master key with full access skips the checks. */
     const whereFor = async (

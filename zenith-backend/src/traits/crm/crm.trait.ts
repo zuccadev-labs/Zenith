@@ -369,7 +369,11 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       return patch;
     };
 
-    const hookCtx = (ctx: any) => ({ user: ctx?.user, master: !!ctx?.master });
+    const hookCtx = (ctx: any) => ({
+      user: ctx?.user,
+      master: !!ctx?.master,
+      ...(ctx?.readOnly ? { readOnly: true } : {}),
+    });
 
     /** A list of `cls` the caller may read, filtered and paged in the query. */
     const list = async (cls: CrmClass, query: Record<string, any>, ctx: any) => {

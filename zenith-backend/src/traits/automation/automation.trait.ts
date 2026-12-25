@@ -1143,10 +1143,16 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         path: "/zen/automation/rules/:objectId/logs",
         readOnly: true,
         _openapi: { summary: "Historial de ejecuciones de una regla", tags: ["Automation"] },
-        handler: async (r: Request, _c: any) => {
+        handler: async (r: Request, c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId/logs", r.url)!;
-            return jsonRes(await api.logs(p.objectId, queryParams(new URL(r.url))));
+            const page = await api.logs(p.objectId, queryParams(new URL(r.url)));
+            // The error is free text: it may repeat what the record or the receiver said.
+            return jsonRes(
+              c?.readOnly
+                ? { ...page, results: page.results.map(({ error: _, ...log }: any) => log) }
+                : page,
+            );
           } catch (e) {
             return errRes(e);
           }

@@ -6,7 +6,8 @@
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27017 deno test -A --unstable-kv tests/integration/read-only-pieces-mongo.test.ts
  */
 import { assert, assertEquals } from "@std/assert";
-import { createZenithApp } from "../../src/mod.ts";
+import { createZenithApp, Zen } from "../../src/mod.ts";
+import { dropApp } from "./_drop_app.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 // deno-lint-ignore no-explicit-any
@@ -23,8 +24,9 @@ Deno.test({
     const { MongoClient } = await import("mongodb");
     const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
     const db = client.db(appId);
+    let app: Awaited<ReturnType<typeof createZenithApp>> | undefined;
     try {
-      const { handler } = await createZenithApp({
+      app = await createZenithApp({
         appId,
         masterKey,
         readOnlyMasterKey,
@@ -33,9 +35,10 @@ Deno.test({
         databaseURI: `${MONGO}/${appId}?directConnection=true`,
         features: {
           ...{ crm: true, erp: true, queue: true, multiTenant: true, licenses: true },
-          ...{ compliance: true, webhooks: true, automation: true },
+          ...{ compliance: true, agents: true, webhooks: true, automation: true },
         },
       } as Any);
+      const { handler } = app;
       const call = async (
         path: string,
         key = readOnlyMasterKey,
@@ -96,6 +99,28 @@ Deno.test({
         assertEquals((await call(`${path}/r1`, masterKey)).body.apiKey, "sk-1", path);
       }
 
+      // Whatever reads, the triggers know that this access may not write.
+      const seen: Any[] = [];
+      Zen.Cloud.beforeFind("Product", (req: Any) => void seen.push([req.master, req.readOnly]));
+      Zen.Cloud.afterFind("Product", (req: Any) => {
+        seen.push([req.master, req.readOnly]);
+        return req.objects;
+      });
+      for (const path of ["/zen/erp/products", "/classes/Product", "/classes/Product/r1"]) {
+        for (
+          const [key, readOnly] of [[readOnlyMasterKey, true], [masterKey, undefined]] as const
+        ) {
+          seen.length = 0;
+          await call(path, key);
+          assertEquals(seen, [[true, readOnly], [true, readOnly]], path);
+        }
+      }
+
+      const { agents } = (await call("/zen/agents")).body;
+      assert(agents.length && agents.every((a: Any) => a.name && !("systemPrompt" in a)));
+      const one = await call(`/zen/agents/${agents[0].id}`);
+      assertEquals([one.status, "systemPrompt" in one.body], [200, false]);
+
       // The default value of a secret is in its schema.
       const made = await call("/schemas/Conn", masterKey, "POST", {
         fields: {
@@ -139,7 +164,8 @@ Deno.test({
         _Job: {
           jobId: "j1",
           type: "t",
-          status: "completed",
+          status: "failed",
+          lastError: M,
           data: { free: M },
           result: M,
           createdAt: at,
@@ -149,6 +175,8 @@ Deno.test({
         _AuditLog: { actor: "a", resource: "r", timestamp: at, metadata: secret },
         ZenithWebhook: { ...secret, name: "w", secret: M, events: ["*"] },
         ZenithWebhookAttempt: { endpointId: "s1", messageId: "m1", attempt: 1, response: M },
+        _JobStatus: { jobName: "j", status: "failed", message: M, startedAt: at },
+        AutomationLog: { ruleId: "s1", status: "error", error: M, createdAt: at },
         AutomationRule: { name: "r", actions: [{ type: "webhook", params: secret }] },
       };
       for (const [cls, doc] of Object.entries(seed)) {
@@ -166,6 +194,10 @@ Deno.test({
           "/zen/webhooks/s1/messages/m1/attempts",
           "/zen/automation/rules",
           "/zen/automation/rules/s1",
+          "/zen/automation/rules/s1/logs",
+          "/cloud_code/jobs/status",
+          "/cloud_code/jobs/status/s1",
+          "/classes/_JobStatus",
         ]
       ) {
         const full = await call(path, masterKey);
@@ -174,7 +206,7 @@ Deno.test({
         assertEquals([r.status, JSON.stringify(r.body).includes(M)], [200, false], path);
       }
     } finally {
-      await client.db(appId).dropDatabase();
+      await dropApp(client, appId, app);
       await client.close();
     }
   },

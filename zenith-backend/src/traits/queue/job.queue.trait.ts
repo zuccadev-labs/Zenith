@@ -355,9 +355,11 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
               throw bad("status: pending, running, completed or failed.");
             }
             const jobs = await traitApi.list(status ?? undefined);
-            // A job may carry a copy of any record, under names that say nothing of what is secret in it.
+            // A job may carry a copy of any record, and its error any text, with nothing to say what is secret.
             return json({
-              jobs: ctx?.readOnly ? jobs.map(({ data: _d, result: _r, ...job }) => job) : jobs,
+              jobs: ctx?.readOnly
+                ? jobs.map(({ data: _d, result: _r, lastError: _e, ...job }) => job)
+                : jobs,
             });
           },
         },

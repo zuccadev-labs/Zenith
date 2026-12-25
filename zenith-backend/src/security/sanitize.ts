@@ -56,13 +56,20 @@ const REDACT_CONTAINING = [
   "jwt",
   "mnemonic",
   "connectionstring",
-  "otp",
   "mfa",
 ];
+
+/** Keys redacted when one of their words is this: `otp`, `otpCode` and `user_otp`, not `footprint`. */
+const REDACT_WORDS = ["otp", "totp"];
+const wordsOf = (k: string) =>
+  k.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase()
+    .split(/[^a-z]+/);
 
 /** Keys redacted only when they are exactly one of these (`pass` alone, not `passenger`). */
 const REDACT_EXACT = [
   "codeverifier",
+  "otpcode",
+  "totpcode",
   // The device authorization flow's codes (RFC 8628): `device_code`, `user_code`.
   "devicecode",
   "usercode",
@@ -88,9 +95,15 @@ export const REDACTED = "[redacted]";
 /** The built-in list, for the documentation and for tests. */
 export const DEFAULT_REDACTED_PARAMS: {
   containing: readonly string[];
+  words: readonly string[];
   exact: readonly string[];
   exactWhenString: readonly string[];
-} = { containing: REDACT_CONTAINING, exact: REDACT_EXACT, exactWhenString: REDACT_WHEN_STRING };
+} = {
+  containing: REDACT_CONTAINING,
+  words: REDACT_WORDS,
+  exact: REDACT_EXACT,
+  exactWhenString: REDACT_WHEN_STRING,
+};
 
 const norm = (k: string) => k.toLowerCase().replace(/[-_]/g, "");
 
@@ -105,6 +118,7 @@ export function isRedactedKey(
 ): boolean {
   const k = norm(key);
   if (REDACT_CONTAINING.some((f) => k.includes(f)) || REDACT_EXACT.includes(k)) return true;
+  if (wordsOf(key).some((w) => REDACT_WORDS.includes(w))) return true;
   if (extra.some((e) => norm(e) === k)) return true;
   return REDACT_WHEN_STRING.includes(k) && (arguments.length < 3 || typeof value === "string");
 }

@@ -218,13 +218,30 @@ Deno.test("read-only: a route that says nothing is closed, whatever its access",
 
 Deno.test("read-only: the names of credentials the logs know, and the engine's own", () => {
   const names = [
-    ...["password", "otpCode", "mfaSeed", "bearer", "pin", "iban", "dsn", "user_code"],
+    ...[
+      "password",
+      "otp",
+      "otpCode",
+      "user_otp",
+      "OTPCode",
+      "X-Totp",
+      "mfaSeed",
+      "bearer",
+      "pin",
+      "iban",
+      "dsn",
+      "user_code",
+    ],
     ...["accessKeyId", "signing_key", "encryptionKey", "authDataGithub", "_auth_data_github"],
     ...["installationId", "recovery_codes", "keyHash"],
   ];
   for (const n of names) {
     assertEquals(redactSecrets({ [n]: "v" }), { [n]: "[redacted]" }, n);
     assertThrows(() => checkReadOnlyFields("X", [n], {}), ZenithError, "cannot query", n);
+  }
+  for (const n of ["footprint", "potplant", "author"]) {
+    assertEquals(redactSecrets({ [n]: "v" }), { [n]: "v" }, n);
+    checkReadOnlyFields("X", [n], {});
   }
   assertEquals(redactSecrets({ code: "4821", inner: { code: 119, author: "ana" } }), {
     code: "[redacted]",
@@ -244,6 +261,8 @@ Deno.test("read-only: the credentials of a URL go, under any name and inside a t
   for (
     const [text, shown] of [
       ["postgres://app:pw@db.test/x", "postgres://[redacted]@db.test/x"],
+      ["postgres://u:p/w@h.test/db", "postgres://[redacted]@h.test/db"],
+      ["https://h.test/@ana", "https://h.test/@ana"],
       ["see https://u:p@h.test/a now", "see https://[redacted]@h.test/a now"],
       [
         "https://h.test/a?n=2&access_token=t&m=1",
@@ -565,7 +584,7 @@ Deno.test("read-only: an aggregation may pass an object on, and never turn, meas
     },
     { $addFields: { r: { $round: [{ $divide: ["$v", "$n"] }, 2] } } },
     { $sort: { n: -1, _id: 1 } },
-    { $project: { label: { $toUpper: { $toString: "$_id.y" } }, n: 1 } },
+    { $project: { label: { $toString: "$_id.y" }, n: 1 } },
     { $limit: 5 },
   );
   run(
@@ -752,6 +771,8 @@ Deno.test("read-only: text cannot be cut or joined in a pipeline", () => {
       { $split: ["$memo", ","] },
       { $trim: { input: "$memo", chars: "{" } },
       { $concat: ["x", "$memo"] },
+      { $toLower: "$memo" },
+      { $toUpper: "$memo" },
     ]
   ) {
     assertThrows(

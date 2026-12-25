@@ -24,6 +24,7 @@
   and GraphQL) and reads no secrets: fields named as one, those declared `sensitive` and every header value come redacted
   and cannot be queried, file links are not signed, and the engine's own classes stay closed. A route declares
   `readOnly` to be reached by it; `Zen.API.defineRoute` takes the same option.
+- **`beforeFind` and `afterFind` get `readOnly: true`** when the request may write nothing.
 
 ### Changed
 
@@ -46,8 +47,10 @@
 - **CRM: a lead's insight holds a real embedding,** one per lead. Without an embedder nothing is stored; before, every
   save added a made-up vector.
 - **Erasing a customer (`eraseData`) also deletes its vectors.**
-- **`GET /zen/erp/products` and `/zen/erp/employees`** take `where` and `order` with the rules of `/classes`: no `$where`,
-  `$expr` or other server-side operator, and paging in the database. `limit=0` answers an empty list in CRM and ERP.
+- **Names redacted in logs:** `otp` counts as a whole word (`otpCode`, `user_otp`), so `footprint` is no longer hidden.
+- **`GET /zen/erp/products` and `/zen/erp/employees`** take `where` and `order` with the rules of `/classes`: `$where`,
+  `$expr`, `$not` and other operators a client query does not have are refused, to the full master key too, and paging
+  is done by the database. `limit=0` answers an empty list in CRM and ERP.
 
 ### Security
 

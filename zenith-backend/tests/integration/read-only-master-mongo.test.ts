@@ -7,6 +7,7 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import { createZenithApp } from "../../src/mod.ts";
+import { dropApp } from "./_drop_app.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 
@@ -22,8 +23,9 @@ Deno.test({
     const { MongoClient } = await import("mongodb");
     const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
     const db = client.db(appId);
+    let app: Awaited<ReturnType<typeof createZenithApp>> | undefined;
     try {
-      const { engine, handler } = await createZenithApp({
+      app = await createZenithApp({
         appId,
         masterKey,
         readOnlyMasterKey,
@@ -33,6 +35,7 @@ Deno.test({
         features: {},
         // deno-lint-ignore no-explicit-any
       } as any);
+      const { engine, handler } = app;
       const send = async (
         cred: Record<string, string>,
         method: string,
@@ -143,10 +146,10 @@ Deno.test({
         const whole = await pipe(
           { $match: { views: 1 } },
           { $group: { _id: "$title", all: { $push: "$config" }, n: { $sum: 1 } } },
-          { $addFields: { label: { $toUpper: "$_id" } } },
+          { $addFields: { label: { $add: ["$n", 1] } } },
         );
         assertEquals(whole.body.results, [
-          { objectId: "a", all: [{ password: "[redacted]", kind: "k" }], n: 1, label: "A" },
+          { objectId: "a", all: [{ password: "[redacted]", kind: "k" }], n: 1, label: 2 },
         ]);
         assertEquals((await get("/serverInfo")).status, 200);
         assertEquals((await get("/zen/features")).status, 200);
@@ -185,7 +188,7 @@ Deno.test({
       );
       assertEquals(far.status, 401);
     } finally {
-      await db.dropDatabase();
+      await dropApp(client, appId, app);
       await client.close();
     }
   },

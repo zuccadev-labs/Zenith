@@ -166,6 +166,11 @@ export interface CloudTriggerRequest<T = ZenithObject> {
   readonly auth?: ZenithAuthContext;
   /** Whether the request used the master key. */
   readonly master: boolean;
+  /**
+   * The request has read-only master access: `master` is true and it may write nothing. The trigger's own code still
+   * can: check this before writing.
+   */
+  readonly readOnly?: boolean;
   /** Contexto compartido entre beforeSave y afterSave */
   context: Record<string, unknown>;
   /** The client's IP address. */
@@ -194,6 +199,11 @@ export interface CloudBeforeFindRequest {
   readonly user?: { objectId: string; username?: string };
   /** Whether the request used the master key. */
   readonly master: boolean;
+  /**
+   * The request has read-only master access: `master` is true and it may write nothing. The trigger's own code still
+   * can: check this before writing.
+   */
+  readonly readOnly?: boolean;
   /** Contexto compartido */
   readonly context: Record<string, unknown>;
   /** Logueo nativo (Parse Parity) */
@@ -378,7 +388,13 @@ export type CloudBeforeFindHandler = (request: CloudBeforeFindRequest) => Promis
 
 /** An `afterFind` trigger handler. */
 export type CloudAfterFindHandler = (
-  request: { className: string; objects: ZenithObject[]; query: Record<string, unknown> },
+  request: {
+    className: string;
+    objects: ZenithObject[];
+    query: Record<string, unknown>;
+    /** The request has read-only master access: it may write nothing, and this code still can. */
+    readonly readOnly?: boolean;
+  },
 ) => Promise<ZenithObject[]> | ZenithObject[];
 
 /** A background job handler. */

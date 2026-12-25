@@ -373,8 +373,11 @@ la master key; si es igual o está vacía, el servidor no arranca. `signInternal
   agrupar ni convertir en texto: responde 119. Lo mismo en `order` y `distinct`. Declara el tipo del campo para usarlo.
 - **Archivos:** ve su nombre, sin una URL firmada, y no los descarga. Un panel enseña el nombre y avisa de que abrir el
   archivo pide una sesión con acceso completo.
-- **`GET /queue/jobs`** le llega sin `data` ni `result`, y los intentos de un webhook sin `response`: pueden llevar una
-  copia de cualquier objeto. `GET /zen/logs` no lo acepta.
+- **Texto libre y copias:** `GET /queue/jobs` le llega sin `data`, `result` ni `lastError`; los intentos de un webhook,
+  sin `response`; las ejecuciones de un job, sin `message`; el historial de una regla, sin `error`; y los agentes, sin
+  `systemPrompt`. `GET /zen/logs` no lo acepta.
+- **Tus triggers sí pueden escribir.** `beforeFind` y `afterFind` corren también en sus lecturas, con `master: true` y
+  `readOnly: true`, y su código no tiene límites: si un trigger guarda algo, mira antes `req.readOnly`.
 - **Una respuesta que no es JSON** (una página, un CSV, un stream) solo le llega si su ruta declara `"as-is"`.
 - **`GET /config`** dice qué parámetros son `masterKeyOnly`, sin su valor.
 - **Tus rutas** (`Zen.API.defineRoute`) no lo aceptan hasta que declaras

@@ -115,6 +115,13 @@ export function isSecretField(name: string, ...value: [unknown?]): boolean {
 export const sensitiveNames = (fields: Fields): Set<string> =>
   new Set(Object.keys(fields).filter((f) => fields[f]?.sensitive === true));
 
+/** What the CRUD hides of a class whatever it holds: its `sensitive` fields, and what a job of the app wrote. */
+export function hiddenFields(className: string, fields: Fields): Set<string> {
+  const out = sensitiveNames(fields);
+  if (className === "_JobStatus") out.add("message");
+  return out;
+}
+
 /** Whether every value under this name is hidden, numbers included: the headers of a request or an endpoint. */
 const isHeaders = (name: string): boolean => /headers$/i.test(name);
 
@@ -130,7 +137,9 @@ export function maskUrl(url: string): string {
 }
 
 /** The credentials of a URL, alone or inside a text: its user and password, and the values of a secret's parameter. */
-const URL_USER = /(\b[a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/"'<>]{1,512}@/gi;
+// A password may hold a `/` nobody escaped: with a `:` before it, everything up to the last `@` goes.
+const URL_USER =
+  /(\b[a-z][a-z0-9+.-]{0,20}:\/\/)(?:[^\s/:"'<>]{0,256}:[^\s"'<>]{1,512}|[^\s/"'<>]{1,512})@/gi;
 const URL_PARAM = /([?&#;]([^=&\s#?"'<>]{1,64})=)[^&\s#"'<>]+/g;
 const isSecretParam = (name: string) =>
   /^(sig|key|.*signature)$/i.test(name) || isSecretField(name);
@@ -259,7 +268,10 @@ export function checkReadOnlyClass(className: string): void {
 }
 
 /** Fields of the engine that keep JSON as text: shown redacted, but a query could match what is inside. */
-const OPAQUE_FIELDS: Record<string, string> = { _JobStatus: "params", _JobSchedule: "params" };
+const OPAQUE_FIELDS: Record<string, readonly string[]> = {
+  _JobStatus: ["params", "message"],
+  _JobSchedule: ["params"],
+};
 
 /** Refuses (119) names of fields, dotted paths included, that are or go through a secret or a `sensitive` field. */
 export function checkReadOnlyFields(
@@ -271,8 +283,10 @@ export function checkReadOnlyFields(
   for (const path of paths) {
     const parts = path.trim().replace(/^-/, "").split(".");
     const bad = parts.find((n) =>
-      isSecretField(n) || isHeaders(n) || OPAQUE_FIELDS[className] === n
-    ) ?? parts.find((n, i) => i === 0 && hidden.has(n));
+      isSecretField(n) || isHeaders(n) || OPAQUE_FIELDS[className]?.includes(n)
+    ) ?? parts.find((n, i) =>
+      i === 0 && hidden.has(n)
+    );
     if (bad) {
       throw refused(`Read-only master access cannot query ${bad} on class ${className}.`);
     }
@@ -366,8 +380,9 @@ const PLAIN_EXPRESSIONS = new Set([
     "$trunc",
   ],
   ...["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$cmp", "$and", "$or", "$not", "$in"],
-  // Not $substrCP, $split, $trim or $concat: JSON kept as text, cut or joined, could no longer be redacted inside.
-  ...["$toLower", "$toUpper", "$strLenCP"],
+  // None that gives a changed text ($substrCP, $split, $trim, $concat, $toLower…): JSON kept as text would no longer
+  // be redacted inside.
+  "$strLenCP",
   ...["$toString", "$toInt", "$toLong", "$toDouble", "$toDecimal", "$toBool", "$toDate"],
   ...["$year", "$month", "$dayOfMonth", "$dayOfWeek", "$dayOfYear", "$hour", "$minute", "$second"],
   ...["$week", "$isoWeek", "$isoWeekYear", "$dateToString", "$dateTrunc", "$dateDiff", "$dateAdd"],
