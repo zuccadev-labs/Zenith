@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Field, Input, PasswordInput } from "@zuccadev-labs/zuix/zui";
 import { ApiError } from "@core/api/client";
 import { sessionStateAtom } from "@core/state/session";
+import { useCaptcha } from "@core/ui/captcha";
 import { useAction } from "@core/ui/use-action";
 import { texts } from "../../../i18n";
 import { dialogAtom, zenithAtom } from "../../../state";
@@ -18,15 +19,16 @@ export function BrowseAsDialog() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [mfaToken, setMfaToken] = useState<string>();
+  const captcha = useCaptcha(zenith.captchaPage);
   const start = useAction(async () => {
     try {
-      const browsingAs = await zenith.browseAs(mfaToken ? { mfaToken, code: code.trim() } : { username: username.trim(), password });
+      const browsingAs = await zenith.browseAs(mfaToken ? { mfaToken, code: code.trim() } : { username: username.trim(), password, captcha: captcha.answer });
       if (state.status === "signedIn") setState({ ...state, session: { ...state.session, browsingAs } });
       close(null);
     } catch (e) {
       const token = e instanceof ApiError ? e.detail.mfaToken : undefined;
-      if (typeof token !== "string") throw e;
-      setMfaToken(token);
+      if (typeof token === "string") setMfaToken(token);
+      else if (!captcha.after(e)) throw e;
     }
   });
   return (
@@ -37,7 +39,7 @@ export function BrowseAsDialog() {
       action={t(mfaToken ? "verify" : "browseAsStart")}
       busy={start.busy}
       error={start.error}
-      disabled={mfaToken ? !code.trim() : !username.trim() || !password}
+      disabled={mfaToken ? !code.trim() : !username.trim() || !password || captcha.waiting}
       onSubmit={() => void start.start()}
     >
       {mfaToken
@@ -54,6 +56,7 @@ export function BrowseAsDialog() {
             <Field label={t("password")}>
               <PasswordInput autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
             </Field>
+            {captcha.field}
           </>
         )}
     </FormModal>

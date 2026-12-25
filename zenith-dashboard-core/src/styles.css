@@ -54,3 +54,17 @@ body {
 :is(.z-modal, .z-drawer) .z-check__box {
   color: var(--z-fg-on-accent);
 }
+
+/* The CAPTCHA of a sign-in: the frame has the size its widget says, and never more than the form. */
+.dash-captcha {
+  display: grid;
+  gap: var(--z-space-2);
+}
+.dash-captcha__hint {
+  margin: 0;
+  color: var(--z-fg-muted);
+}
+.dash-captcha iframe {
+  max-inline-size: 100%;
+  border: 0;
+}

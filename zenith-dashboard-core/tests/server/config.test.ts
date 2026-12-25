@@ -254,3 +254,14 @@ Deno.test("config: neither a key that cannot travel nor a module that fails is q
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+Deno.test("config: captcha takes one of the four providers and its public key", () => {
+  const read = (captcha: unknown) => parseConfig({ apps: [{ ...app, captcha }] }).apps[0].captcha;
+  const good = { provider: "recaptcha-v3", siteKey: "a-public-site-key" };
+  assertEquals([read(good), read(undefined)], [good, undefined]);
+  for (
+    const bad of [{ ...good, provider: "toString" }, { provider: "turnstile" }, { ...good, siteKey: '"><script>' }]
+  ) {
+    assertThrows(() => read(bad), ConfigError, "captcha.");
+  }
+});

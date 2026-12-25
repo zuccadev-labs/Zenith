@@ -56,6 +56,17 @@ const model = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} },
     usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
   });
 });
+// A CAPTCHA provider of our own, for the widget that the test puts in place of hCaptcha's. Off until a test turns it on.
+Deno.env.set("ZENITH_CAPTCHA_SECRET", "for the double");
+const captcha = {
+  provider: {
+    name: "double",
+    verify: ({ token }: { token: string }) =>
+      Promise.resolve(token.startsWith("solved-") ? { result: "passed", hostname: "127.0.0.1" } : { result: "refused", codes: [] }),
+  },
+  hostnames: ["127.0.0.1"],
+  routes: ["login"],
+};
 // deno-lint-ignore no-explicit-any
 const { engine, handler } = await createZenithApp({
   appId,
@@ -67,6 +78,7 @@ const { engine, handler } = await createZenithApp({
   cloudCodePath: new URL("./cloud/main.ts", import.meta.url).pathname,
   cloudCodeSource: true,
   security: { enableCheck: true },
+  captcha,
   aiConfig: {
     providers: {
       echo: { kind: "openai-compatible", baseURL: `http://127.0.0.1:${model.addr.port}/v1`, model: "echo" },
@@ -74,7 +86,7 @@ const { engine, handler } = await createZenithApp({
   },
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"push":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"ai":true}',
+      '{"admin":true,"push":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"ai":true,"captcha":true}',
   ),
   ...(ea
     ? {
@@ -230,6 +242,7 @@ const assistant = () =>
 
 try {
   await seed();
+  await call("PUT", "/zen/features/captcha", { enabled: false });
   console.log(`ready ${JSON.stringify({ url, appId, masterKey, readOnlyMasterKey, signingKey: await signingKey(), users: !!ea, sessions: await sessions(), assistant: await assistant() })}`);
 } catch (e) {
   console.error(e);

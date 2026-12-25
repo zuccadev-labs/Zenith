@@ -66,6 +66,7 @@ Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté 
 | `apps[].scripts`, `infoPanel`                               | Tus funciones de Cloud Code sobre las filas (abajo)                            |
 | `apps[].mediaHosts`                                         | De qué servidores puede mostrar imágenes, vídeo y audio (abajo)                |
 | `apps[].actionHosts`                                        | A qué servidores pueden llamar los botones del panel de información (abajo)    |
+| `apps[].captcha`                                            | El CAPTCHA que pide tu Zenith para entrar con una cuenta (abajo)               |
 | `apps[].production`, `iconName`, `iconsFolder`              | Marca de producción y logotipo                                                 |
 | `apps[].primaryBackgroundColor`, `secondaryBackgroundColor` | Dos colores para distinguir la app en la lista y en su menú                    |
 | `users[].readOnly`, `users[].apps`                          | Quién solo mira, y qué apps ve cada cual                                       |
@@ -133,6 +134,22 @@ npm start -- --createMFA    # da el secreto y la dirección otpauth:// para la a
 
 Las contraseñas se guardan con scrypt. También valen los hashes bcrypt de tu Parse Dashboard y los argon2. En texto
 plano solo valen en tu máquina: con `trustProxy`, `allowInsecureHTTP`, `sslKey` u otro `host`, el panel no arranca.
+
+### Si tu Zenith pide un CAPTCHA para entrar
+
+Los usuarios del panel (`users[]`) no pasan por Zenith, así que no lo ven. «Navegar como un usuario» entra con una cuenta
+de Zenith: si protegiste `login` con la [pieza `captcha`](./51-captcha.md), dile al panel qué widget pintar:
+
+```json
+{ "captcha": { "provider": "turnstile", "siteKey": "TU_SITEKEY" } }
+```
+
+`provider` es el mismo que en Zenith (`turnstile`, `hcaptcha`, `recaptcha` o `recaptcha-v3`), y `siteKey`, la clave
+pública, no el secreto. Añade el dominio del panel en la cuenta del proveedor y en `captcha.hostnames` de Zenith.
+
+El widget sale cuando Zenith lo pide. Cada respuesta sirve para un intento: si la contraseña no era, hay que resolver
+otro. Va en un marco aparte y solo la política de ese marco deja pasar al proveedor; su script, aun así, corre en el
+dominio del panel, como en cualquier web que lo usa. Sin `captcha`, el diálogo dice que falta configurarlo.
 
 ### Zenith en otra máquina
 

@@ -3,6 +3,7 @@
  * and flags, checked once at start. Anything wrong stops the start with a message that says what to fix.
  */
 import { isReserved } from "./access.ts";
+import { type Captcha, captchaOf } from "./captcha.ts";
 import { isPasswordHash } from "./passwords.ts";
 
 /** A column of `columnPreference`, as in parse-dashboard. */
@@ -49,6 +50,8 @@ export interface DashboardApp {
   mediaHosts?: string[];
   /** Hosts the buttons of an information panel may call, from the browser. None by default. */
   actionHosts?: string[];
+  /** The widget to show when this Zenith asks for a CAPTCHA to sign in. */
+  captcha?: Captcha;
   /** Keeps views, filters, charts and each operator's preferences in a class of Zenith instead of in the browser. */
   config?: {
     className: string;
@@ -267,6 +270,7 @@ function appOf(value: unknown, i: number): DashboardApp {
     agent: flag(raw, "agent", where),
     mediaHosts: hosts(raw, "mediaHosts", where),
     actionHosts: hosts(raw, "actionHosts", where),
+    captcha: captchaOf(record(raw, "captcha", where), where),
     config: storageOf(raw, where),
   };
   if (app.readOnlyMasterKey && app.readOnlyMasterKey === app.masterKey) {
