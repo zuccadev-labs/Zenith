@@ -365,7 +365,7 @@ export type CloudLiveQueryEventHandler = (
 export interface CloudMediaWatchRequest extends CloudTriggerRequest {
   /** The media room. */
   readonly roomId: string;
-  /** With a media server (mediaSfu piece): the customer the room belongs to, already checked. */
+  /** The customer the room belongs to (multiTenant piece), already checked: the user is a member. */
   readonly tenantId?: string;
   /** `sfu` in a room with a media server. */
   readonly transport?: "sfu";
@@ -380,6 +380,8 @@ export type CloudMediaWatchHandler = (request: CloudMediaWatchRequest) => Promis
 export interface CloudMediaPublishRequest {
   /** The media room. */
   readonly roomId: string;
+  /** The customer the room belongs to, if any. */
+  readonly tenantId?: string;
   /** The sender. */
   readonly participantId: string;
   /** The member the signal goes to; `*`, everybody, in a room with a media server. */
@@ -405,6 +407,8 @@ export interface CloudStreamEventRequest {
   readonly event: "join" | "leave" | "publish";
   /** The media room. */
   readonly roomId: string;
+  /** The customer the room belongs to, if any. */
+  readonly tenantId?: string;
   /** The member the event is about. */
   readonly participantId: string;
   /** Members of the room after the event. */

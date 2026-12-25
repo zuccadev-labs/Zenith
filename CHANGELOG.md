@@ -126,6 +126,10 @@
 
 ### Changed
 
+- **The peer-to-peer rooms of `/media/:roomId` are of each customer.** With the `multiTenant` piece on, a `join` with
+  `tenantId` (the client SDK sends the active one) needs a member of that customer, and it active; the same room id of
+  two customers is two rooms. `beforeWatch`, `beforePublish` and `onStreamEvent` get the `tenantId`. Without it, or
+  without the piece, nothing changes.
 - **`/zen/cells`: `code` is Parse's number** and the word it carried (`not_found`, `remote`…) goes in `reason`. Neither `zen` nor
   the SDK read it. `CellError.code`, in the code, is still the word.
 - **Cells on workerd:** generate the project again. RPC now carries dates, bytes, `Map`, `Set` and `bigint`, and the code
