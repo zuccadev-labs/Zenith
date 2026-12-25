@@ -34,6 +34,7 @@ import {
 } from "../../core/openapi-body.ts";
 import type { OpenApiSchema } from "../../core/openapi-generator.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { clientPaging, PAGE_PARAMS } from "../rest/crud.guard.ts";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { KeyPolicy } from "../tenant/tenant.trait.ts";
 import {
@@ -817,14 +818,21 @@ export const LicensesTrait = createTraitDescriptor({
           parameters: [
             { name: "tenantId", in: "query", schema: { type: "string" } },
             { name: "app", in: "query", schema: { type: "string" } },
+            { name: "status", in: "query", schema: { type: "string" } },
+            ...PAGE_PARAMS,
           ],
         },
         handler: async (req: Request) => {
           const q = new URL(req.url).searchParams;
           const where: Record<string, unknown> = {};
-          for (const k of ["tenantId", "app"]) if (q.get(k)) where[k] = q.get(k);
+          for (const k of ["tenantId", "app", "status"]) if (q.get(k)) where[k] = q.get(k);
+          const { limit, skip } = clientPaging(q.get("limit") ?? 1000, q.get("skip") ?? 0);
+          const found = limit
+            ? await db.find(LICENSE_CLASS, where, { limit, skip, order: "tenantId,app" })
+            : [];
           return json({
-            results: (await db.find(LICENSE_CLASS, where, { limit: 1000 })).map(strip),
+            results: found.map(strip),
+            ...(q.get("count") === "1" ? { count: await db.count(LICENSE_CLASS, where) } : {}),
           });
         },
       },
@@ -1009,7 +1017,7 @@ export const LicensesTrait = createTraitDescriptor({
       "GET /plans/:app/:plan": object(plan),
       "PUT /plans/:app/:plan": changed,
       "DELETE /plans/:app/:plan": changed,
-      "GET /licenses": results(granted),
+      "GET /licenses": results(granted, { count: "integer Con count=1" }),
       "POST /licenses": { 201: granted },
       "PUT /licenses/:id": granted,
       "GET /t/:tenantId/licenses": results(object({

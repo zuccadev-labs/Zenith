@@ -406,6 +406,21 @@ export function clientPaging(limit: unknown, skip: unknown): { limit: number; sk
   return { limit: Math.min(l, MAX_LIMIT), skip: s };
 }
 
+/** The paging of a list, for its OpenAPI. */
+export const PAGE_PARAMS: Array<{ name: string; in: "query"; schema: Doc }> = [
+  { name: "limit", in: "query", schema: { type: "integer", default: 1000 } },
+  { name: "skip", in: "query", schema: { type: "integer", default: 0 } },
+  { name: "count", in: "query", schema: { type: "string", enum: ["1"] } },
+];
+
+/** The condition of a text typed by a person: any of `fields` contains it, as written, in any case. */
+export function textSearch(q: string | null | undefined, fields: readonly string[]): Doc {
+  const text = q?.trim().slice(0, 100);
+  if (!text) return {};
+  const $regex = text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return { $or: fields.map((f) => ({ [f]: { $regex, $options: "i" } })) };
+}
+
 /** `include` / `keys` lists: comma-separated field names. */
 export function fieldList(v: unknown): string[] {
   if (v === undefined || v === "") return [];

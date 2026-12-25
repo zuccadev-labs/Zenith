@@ -18,7 +18,7 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { ZenithErrors } from "../../core/errors.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
 import {
   ERP_ORDER_CLASS,
@@ -28,6 +28,7 @@ import {
 import { normalizeAcl } from "../rest/crud.guard.ts";
 import {
   accessOf,
+  isTeam,
   listQuery,
   readOnlyRules,
   readQuery,
@@ -38,11 +39,12 @@ import { checkReadOnlyFields } from "../../security/read-only.ts";
 import { aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 export { ERP_ORDER_CLASS };
+import { erpTeam } from "./erp-team.ts";
 import { defineTraitClasses, errRes, wireJson } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
 
-const ERP_SCHEMAS = {
+export const ERP_SCHEMAS = {
   // ── Catálogo e Inventario (MongoDB) ────────────────────────────────────────
   Product: {
     fields: {
@@ -77,6 +79,20 @@ const ERP_SCHEMAS = {
     },
     options: {},
   },
+  // Who the business buys from. `supplier` of an order is a person with an account; `vendor`, one of these.
+  Supplier: {
+    fields: {
+      name: { type: "String", required: true },
+      contactName: { type: "String" },
+      email: { type: "String" },
+      phone: { type: "String" },
+      address: { type: "String" },
+      taxId: { type: "String" },
+      notes: { type: "String" },
+      status: { type: "String", defaultValue: "active" }, // active|inactive
+    },
+    options: {},
+  },
   // ── Compras y Ventas (MongoDB) ─────────────────────────────────────────────
   ErpOrder: {
     fields: {
@@ -84,6 +100,11 @@ const ERP_SCHEMAS = {
       status: { type: "String", defaultValue: "draft" }, // draft|approved|fulfilled|cancelled
       customer: { type: "Pointer", targetClass: "_User" },
       supplier: { type: "Pointer", targetClass: "_User" },
+      number: { type: "String" }, // the server gives one when it does not come
+      account: { type: "Pointer", targetClass: "Account" }, // the company it is sold to (CRM)
+      vendor: { type: "Pointer", targetClass: "Supplier" },
+      currency: { type: "String" },
+      notes: { type: "String" },
       items: { type: "Array", required: true }, // [{product:{__type,className,objectId}, qty, price}]
       subtotal: { type: "Number", defaultValue: 0 },
       tax: { type: "Number", defaultValue: 0 },
@@ -95,7 +116,11 @@ const ERP_SCHEMAS = {
   Invoice: {
     fields: {
       number: { type: "String", required: false }, // Se autogenera si no se provee
-      customer: { type: "Pointer", targetClass: "_User", required: true },
+      customer: { type: "Pointer", targetClass: "_User" }, // this or account is required
+      account: { type: "Pointer", targetClass: "Account" },
+      order: { type: "Pointer", targetClass: "ErpOrder" },
+      currency: { type: "String" },
+      notes: { type: "String" },
       lines: { type: "Array", required: true }, // [{description, qty, price, tax}]
       subtotal: { type: "Number", defaultValue: 0 },
       tax: { type: "Number", defaultValue: 0 },
@@ -285,6 +310,25 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     // company's authority. The customer of an order or invoice (and the supplier of an order) reads it: the
     // server writes their ACL from those pointers. A user reads nothing else; another's order is a 404.
 
+    /** How many there are in all, for a list that asks with `count=1`. */
+    const counted = async (query: Record<string, any>, cls: string, where: Record<string, any>) =>
+      query.count === "1" || query.count === 1 ? { count: await db.count(cls, where) } : {};
+
+    /** Saves a change. One of the team's only applies to the state it was read in: not once it was approved or sent. */
+    const saveAsRead = async (cls: string, existing: any, ctx: any, patch: any) => {
+      const { objectId, status } = existing;
+      if (!isTeam(ctx)) return await db.update(cls, { objectId }, patch);
+      const updated = await db.updateIf(cls, objectId, { status }, patch);
+      if (!updated) {
+        throw new ZenithError(
+          ZenithErrorCode.OPERATION_FORBIDDEN,
+          "Somebody changed it at the same time: read it again.",
+          409,
+        );
+      }
+      return await db.read(cls, objectId);
+    };
+
     // 2. Cloud Triggers
     if (cloud?.beforeSave) {
       // beforeSave Invoice: autogenerar número, validar customer, recalcular totales
@@ -293,7 +337,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!invoice.number) {
           invoice.number = `INV-${Date.now()}`;
         }
-        if (!invoice.customer) {
+        if (!invoice.customer && !invoice.account) {
           throw ZenithErrors.validationFailed("Toda factura debe tener un cliente asignado.");
         }
         if (invoice.lines && Array.isArray(invoice.lines) && invoice.lines.length > 0) {
@@ -391,6 +435,16 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           throw ZenithErrors.invalidRequest(`La orden ${orderId} ya se está cumpliendo.`);
         }
 
+        // A purchase comes in: what was bought is added to the stock.
+        if (order.type === "purchase") {
+          for (const [id, qty] of wanted) {
+            await db.update("Product", { objectId: id }, {
+              stockQty: { __op: "Increment", amount: qty },
+            });
+          }
+          wanted.clear();
+        }
+
         // Each product goes down only from the stock that was read; if one is short, all of it is given back.
         const done: Array<[string, number]> = [];
         const low: Array<{ productId: string; name: string; stockQty: number }> = [];
@@ -453,7 +507,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const { where, order, limit, skip } = listQuery(query, rules);
         const results = limit > 0 ? await db.find("Product", where, { limit, skip, order }) : [];
         await cloud?.runAfterFind?.("Product", { results, ...caller });
-        return { results: shownTo(rules, results) };
+        return { results: shownTo(rules, results), ...(await counted(query, "Product", where)) };
       },
 
       getProduct: async (objectId: string, ctx: any) => {
@@ -536,10 +590,14 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const a = await accessOf(db, ctx);
         const rules = await rulesFor(ERP_ORDER_CLASS, ctx);
         const { where, order, limit, skip } = listQuery(query, rules);
+        const seen = readQuery(where, a);
         const results = limit > 0
-          ? await db.find(ERP_ORDER_CLASS, readQuery(where, a), { limit, skip, order })
+          ? await db.find(ERP_ORDER_CLASS, seen, { limit, skip, order })
           : [];
-        return { results: shownTo(rules, results) };
+        return {
+          results: shownTo(rules, results),
+          ...(await counted(query, ERP_ORDER_CLASS, seen)),
+        };
       },
 
       getOrder: async (objectId: string, ctx: any) =>
@@ -564,6 +622,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...data,
           ACL: aclOfWrite(data, data),
           ...totals,
+          number: data.number ?? `ORD-${Date.now()}`,
           status: "draft",
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -597,7 +656,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (data.ACL !== undefined || data.customer !== undefined || data.supplier !== undefined) {
           patch.ACL = aclOfWrite(data, { ...existing, ...data });
         }
-        const updated = await db.update(ERP_ORDER_CLASS, { objectId }, {
+        const updated = await saveAsRead(ERP_ORDER_CLASS, existing, ctx, {
           ...patch,
           updatedAt: new Date().toISOString(),
         });
@@ -611,10 +670,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const a = await accessOf(db, ctx);
         const rules = await rulesFor("Invoice", ctx);
         const { where, order, limit, skip } = listQuery(query, rules);
-        const results = limit > 0
-          ? await db.find("Invoice", readQuery(where, a), { limit, skip, order })
-          : [];
-        return { results: shownTo(rules, results) };
+        const seen = readQuery(where, a);
+        const results = limit > 0 ? await db.find("Invoice", seen, { limit, skip, order }) : [];
+        return { results: shownTo(rules, results), ...(await counted(query, "Invoice", seen)) };
       },
 
       getInvoice: async (objectId: string, ctx: any) =>
@@ -624,8 +682,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         ),
 
       createInvoice: async (data: Record<string, any>, ctx: any) => {
-        if (!data.customer || !data.lines?.length) {
-          throw ZenithErrors.validationFailed("customer y lines son obligatorios.");
+        if (!(data.customer || data.account) || !data.lines?.length) {
+          throw ZenithErrors.validationFailed("customer (o account) y lines son obligatorios.");
         }
         // beforeSave trigger calculará totales y autogenerará el número
         await cloud?.runBeforeSave?.("Invoice", {
@@ -660,7 +718,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (data.ACL !== undefined || data.customer !== undefined) {
           patch.ACL = aclOfWrite(data, { ...existing, ...data });
         }
-        const updated = await db.update("Invoice", { objectId }, {
+        const updated = await saveAsRead("Invoice", existing, ctx, {
           ...patch,
           updatedAt: new Date().toISOString(),
         });
@@ -674,7 +732,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const rules = await rulesFor("Employee", ctx);
         const { where, order, limit, skip } = listQuery(query, rules);
         const results = limit > 0 ? await db.find("Employee", where, { limit, skip, order }) : [];
-        return { results: shownTo(rules, results) };
+        return { results: shownTo(rules, results), ...(await counted(query, "Employee", where)) };
       },
 
       createEmployee: async (data: Record<string, any>, ctx: any) => {
@@ -918,7 +976,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         _openapi: {
           summary: "Completa un pedido",
           description:
-            "Deduce inventario. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
+            "Una venta deduce inventario; una compra lo suma. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
           tags: ["ERP"],
           parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "string" } }],
         },
@@ -1052,20 +1110,20 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     const invoice = stored(ERP_SCHEMAS.Invoice.fields);
     const employee = stored(ERP_SCHEMAS.Employee.fields);
     describeAnswers(erp_routes, {
-      "GET /zen/erp/products": results(product),
+      "GET /zen/erp/products": results(product, { count: "integer Con count=1" }),
       "GET /zen/erp/products/:objectId": product,
       "POST /zen/erp/products": { 201: product },
       "PUT /zen/erp/products/:objectId": product,
       "DELETE /zen/erp/products/:objectId": null,
-      "GET /zen/erp/orders": results(order),
+      "GET /zen/erp/orders": results(order, { count: "integer Con count=1" }),
       "GET /zen/erp/orders/:objectId": order,
       "POST /zen/erp/orders": { 201: order },
       "PUT /zen/erp/orders/:objectId": order,
-      "GET /zen/erp/invoices": results(invoice),
+      "GET /zen/erp/invoices": results(invoice, { count: "integer Con count=1" }),
       "GET /zen/erp/invoices/:objectId": invoice,
       "POST /zen/erp/invoices": { 201: invoice },
       "PUT /zen/erp/invoices/:objectId": invoice,
-      "GET /zen/erp/employees": results(employee),
+      "GET /zen/erp/employees": results(employee, { count: "integer Con count=1" }),
       "POST /zen/erp/employees": { 201: employee },
       "GET /zen/erp/inventory/:productId/stock": object({
         productId: "string!",
@@ -1083,7 +1141,25 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     return {
       "erp_routes": erp_routes,
-      "erp": traitApi,
+      "erp": {
+        ...traitApi,
+        team: erpTeam({
+          db,
+          cloud,
+          events,
+          list: async (cls: string, query: Record<string, any>) => {
+            const { where, order, limit, skip } = listQuery(query);
+            return {
+              results: limit > 0 ? await db.find(cls, where, { limit, skip, order }) : [],
+              ...(await counted(query, cls, where)),
+            };
+          },
+          create: (cls, doc) => createWith(db, cls as keyof typeof ERP_SCHEMAS, doc),
+          audit: (action, id, cls, user, prev, next) =>
+            auditLog(db, obs, action, id, cls, user, prev, next),
+          api: traitApi,
+        }),
+      },
     };
   },
 });
