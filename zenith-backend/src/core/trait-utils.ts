@@ -328,10 +328,15 @@ export function defineTraitClasses(
     // `{ fields, options }`, unless "fields" is just a field of the class (it then has a `type`).
     const wrapped = typeof def?.fields === "object" && def.fields !== null &&
       typeof def.fields.type !== "string";
+    // `name: "String"` is short for `{ type: "String" }`, what /schemas and GraphQL read.
+    const fields = Object.fromEntries(
+      Object.entries<any>(wrapped ? def.fields : def)
+        .map(([name, f]) => [name, typeof f === "string" ? { type: f } : f]),
+    );
     schema.defineTraitSchema(
       trait,
       className,
-      wrapped ? def.fields : def,
+      fields,
       {
         ...(wrapped ? def.options : {}),
         ...(indexes[className] ? { indexes: indexesOf(indexes[className]) } : {}),

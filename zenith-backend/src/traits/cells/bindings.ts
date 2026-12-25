@@ -71,6 +71,22 @@ export const CELL_STATUS: Record<string, number> = {
   remote: 502,
 };
 
+/** Parse's code of each failure, for the HTTP answers. */
+const CELL_PARSE_CODE: Record<string, ZenithErrorCode> = {
+  not_found: ZenithErrorCode.OBJECT_NOT_FOUND,
+  bad_id: ZenithErrorCode.VALIDATION_ERROR,
+  bad_request: ZenithErrorCode.VALIDATION_ERROR,
+  capacity: ZenithErrorCode.REQUEST_LIMIT_EXCEEDED,
+  storage_limit: ZenithErrorCode.EXCEEDED_COLLECTION_QUOTA,
+  timeout: ZenithErrorCode.TIMEOUT,
+  unsupported: ZenithErrorCode.COMMAND_UNAVAILABLE,
+  closed: ZenithErrorCode.CONNECTION_FAILED,
+  reset: ZenithErrorCode.CONNECTION_FAILED,
+  remote: ZenithErrorCode.CONNECTION_FAILED,
+};
+export const cellParseCode = (code: unknown): ZenithErrorCode =>
+  CELL_PARSE_CODE[String(code)] ?? ZenithErrorCode.INTERNAL_SERVER_ERROR;
+
 /** The HTTP status of a failure of the cells runtime. */
 export const cellStatus = (code: unknown): number => CELL_STATUS[String(code)] ?? 500;
 

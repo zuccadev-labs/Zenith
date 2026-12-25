@@ -121,6 +121,7 @@ env:
 #     --from-literal=FILE_SIGNING_KEY=$(openssl rand -hex 32) \
 #     --from-literal=AUDIT_SIGNING_KEY=$(openssl rand -hex 32) \
 #     --from-literal=WEBHOOK_SECRETS_KEY=$(openssl rand -hex 32) \
+#     --from-literal=ZENITH_CHANNEL_SECRETS_KEY=$(openssl rand -hex 32) \
 #     --from-literal=ENGINE_AUTH_SESSION_KEY=$(openssl rand -base64 32) \
 #     --from-literal=RUSTFS_ACCESS_KEY=<key> \
 #     --from-literal=RUSTFS_SECRET_KEY=<secret>

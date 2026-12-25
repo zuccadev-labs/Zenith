@@ -92,6 +92,7 @@ The image's configuration (`zenith-backend/apps.config.ts`) reads these. Plain v
 | `MONGO_URI`, `SCYLLA_URI` | secret | Database URIs. `MONGO_URI` is the server for every app: its path is ignored and each app uses the database named after its `appId` |
 | `APP1_MONGO_URI`, `APP2_MONGO_URI` | secret | Optional: one app's URI, database in the path, instead of `MONGO_URI` |
 | `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY`, `WEBHOOK_SECRETS_KEY` | secret | Same value in every replica; without the first two each replica uses its own random key |
+| `ZENITH_CHANNEL_SECRETS_KEY` | secret | Encrypts the credentials of mailboxes and calendars. Same value in every replica |
 | `ENGINE_AUTH_ISSUER` | env | Turns engine-auth (users and sessions) on. Without it the user routes answer 503 |
 | `ENGINE_AUTH_URL` | env | Where Zenith reaches engine-auth, if not the issuer URL |
 | `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE` | env | Required when `ENGINE_AUTH_ISSUER` is set: without them the boot stops |
@@ -119,6 +120,7 @@ kubectl -n zenith create secret generic zenith-secrets \
   --from-literal=FILE_SIGNING_KEY=$(openssl rand -hex 32) \
   --from-literal=AUDIT_SIGNING_KEY=$(openssl rand -hex 32) \
   --from-literal=WEBHOOK_SECRETS_KEY=$(openssl rand -hex 32) \
+  --from-literal=ZENITH_CHANNEL_SECRETS_KEY=$(openssl rand -hex 32) \
   --from-literal=ENGINE_AUTH_SESSION_KEY=$(openssl rand -base64 32) \
   --from-literal=RUSTFS_ACCESS_KEY='…' \
   --from-literal=RUSTFS_SECRET_KEY='…'

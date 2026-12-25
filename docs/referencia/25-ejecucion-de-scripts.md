@@ -53,8 +53,8 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `output`, `error`, `durationMs`.
-- `500`: Internal Server Error. Campos: `output`, `error`, `durationMs`.
+- `200`: correcto. Campos: `output`, `durationMs`.
+- `500`: Internal Server Error. Campos: `code`, `error`, `output`, `durationMs`.
 - Errores: `400`, `401`, `403`, `404`, `429`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

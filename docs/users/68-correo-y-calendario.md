@@ -99,8 +99,20 @@ zen POST /zen/email/send "{
 
 El hilo queda enlazado al contacto con ese correo (`targetClassName` y `targetId`), entre los que el dueño del buzón puede
 leer. El buzón es de quien lo crea, y sus hilos se ven como él: con `workspaceId`, los ve
-[su equipo](./66-trabajo-en-equipo.md). Las `credentials` nunca vuelven en una respuesta, pero **se guardan tal cual** en la
-base de datos.
+[su equipo](./66-trabajo-en-equipo.md). Las `credentials` nunca vuelven en una respuesta.
+
+### Las credenciales, cifradas
+
+Pon `ZENITH_CHANNEL_SECRETS_KEY` en el entorno, con 32 caracteres o más (`openssl rand -hex 32`) y la misma en todas las
+réplicas. Con ella, Zenith guarda cifradas las `credentials` de los buzones y de los calendarios, y solo las abre para
+llamar a tu adaptador. Si un error del adaptador las repite, en `errorMsg` y en el log salen como `***`.
+
+- **En producción, sin la clave** no se guardan: crear un canal con `credentials` responde 503. En desarrollo se guardan en
+  claro, con un aviso en el log.
+- **Las que ya estaban en claro** siguen funcionando. Se cifran al arrancar con la clave puesta, o la próxima vez que se usa
+  el canal.
+- **Guarda la clave aparte de las copias de la base.** Si la pierdes o la cambias, los canales responden 503 hasta que sus
+  dueños vuelvan a escribir las `credentials`.
 
 Nadie sincroniza solo: `syncInterval` es un dato para ti. Llama a `sync` desde un
 [job programado](./07-cloud-code.md#jobs-programados) o desde el `main.ts`.

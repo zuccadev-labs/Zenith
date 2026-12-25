@@ -125,7 +125,9 @@ export const RunnerTrait = createTraitDescriptor({
           try {
             const { code, timeout, memoryMb } = await jsonObject(req);
             const result = await traitApi.runScript(code, { timeout, memoryMb });
-            return jsonRes(result, result.error ? 500 : 200);
+            return result.error
+              ? jsonRes({ code: ZenithErrorCode.SCRIPT_FAILED, ...result }, 500)
+              : jsonRes(result);
           } catch (e) {
             return errRes(e);
           }
@@ -144,14 +146,17 @@ export const RunnerTrait = createTraitDescriptor({
       },
     ];
 
-    const run = object({
-      output: "string!",
-      error: "string Por qué falló o se paró",
-      durationMs: "integer!",
-    });
+    const run = { output: "string!", durationMs: "integer!" } as const;
     describeAnswers(runner_routes, {
       // A script that fails is a 500 with what it wrote before.
-      "POST /runner/execute": { 200: run, 500: run },
+      "POST /runner/execute": {
+        200: object(run),
+        500: object({
+          code: "integer! 141",
+          error: "string! Por qué falló o se paró",
+          ...run,
+        }),
+      },
       "GET /runner/active": object({ activeRuns: "string[]!" }),
     });
 

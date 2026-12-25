@@ -61,7 +61,8 @@ tablero. Usa `totals`, que separa las monedas: `totalAmount` y `grandTotal` las 
 deals, solo las cuentas.
 
 Las etapas de un lead son fijas (`new`, `contacted`, `qualified`, `proposal`, `negotiation`, `won`, `lost`); las de un deal
-son las que tú escribas.
+son las que tú escribas. Al entrar en `won` o en `lost`, Zenith apunta el momento en `wonAt` o `lostAt`; si el deal vuelve atrás,
+lo quita. Para que lo haga, esas dos etapas tienen que llamarse así.
 
 Las listas aceptan `where`, `order`, `limit`, `skip` y `count`, como [las consultas](./03-consultas.md):
 
@@ -117,7 +118,6 @@ Para que tu personal lleve los registros de todos, con permisos y sin la master 
 - **No es un programa de facturación legal.** Si no das `number`, Zenith pone uno con la hora (`INV-1798224122475`): ni
   correlativo ni sin huecos. Pon tú el número, por ejemplo con [`increment`](./07-cloud-code.md#sumar-a-un-contador-increment).
 - No hay rutas para los cobros: marca la factura con `PUT /zen/erp/invoices/<id>` y `{ "status": "paid" }`.
-- `wonAt` y `lostAt` de un deal no se rellenan solos al cambiar la etapa: los escribe la master key.
 - El stock es un solo número por producto (`stockQty`). Hay clases para almacenes, pero ninguna ruta las mueve.
 
 ## Lo que no he comprobado
