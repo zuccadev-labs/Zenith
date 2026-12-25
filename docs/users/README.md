@@ -81,7 +81,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [CMS](./26-cms.md)                                             | ¿Cómo publico contenido con borradores, versiones e idiomas?         |
 | [CDN](./27-cdn.md)                                             | ¿Cómo pongo mi CDN delante de los archivos?                          |
 | [Automatizaciones](./28-automatizaciones.md)                   | ¿Cómo automatizo algo cuando cambian mis datos?                      |
-| [Rutas para paneles](./29-api-para-paneles.md)                 | ¿Qué rutas usa un panel de administración?                           |
+| [Rutas para paneles](./43-api-para-paneles.md)                 | ¿Qué rutas usa un panel de administración?                           |
 | [Scripts y comandos](./35-scripts-y-comandos.md)               | ¿Cómo ejecuto un script o un comando en el servidor?                 |
 | [Vectores](./29-vectores.md)                                   | ¿Cómo busco por significado y no por palabras?                       |
 | [Workflows](./30-workflows.md)                                 | ¿Cómo encadeno pasos y los lanzo a una hora o desde fuera?           |

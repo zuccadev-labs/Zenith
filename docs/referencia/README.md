@@ -49,7 +49,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Esquemas y migraciones](./05-esquemas-y-migraciones.md)   | 9     | Clases, campos y CLP de cada clase; aplicar y revertir migraciones.                                                |
 | [Archivos](./06-archivos.md)                               | 4     | Subir, descargar y borrar archivos, y descargarlos con una URL firmada.                                            |
 | [Permisos de archivos](./07-permisos-de-archivos.md)       | 2     | Cambiar la ACL de un archivo y crear una URL de descarga firmada.                                                  |
-| [Cloud Code](./08-cloud-code.md)                           | 3     | Ejecutar funciones de Cloud Code y encolar jobs.                                                                   |
+| [Cloud Code](./08-cloud-code.md)                           | 6     | Ejecutar funciones de Cloud Code y encolar jobs.                                                                   |
 | [Hooks de Parse Server](./09-hooks-de-parse-server.md)     | 8     | Hooks de funciones y de triggers que llaman a una URL externa, como en Parse Server.                               |
 | [Webhooks](./10-webhooks.md)                               | 14    | Endpoints de webhook firmados: alta, pausa, reenvío, rotación del secreto e historial de entregas.                 |
 | [LiveQuery](./11-livequery.md)                             | 3     | Suscripciones en tiempo real por WebSocket con el protocolo LiveQuery de Parse.                                    |
@@ -105,10 +105,9 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Configuración de la app](./61-configuracion-de-la-app.md) | 4     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
 | [Administración](./62-administracion.md)                   | 36    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
 | [Cifrado de campos](./63-cifrado-de-campos.md)             | 8     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
-| [Cloud Code](./64-cloud-code.md)                           | 3     | Cloud Functions (Zen.Cloud.define) y Background Jobs                                                               |
-| [Device Authorization](./65-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
-| [Flags](./66-flags.md)                                     | 7     | Rutas de Flags.                                                                                                    |
-| [Jobs](./67-jobs.md)                                       | 8     | Rutas de Jobs.                                                                                                     |
+| [Device Authorization](./64-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
+| [Flags](./65-flags.md)                                     | 7     | Rutas de Flags.                                                                                                    |
+| [Jobs](./66-jobs.md)                                       | 8     | Rutas de Jobs.                                                                                                     |
 
 ## Piezas opcionales
 

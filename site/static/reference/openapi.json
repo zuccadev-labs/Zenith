@@ -82,10 +82,6 @@
       "description": "El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas a sus métodos."
     },
     {
-      "name": "Cloud Code",
-      "description": "Cloud Functions (Zen.Cloud.define) y Background Jobs"
-    },
-    {
       "name": "Cloudcode",
       "description": "Ejecutar funciones de Cloud Code y encolar jobs."
     },
@@ -30484,7 +30480,7 @@
         "summary": "Lista lo que hay en Cloud Code",
         "description": "Funciones con su acceso, triggers, jobs, horarios y rutas, y si se puede leer el código.",
         "tags": [
-          "Cloud Code"
+          "Cloudcode"
         ],
         "responses": {
           "200": {
@@ -30571,7 +30567,7 @@
         "summary": "Lee un archivo de Cloud Code",
         "description": "path, como lo da la lista. Solo lectura, hasta 1 MiB.",
         "tags": [
-          "Cloud Code"
+          "Cloudcode"
         ],
         "parameters": [
           {
@@ -30668,7 +30664,7 @@
         "summary": "Lista los archivos de Cloud Code",
         "description": "Necesita cloudCodeSource. Un binario compilado no los lleva.",
         "tags": [
-          "Cloud Code"
+          "Cloudcode"
         ],
         "responses": {
           "200": {

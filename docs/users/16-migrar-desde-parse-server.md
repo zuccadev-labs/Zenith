@@ -98,7 +98,7 @@ Recuperar la contraseña, verificar el correo y cambiar la contraseña, el email
 responden 501 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 
 `/config` y `/serverInfo` vienen con la pieza `parseConfig`, encendida por defecto
-([Rutas para paneles](./29-api-para-paneles.md)). `DELETE /purge/<Clase>` vacía
+([Rutas para paneles](./43-api-para-paneles.md)). `DELETE /purge/<Clase>` vacía
 una clase tuya con la master key, pero no las del servidor (`_User`, `_Role`…).
 
 `POST /push` existe con la pieza `push` encendida (viene apagada) y solo para la master key: envía a las

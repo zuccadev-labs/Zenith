@@ -3,7 +3,7 @@ title: "Flags (API)"
 sidebar_label: "Flags"
 description: "Rutas de Flags."
 tipo: referencia
-sidebar_position: 66
+sidebar_position: 65
 generado: zen generate docs
 ---
 

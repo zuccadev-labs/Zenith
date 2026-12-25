@@ -151,7 +151,7 @@ export function cloudCodeListingRoutes(options: () => SourceOptions) {
     path,
     access: "master" as const,
     readOnly,
-    _openapi: { summary, description, tags: ["Cloud Code"], parameters },
+    _openapi: { summary, description, parameters },
     handler: async (req: Request) => {
       try {
         return jsonRes(await handler(req));
