@@ -23,16 +23,17 @@ Las diferencias con Parse, una por una, están en [Migrar desde Parse Server](./
 
 ## Por dónde empezar
 
-| Si quieres…                                 | Lee                                                                                 |
-| ------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Tener un servidor funcionando en 15 minutos | [Primeros pasos](./01-primeros-pasos.mdx)                                           |
-| Guardar y buscar datos desde tu app         | [Objetos](./02-objetos.md) y [Consultas](./03-consultas.md)                         |
-| Registrar usuarios y proteger sus datos     | [Usuarios y sesiones](./04-usuarios-y-sesiones.md) y [Seguridad](./05-seguridad.md) |
-| Ejecutar código en el servidor              | [Cloud Code](./07-cloud-code.md)                                                    |
-| Ver los cambios en tiempo real              | [LiveQuery](./08-livequery.md)                                                      |
-| Llevarlo a producción                       | [Producción](./13-produccion.md)                                                    |
-| Pasar una app de Parse Server a Zenith      | [Migrar desde Parse Server](./16-migrar-desde-parse-server.md)                      |
-| Consultar una ruta o un código de error     | [Referencia rápida](./17-referencia-rapida.md) y [Errores](./18-errores.md)         |
+| Si quieres…                                        | Lee                                                                                 |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Tener un servidor funcionando en 15 minutos        | [Primeros pasos](./01-primeros-pasos.mdx)                                           |
+| Guardar y buscar datos desde tu app                | [Objetos](./02-objetos.md) y [Consultas](./03-consultas.md)                         |
+| Registrar usuarios y proteger sus datos            | [Usuarios y sesiones](./04-usuarios-y-sesiones.md) y [Seguridad](./05-seguridad.md) |
+| Ejecutar código en el servidor                     | [Cloud Code](./07-cloud-code.md)                                                    |
+| Ver los cambios en tiempo real                     | [LiveQuery](./08-livequery.md)                                                      |
+| Llevarlo a producción                              | [Producción](./13-produccion.md)                                                    |
+| Pasar una app de Parse Server a Zenith             | [Migrar desde Parse Server](./16-migrar-desde-parse-server.md)                      |
+| [Panel de desarrollo](./40-panel-de-desarrollo.md) | ¿Cómo veo y cambio mis datos desde el navegador?                                    |
+| Consultar una ruta o un código de error            | [Referencia rápida](./17-referencia-rapida.md) y [Errores](./18-errores.md)         |
 
 ## Servidor y cliente
 
@@ -93,7 +94,6 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Eventos y Kafka](./39-eventos-y-kafka.md)                     | ¿Cómo guardo los eventos y los mando a Kafka?                        |
 | [gRPC](./40-grpc.md)                                           | ¿Cómo llamo a Zenith por gRPC?                                       |
 | [Modelos de IA](./41-modelos-de-ia.md)                         | ¿Cómo uso un modelo de IA en mi app?                                 |
-| [Panel de desarrollo](./40-panel-de-desarrollo.md)             | ¿Cómo veo y cambio mis datos desde el navegador?                     |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un
