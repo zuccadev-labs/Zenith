@@ -10,6 +10,7 @@
 
 ### Added
 
+- **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
 - **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
   `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at
   a time; new objects and the pointers between them; `conflict` to choose what happens with a newer version on the
@@ -44,6 +45,8 @@
   `MacOS`, `Windows`) are accepted too.
 - **A device whose installation was deleted on the server** can register again: Parse's mobile SDKs send the old `ACL`
   with it, which was refused with 403. It is ignored, and the server sets the new one.
+- **Client SDK in React Native:** `ZenithInstallation` no longer needs `crypto.randomUUID`, which a page without HTTPS
+  does not have either.
 
 ## [0.10.0] — 2026-12-25
 

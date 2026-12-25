@@ -106,6 +106,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Android](./57-android.md)                                     | ¿Cómo uso Zenith en una app Android?                                 |
 | [iOS](./58-ios.md)                                             | ¿Cómo uso Zenith en una app iOS?                                     |
 | [Flutter](./59-flutter.md)                                     | ¿Cómo uso Zenith en una app Flutter?                                 |
+| [React Native y Expo](./56-react-native.md)                    | ¿Cómo uso Zenith en React Native o Expo?                             |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un

@@ -48,7 +48,20 @@ await offline.query(new ZenithQuery("Todo").equalTo("done", false)); // sin red
 await offline.find(query, { onStored: pintar }); // lo guardado primero; luego, el servidor
 ```
 
-Conflictos, varias pestañas, usuarios y React Native: [Sin conexión](https://zuccadev-labs.github.io/Zenith/docs/users/sin-conexion).
+Conflictos, varias pestañas y usuarios: [Sin conexión](https://zuccadev-labs.github.io/Zenith/docs/users/sin-conexion).
+
+### React Native y Expo
+
+Dale al SDK dónde guardar la sesión, antes de `initialize`:
+
+```ts
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+ZenithStorage.setController(AsyncStorage);
+Zenith.initialize({ appId: "miapp", serverURL: "https://api.ejemplo.com" });
+```
+
+Sin conexión, push y volver a la app con un enlace: [React Native y Expo](https://zuccadev-labs.github.io/Zenith/docs/users/react-native).
 
 ### Sesión por cookie (`persist: "cookie"`)
 

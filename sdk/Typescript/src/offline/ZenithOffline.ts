@@ -9,6 +9,7 @@
  */
 import { Zenith } from "../core/Zenith.js";
 import { ZenithError, ZenithErrorCode } from "../core/ZenithError.js";
+import { uuid } from "../core/uuid.js";
 import { LiveQueryClient, type ZenithLiveQuerySubscription } from "../livequery/livequery.js";
 import { ZenithObject } from "../objects/ZenithObject.js";
 import type { ZenithQuery } from "../objects/ZenithQuery.js";
@@ -127,17 +128,6 @@ const later = (a?: string, b?: string) => !b || (!!a && Date.parse(a) >= Date.pa
 
 /** The local id of each new object this page holds. */
 const localIds = new WeakMap<ZenithObject, string>();
-
-/** Unique ids where `crypto.randomUUID` is missing: a page without HTTPS, React Native. */
-function uuid(): string {
-  const c = globalThis.crypto as Crypto | undefined;
-  if (typeof c?.randomUUID === "function") return c.randomUUID();
-  const bytes = new Uint8Array(16);
-  if (typeof c?.getRandomValues === "function") c.getRandomValues(bytes);
-  // They name requests and rows, and open nothing: being different is enough.
-  else bytes.forEach((_, i) => (bytes[i] = Math.random() * 256));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 const usable = (error: string) => new ZenithError(ZenithErrorCode.VALIDATION_ERROR, error);
 

@@ -47,7 +47,21 @@ await offline.query(new ZenithQuery("Todo").equalTo("done", false)); // no netwo
 await offline.find(query, { onStored: render }); // what is stored first, then the server
 ```
 
-Conflicts, several tabs, users and React Native: [the guide](https://zuccadev-labs.github.io/Zenith/docs/users/sin-conexion)
+Conflicts, several tabs and users: [the guide](https://zuccadev-labs.github.io/Zenith/docs/users/sin-conexion) (in
+Spanish).
+
+### React Native and Expo
+
+Tell the SDK where to keep the session, before `initialize`:
+
+```ts
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+ZenithStorage.setController(AsyncStorage);
+Zenith.initialize({ appId: "myapp", serverURL: "https://api.example.com" });
+```
+
+Offline, push and coming back to the app with a link: [the guide](https://zuccadev-labs.github.io/Zenith/docs/users/react-native)
 (in Spanish).
 
 ### Current user and session

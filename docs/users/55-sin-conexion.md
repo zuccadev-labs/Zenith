@@ -179,7 +179,8 @@ conserve con `await navigator.storage.persist()`.
 ## Lo que no he comprobado
 
 - Firefox y Safari: las pruebas de abajo corren en Chrome.
-- El almacén de AsyncStorage está probado con las formas de sus versiones 2 y 3 en Node, no dentro de un teléfono.
+- El almacén de AsyncStorage: la versión 2, en un [emulador de Android](./56-react-native.md#lo-que-no-he-comprobado); la 3,
+  solo su forma, en Node.
 - No he medido el almacén con decenas de miles de objetos. `offline.query` los lee todos en cada consulta.
 
 | Prueba contra un Zenith y un MongoDB de verdad         | Dónde  |
