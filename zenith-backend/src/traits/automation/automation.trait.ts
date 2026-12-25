@@ -439,11 +439,12 @@ function registerBuiltinActions(
 
   ACTIONS.set("run_agent", async ({ agentId, inputTemplate }: any, ctx) => {
     const agentsApi = deps.traits["adkAgents"];
-    if (!agentsApi) return { skipped: "ADK agents not configured" };
+    if (!agentsApi) throw new Error("the agents piece is off (features.agents)");
     const input = inputTemplate
       ? String(inputTemplate).replace(/\{\{(\w+)\}\}/g, (_, k) => String(ctx.record?.[k] ?? ""))
       : JSON.stringify(ctx.record);
-    return agentsApi.run(agentId, input, ctx);
+    // A rule is the project's own work: the agent acts as the server.
+    return agentsApi.run(agentId, input, { ...ctx, master: true });
   });
 
   ACTIONS.set("add_tag", async ({ tagId, targetClassName, targetId }: any, ctx) => {

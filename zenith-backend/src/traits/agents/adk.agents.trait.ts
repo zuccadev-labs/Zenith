@@ -4,13 +4,13 @@
  *
  * Patrón adaptador: el núcleo registra agentes CRM/Marketing preconstruidos.
  * Proyectos externos pueden agregar sus propios agentes vía `registerAgent`.
- * Soporta: Google ADK, OpenAI Assistants, Anthropic Agents, Ollama local.
+ * El modelo es el del proyecto (`aiConfig`); un agente puede pedir otro proveedor o modelo.
  *
  * Sesiones (ADR-019): con la capacidad `cells`, cada sesión es una celda `ZenithAgentSession`
  * (binding `AGENT_SESSIONS`, nombre = `sessionId`). La celda guarda el historial en su SQLite, el
  * modelo lo recibe en cada turno y los turnos de una sesión van de uno en uno. `run(agentId, input,
- * ctx, sessionId)` usa ese camino; sin `cells`, el de antes (solo `ADKSession` en la base de datos,
- * sin historial previo). `ADKSession.messages` se sigue escribiendo como espejo de la conversación.
+ * ctx, sessionId)` usa ese camino; sin `cells`, el historial es `ADKSession.messages`, en la base de
+ * datos. Con celdas, esa lista se sigue escribiendo como espejo de la conversación.
  *
  * Agentes preconstruidos:
  *   - crm_assistant     : Consultas, resúmenes y acciones sobre CRM data
@@ -19,10 +19,11 @@
  *   - segment_analyzer  : Segmenta usuarios por comportamiento (VectorDB RAG)
  *   - support_agent     : Responde tickets usando base de conocimiento del foro
  */
-import { scan } from "../../core/outbox.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { ZenithErrors } from "../../core/errors.ts";
-import { errRes, jsonRes, now, pathParams, ptr } from "../../core/trait-utils.ts";
+import { zenithContext } from "../../core/context.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { scan } from "../../core/outbox.ts";
+import { errRes, jsonObject, jsonRes, now, pathParams, ptr } from "../../core/trait-utils.ts";
 import {
   type AgentMessage,
   type AgentRuntime,
@@ -30,6 +31,11 @@ import {
   type AgentTurnOutput,
 } from "../cells/agent-cell.ts";
 import type { CellsApi } from "../cells/api.ts";
+import type { AiMessage } from "../../adapters/ai/types.ts";
+import type { AiApi } from "../ai/ai.trait.ts";
+import type { RunnableTool } from "../ai/tool-loop.ts";
+import { accessOf, readQuery } from "../rest/owned-records.ts";
+import { runAgentTurn } from "./agent-run.ts";
 
 /** Class and binding of the agent session cells. */
 export const AGENT_SESSION_CELL = { className: "ZenithAgentSession", binding: "AGENT_SESSIONS" };
@@ -44,21 +50,25 @@ export interface ADKAgentDef {
   description: string;
   /** System prompt that opens every conversation with the agent. */
   systemPrompt: string;
-  /** Tools the agent may call during its reasoning loop. */
-  tools: ADKTool[];
-  /** Model id passed to the `ai` capability's `chat()`. */
-  model: string;
-  /** Provider family the agent was designed for. */
-  provider: "google-adk" | "openai" | "anthropic" | "gemini" | "ollama" | "custom";
-  /** Sampling temperature; defaults to 0.5. */
+  /** The only tools the agent may call: names given to `registerTool()`, or the tools themselves. */
+  tools: Array<string | ADKTool>;
+  /** Another model of the provider instead of its default. */
+  model?: string;
+  /** A name of `aiConfig.providers`; without it, the project's default. */
+  provider?: string;
+  /** Sampling temperature; without it, the provider's. */
   temperature?: number;
-  /** Maximum tokens per model response; defaults to 1024. */
+  /** Maximum tokens per model response; without it, the provider's default. */
   maxTokens?: number;
+  /** Milliseconds for a whole turn, tools included; 5 minutes by default. */
+  timeoutMs?: number;
+  /** Tokens, read and written, for a whole turn; 200,000 by default. */
+  maxRunTokens?: number;
   /** True for the agents shipped with Zenith (CRM assistant, lead scorer, etc.). */
   isBuiltin: boolean;
   /**
    * Signed-in users may hold their own sessions with this agent (`/zen/agents/:agentId/sessions…`). Only for
-   * agents whose tools check `ctx.user` themselves: a tool runs with the server's access to the database. The
+   * agents whose tools check `ctx.user` themselves: a tool of yours runs with whatever access it uses. The
    * built-in agents read the whole CRM, so they stay master-only. Off by default.
    */
   userAccess?: boolean;
@@ -90,23 +100,18 @@ export interface ADKSession {
   updatedAt: string;
 }
 
-/** Registro global de agentes y sesiones (en memoria, sincronizado con DB) */
-const AGENT_REGISTRY = new Map<string, ADKAgentDef>();
-const TOOL_REGISTRY = new Map<string, ADKTool>();
-
 /**
  * AI agents trait (`ZenithADKAgents`). Provides `adkAgents` (list, register and run agents and
- * tools, create sessions) and `adk_routes` (`/zen/agents...`). Agents run a ReAct loop of up to
- * 8 model calls through the `ai` capability, executing registered tools between calls. Ships
+ * tools, create sessions) and `adk_routes` (`/zen/agents...`). An agent asks the project's model
+ * (`ai` capability), up to 8 times per turn, and runs the tools of its list that it asks for. Ships
  * built-in CRM/marketing agents: `crm_assistant`, `lead_scorer`, `marketing_writer`,
- * `segment_analyzer` and `support_agent`. Consumes `db`; uses `ai`, `events` and `vectordb`
- * when present (without `ai`, runs return a placeholder answer).
+ * `segment_analyzer` and `support_agent`. Consumes `db`; without `ai`, a run fails with 501.
  *
  * @barrits-trait ZenithADKAgents
  * @barrits-summary ZenithADKAgents
  * @barrits-provides adk_routes, adkAgents
  * @barrits-consumes db
- * @barrits-tags uses:ai, uses:events, uses:vectordb, uses:cells
+ * @barrits-tags uses:ai, uses:events, uses:search, uses:collaboration, uses:notifications, uses:cells
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -114,7 +119,14 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithADKAgents",
   provides: ["adk_routes", "adkAgents"],
   consumes: ["db"],
-  tags: ["uses:ai", "uses:events", "uses:vectordb", "uses:cells"],
+  tags: [
+    "uses:ai",
+    "uses:events",
+    "uses:search",
+    "uses:collaboration",
+    "uses:notifications",
+    "uses:cells",
+  ],
   state: [],
   runtimes: ["deno"],
 
@@ -122,12 +134,23 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
     "Google ADK-compatible AI Agents: CRM Assistant, Lead Scorer, Marketing Writer, Segment Analyzer, Support Agent. Adapter pattern for custom agents.",
 
   create: (deps: Record<string, any>) => {
-    const ai = deps.traits["ai"];
-    const vectordb = deps.traits["vectordb"];
+    const AGENT_REGISTRY = new Map<string, ADKAgentDef>();
+    const TOOL_REGISTRY = new Map<string, ADKTool>();
+    /** Another piece a tool works through; without it the model reads why the tool cannot run. */
+    const piece = (name: string, feature: string): any => {
+      const p = deps.traits[name];
+      if (p) return p;
+      throw new ZenithError(
+        ZenithErrorCode.MISSING_PROVIDER,
+        `This tool needs the ${feature} piece, which is off.`,
+        501,
+      );
+    };
     const db = deps.traits["db"];
     const events = deps.traits["events"];
     const cells = deps.traits["cells"] as CellsApi | undefined;
 
+    // Every tool acts as whoever runs the agent (`ctx`): the master key, or a user with its own permissions.
     // ─── Herramientas CRM compartidas ─────────────────────────────────────────
 
     const crmTools: ADKTool[] = [
@@ -135,10 +158,11 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
         name: "search_contacts",
         description: "Busca contactos CRM por nombre, email o empresa.",
         parameters: { q: { type: "string", description: "Término de búsqueda", required: true } },
-        handler: async ({ q }: any) => {
+        handler: async ({ q }: any, ctx: any) => {
           const term = String(q ?? "").toLowerCase();
           const found: unknown[] = [];
-          for await (const c of scan(db, "Contact", {}, "objectId", 10_000)) {
+          const mine = readQuery({}, await accessOf(db, ctx));
+          for await (const c of scan(db, "Contact", mine, "objectId", 10_000)) {
             if (JSON.stringify(c).toLowerCase().includes(term)) found.push(c);
             if (found.length === 5) break;
           }
@@ -149,9 +173,10 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
         name: "get_deal_pipeline",
         description: "Obtiene el resumen del pipeline de deals por stage.",
         parameters: {},
-        handler: async () => {
+        handler: async (_input: any, ctx: any) => {
           const stages: Record<string, any> = {};
-          for await (const d of scan<Record<string, any>>(db, "Deal", {}, "objectId", 10_000)) {
+          const mine = readQuery({}, await accessOf(db, ctx));
+          for await (const d of scan<Record<string, any>>(db, "Deal", mine, "objectId", 10_000)) {
             if (!stages[d.stage]) stages[d.stage] = { count: 0, total: 0 };
             stages[d.stage].count++;
             stages[d.stage].total += d.amount ?? 0;
@@ -173,17 +198,8 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
           dueAt: { type: "string", description: "Fecha límite ISO 8601" },
           priority: { type: "string", description: "low|medium|high|urgent" },
         },
-        handler: async ({ title, targetClassName, targetId, dueAt, priority }: any, ctx: any) =>
-          db.create("Task", {
-            title,
-            targetClassName,
-            targetId,
-            dueAt,
-            priority: priority ?? "medium",
-            status: "todo",
-            createdAt: now(),
-            updatedAt: now(),
-          }),
+        handler: (task: any, ctx: any) =>
+          piece("collaboration", "collaboration").createTask(task, ctx),
       },
       {
         name: "send_notification",
@@ -193,22 +209,22 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
           message: { type: "string", description: "Cuerpo del mensaje", required: true },
           type: { type: "string", description: "info|warning|success|error" },
         },
-        handler: async ({ userId, message, type }: any) => {
-          if (events) {
-            events.emit("Notification.create", {
-              userId,
-              message,
-              type: type ?? "info",
-              source: "agent",
-            });
+        handler: async ({ userId, message, type }: any, ctx: any) => {
+          if (!ctx?.master && ctx?.user?.objectId !== userId) {
+            throw ZenithErrors.forbidden("A user's agent can only notify that user.");
           }
-          return { sent: true };
+          const { objectId } = await piece("notifications", "notifications").create(userId, {
+            title: "Zenith",
+            body: message,
+            type: type ?? "info",
+            source: "agent",
+          }) ?? {};
+          return { sent: !!objectId };
         },
       },
       {
         name: "segment_users",
-        description:
-          "Segmenta usuarios por criterios (score, stage, tags) usando VectorDB si está disponible.",
+        description: "Busca contactos y leads por el significado de una descripción.",
         parameters: {
           criteria: {
             type: "string",
@@ -216,17 +232,8 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
             required: true,
           },
         },
-        handler: async ({ criteria }: any) => {
-          if (vectordb) {
-            return vectordb.search("crm_insights", criteria, { topK: 20 }).catch(() => ({
-              results: [],
-            }));
-          }
-          return {
-            results: await db.find("Contact", {}, { limit: 10 }),
-            note: "VectorDB no configurado, retornando sample.",
-          };
-        },
+        handler: ({ criteria }: any, ctx: any) =>
+          piece("search", "search").semanticSearch(criteria, ["Contact", "Lead"], 20, ctx),
       },
     ];
 
@@ -241,138 +248,120 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
         id: "crm_assistant",
         name: "CRM Assistant",
         isBuiltin: true,
-        provider: "gemini",
-        model: "gemini-2.0-flash",
         description: "Asistente conversacional para consultar y actuar sobre datos CRM.",
         systemPrompt:
           `Eres el asistente CRM de Zenith. Ayudas al equipo de ventas a consultar contactos, deals y leads.
 Puedes crear tareas, buscar contactos y revisar el pipeline.
 Sé conciso, profesional y orientado a acciones concretas.
 Siempre confirma antes de crear o modificar datos.`,
-        tools: crmTools.map((t) => t.name as any),
-        temperature: 0.3,
+        tools: crmTools.map((t) => t.name),
       },
       {
         id: "lead_scorer",
         name: "Lead Scorer AI",
         isBuiltin: true,
-        provider: "gemini",
-        model: "gemini-2.0-flash",
         description: "Analiza leads y propone un score de calificación con justificación.",
         systemPrompt: `Eres un especialista en calificación de leads B2B.
 Analiza el historial de actividades, valor del deal, stage actual e industria para generar un score 0-100.
 Justifica cada puntuación con datos específicos. Recomienda las siguientes acciones concretas.`,
         tools: ["search_contacts", "get_deal_pipeline"],
-        temperature: 0.1,
       },
       {
         id: "marketing_writer",
         name: "Marketing Writer",
         isBuiltin: true,
-        provider: "gemini",
-        model: "gemini-2.0-flash",
         description:
           "Genera emails, posts de blog, campañas y contenido marketing desde contexto CRM.",
         systemPrompt: `Eres un redactor de marketing B2B especializado en contenido personalizado.
 Usa los datos del CRM para personalizar mensajes. Escribe en español a menos que se especifique otro idioma.
 Mantén un tono profesional pero cercano. Incluye CTAs claros y medibles.`,
         tools: ["search_contacts", "segment_users"],
-        temperature: 0.7,
       },
       {
         id: "segment_analyzer",
         name: "Segment Analyzer",
         isBuiltin: true,
-        provider: "gemini",
-        model: "gemini-2.0-flash",
         description:
           "Segmenta la base de usuarios/contactos por comportamiento usando VectorDB RAG.",
         systemPrompt: `Eres un analista de datos especializado en segmentación de clientes.
 Usa búsqueda semántica sobre el historial de interacciones para identificar patrones.
 Propón segmentos accionables con nombres descriptivos y criterios claros de membresía.`,
         tools: ["segment_users", "search_contacts"],
-        temperature: 0.2,
       },
       {
         id: "support_agent",
         name: "Support Agent",
         isBuiltin: true,
-        provider: "gemini",
-        model: "gemini-2.0-flash",
         description:
           "Responde tickets de soporte usando la base de conocimiento del foro y notas CRM.",
         systemPrompt: `Eres un agente de soporte al cliente de nivel 1 para Zenith.
 Busca en la base de conocimiento (foro, notas, documentación) antes de responder.
 Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         tools: ["search_contacts", "send_notification"],
-        temperature: 0.4,
       },
     ];
 
     for (const agent of BUILTIN_AGENTS) AGENT_REGISTRY.set(agent.id, agent);
 
-    // ─── ReAct Loop (Reasoning + Acting) ────────────────────────────────────
-
-    /** Un turno ReAct sobre `history` (mensajes anteriores) + `input`. */
-    async function react(
-      agent: ADKAgentDef,
-      history: AgentMessage[],
-      input: string,
-      ctx: any,
-    ): Promise<AgentTurnOutput & { messages: Array<{ role: string; content: string }> }> {
-      const messages: Array<{ role: string; content: string }> = [
-        { role: "system", content: agent.systemPrompt },
-        ...history.map((m) => ({ role: m.role, content: m.content })),
-        { role: "user", content: input },
-      ];
-      const iterations: any[] = [];
-      let finalAnswer = "";
-
-      for (let i = 0; i < 8; i++) {
-        const response = await ai.chat?.(agent.model, messages, {
-          temperature: agent.temperature ?? 0.5,
-          maxTokens: agent.maxTokens ?? 1024,
-        }).catch(() => ({ content: [{ type: "text", text: input }] }));
-
-        const text = response?.content?.[0]?.text ?? response?.choices?.[0]?.message?.content ?? "";
-        const toolUse = response?.content?.find?.((c: any) => c.type === "tool_use");
-
-        iterations.push({
-          thought: text,
-          action: toolUse ? { tool: toolUse.name, input: toolUse.input } : undefined,
-        });
-
-        if (!toolUse) {
-          finalAnswer = text;
-          break;
+    /** The tools of `agent`, as the model gets them. */
+    const toolsOf = (agent: ADKAgentDef): RunnableTool<any>[] =>
+      agent.tools.map((t) => {
+        const tool = typeof t === "string" ? TOOL_REGISTRY.get(t) : t;
+        if (!tool) {
+          throw ZenithErrors.validationFailed(
+            `Agent ${agent.id}: there is no tool named ${JSON.stringify(t)} (registerTool).`,
+          );
         }
+        const params = Object.entries(tool.parameters ?? {});
+        return {
+          name: tool.name,
+          description: tool.description,
+          parameters: {
+            type: "object",
+            properties: Object.fromEntries(
+              params.map(([k, { type, description }]) => [k, { type, description }]),
+            ),
+            required: params.filter(([, p]) => p.required).map(([k]) => k),
+          },
+          run: (input, ctx) => tool.handler(input, ctx),
+        };
+      });
 
-        const tool = TOOL_REGISTRY.get(toolUse.name);
-        const observation = tool
-          ? await tool.handler(toolUse.input ?? {}, ctx).catch((e) => ({ error: e.message }))
-          : { error: `Tool '${toolUse.name}' no encontrada.` };
-
-        iterations[iterations.length - 1].observation = observation;
-        messages.push({ role: "assistant", content: text });
-        messages.push({ role: "user", content: `Tool result: ${JSON.stringify(observation)}` });
-      }
-      return { finalAnswer, iterations, messages };
-    }
+    /** Un turno del agente sobre `history` (mensajes anteriores) + `input`. */
+    const react = (agent: ADKAgentDef, history: AgentMessage[], input: string, ctx: any) =>
+      runAgentTurn(deps.traits["ai"] as AiApi | undefined, {
+        provider: agent.provider,
+        model: agent.model,
+        systemPrompt: agent.systemPrompt,
+        history: history
+          .filter((m) => m.role === "user" || m.role === "assistant")
+          .map(({ role, content }) => ({ role, content }) as AiMessage),
+        input,
+        tools: toolsOf(agent),
+        context: ctx,
+        temperature: agent.temperature,
+        maxTokens: agent.maxTokens,
+        maxIterations: 8,
+        timeoutMs: agent.timeoutMs,
+        maxRunTokens: agent.maxRunTokens,
+        limited: !ctx?.master,
+      });
 
     // ─── Sesiones como celdas ─────────────────────────────────────────────────
 
     /** El contexto de la petición no cruza la celda (RPC copia los argumentos): viaja una referencia. */
-    const contexts = new Map<string, any>();
+    const contexts = new Map<
+      string,
+      { ctx: any; request: ReturnType<typeof zenithContext.getStore> }
+    >();
     const runtime: AgentRuntime = {
       async turn(agentId, history, input, contextRef) {
         const agent = AGENT_REGISTRY.get(agentId);
         if (!agent) throw ZenithErrors.notFound("ADKAgent", agentId);
-        const ctx = contextRef ? contexts.get(contextRef) ?? {} : {};
-        if (!ai) {
-          return { finalAnswer: `[AI no configurado] Input recibido: ${input}`, iterations: [] };
-        }
-        const { finalAnswer, iterations } = await react(agent, history, input, ctx);
-        return { finalAnswer, iterations };
+        const from = contextRef ? contexts.get(contextRef) : undefined;
+        // The cell runs a turn from its own queue: back into the request, for its limits and its permissions.
+        const turn = () => react(agent, history, input, from?.ctx ?? {});
+        return await (from?.request ? zenithContext.run(from.request, turn) : turn());
       },
     };
     const sessions = cells?.define(AGENT_SESSION_CELL.className, AgentSessionCell, {
@@ -381,13 +370,18 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
     });
     const sessionCell = (sessionId: string) => sessions!.getByName(sessionId);
 
+    const checkedInput = (input: unknown): string => {
+      if (typeof input === "string" && input.trim()) return input;
+      throw ZenithErrors.validationFailed("input: a text.");
+    };
+
     async function runInSession(agentId: string, input: string, ctx: any, sessionId: string) {
       if (!AGENT_REGISTRY.has(agentId)) throw ZenithErrors.notFound("ADKAgent", agentId);
       const ref = crypto.randomUUID();
-      contexts.set(ref, ctx);
+      contexts.set(ref, { ctx, request: zenithContext.getStore() });
       try {
         const cell = sessionCell(sessionId);
-        const r = await cell.turn(agentId, String(input ?? ""), { contextRef: ref });
+        const r = await cell.turn(agentId, input, { contextRef: ref });
         const result = {
           agentId,
           sessionId,
@@ -419,20 +413,17 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       const agent = AGENT_REGISTRY.get(agentId);
       if (!agent) throw ZenithErrors.notFound("ADKAgent", agentId);
 
+      const text = checkedInput(input);
+
       if (sessionId && sessions) return runInSession(agentId, input, ctx, sessionId);
 
-      if (!ai) {
-        return {
-          agentId,
-          sessionId,
-          finalAnswer: `[AI no configurado] Input recibido: ${input}`,
-          iterations: [],
-          durationMs: 0,
-        };
-      }
-
       const start = Date.now();
-      const { finalAnswer, iterations, messages } = await react(agent, [], input, ctx);
+      const row = sessionId ? await db.read("ADKSession", sessionId) : null;
+      if (sessionId && row?.agentId !== agentId) {
+        throw ZenithErrors.notFound("ADKSession", sessionId);
+      }
+      const history: AgentMessage[] = row?.messages ?? [];
+      const { finalAnswer, iterations } = await react(agent, history.slice(-50), text, ctx);
 
       const result = {
         agentId,
@@ -445,9 +436,13 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       // Persistir sesión en DB
       if (sessionId) {
         await db.update("ADKSession", { objectId: sessionId }, {
-          messages: [...messages, { role: "assistant", content: finalAnswer, timestamp: now() }],
+          messages: [
+            ...history,
+            { role: "user", content: text, timestamp: now() },
+            { role: "assistant", content: finalAnswer, timestamp: now() },
+          ],
           updatedAt: now(),
-        }).catch(() => {});
+        });
       }
 
       if (events) events.emit("ADK.agentCompleted", result);
@@ -485,7 +480,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       },
       run: executeAgent,
 
-      /** Dónde viven las sesiones: `cells` (celda por sesión) o `db` (sin historial previo). */
+      /** Dónde viven las sesiones: `cells` (celda por sesión) o `db` (`ADKSession.messages`). */
       sessionBackend: (sessions ? "cells" : "db") as "cells" | "db",
 
       /** El historial de una sesión (celdas) o `ADKSession.messages` (base de datos). */
@@ -564,7 +559,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/run", req.url)!;
-            const b = await req.json();
+            const b = await jsonObject(req);
             return jsonRes(await api.run(p.agentId, b.input, ctx, b.sessionId));
           } catch (e) {
             return errRes(e);
@@ -618,7 +613,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
           try {
             const p = pathParams("/zen/agents/:agentId/sessions/:sessionId/messages", req.url)!;
             await api.authorizeSession(p.agentId, p.sessionId, ctx);
-            const b = await req.json();
+            const b = await jsonObject(req);
             return jsonRes(await api.run(p.agentId, b.input, ctx, p.sessionId));
           } catch (e) {
             return errRes(e);

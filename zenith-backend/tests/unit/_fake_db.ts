@@ -40,6 +40,7 @@ export function fakeDb() {
   };
   const match = (r: Record<string, any>, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([k, v]) => {
+      if (k === "$or") return (v as Record<string, unknown>[]).some((w) => match(r, w));
       if (k === "$and") return (v as Record<string, unknown>[]).every((w) => match(r, w));
       const x = get(r, k);
       if (isOp(v)) return op(x, v as Record<string, any>);

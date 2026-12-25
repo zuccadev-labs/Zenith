@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 492 rutas con todas las piezas: 319 se montan con las piezas por defecto y 173 son de piezas opcionales, marcadas en su página.
+Documenta 493 rutas con todas las piezas: 319 se montan con las piezas por defecto y 174 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 210 son master, 208 son de usuario y 74 son públicas.
+De ellas, 211 son master, 208 son de usuario y 74 son públicas.
 
 ## Errores
 
@@ -85,7 +85,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Calendario](./41-calendario.md)                           | 15    | Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.                                        |
 | [Automatizaciones](./42-automatizaciones.md)               | 9     | Reglas IF-THEN, sus acciones, sus pruebas y su historial.                                                          |
 | [Agentes ADK](./43-agentes-adk.md)                         | 6     | Agentes de IA disponibles, sus ejecuciones y sus sesiones de conversación.                                         |
-| [Orquestador de agentes](./44-orquestador-de-agentes.md)   | 3     | Registrar agentes y lanzar ejecuciones.                                                                            |
+| [Orquestador de agentes](./44-orquestador-de-agentes.md)   | 4     | Registrar agentes y lanzar ejecuciones.                                                                            |
 | [IA](./45-ia.md)                                           | 3     | Completions de chat y generación aumentada con recuperación (RAG).                                                 |
 | [Facturación con Stripe](./46-facturacion-con-stripe.md)   | 3     | Clientes, suscripciones y el webhook de Stripe.                                                                    |
 | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)               | 4     | Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido.                                 |
@@ -116,7 +116,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | Clave             | Rutas | Secciones                                                                |
 | ----------------- | ----- | ------------------------------------------------------------------------ |
 | `admin`           | 36    | [Administración](./62-administracion.md)                                 |
-| `agents`          | 3     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
+| `agents`          | 4     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
 | `ai`              | 3     | [IA](./45-ia.md)                                                         |
 | `cdn`             | 3     | [CDN](./20-cdn.md)                                                       |
 | `cms`             | 26    | [CMS](./35-cms.md)                                                       |

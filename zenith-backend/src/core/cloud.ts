@@ -70,6 +70,8 @@ import {
   type ZenEventsInternals,
   type ZenNotificationsAPI,
 } from "./cloud-events.ts";
+import type { ADKAgentDef, ADKTool } from "../traits/agents/adk.agents.trait.ts";
+import type { AgentStep } from "../traits/agents/agent-run.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
 import { createZenCms, type ZenCmsAPI } from "./cloud-cms.ts";
 import { invalidateRoleCaches, roleResolverFor } from "../security/roles.ts";
@@ -3255,6 +3257,56 @@ const configPiece = (): ParseConfigPiece => {
   return piece;
 };
 
+interface AgentsPiece {
+  registerAgent(agent: ADKAgentDef): ADKAgentDef;
+  registerTool(tool: ADKTool): ADKTool;
+  createSession(agentId: string, ctx: unknown): Promise<{ objectId: string }>;
+  authorizeSession(agentId: string, sessionId: string, ctx: unknown): Promise<void>;
+  run(agentId: string, input: string, ctx: unknown, sessionId?: string): Promise<ZenAgentResult>;
+}
+const agentsPiece = () => enginePiece<AgentsPiece>("Zen.Agents", "adkAgents", "agents");
+
+/** The answer of an agent. */
+export interface ZenAgentResult {
+  agentId: string;
+  sessionId?: string;
+  finalAnswer: string;
+  /** What it wrote, the tools it ran and what they answered. */
+  iterations: AgentStep[];
+  durationMs: number;
+}
+
+/**
+ * `Zen.Agents` (agents piece): your own agents and tools, registered when Cloud Code loads, and runs of any agent.
+ * A run acts as the request's user: its tools get that user in `ctx.user`, and `Zen.DB` applies its permissions.
+ *
+ * @example
+ * Zen.Agents.registerAgent({
+ *   id: "my_tasks", name: "Tasks", description: "Answers about the user's tasks", isBuiltin: false,
+ *   systemPrompt: "Answer briefly.", userAccess: true,
+ *   tools: [{ name: "tasks", description: "The user's tasks", parameters: {}, handler: () => Zen.DB.find("Task", {}) }],
+ * });
+ */
+export const ZenAgents: {
+  registerAgent(agent: ADKAgentDef): void;
+  registerTool(tool: ADKTool): void;
+  /** Runs an agent. `sessionId` goes on with a session of the caller's (`/zen/agents/:agentId/sessions`). */
+  run(
+    agentId: string,
+    input: string,
+    options?: { sessionId?: string; useMasterKey?: boolean },
+  ): Promise<ZenAgentResult>;
+} = {
+  registerAgent: (agent) => void agentsPiece().registerAgent(agent),
+  registerTool: (tool) => void agentsPiece().registerTool(tool),
+  run: async (agentId, input, { sessionId, useMasterKey } = {}) => {
+    const { master, user, tenantId } = await zenWriter(useMasterKey);
+    const ctx = { master, user: user ?? undefined, tenantId };
+    if (sessionId) await agentsPiece().authorizeSession(agentId, sessionId, ctx);
+    return await agentsPiece().run(agentId, input, ctx, sessionId);
+  },
+};
+
 /**
  * The app's parameters, as `Parse.Config`: the same ones `GET /config` serves and `PUT /config` changes (the
  * parseConfig piece). Cloud Code reads every parameter, master-only ones included.
@@ -3933,6 +3985,8 @@ export const Zen = {
   Channels: ZenChannels,
   /** Language models: chat, streaming, tools, RAG (ai piece). */
   AI: ZenAI,
+  /** Agents: a prompt with tools, run with the project's model (agents piece). */
+  Agents: ZenAgents,
   /** Embeddings and semantic search (vectordb piece). */
   VectorDB: ZenVectorDB,
   App: (appId: string): ZenAppHandle => ({

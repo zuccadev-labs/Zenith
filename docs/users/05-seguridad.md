@@ -484,6 +484,7 @@ ellas los workflows ni las reglas de automatización. En `/schemas` no se crean 
 | `_FieldEncryptionState`, `_FieldEncryptionSettings`                                                                  | Cómo se cifran los campos                           |
 | `_SessionHandoff`, `_DeviceAuthorization`                                                                            | Códigos de un solo uso para iniciar sesión          |
 | `_SCHEMA`                                                                                                            | Las clases: se leen y se cambian en `/schemas`      |
+| `_AgentDefinition`                                                                                                   | Los agentes: se leen y se cambian en `/agents`      |
 | `_Migration`, `_ZenithFeature`, `_InboundDelivery`, `_IdempotencyRequest`, `_RateLimit`, `_AuthPurgeSync`, `_Join:*` | Estado del motor                                    |
 
 ### Detrás de un proxy
