@@ -96,7 +96,7 @@ La base principal sigue siendo MongoDB ([Producción](./13-produccion.md)). Pasa
 
 ## Si vienes de una versión anterior
 
-Hasta la 0.9.0, las consultas solo veían lo escrito por ese proceso desde que arrancó. Los puntos también se copiaban en
+Hasta la 0.9.1, las consultas solo veían lo escrito por ese proceso desde que arrancó. Los puntos también se copiaban en
 la colección `_TimeSeriesPoint`, que Zenith ya no usa ni lee: siguen ahí si los quieres.
 
 ## Lo que no he comprobado

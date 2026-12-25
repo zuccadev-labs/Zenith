@@ -8,6 +8,19 @@
 
 ## Unreleased
 
+### Added
+
+- **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
+  /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
+  replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
+  start and finish.
+- **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
+
+### Changed
+
+- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
+  refuses a step longer than its field (`*/90`): use `every: "90m"`.
+
 ### Fixed
 
 - **`timeseries` reads what every replica wrote, before and after a restart.** Queries only saw the points of their own
@@ -17,6 +30,13 @@
   `max` of no points are `null`. The points copied to `_TimeSeriesPoint` by earlier versions are not moved.
 - `createScyllaTimeSeriesAdapter` works on current ScyllaDB (`NetworkTopologyStrategy`), deletes a
   device's readings for real and reports the errors, and takes `ttlSeconds` and `replicationFactor`. New `scanDay`.
+- **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
+  the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
+
+## [0.9.1] — 2026-12-25
+
+### Fixed
+
 - **An embedded engine accepts the master key from localhost.** With `Deno.serve({ port }, handler)`, as the package's
   own example showed, the engine never learned the client's address and refused it. The handler now takes the second
   argument `Deno.serve` gives it.

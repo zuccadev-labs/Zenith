@@ -3136,6 +3136,235 @@
       ]
     },
     {
+      "name": "Jobs",
+      "item": [
+        {
+          "name": "Lista los horarios de jobs",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cloud_code/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud_code",
+                "jobs"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Programa un job",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cloud_code/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud_code",
+                "jobs"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los jobs desplegados y los que tienen horario",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cloud_code/jobs/data",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud_code",
+                "jobs",
+                "data"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las ejecuciones de los jobs",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cloud_code/jobs/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud_code",
+                "jobs",
+                "status"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee una ejecución de un job",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cloud_code/jobs/status/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud_code",
+                "jobs",
+                "status",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia un horario guardado",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cloud_code/jobs/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud_code",
+                "jobs",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un horario guardado",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cloud_code/jobs/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud_code",
+                "jobs",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lanza ya el job de un horario",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cloud_code/jobs/:objectId/run",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud_code",
+                "jobs",
+                ":objectId",
+                "run"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Compliance",
       "item": [
         {

@@ -1,6 +1,7 @@
 /**
- * Runs the schedules of `Zen.Cloud.schedule` (core/cloud-schedule.ts) in the engine, once per tick across every
- * instance of an app.
+ * Runs the job schedules in the engine, once per tick across every instance of an app: the ones Cloud Code declares
+ * (`Zen.Cloud.schedule`, core/cloud-schedule.ts) and the ones stored through `/cloud_code/jobs`
+ * (traits/cloud/job-schedules.ts).
  *
  * Each schedule has a `_JobSchedule` record (`name`, `job`, `signature`, `nextAttemptAt`, `leaseUntil`, `claims`).
  * Every tick each instance looks at the records that are due and **claims** one with a conditional update, the
@@ -28,13 +29,18 @@ export const SCHEDULE_LEASE_MS = 600_000;
 /** How often a running job's lease is renewed. */
 export const SCHEDULE_RENEW_MS = 180_000;
 
-interface ScheduleRecord extends OutboxRecord {
+/** A `_JobSchedule` record: the state of a declared schedule, or a whole stored one (`source: "api"`). */
+export interface ScheduleRecord extends OutboxRecord {
   name: string;
   job: string;
   signature: string;
+  source?: "api";
   claims?: number;
   createdAt?: string;
+  updatedAt?: string;
   lastRunAt?: string;
+  /** Why the last run did not start (its job is not deployed…), or null. */
+  lastError?: string | null;
 }
 
 export interface SchedulerDeps {
@@ -42,8 +48,14 @@ export interface SchedulerDeps {
   // deno-lint-ignore no-explicit-any
   db: () => any;
   schedules: () => CloudSchedule[];
+  /** The schedule a stored record holds. Throws when it holds none that can run. */
+  stored?: (record: ScheduleRecord) => CloudSchedule;
   /** Starts the job and resolves when it ends (`_JobStatus` is the trait's). False when the job does not exist. */
-  runJob: (s: CloudSchedule, tenantId: string | undefined) => Promise<boolean>;
+  runJob: (
+    s: CloudSchedule,
+    tenantId: string | undefined,
+    record: ScheduleRecord,
+  ) => Promise<boolean>;
   /** The active customers, for `tenant: "all"`; undefined when the multiTenant piece is off. */
   tenants: () => Promise<string[] | undefined>;
   /** Whether the customer exists and is not suspended, for `tenant: "<id>"`. */
@@ -60,6 +72,9 @@ export interface SchedulerDeps {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/** The first run, for a schedule that has not run: always one, or the declaration was refused. */
+const firstRun = (s: CloudSchedule, now: number) => iso(nextRun(s.timing, now) ?? now);
 
 /** The record every instance agrees on for a name: the oldest, then the smallest id. */
 const canonical = (rows: ScheduleRecord[]) =>
@@ -94,7 +109,7 @@ export function createScheduler(deps: SchedulerDeps) {
           status: "pending",
           attempts: 0,
           claims: 0,
-          nextAttemptAt: iso(nextRun(s.timing, now)),
+          nextAttemptAt: firstRun(s, now),
           leaseUntil: null,
         });
       } catch (_e) {
@@ -108,7 +123,7 @@ export function createScheduler(deps: SchedulerDeps) {
       const reset = await db().updateIf(SCHEDULE_CLASS, rec.objectId, {
         signature: rec.signature,
         claims: rec.claims ?? 0,
-      }, { signature: s.signature, job: s.job, nextAttemptAt: iso(nextRun(s.timing, now)) });
+      }, { signature: s.signature, job: s.job, nextAttemptAt: firstRun(s, now) });
       return reset ?? undefined;
     }
     return rec;
@@ -145,9 +160,9 @@ export function createScheduler(deps: SchedulerDeps) {
   };
 
   /** Claims, runs and releases one schedule if it is due; whether it ran here. */
-  const runOne = async (s: CloudSchedule): Promise<boolean> => {
+  const runOne = async (s: CloudSchedule, stored?: ScheduleRecord): Promise<boolean> => {
     const now = clock();
-    const rec = await recordOf(s, now);
+    const rec = stored ?? await recordOf(s, now);
     if (!rec || !isDue(rec, now)) return false;
     const token = (rec.claims ?? 0) + 1;
     const won = await db().updateIf(SCHEDULE_CLASS, rec.objectId, {
@@ -166,23 +181,48 @@ export function createScheduler(deps: SchedulerDeps) {
       }).catch((e: unknown) => warn(`[schedule] ${s.name}: ${(e as Error)?.message ?? e}`));
     }, renewMs);
     Deno.unrefTimer(renew);
+    let lastError: string | null = null;
     try {
       for (const tenantId of await targetsOf(s)) {
-        if (!(await deps.runJob(s, tenantId))) {
+        if (!(await deps.runJob(s, tenantId, rec))) {
+          lastError = `No job named ${s.job}.`;
           warnOnce(`${s.name}:job`, `[schedule] ${s.name}: no job named ${s.job}; not run.`);
           break;
         }
       }
     } catch (e) {
+      lastError = "The run did not start.";
       warn(`[schedule] ${s.name}: ${(e as Error)?.message ?? e}`);
     } finally {
       clearInterval(renew);
       // Only while the record is still ours: an instance that lost it never moves the next run.
-      const done = await db().updateIf(SCHEDULE_CLASS, rec.objectId, mine, {
-        nextAttemptAt: iso(nextRun(s.timing, clock())),
-        leaseUntil: null,
-        lastRunAt: iso(now),
-      }).catch((e: unknown) => {
+      const release = async (): Promise<unknown> => {
+        const outcome = { leaseUntil: null, lastRunAt: iso(now), lastError };
+        if (!stored) {
+          return await db().updateIf(SCHEDULE_CLASS, rec.objectId, mine, {
+            ...outcome,
+            nextAttemptAt: firstRun(s, clock()),
+          });
+        }
+        // A stored one may have been changed or deleted while its job ran: the next run is that of now.
+        for (let i = 0; i < 3; i++) {
+          const cur = await db().read(SCHEDULE_CLASS, rec.objectId) as ScheduleRecord | null;
+          if (!cur) return true;
+          const next = nextRun(deps.stored!(cur).timing, clock());
+          const same = { ...mine, signature: cur.signature, status: cur.status };
+          const done = await db().updateIf(SCHEDULE_CLASS, rec.objectId, same, {
+            ...outcome,
+            ...(cur.status !== "pending"
+              ? {}
+              : next === null
+              ? { status: "done", nextAttemptAt: null }
+              : { nextAttemptAt: iso(next) }),
+          });
+          if (done) return done;
+        }
+        return null;
+      };
+      const done = await release().catch((e: unknown) => {
         warn(`[schedule] ${s.name}: ${(e as Error)?.message ?? e}`);
         return null;
       });
@@ -191,24 +231,48 @@ export function createScheduler(deps: SchedulerDeps) {
     return true;
   };
 
+  /** The stored schedules that are due, as many as one tick starts. */
+  const dueStored = async (): Promise<Array<{ s: CloudSchedule; rec: ScheduleRecord }>> => {
+    if (!deps.stored) return [];
+    const rows: ScheduleRecord[] = await db().find(SCHEDULE_CLASS, {
+      source: "api",
+      status: "pending",
+      nextAttemptAt: { $lte: iso(clock()) },
+    }, { order: "nextAttemptAt", limit: 100 });
+    return rows.flatMap((rec) => {
+      try {
+        return [{ s: deps.stored!(rec), rec }];
+      } catch (e) {
+        warnOnce(rec.objectId, `[schedule] ${rec.objectId}: ${(e as Error).message}`);
+        return [];
+      }
+    });
+  };
+
   /**
    * Starts every schedule that is due and not already running here, each on its own, and resolves when those
    * finish with the names that ran on this instance.
    */
   const tick = async (): Promise<string[]> => {
-    const started = deps.schedules().filter((s) => !busy.has(s.name)).map(async (s) => {
+    const start = async (s: CloudSchedule, rec?: ScheduleRecord): Promise<string | null> => {
+      if (busy.has(s.name)) return null;
       busy.add(s.name);
       try {
-        return (await runOne(s)) ? s.name : null;
+        return (await runOne(s, rec)) ? s.name : null;
       } catch (e) {
         warn(`[schedule] ${s.name}: ${(e as Error)?.message ?? e}`);
         return null;
       } finally {
         busy.delete(s.name);
       }
-    });
-    return (await Promise.all(started)).filter((n): n is string => n !== null);
+    };
+    const declared = deps.schedules().map((s) => start(s));
+    const stored = (await dueStored().catch((e) => {
+      warn(`[schedule] ${(e as Error)?.message ?? e}`);
+      return [];
+    })).map(({ s, rec }) => start(s, rec));
+    return (await Promise.all([...declared, ...stored])).filter((n): n is string => n !== null);
   };
 
-  return { tick, running: () => [...busy] };
+  return { tick, running: () => [...busy], recordOf };
 }
