@@ -69,6 +69,8 @@ export function serverInfo(o: {
   pieces: readonly PieceStatus[];
   settings?: ServerSettings;
   readOnly: boolean;
+  /** Whether `GET /security` answers (`security.enableCheck`). */
+  securityCheck?: boolean;
 }) {
   const on = (id: string) => o.pieces.some((p) => p.id === id && p.enabled);
   const logs = on("observability");
@@ -104,7 +106,7 @@ export function serverInfo(o: {
         editClassLevelPermissions: true,
         editPointerPermissions: true,
       },
-      settings: { securityCheck: false },
+      settings: { securityCheck: o.securityCheck === true },
     },
     zenith: {
       version: ZENITH_VERSION,

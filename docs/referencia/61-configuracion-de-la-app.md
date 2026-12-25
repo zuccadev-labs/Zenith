@@ -15,6 +15,7 @@ Los parámetros de la app (Parse Config), los que solo ve la master key, y la ve
 | ------------------------------------------------------------------ | ----------------- | ------- |
 | [Lee los parámetros de la app](#get-config)                        | `GET /config`     | Pública |
 | [Cambia parámetros de la app](#put-config)                         | `PUT /config`     | Master  |
+| [Informe de seguridad del servidor, como en Parse](#get-security)  | `GET /security`   | Master  |
 | [Versión y funciones del servidor, como en Parse](#get-serverinfo) | `GET /serverInfo` | Master  |
 
 ## Lee los parámetros de la app {#get-config}
@@ -54,6 +55,29 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X PUT "http://localhost:1409/config" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Informe de seguridad del servidor, como en Parse {#get-security}
+
+`GET /security`
+
+**Acceso:** master key.
+
+`{ report: { version, state, groups: [{ name, state, checks }] } }`. Hay que encenderlo con security.enableCheck.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/security" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

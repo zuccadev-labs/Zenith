@@ -207,3 +207,53 @@ export default {
 
 `GET /zen/logs` admite los mismos filtros con otros nombres (`since`, `until`, `search`, `limit`, `service`) y responde
 `{"results": [...], "count": n}` con `args` aparte, de la más antigua a la más nueva.
+
+## Informe de seguridad
+
+`GET /security` responde como Parse Server: comprueba lo que debilita el servidor y dice cómo arreglarlo. Está apagado
+hasta que lo enciendes; mientras tanto responde 403 con el código 119, y `features.settings.securityCheck` es `false` en
+`/serverInfo`.
+
+```ts title="zen.config.ts"
+export default {
+  // …
+  security: { enableCheck: true, enableCheckLog: true },
+};
+```
+
+Con `enableCheckLog`, lo que falla sale además en el log al arrancar.
+
+```json title="GET /security"
+{
+  "report": {
+    "version": "1.0.0",
+    "state": "fail",
+    "groups": [
+      {
+        "name": "Server configuration",
+        "state": "fail",
+        "checks": [
+          { "title": "Secure master key", "state": "success" },
+          {
+            "title": "Client class creation disabled",
+            "state": "fail",
+            "warning": "Any user can create classes.",
+            "solution": "Set allowClientClassCreation to false."
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+| Grupo                  | Qué comprueba                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Server configuration` | Master keys débiles o aceptadas por HTTP, clases creadas por clientes, modo desarrollo, plugins sin firma |
+| `Network`              | URL pública sin HTTPS, proxy sin declarar en `trustedProxies`, HSTS apagado, red privada abierta          |
+| `Database`             | Contraseña débil o ausente y conexión sin cifrar, si la base de datos está en otra máquina                |
+| `API keys`             | La key del primer arranque sin revocar y las keys con scope `*` que no caducan                            |
+| `Classes and files`    | Clases tuyas que cualquiera escribe o amplía, campos con nombre de secreto a la vista y archivos públicos |
+
+Un aviso nombra ajustes, clases, campos y API keys, nunca un valor. `warning` y `solution` solo están en lo que falla, y
+van en inglés, como los mensajes de error.

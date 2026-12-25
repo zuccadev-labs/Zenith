@@ -67,6 +67,10 @@
   what Cloud Code writes with `console.*` and `Zen.Logger`, not only the engine's logger, and secrets are redacted before
   an entry is kept. `logs: { store: true, ttlDays, level }` keeps it in MongoDB: it survives a restart and covers every
   replica. `/zen/logs` takes `until` and `search` too.
+- **`GET /security`, Parse's security report,** with `security: { enableCheck: true }`: weak or exposed master keys, client
+  class creation, development mode, HTTPS and trusted proxies, the database's password and encryption, the bootstrap API
+  key, classes anyone can write, secret-looking fields left in the clear and public files. `enableCheckLog` writes what
+  fails to the log at boot.
 
 ### Changed
 
