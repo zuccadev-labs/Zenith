@@ -29,6 +29,7 @@ import {
   aclAllows,
   applyOps,
   type Caller,
+  checkPipeline,
   clientClassName,
   clientFields,
   clientOrder,
@@ -1320,7 +1321,7 @@ export const RestCrudTrait = createTraitDescriptor({
       /**
        * Parse `GET /aggregate/:className`, master key only (as in Parse Server): `distinct=<field>` with an optional
        * `where`, or `pipeline` (a JSON array of stages; `$match` takes a Parse where, `$group` names its key
-       * `objectId`). Stages that write (`$out`, `$merge`) are refused. The database stops it after its time limit.
+       * `objectId`). Only the stages that read classes (checkPipeline). The database stops it after its time limit.
        */
       aggregate: async (className: string, query: Record<string, any>, ctx: any) => {
         const caller = callerOf(ctx);
@@ -1367,9 +1368,6 @@ export const RestCrudTrait = createTraitDescriptor({
           }
           const [k, v] = entries[0];
           const op = k.startsWith("$") ? k : `$${k}`;
-          if (op === "$out" || op === "$merge") {
-            throw ZenithErrors.invalidQuery(`${op} is not allowed: aggregate only reads.`);
-          }
           return { [op]: v };
         });
         if (caller.readOnly) {
@@ -1378,6 +1376,7 @@ export const RestCrudTrait = createTraitDescriptor({
             if (s.$match !== undefined) await whereFor(className, s.$match, caller);
           }
         }
+        checkPipeline(pipeline);
         const rows = forClient({ r: await db.aggregate(className, pipeline) }).r;
         const hide = await hiddenOf(className, caller);
         return { results: caller.readOnly ? redactSecrets(rows, { hide }) : rows };

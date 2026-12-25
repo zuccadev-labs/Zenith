@@ -411,10 +411,10 @@ Deno.test("_TenantKey and _FieldEncryptionState never leave the adapter", async 
   assertEquals(await db.findOne(STATE_CLASS, {}), null);
   assertEquals(await db.count(TENANT_KEY_CLASS, {}), 0);
   assert(!(await db.listClasses()).includes(TENANT_KEY_CLASS));
-  assertEquals((await crud.listClass(TENANT_KEY_CLASS, {}, master)).results, []);
+  assertEquals(await codeOf(crud.listClass(TENANT_KEY_CLASS, {}, master)), 119);
   assertEquals(await codeOf(crud.createObject(TENANT_KEY_CLASS, { tenant: "x" }, master)), 119);
   const batch = await crud.batch([{ method: "GET", path: `/classes/${TENANT_KEY_CLASS}` }], master);
-  assertEquals(batch[0].success.results, []);
+  assertEquals(batch[0].error.code, 119);
 });
 
 Deno.test("aggregate and distinct cannot read sensitive fields; their output carries none", async () => {

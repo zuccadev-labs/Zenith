@@ -121,7 +121,11 @@ Deno.test({
       await assertRejects(() => find({ ssn: { $regex: "^1" } }), ZenithError, "encrypted");
       await crud.updateObject("Patient", a.objectId, { ssn: "333" }, master);
       assertEquals(await find({ ssn: "333" }), ["A"]);
-      assertEquals((await crud.listClass(TENANT_KEY_CLASS, {}, master)).results, []);
+      await assertRejects(
+        () => crud.listClass(TENANT_KEY_CLASS, {}, master),
+        ZenithError,
+        "is internal",
+      );
 
       // Migration of a populated field, with conditional writes on real documents.
       await traits.schema.defineClass("Contact", {

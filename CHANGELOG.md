@@ -116,6 +116,12 @@
   read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
 - **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default
   is `git`, `vault`, `kubectl` and `lux-db`: **list any other one your Cloud Code uses.** An empty list is none.
+- **The master key no longer reaches the engine's own collections through class names.** `_SCHEMA`, and the ones that hold
+  keys, one-use codes, migrations, replay marks and rate limits (also the collection of the API keys), answer 119 as
+  `_GlobalConfig` does, in `/classes`, `/schemas`, `/purge`, `/batch`, GraphQL, LiveQuery, exports, and in the records
+  that workflows and automation rules write.
+- **`/aggregate` checks the whole pipeline,** nested ones included: every class it names, a closed list of stages, and no
+  JavaScript (`$function`, `$accumulator`, `$where`). A pipeline that used another stage now answers 102.
 
 ## [0.9.1] — 2026-12-25
 
