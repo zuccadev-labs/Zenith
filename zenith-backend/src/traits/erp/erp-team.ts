@@ -10,6 +10,7 @@ import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { ERP_ORDER_CLASS } from "./erp-migrations.ts";
 import { asRead, type erpMoney, sumsOf, withSums } from "./erp-money.ts";
 import type { erpNumbers } from "./erp-numbers.ts";
+import type { erpStock } from "./erp-stock.ts";
 
 type Doc = Record<string, any>;
 
@@ -56,6 +57,7 @@ export const ORDER_RULES: FieldRules = {
   customerId: ID,
   accountId: ID,
   vendorId: ID,
+  warehouseId: ID,
   currency: CURRENCY,
   notes: text(10_000),
   expectedAt: DAY,
@@ -101,6 +103,7 @@ const LINKS: Record<string, [field: string, className: string]> = {
   accountId: ["account", "Account"],
   vendorId: ["vendor", "Supplier"],
   orderId: ["order", ERP_ORDER_CLASS],
+  warehouseId: ["warehouse", "Warehouse"],
 };
 
 export interface ErpTeamDeps {
@@ -111,6 +114,7 @@ export interface ErpTeamDeps {
   money: ReturnType<typeof erpMoney>;
   /** Sends a draft with its number, in one write. */
   issue: (invoice: Doc, conditions: Doc, patch: Doc, seriesId?: string) => Promise<any>;
+  stock: ReturnType<typeof erpStock>;
   /** `extra` is a condition of the server, that a client could not send. */
   list: (cls: string, query: Doc, extra?: Doc) => Promise<Doc>;
   create: (cls: string, doc: Doc) => Promise<any>;
@@ -137,7 +141,7 @@ const LOW_STOCK = {
 };
 
 export function erpTeam(
-  { db, cloud, events, numbers, money, issue, list, create, audit, api }: ErpTeamDeps,
+  { db, cloud, events, numbers, money, stock, issue, list, create, audit, api }: ErpTeamDeps,
 ) {
   const read = async (cls: string, id: string): Promise<Doc> => {
     const doc = await db.read(cls, id);
@@ -330,38 +334,18 @@ export function erpTeam(
       delete: async (id: string, ctx: any) => {
         await api.deleteProduct(id, ctx);
       },
-      /** Adds or takes units by hand: a count, a loss, a return. It never leaves less than none. */
-      moveStock: async (id: string, body: unknown, ctx: any) => {
-        const { change, reason } = pickFields(body, {
-          change: { type: "number", min: -1e9, max: 1e9 },
-          reason: { type: "string", max: 300 },
-        }, ["change", "reason"]);
-        if (!change) throw ZenithErrors.validationFailed("change must not be 0.");
-        for (let attempt = 0; attempt < 20; attempt++) {
-          const product = await read("Product", id);
-          const before = product.stockQty ?? 0;
-          const stockQty = parseFloat((before + change).toFixed(3));
-          if (stockQty < 0) throw conflict(`There are ${before}: ${-change} cannot be taken.`);
-          if (
-            await db.updateIf("Product", id, { stockQty: product.stockQty ?? null }, {
-              stockQty,
-              updatedAt: now(),
-            })
-          ) {
-            audit("STOCK_MOVED", id, "Product", ctx.user, { stockQty: before }, {
-              stockQty,
-              reason,
-            });
-            const min = product.minStockQty ?? 0;
-            if (change < 0 && stockQty <= min) {
-              events?.emit?.("ERP.lowStock", { productId: id, name: product.name, stockQty });
-            }
-            return await read("Product", id);
-          }
-        }
-        throw conflict("The stock changes too fast: try again.");
-      },
+      /** `{change, reason, warehouseId?}`: units by hand, in the main warehouse unless it names another. */
+      moveStock: stock.adjust,
+      /** `{fromWarehouseId, toWarehouseId, qty, reason}`. */
+      transfer: stock.transfer,
+      /** What each warehouse has of it; empty without warehouses. */
+      warehouses: async (id: string) => ({
+        results: await stock.breakdown(await read("Product", id)) ?? [],
+      }),
     },
+
+    warehouses: stock.warehouses,
+    movements: (query: Doc) => stock.movements(query),
 
     suppliers,
 

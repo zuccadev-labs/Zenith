@@ -1,0 +1,532 @@
+/**
+ * @module @zenith/traits/erp/erp-stock
+ *
+ * The stock of each product, in how many warehouses it is, and every change of it. All of a product's stock lives in
+ * the product itself: `stockQty` is the total, and `stockElsewhere` what each warehouse other than the main one has.
+ * The main one has the rest. So:
+ *
+ * - A transfer is one conditional write of one document: two at once never take the same units, and a process that
+ *   dies has either moved them or not.
+ * - The stock from before there were warehouses is in the main one without moving anything, and whoever writes only
+ *   `stockQty` (another piece, the master key) changes the main one.
+ *
+ * Each change leaves its `ErpStockMovement`, as a payment does (erp-money.ts): it is written first, as `recording`, the
+ * product names it in the write that moves the units (`lastMovement`) and only then is it `completed`. One left in
+ * `recording` counts only if its product names it.
+ */
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { type FieldRules, pickFields } from "../../core/fields.ts";
+import { ERP_ORDER_CLASS } from "./erp-migrations.ts";
+
+type Doc = Record<string, any>;
+
+/** The `objectId` of the main warehouse: it is made with the first one a project adds, and always is the main one. */
+export const MAIN_WAREHOUSE = "main";
+export const MOVEMENT_CLASS = "ErpStockMovement";
+export const MOVEMENT_TYPES = [
+  "initial",
+  "adjustment",
+  "transfer",
+  "sale",
+  "purchase",
+  "undo",
+] as const;
+type MovementType = typeof MOVEMENT_TYPES[number];
+
+export const WAREHOUSE_RULES: FieldRules = {
+  name: { type: "string", max: 200 },
+  code: { type: "string", max: 40, nullable: true },
+  address: { type: "string", max: 500, nullable: true },
+  status: { type: "enum", values: ["active", "inactive"] },
+};
+const REASON = { type: "string", max: 300 } as const;
+const WAREHOUSE_ID = { type: "string", max: 64 } as const;
+export const ADJUST_RULES: FieldRules = {
+  change: { type: "number", min: -1e9, max: 1e9 },
+  reason: REASON,
+  warehouseId: WAREHOUSE_ID,
+};
+export const TRANSFER_RULES: FieldRules = {
+  fromWarehouseId: WAREHOUSE_ID,
+  toWarehouseId: WAREHOUSE_ID,
+  qty: { type: "number", min: 0.001, max: 1e9 },
+  reason: REASON,
+};
+/** How long a change waits for its turn when many move the same product at once. */
+const PATIENCE_MS = 15_000;
+
+const conflict = (message: string) =>
+  new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, message, 409);
+const pointer = (className: string, objectId: string) => ({
+  __type: "Pointer",
+  className,
+  objectId,
+});
+/** Without the noise of adding decimals: 0.1 + 0.2 is 0.3. */
+const units = (n: number) => parseFloat(n.toFixed(6));
+
+/** What each warehouse has of a product. The main one, what the others do not. */
+function placesOf(product: Doc): Record<string, number> {
+  const elsewhere: Record<string, number> = product.stockElsewhere ?? {};
+  const away = Object.values(elsewhere).reduce((a, b) => a + b, 0);
+  return { [MAIN_WAREHOUSE]: units((product.stockQty ?? 0) - away), ...elsewhere };
+}
+
+/** There are fewer units than asked for. */
+class Short extends Error {
+  constructor(override readonly name: string, readonly there: number) {
+    super(`There are ${there}.`);
+  }
+}
+
+interface Change {
+  type: MovementType;
+  /** The units that come in, or go out when negative; or what they are for the stock there is. */
+  change: number | ((stockQty: number) => number);
+  /** Where; the main one by default. */
+  warehouse?: string;
+  /** For a transfer: where the units that go out come in. */
+  to?: string;
+  /** Even if less than none is left. */
+  force?: boolean;
+  reason?: string;
+  orderId?: string;
+  user?: any;
+}
+
+export interface ErpStockDeps {
+  db: any;
+  events: any;
+  obs: any;
+  create: (cls: string, doc: Doc) => Promise<Doc>;
+  /** `extra` is a condition of the server, that a client could not send. */
+  list: (cls: string, query: Doc, extra?: Doc, rules?: any) => Promise<Doc>;
+  audit: (
+    action: string,
+    id: string,
+    cls: string,
+    user: any,
+    prev?: unknown,
+    next?: unknown,
+  ) => void;
+}
+
+export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps) {
+  const read = async (cls: string, id: string): Promise<Doc> => {
+    const doc = await db.read(cls, id);
+    if (!doc) throw ZenithErrors.notFound(cls, id);
+    return doc;
+  };
+
+  const needsMongo = (what: string) => {
+    if (!db.supports?.("aggregate")) throw ZenithErrors.invalidRequest(`${what} needs MongoDB.`);
+  };
+
+  const complete = (movement: string) =>
+    db.updateIf(MOVEMENT_CLASS, movement, { status: "recording" }, { status: "completed" });
+  /** Whether the units of a movement moved: it was completed, or its product still names it. */
+  const counted = async (movement: string, productId: string): Promise<boolean> =>
+    (await db.read("Product", productId))?.lastMovement === movement ||
+    (await db.read(MOVEMENT_CLASS, movement))?.status === "completed";
+
+  /** The only place that changes the stock of a product: all of it in one write, from the stock it read. */
+  const move = async (id: string, ask: Change): Promise<{ before: number; after: Doc }> => {
+    const at = ask.warehouse ?? MAIN_WAREHOUSE;
+    let movement: string | undefined;
+    const forget = async () => {
+      if (movement && !await counted(movement, id)) {
+        await db.delete(MOVEMENT_CLASS, { objectId: movement });
+      }
+      movement = undefined;
+    };
+    try {
+      for (const until = Date.now() + PATIENCE_MS; Date.now() < until;) {
+        const product = await read("Product", id);
+        const before = product.stockQty ?? 0;
+        const places = placesOf(product);
+        const change = units(typeof ask.change === "function" ? ask.change(before) : ask.change);
+        if (!change) return { before, after: product };
+        const left = units((places[at] ?? 0) + change);
+        if (change < 0 && left < 0 && !ask.force) throw new Short(product.name, places[at] ?? 0);
+
+        places[at] = left;
+        if (ask.to) places[ask.to] = units((places[ask.to] ?? 0) - change);
+        const elsewhere = Object.fromEntries(
+          Object.entries(places).filter(([place, qty]) => place !== MAIN_WAREHOUSE && qty !== 0),
+        );
+        const [from, to] = change < 0 ? [at, ask.to] : [undefined, at];
+        movement ??= (await create(MOVEMENT_CLASS, {
+          type: ask.type,
+          product: pointer("Product", id),
+          productName: product.name,
+          qty: Math.abs(change),
+          change: ask.to ? 0 : change,
+          ...(from ? { from: pointer("Warehouse", from) } : {}),
+          ...(to ? { to: pointer("Warehouse", to) } : {}),
+          ...(ask.orderId ? { order: pointer(ERP_ORDER_CLASS, ask.orderId) } : {}),
+          ...(ask.reason ? { reason: ask.reason } : {}),
+          ...(ask.user?.objectId ? { user: pointer("_User", ask.user.objectId) } : {}),
+          status: "recording",
+          ACL: {},
+        })).objectId as string;
+        const mine = movement;
+        // The one before is complete before the product stops naming it.
+        if (product.lastMovement) await complete(product.lastMovement);
+        const stockQty = ask.to ? before : units(before + change);
+        const patch = {
+          stockQty,
+          ...(product.stockElsewhere || Object.keys(elsewhere).length
+            ? { stockElsewhere: elsewhere }
+            : {}),
+          lastMovement: mine,
+          updatedAt: new Date().toISOString(),
+        };
+        const done = await db.updateIf("Product", id, {
+          stockQty: product.stockQty ?? null,
+          lastMovement: product.lastMovement ?? null,
+        }, patch).catch(async (e: unknown) => {
+          if (await counted(mine, id)) return true; // the answer was lost, not the write
+          throw e;
+        });
+        if (done) {
+          movement = undefined;
+          // Not a failure of the change: the next one completes it.
+          await complete(mine).catch(() => {});
+          return { before, after: { ...product, ...patch } };
+        }
+        if (typeof ask.change === "function") await forget(); // its units were for the stock it read
+        // Somebody else moved it: read again, after a moment so that not all of them ask at once.
+        await new Promise((r) => setTimeout(r, Math.random() * 20));
+      }
+      throw conflict("The stock changes too fast: try again.");
+    } catch (e) {
+      await forget().catch(() => {});
+      throw e;
+    }
+  };
+
+  const low = ({ after: p }: { after: Doc }) => (p.stockQty ?? 0) <= (p.minStockQty ?? 0);
+  const warnLow = (p: Doc) => {
+    obs?.warn?.(`[ERPTrait] Low stock of '${p.name}': ${p.stockQty} left.`);
+    events?.emit?.("ERP.lowStock", { productId: p.objectId, name: p.name, stockQty: p.stockQty });
+  };
+
+  // ── Warehouses ──────────────────────────────────────────────────────────────
+
+  const shown = (w: Doc): Doc => ({
+    ...w,
+    status: w.status ?? "active",
+    isDefault: w.objectId === MAIN_WAREHOUSE,
+  });
+  /** Whether the project uses warehouses. */
+  const used = async (): Promise<boolean> => !!await db.read("Warehouse", MAIN_WAREHOUSE);
+  /** A warehouse units may come into or be sold from. */
+  const open = async (id: string): Promise<Doc> => {
+    const w = shown(await read("Warehouse", id));
+    if (w.status !== "active") {
+      throw ZenithErrors.invalidRequest(`The warehouse '${w.name}' is not active.`);
+    }
+    return w;
+  };
+  const named = (data: Doc) => {
+    if (data.name !== undefined && !data.name.trim()) {
+      throw ZenithErrors.validationFailed("name is required.");
+    }
+    return data;
+  };
+
+  const warehouses = {
+    list: async (query: Doc, rules?: any): Promise<Doc> => {
+      const page = await list("Warehouse", { order: "createdAt", ...query }, {}, rules);
+      return { ...page, results: page.results.map(shown) };
+    },
+    get: async (id: string) => shown(await read("Warehouse", id)),
+    /** The first one brings the main one, which has all the stock there was. */
+    create: async (body: unknown, ctx: any): Promise<Doc> => {
+      const data = named(pickFields(body, WAREHOUSE_RULES, ["name"]));
+      if (!await used()) {
+        await create("Warehouse", {
+          objectId: MAIN_WAREHOUSE,
+          name: "General",
+          isDefault: true,
+          ACL: {},
+        }).catch(async (e) => {
+          if (!await used()) throw e; // another replica made it
+        });
+      }
+      const made = await create("Warehouse", { ...data, ACL: {} });
+      audit("WAREHOUSE_CREATED", made.objectId, "Warehouse", ctx.user, null, { name: made.name });
+      return shown(made);
+    },
+    update: async (id: string, body: unknown, ctx: any): Promise<Doc> => {
+      const data = named(pickFields(body, WAREHOUSE_RULES));
+      const before = await read("Warehouse", id);
+      if (id === MAIN_WAREHOUSE && data.status === "inactive") {
+        throw conflict("The main warehouse is always active.");
+      }
+      const after = await db.update("Warehouse", { objectId: id }, data);
+      const fields = Object.keys(data);
+      audit(
+        "WAREHOUSE_UPDATED",
+        id,
+        "Warehouse",
+        ctx.user,
+        Object.fromEntries(fields.map((k) => [k, before[k] ?? null])),
+        data,
+      );
+      return shown(after);
+    },
+    /** The products a warehouse has, with how many. */
+    stock: async (id: string, query: Doc, rules?: any): Promise<Doc> => {
+      await read("Warehouse", id);
+      needsMongo("The stock of a warehouse");
+      // shortcut: it goes through the products without an index; one per warehouse, or its own class, when a catalogue
+      // of hundreds of thousands makes it slow.
+      const away = {
+        $sum: {
+          $map: {
+            input: { $objectToArray: { $ifNull: ["$stockElsewhere", {}] } },
+            in: "$$this.v",
+          },
+        },
+      };
+      const has = id === MAIN_WAREHOUSE
+        ? {
+          $expr: {
+            $gt: [{ $abs: { $subtract: [{ $ifNull: ["$stockQty", 0] }, away] } }, 0.0000005],
+          },
+        }
+        : { [`stockElsewhere.${id}`]: { $exists: true } };
+      const page = await list("Product", { order: "name", ...query }, has, rules);
+      return {
+        ...page,
+        results: page.results.map((p: Doc) => ({
+          productId: p.objectId,
+          sku: p.sku,
+          name: p.name,
+          unit: p.unit,
+          quantity: placesOf(p)[id] ?? 0,
+          total: p.stockQty ?? 0,
+        })),
+      };
+    },
+  };
+
+  /** What each warehouse has of a product, the main one first; undefined in a project without warehouses. */
+  const breakdown = async (product: Doc): Promise<Doc[] | undefined> => {
+    if (!await used()) return undefined;
+    const all = (await db.find("Warehouse", {}, { order: "createdAt", limit: 1000 })).map(shown);
+    const places = placesOf(product);
+    // One deleted by hand may still have units.
+    const gone = Object.keys(places).filter((id) => !all.some((w: Doc) => w.objectId === id));
+    return [...all, ...gone.map((objectId) => ({ objectId, name: null, status: "inactive" }))]
+      .sort((a, b) => Number(b.isDefault ?? false) - Number(a.isDefault ?? false))
+      .map((w) => ({
+        product: pointer("Product", product.objectId),
+        warehouse: pointer("Warehouse", w.objectId),
+        warehouseName: w.name,
+        status: w.status,
+        isDefault: w.isDefault ?? false,
+        quantity: places[w.objectId] ?? 0,
+      }));
+  };
+
+  const reasonOf = (reason: string) => {
+    if (!reason.trim()) throw ZenithErrors.validationFailed("reason is required.");
+    return reason;
+  };
+
+  return {
+    warehouses,
+    breakdown,
+
+    /** Adds or takes units by hand: a count, a loss, a return. It never leaves less than none. */
+    adjust: async (id: string, body: unknown, ctx: any): Promise<Doc> => {
+      const { change, reason, warehouseId } = pickFields(body, ADJUST_RULES, ["change", "reason"]);
+      if (!units(change)) throw ZenithErrors.validationFailed("change must not be 0.");
+      reasonOf(reason);
+      if (warehouseId) await read("Warehouse", warehouseId);
+      const moved = await move(id, {
+        type: "adjustment",
+        change,
+        warehouse: warehouseId,
+        reason,
+        user: ctx.user,
+      }).catch((e) => {
+        if (!(e instanceof Short)) throw e;
+        throw conflict(`There are ${e.there}: ${-change} cannot be taken.`);
+      });
+      audit("STOCK_MOVED", id, "Product", ctx.user, { stockQty: moved.before }, {
+        stockQty: moved.after.stockQty,
+        reason,
+        ...(warehouseId ? { warehouseId } : {}),
+      });
+      if (change < 0 && low(moved)) warnLow(moved.after);
+      return await read("Product", id);
+    },
+
+    /** Takes units from one warehouse to another; the total does not change. */
+    transfer: async (id: string, body: unknown, ctx: any): Promise<Doc> => {
+      const { fromWarehouseId: from, toWarehouseId: to, qty, reason } = pickFields(
+        body,
+        TRANSFER_RULES,
+        ["fromWarehouseId", "toWarehouseId", "qty", "reason"],
+      );
+      reasonOf(reason);
+      if (from === to) throw ZenithErrors.validationFailed("The two warehouses are the same.");
+      // An inactive one, or one that is gone, can be emptied.
+      await open(to);
+      await move(id, {
+        type: "transfer",
+        change: -qty,
+        warehouse: from,
+        to,
+        reason,
+        user: ctx.user,
+      }).catch((e) => {
+        if (!(e instanceof Short)) throw e;
+        throw conflict(`There are ${e.there} in it: ${qty} cannot be taken.`);
+      });
+      audit("STOCK_TRANSFERRED", id, "Product", ctx.user, null, { from, to, qty, reason });
+      const product = await read("Product", id);
+      return {
+        productId: id,
+        stockQty: product.stockQty ?? 0,
+        warehouses: await breakdown(product) ?? [],
+      };
+    },
+
+    /** The stock a product is created with, already in it. */
+    created: async (product: Doc, user: any): Promise<void> => {
+      const qty = Number(product.stockQty);
+      if (!qty) return;
+      await create(MOVEMENT_CLASS, {
+        type: "initial",
+        product: pointer("Product", product.objectId),
+        productName: product.name,
+        qty: Math.abs(qty),
+        change: qty,
+        to: pointer("Warehouse", MAIN_WAREHOUSE),
+        ...(user?.objectId ? { user: pointer("_User", user.objectId) } : {}),
+        status: "completed",
+        ACL: {},
+      }).catch((e: Error) => obs?.warn?.(`[ERPTrait] Movement not recorded: ${e.message}`));
+    },
+
+    /** `stockQty` as the master key writes it in a product: a number or an increment, whatever is left. */
+    written: async (id: string, stockQty: unknown, user: any): Promise<boolean> => {
+      const by = (stockQty as Doc)?.__op === "Increment" ? Number((stockQty as Doc).amount) : NaN;
+      if (typeof stockQty !== "number" && Number.isNaN(by)) return false;
+      await move(id, {
+        type: "adjustment",
+        change: typeof stockQty === "number" ? (now) => stockQty - now : by,
+        force: true,
+        user,
+      });
+      return true;
+    },
+
+    /** The pointer an order names its warehouse with, once checked. */
+    ofOrder: async (warehouse: unknown): Promise<Doc | null> => {
+      if (warehouse === null) return null;
+      const id = (warehouse as Doc)?.objectId;
+      if (typeof id !== "string" || !id) {
+        throw ZenithErrors.validationFailed("warehouse must be a pointer to a Warehouse.");
+      }
+      await open(id);
+      return pointer("Warehouse", id);
+    },
+
+    /**
+     * Ships a sale, or takes in a purchase: all of it or nothing. `take` takes the order, in one step, once there is
+     * enough; if somebody else empties a product meanwhile, what was moved goes back.
+     */
+    fulfill: async (order: Doc, take: () => Promise<void>, user: any): Promise<void> => {
+      const warehouse: string | undefined = order.warehouse?.objectId;
+      if (warehouse) await open(warehouse);
+      const sale = order.type !== "purchase";
+      // One line per product: two lines of the same product need the sum of both.
+      const wanted = new Map<string, number>();
+      for (const item of order.items ?? []) {
+        const id = item.product?.objectId;
+        if (id) wanted.set(id, (wanted.get(id) ?? 0) + (Number(item.qty) || 0));
+      }
+      const blocked = (short: string[]) =>
+        ZenithErrors.invalidRequest(`Fulfillment bloqueado por stock:\n${short.join("\n")}`);
+      const lacks = (name: string, there: number, qty: number) =>
+        `Stock insuficiente para '${name}': disponible ${there}, requerido ${qty}.`;
+
+      const short: string[] = [];
+      for (const [id, qty] of wanted) {
+        const product = await db.read("Product", id);
+        if (!product) {
+          if (sale) short.push(`Producto ${id} no encontrado.`);
+          else wanted.delete(id); // what no longer exists has no stock to add to
+          continue;
+        }
+        const there = placesOf(product)[warehouse ?? MAIN_WAREHOUSE] ?? 0;
+        if (sale && there < qty) short.push(lacks(product.name, there, qty));
+      }
+      if (short.length) throw blocked(short);
+      await take();
+
+      const undo: Array<() => Promise<unknown>> = [];
+      const few: Doc[] = [];
+      const about = { warehouse, orderId: order.objectId, user };
+      try {
+        for (const [id, qty] of wanted) {
+          const change = sale ? -qty : qty;
+          const moved = await move(id, { ...about, type: sale ? "sale" : "purchase", change })
+            .catch((e) => {
+              throw e instanceof Short ? blocked([lacks(e.name, e.there, qty)]) : e;
+            });
+          undo.push(() => move(id, { ...about, type: "undo", change: -change, force: true }));
+          if (sale && low(moved)) few.push(moved.after);
+        }
+      } catch (e) {
+        for (const back of undo) await back();
+        throw e;
+      }
+      few.forEach(warnLow);
+    },
+
+    /** What came in and went out, the newest first: `productId`, `warehouseId`, `orderId` and `type` narrow it. */
+    movements: async (
+      { productId, warehouseId, orderId, type, ...query }: Doc,
+      rules?: any,
+    ): Promise<Doc> => {
+      needsMongo("The list of movements");
+      // Those whose process died before completing them, but after moving the units.
+      const cut = [];
+      for (
+        const m of await db.find(MOVEMENT_CLASS, { status: "recording" }, {
+          order: "-createdAt",
+          limit: 100,
+        })
+      ) {
+        if (m.product?.objectId && await counted(m.objectId, m.product.objectId)) {
+          cut.push(m.objectId);
+        }
+      }
+      const and: Doc[] = [
+        cut.length
+          ? { $or: [{ status: "completed" }, { objectId: { $in: cut } }] }
+          : { status: "completed" },
+      ];
+      if (productId) and.push({ "product.objectId": String(productId) });
+      if (orderId) and.push({ "order.objectId": String(orderId) });
+      if (type) and.push({ type: String(type) });
+      if (warehouseId) {
+        const id = String(warehouseId);
+        and.push({ $or: [{ "from.objectId": id }, { "to.objectId": id }] });
+      }
+      const page = await list(
+        MOVEMENT_CLASS,
+        { order: "-createdAt", ...query },
+        { $and: and },
+        rules,
+      );
+      return { ...page, results: page.results.map(({ status: _status, ...m }: Doc) => m) };
+    },
+  };
+}

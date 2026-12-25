@@ -24,6 +24,9 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
   `workerd`, experimental y sin probar contra un bucket real
   ([Celdas](../users/11-celdas.md#lo-que-no-he-comprobado)).
+- **Un servidor que muere mientras entrega un pedido del ERP** con varios productos lo deja `fulfilled` con alguno sin mover. Los
+  movimientos del pedido dicen cuáles faltan, pero nadie lo retoma solo
+  ([CRM y ERP](../users/65-crm-y-erp.md#límites)).
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. Le faltan `$or`, `$ne`,
   `$exists` y los campos con punto, que usan las ACL y los roles, y las piezas que crean índices únicos.
 
@@ -180,6 +183,13 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepcio
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### Almacenes del ERP (2026-12-25)
+
+Había clases para almacenes y ninguna ruta las movía. Ahora cada producto dice cuánto tiene en cada almacén, los traspasos son una
+sola escritura y cada cambio del stock deja su movimiento ([CRM y ERP](../users/65-crm-y-erp.md#varios-almacenes)). Probado con
+dos motores a la vez y con un proceso muerto a mitad de los traspasos. De paso, `_Session` tiene índices: cada petición con
+sesión recorría todas las sesiones de la app.
 
 ### Tipos de las clases de una app (2026-12-25)
 

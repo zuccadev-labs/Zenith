@@ -14,6 +14,12 @@
   actions of your own for the rules, run as the server, and workflows written in the code. A workflow the engine does not
   accept stops the boot.
 - **`Zen.Cache`, `Zen.Resilience.execute` and `Zen.Compliance.recordAudit`** in Cloud Code, without a `main.ts`.
+- **ERP warehouses.** `/zen/erp/warehouses`, the stock of each product in each one, transfers between two
+  (`POST /zen/erp/products/:objectId/transfer`) that neither lose nor double a unit with many at once or a server that dies
+  half way, and orders that say which `warehouse` they leave from or come into. `stockQty` is still the total. A project
+  without warehouses changes nothing; with the first one, all the stock there was is in the main one.
+- **Stock movements** (`GET /zen/erp/inventory/movements`): what came in and went out, from where to where, who, when and why,
+  with the counts by hand (`POST /zen/erp/products/:objectId/stock`), which had no route of their own.
 
 ### Changed
 
@@ -26,6 +32,8 @@
 
 - **Calls through a media server:** a failure of engine-auth, or a cookie session whose token had just expired, could take a
   member out with their session still alive.
+- **`_Session` has indexes.** Every request with a session looked for its token through all the sessions of the app.
+- **An order with not enough stock** is refused before any product is touched, instead of taking units and giving them back.
 - **`wonAt` and `lostAt`** are set on the deals that a CSV brings already won or lost: the date of the file, its
   `closeDate` if it has passed, or the moment of the import.
 
