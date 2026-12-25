@@ -70,7 +70,7 @@ export interface ZenithConfig {
    * production behind a proxy that terminates TLS.
    */
   readonly publicServerURL?: string;
-  /** HTTP port the server listens on (the default server uses 23614). */
+  /** HTTP port the server listens on (Zenith's default is 1409). */
   readonly port: number;
   /**
    * Interface the `zen dev` / `zen compile` entry listens on (e.g. `127.0.0.1`). `ZENITH_HOSTNAME` wins over it;
