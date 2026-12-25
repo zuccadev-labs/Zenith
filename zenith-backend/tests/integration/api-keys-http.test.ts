@@ -22,13 +22,21 @@ async function app(appId: string, master: string) {
   return async (
     method: string,
     path: string,
-    o: { body?: unknown; master?: boolean; key?: string; asApp?: string; from?: string } = {},
+    o: {
+      body?: unknown;
+      master?: boolean;
+      key?: string;
+      asApp?: string;
+      from?: string;
+      operator?: string;
+    } = {},
   ) => {
     const headers: Record<string, string> = {
       "X-Parse-Application-Id": o.asApp ?? appId,
       "content-type": "application/json",
     };
     if (o.master) headers["X-Parse-Master-Key"] = master;
+    if (o.operator !== undefined) headers["Zen-Operator"] = o.operator;
     if (o.key) headers["Authorization"] = `Bearer ${o.key}`;
     const req = new Request(`http://zenith.test${path}`, {
       method,
@@ -60,6 +68,25 @@ Deno.test({
         401,
         "management needs the master key",
       );
+      // The name of who used the master access goes to createdBy; it is only a name.
+      const named = (operator: string) =>
+        callA("POST", "/zen/api-keys", {
+          master: true,
+          operator,
+          body: { name: "by", scopes: ["data:read"] },
+        });
+      const byAna = await named(encodeURIComponent("Ana Núñez"));
+      assertEquals([byAna.status, byAna.body.record.createdBy], [201, "master:Ana Núñez"]);
+      const turned = await callA("POST", `/zen/api-keys/${byAna.body.record.id}/rotate`, {
+        master: true,
+        operator: "leo",
+        body: { graceHours: 0 },
+      });
+      assertEquals(turned.body.record.createdBy, "master:leo");
+      await callA("POST", `/zen/api-keys/${turned.body.record.id}/revoke`, { master: true });
+      for (const bad of ["%", "a%0Ab", "x".repeat(101)]) {
+        assertEquals((await named(bad)).status, 400, bad);
+      }
       // Scope * acts as the master key, so it needs an access policy and an expiry (ADR-015).
       for (
         const body of [

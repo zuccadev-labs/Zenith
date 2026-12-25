@@ -16,6 +16,11 @@
   configuration changes it or turns it off.
 - **`Zen-If-Updated-At`:** a `PUT` or `DELETE` over an object that changed since is refused with 409 and code 650
   (`OBJECT_CHANGED`) instead of overwriting it.
+- **`captcha`: Turnstile, hCaptcha or reCAPTCHA** (off by default) on sign-up, sign-in, password reset, the verification
+  e-mail and the Cloud Code functions the project names. The answer travels in `Zen-Captcha-Token` and is checked on the
+  server: site, action, score and single use across replicas. `onUnavailable` says what happens when the provider does
+  not respond. A refusal is the new code 450 (`CAPTCHA_FAILED`). In the SDK, `captchaToken` on `signUp`, `logIn`,
+  `logInWith`, `requestPasswordReset`, `requestEmailVerification` and `ZenithCloud.run`.
 - **`push`: scheduled and expiring pushes** (`push_time`, `expiration_time`, `expiration_interval`), kept in
   `_PushStatus` with their counts and reasons, sent once across replicas and resumed after a restart; `badge` and
   languages (`alert-es`) as Parse; `/push_audiences` as Parse; and `/push_statuses` to list, read and cancel them.
@@ -96,6 +101,19 @@
   source under `cloudCodePath`, to master access only; a compiled binary says it does not carry it.
 - **`GET /schemas/:className/indexes` lists the indexes a class really has** in the database, with their options, which ones
   the schema declares, and the declared ones that are missing.
+- **Files in any S3 server** (`files.s3`, or `ZENITH_FILES_S3_*`): AWS S3, Cloudflare R2, MinIO, RustFS. Path style or
+  virtual host, region, a prefix per app and credentials from the environment. Files uploaded before are still read from
+  the directory. If the bucket fails, uploads and downloads answer 503 with code 130.
+- **`request.stream()` in `beforeSaveFile`**, with `fileSize`: the content of a file of any size without loading it.
+- **Resumable uploads** (`/zen/uploads`, tus 1.0.0 with creation, expiration and termination; `files.resumable`): a large
+  file goes on from the last byte after a cut, a restart or on another replica, on disk or S3. Same policy, permissions and
+  file triggers as an ordinary upload, with a limit of unfinished uploads and cleaning of abandoned ones. In the SDK,
+  `ZenithUpload` with progress, pause, resume and cancel; `ZenithError.status` gives the HTTP status.
+- **`images` piece** (off by default): `?width=`, `height`, `fit`, `quality` and `format` on any URL that downloads an
+  image give it resized, cropped or as WebP, AVIF, JPEG or PNG. Made once, kept with the files and purged from the CDN with
+  the original. Only listed sizes and qualities, with limits of pixels, bytes and time. In the SDK, `ZenithFile.imageUrl`.
+- **`GET /zen/files` and `DELETE /zen/files/:filename`:** a user or an API key lists what it uploaded, and deletes a file its
+  ACL lets it write. Before, only the master key could. In the SDK, `ZenithFile.list` and `ZenithFile.delete`.
 - **`Zen.Agents`** (`agents` piece): your own agents and tools from Cloud Code, run as the request's user and within
   its limit of model calls. `DELETE /agents/:name` deletes a stored agent, and `GET /agents` gives the definitions.
 - **The automation action `run_agent` acts as the user whose write fired the rule,** with its permissions and its limit
@@ -125,6 +143,17 @@
 
 ### Fixed
 
+- `/aggregate` grouped by a pointer answered `"[object Object]"` as the group's `objectId`; now, as Parse, the
+  pointer's id, and numbers, dates and objects as they are instead of as text.
+- `POST /schemas/_User` (or another class of the system) answered 500; now 103, as for any class that exists.
+- `createZenithApp` runs the engine's migrations, as it said; only the whole server did.
+- **`PUT /schemas/:className` keeps every field it is sent.** With two or more (or with fields and CLP in one request) the
+  last one was lost, though the answer was a 200. Also, `_User`, `_Role` and the engine's other classes no longer
+  disappear from `/schemas/:className` after somebody lists `/schemas`.
+- **Read-only master access sees the code of an error** when it is text (`ECONNREFUSED`, `EVENT_NOT_FOUND`) beside its
+  message. Any other text under `code` stays hidden.
+- **`createdBy` of an API key says who used the master access**: `Zen-Operator` names the person, for that field and the
+  audit log only. The developer's dashboard sends it.
 - **`timeseries` reads what every replica wrote, before and after a restart.** Queries only saw the points of their own
   process. Points now live in a MongoDB time-series collection (`_TimeSeries`), or in ScyllaDB with
   `timeseries: { uri: "scylla://…" }`, with `retentionDays`. Queries take `interval` and `limit`, writes take up to 5000
@@ -169,6 +198,13 @@
   `$expr`, `$not` and other operators a client query does not have are refused, to the full master key too, and paging
   is done by the database. `limit=0` answers an empty list in CRM and ERP.
 - **CSV import reads line breaks inside a quoted cell.** `POST /zen/csv/import/:className` cut such a row in two.
+- **Files are streamed both ways.** An upload or a download held the whole file in memory. A base64 upload from the
+  Parse JavaScript SDK still does, up to 100 MiB.
+- **`beforeSaveFile` and `afterSaveFile` receive who uploads** (`user`, `master`). Without them, `requireUser` in their
+  validator refused every upload.
+- **SVG and XML files can be uploaded when `files.allowedTypes` lists them.** They were refused as HTML.
+- **An API key reaches the files it uploaded.** It got a 404 when it asked for their URL or changed their ACL.
+- **`beforeDeleteFile` and `afterDeleteFile` receive who deletes** (`user`, `master`).
 - **An agent fails when its model does.** It answered with the user's own text; now the run is an error (501 without a
   provider).
 - **Agents get their tools,** and only the ones of their list can run. The CRM tools read, create and notify with the
@@ -180,6 +216,12 @@
 
 ### Security
 
+- **No password stays in `_User`.** A write with the master key (`/classes/_User`, `/batch`, Cloud Code) kept the
+  `password` it was given in the profile, in clear, and any master access could read it. It is refused now (501, naming
+  `POST /users`), as `passwordHash` and `sessionToken` are, and migration `003_no_stored_passwords` deletes at boot the
+  ones already stored. Sign-up and sign-in never went that way.
+- **Request gates see the function name decoded, as the handler does.** Before, the gates (licences, metering, sessions
+  limited to a micro-app) compared the name as it was spelled in the URL.
 - **`POST /shell/exec` checks the options of each command, not only its name,** and no longer runs `env`. Commands that
   read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
 - **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default

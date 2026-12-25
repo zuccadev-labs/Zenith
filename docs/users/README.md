@@ -80,6 +80,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Roles y segmentos](./24-roles-y-segmentos.md)                 | ¿Cómo sabe una app qué roles y segmentos tiene su usuario?           |
 | [Varias bases de datos](./25-varias-bases-de-datos.md)         | ¿Cómo guardo unas clases en otra base de datos?                      |
 | [CMS](./26-cms.md)                                             | ¿Cómo publico contenido con borradores, versiones e idiomas?         |
+| [Imágenes](./47-imagenes.md)                                   | ¿Cómo sirvo imágenes a su tamaño?                                    |
 | [CDN](./27-cdn.md)                                             | ¿Cómo pongo mi CDN delante de los archivos?                          |
 | [Automatizaciones](./28-automatizaciones.md)                   | ¿Cómo automatizo algo cuando cambian mis datos?                      |
 | [Rutas para paneles](./43-api-para-paneles.md)                 | ¿Qué rutas usa un panel de administración?                           |
@@ -93,6 +94,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Series temporales](./37-series-temporales.md)                 | ¿Cómo guardo medidas en el tiempo y las consulto?                    |
 | [Eventos y Kafka](./39-eventos-y-kafka.md)                     | ¿Cómo guardo los eventos y los mando a Kafka?                        |
 | [gRPC](./40-grpc.md)                                           | ¿Cómo llamo a Zenith por gRPC?                                       |
+| [CAPTCHA](./51-captcha.md)                                     | ¿Cómo pido un CAPTCHA para frenar a los bots?                        |
 | [Modelos de IA](./41-modelos-de-ia.md)                         | ¿Cómo uso un modelo de IA en mi app?                                 |
 | [Agentes](./45-agentes.md)                                     | ¿Cómo creo un agente?                                                |
 | [Búsqueda](./44-busqueda.md)                                   | ¿Cómo busco en varias clases a la vez?                               |

@@ -57,7 +57,7 @@ const model = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} },
   });
 });
 // deno-lint-ignore no-explicit-any
-const { handler } = await createZenithApp({
+const { engine, handler } = await createZenithApp({
   appId,
   masterKey,
   readOnlyMasterKey,
@@ -89,6 +89,9 @@ const { handler } = await createZenithApp({
     }
     : {}),
 } as any);
+// A migration of the project, still pending: the engine's own ran at boot.
+// deno-lint-ignore no-explicit-any
+(engine as any).migrations.register({ name: "100_sample", up: async () => {}, down: async () => {} });
 
 const server = Deno.serve({ hostname: "127.0.0.1", port, onListen: () => {} }, (req, info) => {
   // deno-lint-ignore no-explicit-any

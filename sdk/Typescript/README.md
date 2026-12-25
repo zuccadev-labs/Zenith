@@ -179,6 +179,9 @@ do not use.
 await ZenithBatch.run([{ method: "POST", path: "/classes/Todo", body: { title: "x" } }]); // up to 50; not a transaction
 await ZenithInstallation.save({ deviceType: "web", channels: ["news"] }); // stable id in Zen-Installation-Id
 await ZenithFile.signedUrl("report.pdf", 600); // signed URL; setACL(name, acl) to share
+await new ZenithUpload("video.mp4", blob, { onProgress }).start(); // a large file that survives cuts: pause(), resume(), cancel()
+await ZenithFile.list({ limit: 50 }); // what the caller uploaded; ZenithFile.delete(name)
+ZenithFile.imageUrl(url, { width: 256, format: "webp" }); // an image at another size (`images` piece)
 await ZenithSearch.search("ana", { types: ["Contact"], limit: 10 });
 await ZenithGraphQL.query("{ objects { edges { node { objectId } } } }");
 await ZenithWorkspaces.members(workspaceId); // invite, accept, updateMember, removeMember
@@ -209,6 +212,9 @@ cookies (`Secure`, `SameSite=Strict`, no year-long expiry) and warns on the cons
 
 - **Classes:** `/classes/Todo` only accepts classes defined beforehand with `POST /schemas/Todo`
   and the master key, unless the app sets `allowClientClassCreation` (ADR-014).
+- **CAPTCHA:** where the server asks for one (code 450), pass the widget's answer: `ZenithUser.logIn(name, password, {
+  captchaToken })`. Also on `signUp`, `logInWith`, `requestPasswordReset`, `requestEmailVerification` and
+  `ZenithCloud.run`. Each answer works once.
 - **Users:** login and sign-up need engine-auth configured on the server (`engineAuth`); without it
   they answer 503, and sign-up needs an e-mail. Password reset, e-mail verification and the account
   changes answer 501 until the server configures its account e-mails (`engineAuth.accountSocket`,

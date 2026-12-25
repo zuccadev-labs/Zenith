@@ -478,14 +478,15 @@ Hay colecciones que solo toca el motor. Ni la master key las lee o las cambia co
 código 119 en `/classes`, `/purge`, `/batch`, `/aggregate`, GraphQL, LiveQuery y las exportaciones, y tampoco escriben en
 ellas los workflows ni las reglas de automatización. En `/schemas` no se crean ni se cambian.
 
-| Colección                                                                                                                                          | Qué guarda                                          |
-| -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `_GlobalConfig`, `_AuditKey`, `_TenantKey`, `_TenantKeyShred`, la de las API keys                                                                  | Claves. Los parámetros de tu app están en `/config` |
-| `_FieldEncryptionState`, `_FieldEncryptionSettings`                                                                                                | Cómo se cifran los campos                           |
-| `_SessionHandoff`, `_DeviceAuthorization`                                                                                                          | Códigos de un solo uso para iniciar sesión          |
-| `_SCHEMA`                                                                                                                                          | Las clases: se leen y se cambian en `/schemas`      |
-| `_AgentDefinition`                                                                                                                                 | Los agentes: se leen y se cambian en `/agents`      |
-| `_Migration`, `_ZenithFeature`, `_InboundDelivery`, `_IdempotencyRequest`, `_RateLimit`, `_SearchIndex`, `_SearchDoc`, `_AuthPurgeSync`, `_Join:*` | Estado del motor                                    |
+| Colección                                                                                                                                          | Qué guarda                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `_GlobalConfig`, `_AuditKey`, `_TenantKey`, `_TenantKeyShred`, la de las API keys                                                                  | Claves. Los parámetros de tu app están en `/config`    |
+| `_FieldEncryptionState`, `_FieldEncryptionSettings`                                                                                                | Cómo se cifran los campos                              |
+| `_SessionHandoff`, `_DeviceAuthorization`                                                                                                          | Códigos de un solo uso para iniciar sesión             |
+| `_SCHEMA`                                                                                                                                          | Las clases: se leen y se cambian en `/schemas`         |
+| `_AgentDefinition`                                                                                                                                 | Los agentes: se leen y se cambian en `/agents`         |
+| `_FileUpload`, `_FileVariant`                                                                                                                      | Las subidas por partes y las variantes de las imágenes |
+| `_Migration`, `_ZenithFeature`, `_InboundDelivery`, `_IdempotencyRequest`, `_RateLimit`, `_SearchIndex`, `_SearchDoc`, `_AuthPurgeSync`, `_Join:*` | Estado del motor                                       |
 
 ### Detrás de un proxy
 
@@ -520,6 +521,10 @@ zen api-keys list
 zen api-keys rotate --id <keyId> --grace 24h
 zen api-keys revoke --id <keyId> --reason "filtrada"
 ```
+
+Con la master key, la cabecera `Zen-Operator` (codificada como en una URL) dice qué persona la usa: la key queda con
+`createdBy: "master:<nombre>"` y el registro de auditoría lo repite. Es solo un nombre: ningún permiso depende de él. El
+[panel de desarrollo](./42-panel-de-desarrollo.md) la envía siempre.
 
 La key completa se muestra una sola vez, al crearla. Una API key sin `keys:manage`, aunque tenga scope `*`, no puede
 crear, rotar ni revocar otra ([ADR-015](../investigations/adr/15-api-key-access-policy.md)).
@@ -831,7 +836,7 @@ a las peticiones previas del navegador y pone CORS en cada respuesta:
 | Cabecera                        | Valor                                                                                      |
 | ------------------------------- | ------------------------------------------------------------------------------------------ |
 | `Access-Control-Allow-Origin`   | `*`                                                                                        |
-| `Access-Control-Allow-Methods`  | `GET, POST, PUT, DELETE, OPTIONS`                                                          |
+| `Access-Control-Allow-Methods`  | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`                                             |
 | `Access-Control-Allow-Headers`  | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente |
 | `Access-Control-Expose-Headers` | `Zen-Job-Status-Id`, `X-Parse-Job-Status-Id`, `Zen-Max-Records` y `Retry-After`            |
 

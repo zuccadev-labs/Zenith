@@ -74,6 +74,26 @@ Deno.test({
       const fields = (await a("GET", "/schemas/Post")).body.fields;
       assertEquals([fields.title.type, fields.other], ["String", undefined]);
 
+      // Several changes in one request are all kept.
+      const more = { x: { type: "String" }, y: { type: "Number" }, z: { type: "Boolean" } };
+      await a("PUT", "/schemas/Post", {
+        fields: more,
+        classLevelPermissions: { find: { "*": true } },
+      });
+      const kept = async () =>
+        // deno-lint-ignore no-explicit-any
+        ((await db.collection("_SCHEMA").findOne({ className: "Post" })) as any).fields;
+      assertEquals([(await kept()).x, (await kept()).y, (await kept()).z], Object.values(more));
+      const gone = { __op: "Delete" };
+      await a("PUT", "/schemas/Post", { fields: { x: gone, y: gone, z: gone } });
+      assertEquals([(await kept()).x, (await kept()).y, (await kept()).z].filter(Boolean), []);
+
+      // The engine's own classes are still there after listing the stored ones.
+      await names(a);
+      assertEquals((await a("GET", "/schemas/_User")).body.fields.email, { type: "String" });
+      const user = await a("PUT", "/schemas/_User", { fields: { nick: { type: "String" } } });
+      assertEquals([user.status, user.body.fields.nick], [200, { type: "String" }]);
+
       // A dropped field takes its values along: adding it again does not bring them back.
       await a("PUT", "/schemas/Post", { fields: { views: { type: "Number" } } });
       const post = (await a("POST", "/classes/Post", { title: "hi", views: 7 })).body.objectId;

@@ -1,4 +1,3 @@
-import { sessionAtom } from "@core/state/session";
 import { atom, useAtom, useAtomValue, useSetAtom, type WritableAtom } from "jotai";
 import { type ReactNode, useEffect, useState } from "react";
 import { Badge, Button, Checkbox, CheckboxGroup, CodeBlock, Field, Input, Modal, Select, Textarea } from "@zuccadev-labs/zuix/zui";
@@ -95,7 +94,6 @@ function NewKey() {
   const open = useOpen();
   const call = useCall();
   const tenants = useAtomValue(tenantsAtom).data ?? [];
-  const user = useAtomValue(sessionAtom)?.user;
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>([]);
   const [expiresIn, setExpiresIn] = useState("90d");
@@ -106,7 +104,6 @@ function NewKey() {
       scopes,
       ...(expiresIn === "never" ? {} : { expiresIn }),
       ...(tenantId ? { tenantId } : {}),
-      ...(user ? { metadata: { dashboardUser: user } } : {}),
     }, [apiKeysAtom]);
     open({ kind: "secret", title: z("yourKey"), value: key });
   });

@@ -4,6 +4,7 @@
  *
  * @module
  */
+import type { S3FilesConfig } from "../../adapters/storage/s3-content.ts";
 
 /** File upload limits of an app (`files` in its configuration). */
 export interface FileUploadConfig {
@@ -23,6 +24,24 @@ export interface FileUploadConfig {
    * shared with, `PUT /zen/files/:name/acl`) gets a URL for it.
    */
   readonly publicRead?: boolean;
+  /**
+   * Keeps the contents in a bucket of an S3 server (AWS S3, Cloudflare R2, MinIO, RustFS…) instead of the directory
+   * `ZENITH_FILES_DIR`. `ZENITH_FILES_S3_BUCKET` and its companions do the same from the environment. Files uploaded
+   * before are still read from the directory.
+   */
+  readonly s3?: S3FilesConfig;
+  /** Resumable uploads (tus 1.0.0) at `/zen/uploads`; `false` turns them off. */
+  readonly resumable?: false | ResumableConfig;
+}
+
+/** Limits of resumable uploads (`files.resumable`). */
+export interface ResumableConfig {
+  /** Largest file, in bytes. Default `files.maxBytes`. */
+  readonly maxBytes?: number;
+  /** Uploads each user, API key or anonymous address may have unfinished at a time. Default 20. */
+  readonly maxUnfinished?: number;
+  /** Hours without progress until an unfinished upload is deleted. Default 24. */
+  readonly expiresHours?: number;
 }
 
 /** The limits once defaults are applied. */
@@ -31,6 +50,8 @@ export interface FileUploadPolicy {
   readonly allowedTypes: ReadonlySet<string>;
   readonly allowAnonymous: boolean;
   readonly publicRead: boolean;
+  /** Null when they are off. */
+  readonly resumable: { maxBytes: number; maxUnfinished: number; expiresMs: number } | null;
 }
 
 export const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -56,12 +77,16 @@ export const DEFAULT_ALLOWED_TYPES: readonly string[] = [
 
 /** Applies the defaults and validates the configuration (an invalid value fails at boot, not per request). */
 export function uploadPolicy(config: FileUploadConfig = {}): FileUploadPolicy {
-  const maxBytes = config.maxBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
-    throw new Error(
-      `files.maxBytes: a positive integer of bytes, got ${JSON.stringify(maxBytes)}.`,
-    );
-  }
+  const positive = (name: string, value: number, unit = ""): number => {
+    if (Number.isSafeInteger(value) && value >= 1) return value;
+    throw new Error(`files.${name}: a positive integer${unit}, got ${JSON.stringify(value)}.`);
+  };
+  const maxBytes = positive(
+    "maxBytes",
+    config.maxBytes ?? DEFAULT_MAX_UPLOAD_BYTES,
+    " of bytes",
+  );
+  const r = config.resumable === false ? null : config.resumable ?? {};
   const types = (config.allowedTypes ?? DEFAULT_ALLOWED_TYPES).map((t) => {
     const norm = normalizeType(t);
     if (!norm) throw new Error(`files.allowedTypes: ${JSON.stringify(t)} is not a type/subtype.`);
@@ -72,6 +97,11 @@ export function uploadPolicy(config: FileUploadConfig = {}): FileUploadPolicy {
     allowedTypes: new Set(types),
     allowAnonymous: config.allowAnonymous === true,
     publicRead: config.publicRead === true,
+    resumable: r && {
+      maxBytes: positive("resumable.maxBytes", r.maxBytes ?? maxBytes, " of bytes"),
+      maxUnfinished: positive("resumable.maxUnfinished", r.maxUnfinished ?? 20),
+      expiresMs: positive("resumable.expiresHours", r.expiresHours ?? 24) * 3_600_000,
+    },
   };
 }
 
@@ -163,6 +193,8 @@ function looksLikeMarkup(b: Uint8Array): boolean {
     .test(text);
 }
 
+const MARKUP_TYPES = ["image/svg+xml", "application/xml", "text/xml", "application/xhtml+xml"];
+
 /** Types whose sniffed signature counts as the same family (the container says less than the header). */
 function compatible(declared: string, sniffed: string): boolean {
   if (declared === sniffed) return true;
@@ -170,6 +202,8 @@ function compatible(declared: string, sniffed: string): boolean {
   if (sniffed === "video/webm") return declared === "audio/webm";
   if (sniffed === "video/mp4") return declared === "audio/mp4";
   if (sniffed === "audio/mp4") return declared === "video/mp4";
+  // Markup under a type that says so, which only passes if the app lists it.
+  if (sniffed === "text/html") return MARKUP_TYPES.includes(declared);
   return false;
 }
 
@@ -231,6 +265,58 @@ export class TooLargeError extends Error {
   constructor(readonly limit: number) {
     super(`The file is larger than ${limit} bytes.`);
   }
+}
+
+/** Bytes the content sniff looks at. */
+const SNIFF_BYTES = 512;
+
+/**
+ * An upload as it arrives: its first bytes, to check what it is, and the whole of it as a stream that fails with
+ * {@link TooLargeError} at `limit`. Nothing else is read until someone pulls the stream. It never throws: a body that
+ * fails gives, in the stream, what arrived and then its error.
+ */
+export async function openUpload(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+): Promise<{ head: Uint8Array; body: ReadableStream<Uint8Array> }> {
+  const reader = (body ?? new Blob([]).stream()).getReader();
+  let total = 0;
+  const next = async (): Promise<Uint8Array | null> => {
+    const { done, value } = await reader.read();
+    if (done) return null;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      throw new TooLargeError(limit);
+    }
+    return value;
+  };
+  const first: Uint8Array[] = [];
+  let failed: { error: unknown } | undefined;
+  try {
+    while (total < SNIFF_BYTES) {
+      const chunk = await next();
+      if (!chunk) break;
+      first.push(chunk);
+    }
+  } catch (error) {
+    failed = { error };
+  }
+  const head = new Uint8Array(await new Blob(first as BlobPart[]).arrayBuffer());
+  let sent = head.byteLength === 0;
+  return {
+    head,
+    body: new ReadableStream<Uint8Array>({
+      async pull(c) {
+        if (sent && failed) throw failed.error;
+        const chunk = sent ? await next() : head;
+        sent = true;
+        if (chunk) c.enqueue(chunk);
+        else c.close();
+      },
+      cancel: (why) => reader.cancel(why),
+    }, { highWaterMark: 0 }),
+  };
 }
 
 /**

@@ -93,9 +93,9 @@ export const SCOPES = [
   "analytics:read",
   "keys:manage",
 ];
-/** Zenith only knows that the master made a key; the dashboard notes which of its users asked for it. */
+/** Zenith notes `master:<user>`, the name the dashboard's server gives it. Before, the dashboard noted it itself. */
 export const creatorOf = (k: ApiKey): string =>
-  typeof k.metadata?.dashboardUser === "string" && k.metadata.dashboardUser ? k.metadata.dashboardUser : k.createdBy ?? "";
+  typeof k.metadata?.dashboardUser === "string" && k.metadata.dashboardUser ? k.metadata.dashboardUser : (k.createdBy ?? "").replace(/^master:/, "");
 export const apiKeysAtom = list("/zen/api-keys", (d) => results<ApiKey>(d));
 
 // Outgoing webhooks

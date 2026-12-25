@@ -431,6 +431,8 @@ export const SchemaManagementTrait = createTraitDescriptor({
     // Definitions live in _SCHEMA; every instance re-reads them at most every 30 s.
     const SCHEMA_TTL_MS = 30_000;
     const loaded = new Map<string, { at: number; schema: any }>();
+    // The classes the engine registers, as it does.
+    const registered = new Map<string, any>();
     // The classes the engine's traits of this composition define (defineTraitSchema).
     const traitClasses = new Map<string, TraitClass>();
 
@@ -531,12 +533,15 @@ export const SchemaManagementTrait = createTraitDescriptor({
       },
 
       registerSystemClass: (className: string, fields: Record<string, any>) => {
-        traitApi.schemas.set(className, {
+        const schema = {
           className,
           fields,
           systemClass: true,
           createdAt: new Date().toISOString(),
-        });
+        };
+        // A copy: changing the class writes into the one in `schemas`.
+        registered.set(className, structuredClone(schema));
+        traitApi.schemas.set(className, schema);
       },
 
       defineClass: async (
@@ -738,9 +743,10 @@ export const SchemaManagementTrait = createTraitDescriptor({
         fieldType: string,
         options: { defaultValue?: any; required?: boolean } = {},
       ) => {
+        // The check may read the class again from the database: the copy to change is the one it leaves.
+        await checkSensitive(className, { [fieldName]: { type: fieldType, ...options } });
         const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
-        await checkSensitive(className, { [fieldName]: { type: fieldType, ...options } });
         schema.fields[fieldName] = { type: fieldType, ...options };
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
@@ -749,9 +755,9 @@ export const SchemaManagementTrait = createTraitDescriptor({
       },
 
       deleteColumn: async (className: string, fieldName: string) => {
+        await checkSensitive(className, { [fieldName]: null });
         const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
-        await checkSensitive(className, { [fieldName]: null });
         delete schema.fields[fieldName];
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
@@ -925,10 +931,15 @@ export const SchemaManagementTrait = createTraitDescriptor({
         // Only what was here before the read: a class defined meanwhile stays.
         for (const className of known) {
           if (stored.has(className)) continue;
-          traitApi.schemas.delete(className);
           loaded.delete(className);
+          // A class the engine registers (`_User`…) is in no database until somebody changes it.
+          if (registered.has(className)) {
+            traitApi.schemas.set(className, structuredClone(registered.get(className)));
+          } else traitApi.schemas.delete(className);
         }
-        return traitApi.listSchemas();
+        return traitApi.listSchemas().filter((s: any) =>
+          stored.has(s.className) || !registered.has(s.className)
+        );
       },
 
       /**
@@ -1068,7 +1079,9 @@ export const SchemaManagementTrait = createTraitDescriptor({
         handler: async (req: Request, ctx: any) => {
           const className = writtenClass(req, ctx);
           const body = await bodyOf(req);
-          if (await db.findOne("_SCHEMA", { className })) {
+          if (
+            traitApi.systemClasses.includes(className) || await db.findOne("_SCHEMA", { className })
+          ) {
             throw schemaError(
               ZenithErrorCode.INVALID_CLASS_NAME,
               `Class ${className} already exists.`,

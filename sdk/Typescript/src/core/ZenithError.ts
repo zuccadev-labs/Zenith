@@ -77,6 +77,10 @@ export enum ZenithErrorCode {
   LDAP_USER_NOT_FOUND           = 402,
   OAUTH_PROVIDER_UNAVAILABLE    = 403,
 
+  // Zenith Abuse protection (450 - 499)
+  /** A CAPTCHA answer is missing, not valid or could not be checked: `error.data.reason` says which. */
+  CAPTCHA_FAILED                = 450,
+
   // Zenith Barrits Trait Engine (500 - 599)
   TRAIT_CONTRACT_VIOLATION      = 500,
   TRAIT_CONFLICT                = 501,
@@ -93,6 +97,8 @@ export class ZenithError extends Error {
    * `mfaSetupRequired` on a 210). `undefined` otherwise.
    */
   public data?: Record<string, any>;
+  /** The HTTP status of the server's answer; `undefined` when the error did not come from one. */
+  public status?: number;
 
   constructor(code: number, message: string, data?: Record<string, any>) {
     super(message);

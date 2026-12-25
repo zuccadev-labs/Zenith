@@ -17,7 +17,6 @@ import { INLINE_FILE_TYPES } from "../../core/pipeline.ts";
 import { webhookOutboundPolicy } from "../../security/outbound-http.ts";
 import {
   contentId,
-  fileResponse,
   isPublicFile,
   type PublicFileUrls,
   publicServerUrl,
@@ -235,8 +234,10 @@ export const CdnTrait: AnyTraitDescriptor = createTraitDescriptor({
     const purgeFile = async (file: any): Promise<void> => {
       if (!settings?.provider) return;
       // Both: some caches keep a copy per Origin that only the tag reaches, and some have no tags.
+      const url = `${settings.base}${pathOf(file)}`;
+      const variants = await deps.traits["storage"].variantQueries?.(file) ?? [];
       await enqueue(
-        [`${settings.base}${pathOf(file)}`],
+        [url, ...variants.map((query: string) => `${url}?${query}`)],
         tagsSupported() ? [fileTag(file)] : [],
         PURGE_DELAY_MS,
       );
@@ -281,7 +282,7 @@ export const CdnTrait: AnyTraitDescriptor = createTraitDescriptor({
         return notFound();
       }
       const type = String(file.contentType ?? "").toLowerCase();
-      const res = await fileResponse(req, file, {
+      const res = await deps.traits["storage"].respond(req, file, {
         "cache-control": `public, max-age=${settings.maxAge}, immutable`,
         "x-content-type-options": "nosniff",
         // For a browser page of another origin that isolates itself (COEP): the file is public anyway.

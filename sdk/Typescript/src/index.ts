@@ -13,7 +13,7 @@ export {
 export type { ZenithDeviceFlowErrorKind } from "./core/ZenithError.js";
 export type { ZenithSessionChange, ZenithSessionListener } from "./core/Zenith.js";
 export { RESTController } from "./rest/RESTController.js";
-export type { RequestOptions } from "./rest/RESTController.js";
+export type { CaptchaOptions, RequestOptions } from "./rest/RESTController.js";
 export type { ZenithConfig, ZenithContext } from "./types/ZenithConfig.js";
 export { ZenithStorage, WebStorageAdapter, MemoryStorageAdapter, CookieStorageAdapter } from "./core/StorageController.js";
 export type { StorageController, ZenithPersistence } from "./core/StorageController.js";
@@ -38,6 +38,9 @@ export type {
 export { ZenithQuery } from "./objects/ZenithQuery.js";
 export { ZenithCloud } from "./objects/ZenithCloud.js";
 export { ZenithFile, ZenithAPIKey } from "./objects/ZenithFile.js";
+export type { ZenithFileInfo } from "./objects/ZenithFile.js";
+export { ZenithUpload } from "./objects/ZenithUpload.js";
+export type { ZenithUploadOptions } from "./objects/ZenithUpload.js";
 export { ZenithAppConfig } from "./objects/ZenithAppConfig.js";
 export { ZenithFlags } from "./objects/ZenithFlags.js";
 export { ZenithTenantInvitations } from "./account/ZenithTenantInvitations.js";

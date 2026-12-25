@@ -51,7 +51,10 @@ Deno.test("CORS: a preflight is answered before the pipeline and every response 
   );
   assertEquals(pre.status, 204);
   assertEquals(pre.headers.get("access-control-allow-origin"), "*");
-  assertEquals(pre.headers.get("access-control-allow-methods"), "GET, POST, PUT, DELETE, OPTIONS");
+  assertEquals(
+    pre.headers.get("access-control-allow-methods"),
+    "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+  );
   const allowed = pre.headers.get("access-control-allow-headers")!.toLowerCase();
   for (const name of ["content-type", "x-parse-session-token", "zen-session-token"]) {
     assertEquals(allowed.includes(name), true, name);

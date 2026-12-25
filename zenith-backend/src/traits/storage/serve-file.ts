@@ -4,13 +4,17 @@
  *
  * @module
  */
+import type { ContentStore } from "./content-store.ts";
 
 /** What a shared cache must never keep: private files, signed URLs, errors and anything per user. */
 export const PRIVATE_NO_STORE = "private, no-store";
 
 export interface ServedFile {
-  /** Where the content is. */
-  readonly path: string;
+  /** Where the content is, and under which key. */
+  readonly store: ContentStore;
+  readonly key: string;
+  /** Its size, when it is known without asking the store. */
+  readonly size?: number;
   /** Identifies the content: two contents never share it. */
   readonly contentId: string;
   readonly contentType?: string;
@@ -44,19 +48,6 @@ function matchesEtag(header: string, etag: string): boolean {
   );
 }
 
-async function readSlice(path: string, start: number, length: number) {
-  const out = new Uint8Array(length);
-  using file = await Deno.open(path, { read: true });
-  await file.seek(start, Deno.SeekMode.Start);
-  let at = 0;
-  while (at < length) {
-    const n = await file.read(out.subarray(at));
-    if (n === null) throw new Error("the file is shorter than its size");
-    at += n;
-  }
-  return out;
-}
-
 /**
  * Answers a GET or HEAD for `file`: 200, 206 (`Range`, honouring `If-Range`), 304 (`If-None-Match`, or
  * `If-Modified-Since` without it) or 416. Null if the content is missing.
@@ -66,12 +57,8 @@ export async function serveFile(
   file: ServedFile,
   headers: Record<string, string>,
 ): Promise<Response | null> {
-  let size: number;
-  try {
-    size = (await Deno.stat(file.path)).size;
-  } catch {
-    return null;
-  }
+  const size = file.size ?? await file.store.size(file.key);
+  if (size === null) return null;
   const etag = `"${file.contentId.replace(/[^A-Za-z0-9._-]/g, "")}"`;
   const h = new Headers(headers);
   h.set("etag", etag);
@@ -105,12 +92,9 @@ export async function serveFile(
   }
   const start = range?.start ?? 0;
   const length = range ? range.end - range.start + 1 : size;
-  let body: Uint8Array<ArrayBuffer>;
-  try {
-    body = await readSlice(file.path, start, length);
-  } catch {
-    return null;
-  }
+  // Streamed: a file of any size takes one chunk of memory per download.
+  const body = await file.store.read(file.key, start, length);
+  if (!body) return null;
   h.set("content-length", String(length));
   if (range) h.set("content-range", `bytes ${range.start}-${range.end}/${size}`);
   return new Response(body, { status: range ? 206 : 200, headers: h });

@@ -407,6 +407,23 @@ Deno.test("cdn: deleting or closing a public file records its purge before the c
   }
 });
 
+Deno.test("cdn: a purge takes the variants of an image too (images piece)", async () => {
+  const r = await rig({ publicBaseURL: BASE, purge: custom([]) });
+  try {
+    r.traits.storage.useImages({
+      variant: (_q: unknown, file: unknown) => Promise.resolve({ file, canonical: true }),
+      queries: () => Promise.resolve(["width=64", "width=64&format=webp"]),
+      forget: () => Promise.resolve(),
+    });
+    const { file, name } = await r.upload();
+    const url = r.lasting(file);
+    await r.traits.storage.delete(name);
+    assertEquals(r.jobs()[0].data.urls, [url, `${url}?width=64`, `${url}?width=64&format=webp`]);
+  } finally {
+    await r.done();
+  }
+});
+
 Deno.test("cdn: if the purge cannot be recorded, the file is neither deleted nor closed", async () => {
   const r = await rig({ publicBaseURL: BASE, purge: custom([]) });
   try {

@@ -129,6 +129,7 @@ import type { EventsConfig } from "./traits/events/events.trait.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
+import { noStoredPasswordsMigration } from "./migrations/003_no_stored_passwords.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
@@ -429,6 +430,8 @@ export type {
   AutomationRule,
   ConditionOp,
 } from "./traits/automation/automation.trait.ts";
+export { ImagesTrait } from "./traits/images/images.trait.ts";
+export type { ImagesConfig } from "./traits/images/image-params.ts";
 export { CdnTrait } from "./traits/cdn/cdn.trait.ts";
 export type { CdnApi, CdnConfig, CdnPurge } from "./traits/cdn/cdn.trait.ts";
 export type {
@@ -437,6 +440,14 @@ export type {
   CdnPurgeProvider,
   CdnPurgeRequest,
 } from "./traits/cdn/providers.ts";
+export { CaptchaTrait } from "./traits/captcha/captcha.trait.ts";
+export type { CaptchaConfig, CaptchaRoute } from "./traits/captcha/captcha.trait.ts";
+export type {
+  CaptchaAnswer,
+  CaptchaCheck,
+  CaptchaProvider,
+  CaptchaProviderName,
+} from "./traits/captcha/providers.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -1136,14 +1147,21 @@ export async function createZenithApp(
     // boot here.
     const storage = (engine as unknown as Record<
       string,
-      { configure?: (c: unknown, o?: { publicServerURL?: string }) => void }
+      { configure?: (c: unknown, o?: { publicServerURL?: string; appId?: string }) => void }
     >)["storage"];
-    storage?.configure?.(config.files ?? {}, { publicServerURL: config.publicServerURL });
+    storage?.configure?.(config.files ?? {}, {
+      publicServerURL: config.publicServerURL,
+      appId: config.appId,
+    });
     if (storage && !config.publicServerURL && isProductionMode()) {
       console.warn(
         "[ZenithBoot] ⚠️ publicServerURL is not set: file URLs start with the origin each request arrived at (behind a TLS proxy that may be http://).",
       );
     }
+
+    // Image variants (features.images): an invalid configuration stops the boot here.
+    (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["images"]
+      ?.configure?.(config.images);
 
     // The customer's CDN (features.cdn): an invalid configuration or a missing credential stops the boot here.
     const cdn = (engine as unknown as Record<
@@ -1164,6 +1182,13 @@ export async function createZenithApp(
           : {}),
       });
     }
+
+    // CAPTCHA (features.captcha): an invalid configuration or a missing secret stops the boot here.
+    const captcha = (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, o: { production: boolean }) => void }
+    >)["captcha"];
+    captcha?.configure?.(config.captcha, { production: isProductionMode() });
 
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";
@@ -1490,6 +1515,17 @@ export async function createZenithApp(
     const grpc = engineCaps["grpc"] as GrpcService | undefined;
     await grpc?.listen({ ...config.grpc, appId: config.appId, handler });
 
+    // The engine's own migrations, through the migration trait like a project's migrations/: each is
+    // recorded in _Migration and runs once. Without the trait (a piece list without it) nothing runs.
+    const migrations =
+      (engine as { migrations?: { register(m: unknown): void; migrate(): Promise<unknown> } })
+        .migrations;
+    if (migrations) {
+      migrations.register(parseValuesAsBsonMigration);
+      migrations.register(noStoredPasswordsMigration);
+      await migrations.migrate();
+    }
+
     return { engine, handler };
   } catch (error) {
     console.error(`❌ Failed to compose Zenith Engine for ${config.appId}:`, error);
@@ -1548,16 +1584,6 @@ if (import.meta.main) {
           appDef.config.topology?.join(",")
         })`,
       );
-    }
-
-    // The engine's own schema migration, through the migration trait like a project's migrations/: it is
-    // recorded in _Migration and runs once. Without the trait (a piece list without it) nothing runs.
-    const migrations =
-      (engine as { migrations?: { register(m: unknown): void; migrate(): Promise<unknown> } })
-        .migrations;
-    if (migrations) {
-      migrations.register(parseValuesAsBsonMigration);
-      await migrations.migrate();
     }
   }
 
