@@ -15,6 +15,18 @@ export interface BillingInvoice {
   hostedInvoiceUrl?: string | null;
 }
 
+/** A recurring price that can be subscribed to. The amount in the currency's minor unit; null when it is by tiers. */
+export interface BillingPrice {
+  id: string;
+  name: string;
+  amount: number | null;
+  currency: string;
+  interval: "day" | "week" | "month" | "year";
+  intervalCount: number;
+  /** Charged by what is used, not a fixed amount. */
+  metered: boolean;
+}
+
 export interface BillingAdapter {
   /** Kept for adapters that need a late setup; Stripe receives its key at creation. */
   init(config: Record<string, unknown>): Promise<void>;
@@ -61,6 +73,20 @@ export interface BillingAdapter {
     quantity: number,
     options?: { timestamp?: number; identifier?: string },
   ): Promise<void>;
+
+  /** Ends a subscription when the period already paid is over. */
+  cancelSubscription?(
+    subscriptionId: string,
+  ): Promise<{ status: string; currentPeriodEnd: Date | null }>;
+
+  /**
+   * The customer's subscriptions that have not ended, as the provider's own objects. Without it, one whose answer never
+   * arrived (the process died) is known only by the webhook.
+   */
+  listSubscriptions?(customerId: string): Promise<Record<string, unknown>[]>;
+
+  /** The recurring prices on offer, at most 100. */
+  listPrices?(): Promise<BillingPrice[]>;
 
   /** The customer's invoices, newest first. */
   listInvoices(customerId: string, options?: { limit?: number }): Promise<BillingInvoice[]>;

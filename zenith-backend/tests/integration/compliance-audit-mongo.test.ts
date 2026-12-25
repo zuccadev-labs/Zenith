@@ -7,7 +7,6 @@
 import { assertEquals } from "@std/assert";
 import { MongoClient } from "mongodb";
 import { createMongoAdapter } from "../../src/adapters/database/mongo.adapter.ts";
-import { hmacSha256Hex } from "../../src/core/crypto.ts";
 import { ComplianceTrait } from "../../src/traits/compliance/compliance.trait.ts";
 import { createDb } from "../../src/traits/db/db.trait.ts";
 
@@ -50,16 +49,8 @@ Deno.test({
       assertEquals(await ids({ to: times[0], limit: 5 }), ["r1"]);
 
       const [e] = await reader.queryAudit({ limit: 1 });
-      const signed = {
-        objectId: e.objectId,
-        timestamp: e.timestamp,
-        actor: e.actor,
-        action: e.action,
-        resource: e.resource,
-        resourceId: e.resourceId,
-        metadata: e.metadata,
-      };
-      assertEquals(e.signature, await hmacSha256Hex(KEY, JSON.stringify(signed)));
+      assertEquals(await reader.verifyAudit(e), "valid");
+      assertEquals(await reader.verifyAudit({ ...e, metadata: { reason: "another" } }), "altered");
     } finally {
       await mdb.dropDatabase();
       await client.close();

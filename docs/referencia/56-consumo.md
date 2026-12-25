@@ -30,14 +30,15 @@ Totales y desglose por cliente, micro-app, sujeto, operación y día. Una key de
 
 **Parámetros**
 
-| Nombre     | En       | Tipo     | Requerido |
-| ---------- | -------- | -------- | --------- |
-| `month`    | consulta | `string` | No        |
-| `tenantId` | consulta | `string` | No        |
+| Nombre     | En       | Tipo     | Requerido | Descripción                                                       |
+| ---------- | -------- | -------- | --------- | ----------------------------------------------------------------- |
+| `month`    | consulta | `string` | No        |                                                                   |
+| `tenantId` | consulta | `string` | No        |                                                                   |
+| `by`       | consulta | `string` | No        | Solo estos desgloses: tenantId, microApp, subject, operation, day |
 
 **Respuestas**
 
-- `200`: correcto. Campos: `month`, `tenantId`, `totals`, `totals.ok`, `totals.error`, `totals.denied`, `totals.billable`, `totals.operator`, `byTenant`, `byMicroApp`, `bySubject`, `byOperation`, `byDay`.
+- `200`: correcto. Campos: `month`, `tenantId`, `totals`, `totals.ok`, `totals.error`, `totals.denied`, `totals.billable`, `totals.operator`, `byTenant`, `names`, `byMicroApp`, `bySubject`, `byOperation`, `byDay`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -54,9 +55,10 @@ curl "http://localhost:1409/metering/usage" \
 
 **Parámetros**
 
-| Nombre  | En       | Tipo     | Requerido |
-| ------- | -------- | -------- | --------- |
-| `month` | consulta | `string` | No        |
+| Nombre     | En       | Tipo     | Requerido |
+| ---------- | -------- | -------- | --------- |
+| `month`    | consulta | `string` | No        |
+| `tenantId` | consulta | `string` | No        |
 
 **Respuestas**
 

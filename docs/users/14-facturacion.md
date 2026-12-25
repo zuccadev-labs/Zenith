@@ -45,6 +45,24 @@ curl -X POST http://localhost:1409/billing/customers \
   -d '{"userId": "<objectId>", "email": "ana@example.com", "name": "Ana"}'
 ```
 
+### Desde el panel del negocio
+
+Con la pieza `admin`, el equipo lleva las suscripciones con su sesión y los permisos de las licencias, sin la master
+key. Aquí se habla de personas (`userId`) y no de clientes de Stripe: si la persona no lo era, Zenith la da de alta.
+
+| Ruta                                             | Permiso           | Qué hace                                                 |
+| ------------------------------------------------ | ----------------- | -------------------------------------------------------- |
+| `GET /admin/billing/subscriptions`               | `licenses:read`   | Las del espejo, con nombres (`status`, `userId`, página) |
+| `GET /admin/billing/subscriptions/<id>/invoices` | `licenses:read`   | Las 24 últimas facturas de esa persona                   |
+| `GET /admin/billing/prices`                      | `licenses:read`   | Los precios recurrentes y activos de tu cuenta           |
+| `GET /admin/billing/people?q=`                   | `licenses:manage` | A quién suscribir: 20 personas, con su nombre y su email |
+| `POST /admin/billing/subscriptions`              | `licenses:manage` | `{ userId, priceId, trialDays }`; 409 si ya la tiene     |
+| `POST /admin/billing/subscriptions/<id>/cancel`  | `licenses:manage` | Al final del periodo pagado, sin devolver dinero         |
+
+Las pantallas: [Clientes y dinero](./64-clientes-y-dinero.md#suscripciones). Un adaptador de pagos propio puede no tener
+`listPrices`, `listSubscriptions` o `cancelSubscription`: la lista de precios sale vacía, una suscripción a medias solo se
+conoce por el webhook y cancelar responde 501.
+
 ### Errores de Stripe
 
 Un error de Stripe llega con su mensaje y, en `provider`, su `type`, su `code` y el id de la petición de Stripe. El
@@ -157,7 +175,7 @@ daño.
 ## Suscripciones activas
 
 Zenith guarda un espejo de cada suscripción en `_BillingSubscription`: `subscriptionId`, `customerId`, `userId`,
-`status`, `priceIds` y `currentPeriodEnd`. Lo escribe al crearla con `POST /billing/subscriptions` y con cada
+`status`, `priceIds`, `currentPeriodEnd` y `cancelAtPeriodEnd` (ya no se renovará). Lo escribe al crearla con `POST /billing/subscriptions` y con cada
 evento `customer.subscription.*` del webhook, antes de tus handlers, así que un handler ya ve el estado nuevo.
 
 ```ts

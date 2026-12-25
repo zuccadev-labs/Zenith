@@ -3,8 +3,9 @@
  */
 import { describeAnswers, describeBodies, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { hmacSha256Hex, signingKey } from "../../core/crypto.ts";
+import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { ensureIndexes } from "../../core/gates.ts";
 
 /** An entry of the audit trail, persisted in `_AuditLog`. */
 export interface AuditEntry {
@@ -66,7 +67,47 @@ export interface AuditFilter {
   to?: string;
   /** How many entries, at most 1000. */
   limit?: number;
+  /** Entries to pass over, for the next page. */
+  skip?: number;
+  /** Entries whose `metadata.outcome` is this one (`success`, `failure`, `denied`): the ones `/admin` leaves. */
+  outcome?: string;
 }
+
+/**
+ * What the signature of a stored entry says: `valid`; `altered`, somebody changed it (or `AUDIT_SIGNING_KEY` is another
+ * one); `unknown`, there is no `AUDIT_SIGNING_KEY`, so what another process signed cannot be checked.
+ */
+export type AuditCheck = "valid" | "altered" | "unknown";
+
+const SIGNED = [
+  "objectId",
+  "timestamp",
+  "actor",
+  "action",
+  "resource",
+  "resourceId",
+  "ipAddress",
+  "userAgent",
+  "metadata",
+] as const;
+/** Keys in order at any depth: a database may give them back in another one. */
+const ordered = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(ordered) : v && typeof v === "object"
+    ? Object.fromEntries(
+      Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => [k, ordered(x)]),
+    )
+    : v;
+const signedText = (e: AuditEntry): string =>
+  JSON.stringify(SIGNED.map((k) => e[k] === undefined ? null : ordered(e[k])));
+/** What was signed before `signedText`: the entry as it was given, which only a database that keeps the order returns. */
+const formerText = (
+  { signature: _s, createdAt: _c, updatedAt: _u, ACL: _a, ...e }:
+    & AuditEntry
+    & Record<string, unknown>,
+): string => {
+  const { objectId, timestamp, ...rest } = e;
+  return JSON.stringify({ objectId, timestamp, ...rest });
+};
 
 const MAX_AUDIT_PAGE = 1000;
 
@@ -77,6 +118,20 @@ function isoTime(value: string, name: string): string {
     throw new ZenithError(ZenithErrorCode.INVALID_QUERY, `"${name}" is not a valid date.`, 400);
   }
   return date.toISOString();
+}
+
+function auditWhere(filter: AuditFilter): Record<string, unknown> {
+  const where: Record<string, unknown> = {};
+  if (filter.actor) where.actor = filter.actor;
+  if (filter.resource) where.resource = filter.resource;
+  if (filter.outcome) where["metadata.outcome"] = filter.outcome;
+  if (filter.from || filter.to) {
+    where.timestamp = {
+      ...(filter.from ? { $gte: isoTime(filter.from, "from") } : {}),
+      ...(filter.to ? { $lte: isoTime(filter.to, "to") } : {}),
+    };
+  }
+  return where;
 }
 
 /**
@@ -102,6 +157,15 @@ export const ComplianceTrait = createTraitDescriptor({
     const db = deps.traits["db"];
     const vault = deps.traits["vault"];
 
+    /** Once in the process, the first time the trail is used. */
+    let indexed: Promise<void> | undefined;
+    const indexes = () =>
+      indexed ??= ensureIndexes(db, "compliance", [
+        ["_AuditLog", { timestamp: -1 }],
+        ["_AuditLog", { actor: 1, timestamp: -1 }],
+        ["_AuditLog", { resource: 1, timestamp: -1 }],
+      ]);
+
     const traitApi: any = {
       piiFields: new Map<string, PII_Field[]>(),
 
@@ -111,15 +175,28 @@ export const ComplianceTrait = createTraitDescriptor({
           timestamp: new Date().toISOString(),
           ...entry,
         };
-        // HMAC-SHA256 (core/crypto.ts). Antes: sha256(entrada + clave) con la clave "default" si faltaba
-        // AUDIT_SIGNING_KEY, así que cualquiera podía falsificar la firma.
+        // As JSON keeps it: what the database gives back is what was signed.
+        if (fullEntry.metadata) fullEntry.metadata = JSON.parse(JSON.stringify(fullEntry.metadata));
         fullEntry.signature = await hmacSha256Hex(
           signingKey("AUDIT_SIGNING_KEY"),
-          JSON.stringify(fullEntry),
+          signedText(fullEntry),
         );
+        await indexes();
         // A failed write rejects: an action must not go on believing it left a trace.
         await db.create("_AuditLog", fullEntry);
         return fullEntry;
+      },
+
+      /** Whether an entry is as it was signed. It says nothing of one that was deleted. */
+      verifyAudit: async (entry: AuditEntry): Promise<AuditCheck> => {
+        const key = signingKey("AUDIT_SIGNING_KEY");
+        for (const text of [signedText(entry), formerText(entry as any)]) {
+          if (
+            typeof entry.signature === "string" &&
+            await timingSafeEqualString(entry.signature, await hmacSha256Hex(key, text))
+          ) return "valid";
+        }
+        return Deno.env.get("AUDIT_SIGNING_KEY") ? "altered" : "unknown";
       },
 
       /**
@@ -127,21 +204,16 @@ export const ComplianceTrait = createTraitDescriptor({
        * not sort: there, when more entries match than fit, which ones come back is not defined, so narrow the dates.
        */
       queryAudit: (filter: AuditFilter = {}): Promise<AuditEntry[]> => {
-        const where: Record<string, unknown> = {};
-        if (filter.actor) where.actor = filter.actor;
-        if (filter.resource) where.resource = filter.resource;
-        if (filter.from || filter.to) {
-          where.timestamp = {
-            ...(filter.from ? { $gte: isoTime(filter.from, "from") } : {}),
-            ...(filter.to ? { $lte: isoTime(filter.to, "to") } : {}),
-          };
-        }
         const limit = Math.trunc(Number(filter.limit ?? 100));
-        return db.find("_AuditLog", where, {
+        return db.find("_AuditLog", auditWhere(filter), {
           order: "-timestamp",
           limit: limit >= 1 ? Math.min(limit, MAX_AUDIT_PAGE) : 100,
+          ...(filter.skip ? { skip: filter.skip } : {}),
         });
       },
+      /** How many entries match, for the pages. */
+      countAudit: (filter: AuditFilter = {}): Promise<number> =>
+        db.count("_AuditLog", auditWhere(filter)),
 
       registerPII: (
         className: string,

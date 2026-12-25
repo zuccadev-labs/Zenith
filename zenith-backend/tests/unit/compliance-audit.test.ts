@@ -52,8 +52,20 @@ Deno.test("audit: entries survive a restart, signed", async () => {
   const db = auditDb();
   await boot(db).api.recordAudit(entry("ana"));
   const [found] = await boot(db).api.queryAudit({ actor: "ana" });
-  const { signature, ...signed } = found;
-  assertEquals(signature, await hmacSha256Hex(KEY, JSON.stringify(signed)));
+  const { verifyAudit } = boot(db).api;
+  assertEquals(await verifyAudit(found), "valid");
+  assertEquals(await verifyAudit(Object.fromEntries(Object.entries(found).reverse())), "valid");
+  for (
+    const change of [{ actor: "eva" }, { timestamp: "2026-01-01T00:00:00.000Z" }, {
+      ipAddress: "1.2.3.4",
+    }]
+  ) {
+    assertEquals(await verifyAudit({ ...found, ...change }), "altered");
+  }
+  // The ones signed before the order was fixed are still good.
+  const { signature: _s, ...former } = found;
+  const signature = await hmacSha256Hex(KEY, JSON.stringify(former));
+  assertEquals(await verifyAudit({ ...former, signature, createdAt: "now" }), "valid");
 });
 
 Deno.test("audit: an entry that cannot be stored rejects", async () => {

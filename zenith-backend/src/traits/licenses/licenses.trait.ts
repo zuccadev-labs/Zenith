@@ -28,6 +28,7 @@
 import {
   describeAnswers,
   describeBodies,
+  mapOf,
   object,
   oneOf,
   results,
@@ -725,6 +726,27 @@ export const LicensesTrait = createTraitDescriptor({
       setPlan,
       set,
       appOfFunction,
+      /** A customer was deleted: its licenses are kept, revoked. */
+      endTenant: async (tenantId: string, by: string) => {
+        for (;;) {
+          const rows = await db.find(
+            LICENSE_CLASS,
+            { tenantId, status: { $ne: "revoked" } },
+            { limit: 200 },
+          );
+          if (!rows.length) break;
+          for (const l of rows) {
+            await db.update(LICENSE_CLASS, l.objectId, { status: "revoked" });
+            audit("licenses.update", {
+              "user.id": by,
+              "zenith.license": { id: l.objectId, tenantId, app: l.app },
+              "zenith.before": shown(l as License),
+              "zenith.after": { ...shown(l as License), status: "revoked" },
+            });
+          }
+        }
+        await forget(tenantId);
+      },
       /** A license by id, as stored, or null. */
       byId: async (id: string): Promise<License | null> =>
         strip(await db.read(LICENSE_CLASS, id).catch(() => null)),
@@ -832,6 +854,7 @@ export const LicensesTrait = createTraitDescriptor({
             : [];
           return json({
             results: found.map(strip),
+            names: await tenant?.names?.(found.map((l: License) => l.tenantId)) ?? {},
             ...(q.get("count") === "1" ? { count: await db.count(LICENSE_CLASS, where) } : {}),
           });
         },
@@ -1019,7 +1042,10 @@ export const LicensesTrait = createTraitDescriptor({
       "GET /plans/:app/:plan": object(plan),
       "PUT /plans/:app/:plan": changed,
       "DELETE /plans/:app/:plan": changed,
-      "GET /licenses": results(granted, { count: "integer Con count=1" }),
+      "GET /licenses": results(granted, {
+        names: mapOf({ type: "string" }, "El nombre de cada cliente"),
+        count: "integer Con count=1",
+      }),
       "POST /licenses": { 201: granted },
       "PUT /licenses/:id": granted,
       "GET /t/:tenantId/licenses": results(object({

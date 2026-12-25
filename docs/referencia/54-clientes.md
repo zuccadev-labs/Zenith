@@ -469,13 +469,16 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-userId, role y, si el usuario existe, username y email (missing: true si ya no existe). Hasta 1000.
+userId, role y, si el usuario existe, username y email (missing: true si ya no existe).
 
 **Parámetros**
 
-| Nombre     | En   | Tipo     | Requerido |
-| ---------- | ---- | -------- | --------- |
-| `tenantId` | ruta | `string` | Sí        |
+| Nombre     | En       | Tipo      | Requerido | Descripción          |
+| ---------- | -------- | --------- | --------- | -------------------- |
+| `tenantId` | ruta     | `string`  | Sí        |                      |
+| `limit`    | consulta | `integer` | No        | Por defecto: `1000`. |
+| `skip`     | consulta | `integer` | No        | Por defecto: `0`.    |
+| `count`    | consulta | `"1"`     | No        |                      |
 
 **Respuestas**
 

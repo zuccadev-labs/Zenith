@@ -1,32 +1,16 @@
 /** Everything written, whatever its type, with the last thing changed first. */
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useState } from "react";
-import { Badge, Button, DataTable, EmptyState, Field, Menu, NativeSelect, SearchInput } from "@zuccadev-labs/zuix/zui";
+import { useEffect } from "react";
+import { Badge, Button, DataTable, EmptyState, Field, Menu, NativeSelect } from "@zuccadev-labs/zuix/zui";
 import { useFormat } from "../format";
 import { texts } from "../i18n";
 import { Loaded } from "../ui/Loaded";
+import { Search } from "../ui/Search";
 import { Screen } from "../ui/Screen";
 import { useLinks } from "../ui/links";
 import { allowsAtom, entriesAtom, entriesViewAtom, nameOfType, PAGE, titleOf, typesAtom } from "./model";
 import { StatusBadge, useMoment, whoOf } from "./show";
 import { contentTexts } from "./texts";
-
-/** What is typed is asked for once the person stops, and follows what is changed elsewhere. */
-export function Search({ value, label, onChange }: { value: string; label: string; onChange: (q: string) => void }) {
-  const t = contentTexts.useText();
-  const [text, setText] = useState(value);
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    setText(value);
-  }
-  useEffect(() => {
-    if (text === value) return;
-    const wait = setTimeout(() => onChange(text), 300);
-    return () => clearTimeout(wait);
-  }, [text, value, onChange]);
-  return <SearchInput value={text} onValueChange={setText} maxLength={200} aria-label={label} placeholder={t("search")} />;
-}
 
 export default function ContentPage() {
   const t = contentTexts.useText();

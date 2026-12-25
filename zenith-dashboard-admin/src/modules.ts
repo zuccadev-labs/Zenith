@@ -6,9 +6,9 @@ import type { IconName } from "@zuccadev-labs/zuix/zicon/core";
 
 import { type BookId, BOOKS } from "./books/definitions";
 
-export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | BookId;
+export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | "users" | "roles-area" | "audit" | BookId;
 /** What the areas of the menu have in common. */
-export type GroupId = "sales" | "operations" | "contentGroup";
+export type GroupId = "sales" | "operations" | "contentGroup" | "customersGroup" | "team";
 
 export interface Module {
   id: ModuleId;
@@ -34,10 +34,18 @@ const book = (id: BookId, group: GroupId): Module => ({
 export const MODULES: readonly Module[] = [
   { id: "home", path: "", icon: "home" },
   { id: "notifications", path: "notifications", icon: "bell" },
+  { id: "customers", path: "customers", icon: "building-storefront", needs: "tenants:read", piece: "multiTenant", group: "customersGroup" },
+  { id: "licences", path: "licences", icon: "key", needs: "licenses:read", piece: "licenses", group: "customersGroup" },
+  { id: "plans", path: "plans", icon: "adjustments-horizontal", needs: "licenses:read", piece: "licenses", group: "customersGroup" },
+  { id: "usage", path: "usage", icon: "chart-bar", needs: "usage:read", piece: "metering", group: "customersGroup" },
+  { id: "billing", path: "billing", icon: "credit-card", needs: "licenses:read", piece: "billing", group: "customersGroup" },
   ...(["deals", "leads", "contacts", "accounts", "activities"] as const).map((id) => book(id, "sales")),
   ...(["orders", "invoices", "products", "suppliers", "employees"] as const).map((id) => book(id, "operations")),
   { id: "numbering", path: "numbering", icon: "numbered-list", needs: "erp:manage", piece: "erp", group: "operations" },
   { id: "content", path: "content", icon: "newspaper", needs: "cms:read", piece: "cms", group: "contentGroup" },
   { id: "media", path: "media", icon: "photo", needs: "cms:read", piece: "cms", group: "contentGroup" },
   { id: "content-types", path: "content-types", icon: "rectangle-stack", needs: "cms:types", piece: "cms", group: "contentGroup" },
+  { id: "users", path: "people", icon: "users", needs: "users:read", group: "team" },
+  { id: "roles-area", path: "roles", icon: "shield-check", needs: "roles:read", group: "team" },
+  { id: "audit", path: "activity-log", icon: "clipboard", needs: "audit:read", piece: "compliance", group: "team" },
 ];

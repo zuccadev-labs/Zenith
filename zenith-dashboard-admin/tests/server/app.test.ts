@@ -118,8 +118,10 @@ async function withServer(fn: (t: Test) => Promise<void>, config: Record<string,
 }
 
 Deno.test("sign-in: the browser gets an encrypted cookie and never the Zenith session", () =>
-  withServer(async ({ post, call, audit }) => {
+  withServer(async ({ post, call, audit, seen }) => {
     const res = await post("/api/apps/one/login", { username: "ana", password: "right" });
+    // Zenith names the session by the browser that opened it, and not by this server.
+    assertEquals(seen.at(-1)!.headers["user-agent"], navigator.userAgent);
     const text = await res.text(), cookie = res.headers.get("set-cookie")!;
     assertEquals(res.status, 200);
     assertFalse((text + cookie).includes(TOKENS.ana));
