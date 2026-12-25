@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 466 rutas con todas las piezas: 309 se montan con las piezas por defecto y 157 son de piezas opcionales, marcadas en su página.
+Documenta 468 rutas con todas las piezas: 311 se montan con las piezas por defecto y 157 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 185 son master, 208 son de usuario y 73 son públicas.
+De ellas, 187 son master, 208 son de usuario y 73 son públicas.
 
 ## Errores
 
@@ -52,7 +52,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Cloud Code](./08-cloud-code.md)                           | 3     | Ejecutar funciones de Cloud Code y encolar jobs.                                                                   |
 | [Hooks de Parse Server](./09-hooks-de-parse-server.md)     | 8     | Hooks de funciones y de triggers que llaman a una URL externa, como en Parse Server.                               |
 | [Webhooks](./10-webhooks.md)                               | 14    | Endpoints de webhook firmados: alta, pausa, reenvío, rotación del secreto e historial de entregas.                 |
-| [LiveQuery](./11-livequery.md)                             | 1     | Suscripciones en tiempo real por WebSocket con el protocolo LiveQuery de Parse.                                    |
+| [LiveQuery](./11-livequery.md)                             | 3     | Suscripciones en tiempo real por WebSocket con el protocolo LiveQuery de Parse.                                    |
 | [GraphQL](./12-graphql.md)                                 | 2     | Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama.                                     |
 | [Búsqueda](./13-busqueda.md)                               | 2     | Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.                                 |
 | [Notificaciones](./14-notificaciones.md)                   | 6     | Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.                                 |

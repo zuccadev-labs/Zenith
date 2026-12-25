@@ -185,17 +185,21 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
       };
     });
 
-  const tail = async (onRemote: (event: LiveQueryEvent) => Promise<void> | void) => {
-    let since: Date | undefined;
+  /** Where a first open reads from: the newest entry, which is marked handled. */
+  const position = async (): Promise<Date> => {
+    const c = await ensure();
+    const [last] = await c.find({}, { sort: { $natural: -1 }, limit: 1 }).toArray();
+    if (last) markSeen(last._id);
+    return last?.t ?? new Date();
+  };
+
+  const tail = async (
+    onRemote: (event: LiveQueryEvent) => Promise<void> | void,
+    since: Date,
+  ) => {
     while (running) {
       try {
         const c = await ensure();
-        if (!since) {
-          // First open: from the newest entry on, which is marked handled.
-          const [last] = await c.find({}, { sort: { $natural: -1 }, limit: 1 }).toArray();
-          if (last) markSeen(last._id);
-          since = last?.t ?? new Date();
-        }
         const cursor = c.find(
           { t: { $gte: new Date(since.getTime() - (seen.size ? resumeWindowMs : 0)) } },
           { tailable: true, awaitData: true, maxAwaitTimeMS: 1_000, batchSize: 100 },
@@ -240,9 +244,10 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
     },
     async start(onRemote) {
       if (running) return;
-      await ensure();
+      // Before returning: what another replica writes from here on is received.
+      const since = await position();
       running = true;
-      loop = tail(onRemote);
+      loop = tail(onRemote, since);
       pruneTimer = setInterval(() => {
         prune().catch((e) => log("deleting expired entries failed", e));
       }, pruneEveryMs);

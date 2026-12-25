@@ -26,6 +26,9 @@
   user, and targeting by user, role, segment or beta channel. `GET /flags` (public) and `ZenithFlags` in the SDK answer
   the caller's, never the rules; `Zen.Flags` reads them in Cloud Code. The fixed list of the `featureflags` piece
   (`FEATURE_FLAGS`, `isEnabled`, `setOverride`) stays exported and is deprecated.
+- **Channels and presence over the LiveQuery socket:** messages between connected clients, and who is there, the same on
+  every replica. Closed until `Zen.Channels.define(pattern, { join, broadcast, presence })` says who may use them; the
+  server sends with `Zen.Channels.broadcast` or `POST /zen/channels/broadcast`. In the SDK, `LiveQueryClient.channel()`.
 
 ### Changed
 

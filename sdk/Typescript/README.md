@@ -227,8 +227,10 @@ cookies (`Secure`, `SameSite=Strict`, no year-long expiry) and warns on the cons
   the answer carries a signed URL that opens with no headers for an hour. The uploader renews it
   (`GET /zen/files/:filename/url`) and shares the file by changing its ACL
   (`PUT /zen/files/:filename/acl`); the users it lets read renew their own URL.
-- **LiveQuery and the media room:** open to signed-in users. `LiveQueryClient.subscribe()` gets the
-  events of a query filtered by the class CLP and each object's ACL; `ZenithMediaRoom` needs a session
+- **LiveQuery, channels and the media room:** open to signed-in users. `LiveQueryClient.subscribe()` gets the
+  events of a query filtered by the class CLP and each object's ACL; `LiveQueryClient.channel("room:1")` sends
+  messages to the other clients in a channel and lists who is there (`ZenithChannel`), if the server's rule for that
+  channel lets the user in; `ZenithMediaRoom` needs a session
   to join a room.
 - **Business modules:** open to signed-in users where the server can tell whose data it is: CRM
   (`ZenithCRM`: contacts, leads and deals you own or that are shared with your workspace), ERP for

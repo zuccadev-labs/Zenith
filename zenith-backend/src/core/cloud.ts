@@ -70,6 +70,9 @@ import { functionScope, hasScope } from "../security/api-keys/scopes.ts";
 import type { ApiKeyScope } from "../security/api-keys/types.ts";
 import { functionAccess } from "../traits/cloud/validator.ts";
 import type { ZenithContext } from "./context.ts";
+import { type ChannelRule, defineChannel } from "./channel-rules.ts";
+import type { ChannelHub } from "../traits/realtime/channels.ts";
+import type { ChannelMember } from "../traits/realtime/channel-presence.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
 
@@ -2959,6 +2962,49 @@ export const ZenCDN: CdnApi = {
   tagHeaders: (tags) => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").tagHeaders(tags),
 };
 
+/** `Zen.Channels`: messages between connected clients, and presence. */
+export interface ZenChannelsAPI {
+  /**
+   * Who may use a channel, or every channel that starts with a prefix (`room:*`). A channel without a rule is closed.
+   *
+   * @example
+   * Zen.Channels.define("lobby", { join: "user" });
+   * Zen.Channels.define("room:*", {
+   *   join: async ({ match, user }) =>
+   *     !!user && !!(await Zen.DB.findOne("Room", { objectId: match, members: user.objectId }, { useMasterKey: true })),
+   * });
+   */
+  define(pattern: string, rule: ChannelRule): void;
+  /** Sends to everybody in the channel, on every replica. Not stored: who is not connected misses it. */
+  broadcast(
+    channel: string,
+    event: string,
+    payload?: unknown,
+    options?: { tenantId?: string; targetAppId?: string },
+  ): Promise<void>;
+  /** Who is in the channel, on every replica. */
+  members(
+    channel: string,
+    options?: { tenantId?: string; targetAppId?: string },
+  ): Promise<ChannelMember[]>;
+}
+
+const channelHub = (options: { targetAppId?: string }): ChannelHub => {
+  const appId = options.targetAppId ?? zenithContext.getStore()?.appId;
+  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  if (!app?.channels) {
+    throw new Error("Zen.Channels: the realtime piece is off, or the engine has not started yet.");
+  }
+  return app.channels;
+};
+
+export const ZenChannels: ZenChannelsAPI = {
+  define: defineChannel,
+  broadcast: async (channel, event, payload, options = {}) =>
+    await channelHub(options).broadcast(channel, event, payload, options),
+  members: async (channel, options = {}) => await channelHub(options).members(channel, options),
+};
+
 /** What a point stored from Cloud Code belongs to ({@link ZenVectorDB.upsert}). */
 export interface ZenVectorOwnership {
   /** Who may find it. Without it, the request's user; as the server, only the server. */
@@ -3721,6 +3767,8 @@ export const Zen = {
   Cells: ZenCells,
   /** Purges of the customer's CDN (cdn piece). */
   CDN: ZenCDN,
+  /** Realtime channels: who may use each one, and messages from the server (realtime piece). */
+  Channels: ZenChannels,
   /** Embeddings and semantic search (vectordb piece). */
   VectorDB: ZenVectorDB,
   App: (appId: string): ZenAppHandle => ({

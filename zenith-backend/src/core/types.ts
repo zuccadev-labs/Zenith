@@ -222,6 +222,8 @@ export interface ZenithConfig {
      * at least 30. Events carry whole objects, personal data included; older ones are deleted.
      */
     readonly eventTtlSeconds?: number;
+    /** Limits of the channels (`Zen.Channels`), when the defaults do not fit. */
+    readonly channels?: Partial<import("../traits/realtime/channels.ts").ChannelLimits>;
   };
 
   /** Request limits (per IP and per API key). */
