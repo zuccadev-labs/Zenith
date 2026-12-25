@@ -383,6 +383,8 @@ describe("the other sections", () => {
     await dialog().getByLabel("Name").fill("Android");
     await dialog().getByLabel("Query").fill('{"deviceType":"android"}');
     await dialog().getByRole("button", { name: /audience/i }).last().click();
+    // It closes once the audience is stored; "Android" alone also matches the query typed in the dialog.
+    await dialog().waitFor({ state: "detached" });
     await page.getByText("Android").first().waitFor();
     await section("Push", "push/send");
     await page.getByRole("combobox").first().click();
