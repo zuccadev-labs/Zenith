@@ -3318,8 +3318,11 @@ export const ZenPlugins: ZenithPluginsRegistry = {};
  */
 /** `Zen.Shell`: runs allowlisted host binaries. */
 export interface ZenShellAPI {
-  _allowedCommands: string[];
+  /** `null` until an app sets it. */
+  _allowedCommands: string[] | null;
   setAllowedCommands(commands: string[]): void;
+  /** Adds to the list: each app of the process brings its own. */
+  allowCommands(commands: readonly string[]): void;
   exec(
     command: string,
     args?: string[],
@@ -3328,13 +3331,17 @@ export interface ZenShellAPI {
 }
 
 export const ZenShell: ZenShellAPI = {
-  _allowedCommands: [] as string[],
+  _allowedCommands: null,
 
   /**
    * Configura la lista blanca de binarios permitidos (Military-Grade SecOps).
    */
   setAllowedCommands(commands: string[]): void {
     this._allowedCommands = commands;
+  },
+
+  allowCommands(commands: readonly string[]): void {
+    this._allowedCommands = [...new Set([...(this._allowedCommands ?? []), ...commands])];
   },
 
   /**
@@ -3349,7 +3356,7 @@ export const ZenShell: ZenShellAPI = {
     options?: { cwd?: string; env?: Record<string, string> },
   ): Promise<{ stdout: string; stderr: string; code: number }> => {
     // 1. Military-Grade Allowlist Check
-    if (ZenShell._allowedCommands.length > 0 && !ZenShell._allowedCommands.includes(command)) {
+    if (ZenShell._allowedCommands && !ZenShell._allowedCommands.includes(command)) {
       ZenLogger.error(
         `[Zen.Shell] 🛡️ SecOps Blocked: Attempted to execute unauthorized command '${command}'`,
       );

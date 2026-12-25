@@ -1,16 +1,34 @@
-// deno-lint-ignore-file no-unused-vars
 /**
- * Code runner: sandboxed Deno worker pool for executing user-submitted scripts, custom logic functions, and cloud functions. Memory/CPU limits, timeout enforcement.
+ * Code runner: scripts of the operator in a process of their own without permissions, with a memory limit and a deadline.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
+import { runSandboxed, type SandboxRun } from "./sandbox.ts";
+
+export interface RunnerConfig {
+  /**
+   * Path of the `deno` binary that runs the scripts. By default, the one running the server; a compiled server has
+   * none and needs it, with `--allow-run` for that path.
+   */
+  readonly deno?: string;
+}
+
+/** An optional whole number of a request between `min` and `max`. */
+function limit(name: string, value: unknown, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+    throw ZenithErrors.invalidRequest(`${name} must be a whole number from ${min} to ${max}.`);
+  }
+  return value as number;
+}
 
 /**
  * @barrits-trait ZenithRunner
  * @barrits-summary ZenithRunner
  * @barrits-provides runner-routes, runner, codeRunner
  * @barrits-consumes db
- * @barrits-tags uses:shell
- * @barrits-state activeRuns, sandboxPool
+ * @barrits-state activeRuns
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
@@ -18,69 +36,63 @@ export const RunnerTrait = createTraitDescriptor({
   name: "ZenithRunner",
   provides: ["runner-routes", "runner", "codeRunner"],
   consumes: ["db"],
-  tags: ["uses:shell"],
-  state: ["activeRuns", "sandboxPool"],
+  state: ["activeRuns"],
   runtimes: ["deno"],
   summary:
-    "Code runner: sandboxed Deno worker pool for executing user-submitted scripts, custom logic functions, and cloud functions. Memory/CPU limits, timeout enforcement.",
-  create: (deps: Record<string, any>) => {
-    const db = deps.traits["db"];
-    const shell = deps.traits["shell"];
+    "Code runner: scripts of the operator in a process of their own without permissions, with a memory limit and a deadline.",
+  create: (_deps: Record<string, any>) => {
+    let denoPath: string | undefined;
+    const unavailable = (what: string) =>
+      new ZenithError(
+        ZenithErrorCode.MISSING_PROVIDER,
+        `The runner cannot start scripts: ${what}.`,
+        501,
+      );
 
     const traitApi: any = {
-      activeRuns: new Map<string, { startedAt: number; worker: Worker | null }>(),
-      sandboxPool: [] as Worker[],
+      /** Applies `config.runner`. */
+      configure: (config: RunnerConfig = {}): void => {
+        denoPath = config.deno;
+      },
+
+      activeRuns: new Map<string, { startedAt: number; cancel: () => void }>(),
 
       runScript: async (
         code: string,
         options: { timeout?: number; memoryMb?: number } = {},
       ): Promise<{ output: string; error?: string; durationMs: number }> => {
+        const timeoutMs = limit("timeout", options.timeout, 30_000, 1, 300_000);
+        const memoryMb = limit("memoryMb", options.memoryMb, 128, 16, 1024);
+        if (typeof code !== "string" || !code.trim()) {
+          throw ZenithErrors.invalidRequest("code must be a non-empty string.");
+        }
+        // A compiled server is not a Deno that runs scripts: the operator names one.
+        const deno = denoPath ?? (Deno.build.standalone ? undefined : Deno.execPath());
+        if (!deno) throw unavailable("set runner.deno to the path of a deno binary");
         const start = Date.now();
-        const timeout = options.timeout || 30000;
         const runId = crypto.randomUUID();
+        let run: SandboxRun;
         try {
-          const blob = new Blob([code], { type: "application/typescript" });
-          const worker = new Worker(
-            URL.createObjectURL(blob),
-            {
-              type: "module",
-              deno: {
-                permissions: { read: false, write: false, net: false, env: false, run: false },
-              },
-            } as any,
-          );
-          traitApi.activeRuns.set(runId, { startedAt: start, worker });
-          const result = await new Promise<string>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              worker.terminate();
-              reject(new Error("timeout"));
-            }, timeout);
-            worker.onmessage = (e: MessageEvent) => {
-              clearTimeout(timer);
-              resolve(String(e.data));
-            };
-            worker.onerror = (e: ErrorEvent) => {
-              clearTimeout(timer);
-              reject(new Error(e.message));
-            };
-          });
-          worker.terminate();
+          run = runSandboxed(deno, code, { timeoutMs, memoryMb });
+        } catch (e) {
+          if (e instanceof Deno.errors.NotCapable) {
+            throw unavailable("start the server with --allow-run=<path of deno>");
+          }
+          if (e instanceof Deno.errors.NotFound) throw unavailable("runner.deno does not exist");
+          throw e;
+        }
+        traitApi.activeRuns.set(runId, { startedAt: start, cancel: run.cancel });
+        try {
+          return { ...(await run.result), durationMs: Date.now() - start };
+        } finally {
           traitApi.activeRuns.delete(runId);
-          return { output: result, durationMs: Date.now() - start };
-        } catch (e: any) {
-          traitApi.activeRuns.delete(runId);
-          return { output: "", error: e.message, durationMs: Date.now() - start };
         }
       },
 
       cancelRun: (runId: string) => {
         const run = traitApi.activeRuns.get(runId);
-        if (run && run.worker) {
-          run.worker.terminate();
-          traitApi.activeRuns.delete(runId);
-          return { cancelled: true };
-        }
-        return { cancelled: false };
+        run?.cancel();
+        return { cancelled: !!run };
       },
 
       listActive: () => Array.from(traitApi.activeRuns.keys()),
@@ -90,14 +102,32 @@ export const RunnerTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/runner/execute",
-        _openapi: { summary: "Ejecuta un script en un sandbox" },
+        _openapi: {
+          summary: "Ejecuta un script en un sandbox",
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    code: { type: "string" },
+                    timeout: { type: "integer", minimum: 1, maximum: 300000 },
+                    memoryMb: { type: "integer", minimum: 16, maximum: 1024 },
+                  },
+                  required: ["code"],
+                },
+              },
+            },
+          },
+        },
         handler: async (req: Request) => {
-          const body = await req.json() as { code: string; timeout?: number };
-          const result = await traitApi.runScript(body.code, { timeout: body.timeout });
-          return new Response(JSON.stringify(result), {
-            status: result.error ? 500 : 200,
-            headers: { "content-type": "application/json" },
-          });
+          try {
+            const { code, timeout, memoryMb } = await jsonObject(req);
+            const result = await traitApi.runScript(code, { timeout, memoryMb });
+            return jsonRes(result, result.error ? 500 : 200);
+          } catch (e) {
+            return errRes(e);
+          }
         },
       },
       {
