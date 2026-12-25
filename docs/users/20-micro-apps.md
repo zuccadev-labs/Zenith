@@ -628,8 +628,8 @@ ZENITH_EMBEDDINGS_MODEL=BAAI/bge-m3
 # ZENITH_EMBEDDINGS_API_KEY=…   si el servidor la pide
 ```
 
-O `vectordb.embedder: { baseURL, model }` en `zen.config.ts`. Desde Cloud Code y otras piezas,
-`vectordb.embed(texto)` devuelve el vector.
+O `vectordb.embedder: { baseURL, model }` en `zen.config.ts`. Desde Cloud Code, `Zen.VectorDB.embed(texto)` devuelve
+el vector. Para guardarlos y buscar, [Vectores](./29-vectores.md).
 
 ## 7. El panel de administración
 

@@ -221,6 +221,15 @@ Deno.test("init from JSR: the project depends on the published engine only", asy
   const dir = await tmp();
   await withEnv({ ZENITH_ENGINE: "jsr" }, () => inDir(dir, () => runDevCommand("init", ["pub"])));
   const denoJson = JSON.parse(await Deno.readTextFile(join(dir, "pub", "deno.json")));
+  // On the day of a release Deno would refuse the engine; only Zenith's own packages skip the wait.
+  assertEquals(denoJson.minimumDependencyAge, {
+    age: "1440",
+    exclude: [
+      "jsr:@zuccadev-labs/zenith",
+      "jsr:@zuccadev-labs/barrits",
+      "jsr:@zuccadev-labs/syncbin-ffi",
+    ],
+  });
   assertEquals(denoJson.imports, { "@zuccadev-labs/zenith": ENGINE_JSR });
   assertEquals(denoJson.unstable, ["kv"]);
   // No lockfile copied from a monorepo the user does not have: the first `zen dev` writes it.

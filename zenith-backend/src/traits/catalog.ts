@@ -358,7 +358,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "workflow",
     group: "integrations",
     default: false,
-    summary: "Motor de flujos (disparador → acción)",
+    summary: "Workflows: pasos en orden con un evento, un cron o una llamada HTTP",
     traits: [WorkflowTrait],
   },
   {
