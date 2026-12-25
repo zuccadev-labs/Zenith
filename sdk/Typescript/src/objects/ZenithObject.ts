@@ -1,15 +1,8 @@
 import { RESTController } from "../rest/RESTController.js";
 import { ZenithError, ZenithErrorCode } from "../core/ZenithError.js";
+import type { FieldName, FieldValue, WritableName, WritableValue, ZenithPointer } from "../types/fields.js";
 
-/**
- * Represents a Parse Pointer (relation to another object).
- * Compatible with the Parse Server pointer protocol: { __type: "Pointer", className, objectId }
- */
-export interface ZenithPointer {
-  __type: "Pointer";
-  className: string;
-  objectId: string;
-}
+export type { ZenithPointer } from "../types/fields.js";
 
 /**
  * Represents a field operation for atomic mutations.
@@ -18,6 +11,9 @@ interface FieldOperation {
   __op: string;
   [key: string]: any;
 }
+
+/** `F` as the caller says it, and not guessed from the values passed: `new ZenithObject("A", { x: 1 })` takes any field. */
+type Given<F> = [F][F extends unknown ? 0 : never];
 
 /**
  * @class ZenithObject
@@ -28,8 +24,14 @@ interface FieldOperation {
  * score.set("score", 1337);
  * score.set("player", Zenith.Object.createPointer("_User", userId));
  * await score.save();
+ *
+ * `F` says the fields of the class; without it any name goes and values are `any`. `zen types` writes it from the
+ * classes of an app:
+ * @example
+ * const score: GameScore = new ZenithObject("GameScore"); // GameScore = ZenithObject<{ score: number }>
+ * score.set("score", "high"); // does not compile
  */
-export class ZenithObject {
+export class ZenithObject<F extends object = Record<string, any>> {
   public className: string;
   public objectId?: string;
   public createdAt?: Date;
@@ -38,7 +40,7 @@ export class ZenithObject {
   private _pendingOps: Record<string, FieldOperation> = {};
   private _dirty: Set<string> = new Set();
 
-  constructor(className: string, attributes?: Record<string, any>) {
+  constructor(className: string, attributes?: Partial<Given<F>>) {
     this.className = className;
     if (attributes) {
       this._hydrate(attributes);
@@ -51,8 +53,8 @@ export class ZenithObject {
    * Creates a reference to an existing object without fetching it.
    * Equivalent to Parse.Object.createWithoutData().
    */
-  public static createWithoutData(className: string, objectId: string): ZenithObject {
-    const obj = new ZenithObject(className);
+  public static createWithoutData<F extends object = Record<string, any>>(className: string, objectId: string): ZenithObject<F> {
+    const obj = new ZenithObject<F>(className);
     obj.objectId = objectId;
     return obj;
   }
@@ -64,7 +66,7 @@ export class ZenithObject {
    * @example
    * post.set("author", ZenithObject.pointer("_User", user.objectId!));
    */
-  public static pointer(className: string, objectId: string): ZenithPointer {
+  public static pointer<C extends string>(className: C, objectId: string): ZenithPointer<C> {
     return { __type: "Pointer", className, objectId };
   }
 
@@ -93,10 +95,11 @@ export class ZenithObject {
   }
 
   /** A copy of the object's fields, as Parse.Object.attributes. Change them with set(). */
-  public get attributes(): Readonly<Record<string, any>> {
-    return { ...this._attributes };
+  public get attributes(): Readonly<F> {
+    return { ...this._attributes } as F;
   }
 
+  public get<K extends FieldName<F>>(key: K): FieldValue<F, K>;
   public get(key: string): any {
     if (key === "objectId") return this.objectId;
     if (key === "createdAt") return this.createdAt;
@@ -104,6 +107,8 @@ export class ZenithObject {
     return this._attributes[key];
   }
 
+  public set<K extends WritableName<F>>(key: K, value: WritableValue<F[K]>): this;
+  public set(fields: { [K in WritableName<F>]?: WritableValue<F[K]> }): this;
   public set(keyOrObj: string | Record<string, any>, value?: any): this {
     if (typeof keyOrObj === "string") {
       this._attributes[keyOrObj] = value;
@@ -122,7 +127,7 @@ export class ZenithObject {
     return this;
   }
 
-  public unset(key: string): this {
+  public unset(key: WritableName<F>): this {
     delete this._attributes[key];
     this._pendingOps[key] = { __op: "Delete" };
     this._dirty.add(key);
@@ -136,7 +141,7 @@ export class ZenithObject {
     this._dirty.delete(key);
   }
 
-  public has(key: string): boolean {
+  public has(key: FieldName<F>): boolean {
     return this._attributes[key] !== undefined && this._attributes[key] !== null;
   }
 
@@ -146,7 +151,7 @@ export class ZenithObject {
    * Atomically increments a numeric field.
    * @example score.increment("score", 100);
    */
-  public increment(key: string, amount = 1): this {
+  public increment(key: WritableName<F>, amount = 1): this {
     const existing = this._pendingOps[key];
     if (existing?.__op === "Increment") {
       this._pendingOps[key] = { __op: "Increment", amount: existing.amount + amount };
@@ -157,14 +162,14 @@ export class ZenithObject {
     return this;
   }
 
-  public decrement(key: string, amount = 1): this {
+  public decrement(key: WritableName<F>, amount = 1): this {
     return this.increment(key, -amount);
   }
 
   /**
    * Atomically adds elements to an array field, only if not already present.
    */
-  public addUnique(key: string, objects: any[]): this {
+  public addUnique(key: WritableName<F>, objects: any[]): this {
     this._pendingOps[key] = { __op: "AddUnique", objects };
     this._dirty.add(key);
     return this;
@@ -173,7 +178,7 @@ export class ZenithObject {
   /**
    * Atomically removes elements from an array field.
    */
-  public remove(key: string, objects: any[]): this {
+  public remove(key: WritableName<F>, objects: any[]): this {
     this._pendingOps[key] = { __op: "Remove", objects };
     this._dirty.add(key);
     return this;

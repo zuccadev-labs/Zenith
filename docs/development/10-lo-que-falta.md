@@ -158,6 +158,11 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepcio
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
+### Tipos de las clases de una app (2026-12-25)
+
+`zen generate sdk` da los tipos de la API, no los de tus clases. `zen types` escribe estos últimos y el SDK los usa
+([Tipos de tu app](../users/49-tipos-de-tu-app.md)).
+
 ### Canales y presencia (2026-12-25)
 
 - **`realtime`** tenía canales y presencia que ningún cliente podía usar: no había ruta ni mensaje que llegara a ellos.

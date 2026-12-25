@@ -50,6 +50,7 @@ un día.
 | `dev`                                                                                                              | Desarrollo    | Levanta el proyecto con recarga en caliente; carga `.env` y lee `zen.config.ts`, `cloud/` y `plugins/`                                                            |
 | `compile [--output <archivo>]`                                                                                     | Desarrollo    | Un binario único (por defecto `zenith-app`) con `zen.config.ts`, `cloud/` y `plugins/` enlazados, que arranca en modo producción                                  |
 | `test [--watch] [--coverage] [<suite>]`                                                                            | Desarrollo    | `deno test` sobre `tests/e2e/` (o `tests/e2e/<suite>.test.ts`) del proyecto                                                                                       |
+| `types [--out <archivo>] [--classes A,B] [--check]`                                                                | Desarrollo    | Los tipos TypeScript de las clases del servidor, para el SDK ([Tipos de tu app](./49-tipos-de-tu-app.md))                                                         |
 | `deploy [--target local\|docker\|k8s] [--dry-run]`                                                                 | Operaciones   | Compila el binario y, según el destino, construye una imagen o escribe un manifiesto. No despliega nada                                                           |
 | `logs [--follow] [--level] [--service] [--tail N] [--json]`                                                        | Operaciones   | Las últimas entradas del log estructurado del servidor, o en directo con `--follow`                                                                               |
 | `migrate run\|status\|rollback [--steps N]\|create <nombre>`                                                       | Operaciones   | Crea, aplica, revisa y revierte las migraciones de `migrations/`                                                                                                  |
@@ -87,7 +88,7 @@ un día.
 | `PARSE_SERVER_DATABASE_URI`  | `zen parse import`: la base de Parse Server, si no hay `--from`                                                            | Ninguna                                                 |
 
 Los comandos que hablan con un servidor son `api-keys`, `tenants`, `licenses`, `fields`, `webhook`, `email`, `calendar`, `automation`, `agent`,
-`logs` y `migrate`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
+`logs`, `migrate` y `types`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
 Usan la master key, que solo vale desde localhost. Sin `ZENITH_MASTER_KEY` y con `ZENITH_API_KEY`, mandan esa API key;
 `zen api-keys --api-key` la manda aunque haya master key. Nunca mandan las dos.
 

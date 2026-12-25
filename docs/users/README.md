@@ -57,6 +57,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Primeros pasos](./01-primeros-pasos.mdx)                      | ¿Cómo levanto un servidor y guardo mis primeros datos?               |
 | [Objetos](./02-objetos.md)                                     | ¿Cómo creo, leo, cambio y borro objetos?                             |
 | [Consultas](./03-consultas.md)                                 | ¿Cómo busco objetos?                                                 |
+| [Tipos de tu app](./49-tipos-de-tu-app.md)                     | ¿Cómo tengo los tipos de mis clases en TypeScript?                   |
 | [Usuarios y sesiones](./04-usuarios-y-sesiones.md)             | ¿Cómo se registran e inician sesión los usuarios?                    |
 | [Seguridad](./05-seguridad.md)                                 | ¿Quién puede leer, cambiar y llamar a qué?                           |
 | [Archivos](./06-archivos.md)                                   | ¿Cómo subo, sirvo y comparto archivos?                               |

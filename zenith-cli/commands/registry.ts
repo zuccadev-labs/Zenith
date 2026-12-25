@@ -93,6 +93,12 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
     async () => ({ run: (await import("./logs.ts")).runTest }),
   ),
   command(
+    "types",
+    "Desarrollo",
+    "Tipos TypeScript de las clases de tu app  [--out] [--classes A,B] [--check]",
+    () => import("./types.ts"),
+  ),
+  command(
     "deploy",
     "Operaciones",
     "Despliega el servidor  [--target local|docker|k8s] [--dry-run]",

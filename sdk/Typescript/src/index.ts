@@ -20,7 +20,19 @@ export type { StorageController, ZenithPersistence } from "./core/StorageControl
 
 // ─── Data Objects ─────────────────────────────────────────────────────────────
 export { ZenithObject } from "./objects/ZenithObject.js";
-export type { ZenithPointer } from "./objects/ZenithObject.js";
+export type {
+  ZenithACL,
+  ZenithBytes,
+  ZenithDate,
+  ZenithFileValue,
+  ZenithGeoPoint,
+  ZenithIncluded,
+  ZenithPointer,
+  ZenithPolygon,
+  ZenithRelation,
+  ZenithRelationChange,
+  ZenithServerFields,
+} from "./types/fields.js";
 export { ZenithUser } from "./objects/ZenithUser.js";
 export { USERNAME_MAX, USERNAME_MIN, validateUsername } from "./core/username.js";
 export type { ZenithUsernameCheck, ZenithUsernameRefusal } from "./core/username.js";
