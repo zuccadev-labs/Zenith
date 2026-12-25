@@ -13,7 +13,7 @@ export {
 export type { ZenithDeviceFlowErrorKind } from "./core/ZenithError.js";
 export type { ZenithSessionChange, ZenithSessionListener } from "./core/Zenith.js";
 export { RESTController } from "./rest/RESTController.js";
-export type { RequestOptions } from "./rest/RESTController.js";
+export type { CaptchaOptions, RequestOptions } from "./rest/RESTController.js";
 export type { ZenithConfig, ZenithContext } from "./types/ZenithConfig.js";
 export { ZenithStorage, WebStorageAdapter, MemoryStorageAdapter, CookieStorageAdapter } from "./core/StorageController.js";
 export type { StorageController, ZenithPersistence } from "./core/StorageController.js";

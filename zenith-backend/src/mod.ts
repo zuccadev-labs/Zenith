@@ -424,6 +424,14 @@ export type {
   CdnPurgeProvider,
   CdnPurgeRequest,
 } from "./traits/cdn/providers.ts";
+export { CaptchaTrait } from "./traits/captcha/captcha.trait.ts";
+export type { CaptchaConfig, CaptchaRoute } from "./traits/captcha/captcha.trait.ts";
+export type {
+  CaptchaAnswer,
+  CaptchaCheck,
+  CaptchaProvider,
+  CaptchaProviderName,
+} from "./traits/captcha/providers.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -1144,6 +1152,13 @@ export async function createZenithApp(
           : {}),
       });
     }
+
+    // CAPTCHA (features.captcha): an invalid configuration or a missing secret stops the boot here.
+    const captcha = (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, o: { production: boolean }) => void }
+    >)["captcha"];
+    captcha?.configure?.(config.captcha, { production: isProductionMode() });
 
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";

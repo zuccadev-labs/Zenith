@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { Zenith, ZenithError, ZenithUser } from "../dist/index.js";
+import { Zenith, ZenithCloud, ZenithError, ZenithErrorCode, ZenithUser } from "../dist/index.js";
 
 Zenith.initialize({ appId: "test-app", serverURL: "http://zenith.invalid" });
 
@@ -17,6 +17,7 @@ async function capture(answers, fn) {
       method: init?.method,
       path,
       body: init?.body ? JSON.parse(init.body) : undefined,
+      captcha: init?.headers?.["Zen-Captcha-Token"],
       session: init?.headers?.["Zen-Session-Token"] ?? init?.headers?.["X-Parse-Session-Token"],
     });
     const a = answers[path] ?? { status: 200, body: {} };
@@ -134,5 +135,42 @@ test("handoff with app sends it; the redeemed user tells the app its session is 
 test("a refused handoff code rejects with the server's Parse code", async () => {
   await capture({ "/account/handoff/redeem": { status: 400, body: { code: 101, error: "Invalid or expired handoff code." } } }, async () => {
     await assert.rejects(ZenithUser.redeemHandoff("x", "y"), (e) => e instanceof ZenithError && e.code === 101);
+  });
+});
+
+test("the CAPTCHA answer goes in its header with the sign-in calls and functions, and never in the body", async () => {
+  const captchaToken = "solved";
+  const calls = await capture({ "/functions/contact": ok({ result: 1 }) }, async () => {
+    const u = new ZenithUser({ username: "ana", email: "ana@example.test" });
+    u.password = "una frase larga";
+    await u.signUp({ captchaToken });
+    await ZenithUser.logIn("ana", "una frase larga", { captchaToken });
+    await ZenithUser.logInWith("google", { id: "1", id_token: "t" }, { captchaToken });
+    await ZenithUser.requestPasswordReset("ana@example.test", { captchaToken });
+    await ZenithUser.requestEmailVerification("ana@example.test", { captchaToken });
+    await ZenithCloud.run("contact", { text: "hi" }, { captchaToken });
+    await ZenithUser.logIn("ana", "una frase larga");
+  });
+  assert.deepEqual(calls.map((c) => [c.path, c.captcha]), [
+    ["/users", "solved"],
+    ["/login", "solved"],
+    ["/users", "solved"],
+    ["/requestPasswordReset", "solved"],
+    ["/verificationEmailRequest", "solved"],
+    ["/functions/contact", "solved"],
+    ["/login", undefined],
+  ]);
+  assert.ok(!JSON.stringify(calls.map((c) => c.body)).includes("solved"));
+});
+
+test("a refused CAPTCHA is code 450 with its reason", async () => {
+  const answer = { status: 400, body: { code: 450, error: "Solve it", reason: "missing" } };
+  await capture({ "/login": answer }, async () => {
+    await assert.rejects(ZenithUser.logIn("ana", "x"), (e) => {
+      assert.ok(e instanceof ZenithError);
+      assert.equal(e.code, ZenithErrorCode.CAPTCHA_FAILED);
+      assert.equal(e.data.reason, "missing");
+      return true;
+    });
   });
 });

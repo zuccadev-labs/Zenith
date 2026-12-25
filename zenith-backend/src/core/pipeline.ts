@@ -560,6 +560,7 @@ export const CORS_ALLOW_HEADERS = [
   "X-Parse-Client-Key",
   "X-Parse-Installation-Id",
   "X-Parse-Client-Version",
+  "Zen-Captcha-Token",
   "Zen-Session-Mode",
   "Zen-Session-Proof",
   "Zen-Include",

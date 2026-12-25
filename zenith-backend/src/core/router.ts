@@ -20,6 +20,15 @@ import {
   runBefore,
 } from "./gates.ts";
 
+/** A path parameter as the handler reads it. The gates must see that name, not another spelling of it. */
+const decoded = (raw: string): string => {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw; // malformed: the handler refuses it
+  }
+};
+
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD";
@@ -447,7 +456,7 @@ export class ZenithRouter {
             ...(route.inbound ? { app: route.inbound.app } : {}),
           },
           ...(route.pattern.pathname.startsWith("/functions/") && params.functionName
-            ? { functionName: params.functionName }
+            ? { functionName: decoded(params.functionName) }
             : {}),
         };
         const finish = (res: Response): Response => {

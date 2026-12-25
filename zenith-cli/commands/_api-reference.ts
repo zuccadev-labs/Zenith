@@ -61,6 +61,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "classDatabases",
   "admin",
   "authFunctions",
+  "captcha",
   "apps",
   "devices",
   "cms",

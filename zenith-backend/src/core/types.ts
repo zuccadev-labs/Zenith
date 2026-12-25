@@ -193,6 +193,12 @@ export interface ZenithConfig {
   readonly accountLinks?: import("../traits/auth/account-flows.ts").AccountLinks;
 
   /**
+   * CAPTCHA (features.captcha): provider, sites, and the account routes and Cloud Code functions that ask for it. The
+   * provider's secret is only read from the environment (`ZENITH_CAPTCHA_SECRET`).
+   */
+  readonly captcha?: import("../traits/captcha/captcha.trait.ts").CaptchaConfig;
+
+  /**
    * engine-push (zutool): socket and timeout of the daemon that delivers notices to people. Without it,
    * the zutool convention (`ENGINE_PUSH_SOCKET`, `$XDG_RUNTIME_DIR/zutool/engine-push.sock`). When the
    * socket does not answer, `/push` answers an error and notifications stay in-app.

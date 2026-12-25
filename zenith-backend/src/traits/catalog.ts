@@ -57,6 +57,7 @@ import { LicensesTrait } from "./licenses/licenses.trait.ts";
 import { McpTrait } from "./mcp/mcp.trait.ts";
 import { ExternalStoresTrait } from "./stores/external-stores.trait.ts";
 import { ClassDatabasesTrait } from "./databases/databases.trait.ts";
+import { CaptchaTrait } from "./captcha/captcha.trait.ts";
 import { ComplianceTrait } from "./compliance/compliance.trait.ts";
 import { FieldEncryptionTrait } from "./fieldencryption/field-encryption.trait.ts";
 import { CacheTrait } from "./cache/cache.trait.ts";
@@ -391,6 +392,14 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     summary:
       "Identidad como funciones de Cloud Code (loginUser, getCurrentUser, logoutUser) para clientes que solo usan /functions",
     traits: [AuthFunctionsTrait],
+  },
+  {
+    id: "captcha",
+    group: "platform",
+    default: false,
+    summary:
+      "CAPTCHA (Turnstile, hCaptcha, reCAPTCHA) en el registro, el inicio de sesión y las funciones que elijas",
+    traits: [CaptchaTrait],
   },
   {
     id: "apps",

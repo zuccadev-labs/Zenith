@@ -209,6 +209,9 @@ cookies (`Secure`, `SameSite=Strict`, no year-long expiry) and warns on the cons
 
 - **Classes:** `/classes/Todo` only accepts classes defined beforehand with `POST /schemas/Todo`
   and the master key, unless the app sets `allowClientClassCreation` (ADR-014).
+- **CAPTCHA:** where the server asks for one (code 450), pass the widget's answer: `ZenithUser.logIn(name, password, {
+  captchaToken })`. Also on `signUp`, `logInWith`, `requestPasswordReset`, `requestEmailVerification` and
+  `ZenithCloud.run`. Each answer works once.
 - **Users:** login and sign-up need engine-auth configured on the server (`engineAuth`); without it
   they answer 503, and sign-up needs an e-mail. Password reset, e-mail verification and the account
   changes answer 501 until the server configures its account e-mails (`engineAuth.accountSocket`,
