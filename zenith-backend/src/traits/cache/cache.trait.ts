@@ -3,6 +3,7 @@
  * Cache facade: an in-memory cache with TTL expiry and tag-based invalidation, or Redis/LuxDB (RESP) when the
  * app sets `cacheURI` (`REDIS_URI` in the multi-app server).
  */
+import { describeAnswers, object } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
   type CacheBackend,
@@ -190,6 +191,11 @@ export const CacheTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    describeAnswers(cache_routes, {
+      "GET /cache/:key": object({ key: "string!", value: "any! Lo que se guardó" }),
+      "DELETE /cache/:key": null,
+    });
 
     return {
       "cache-routes": cache_routes,

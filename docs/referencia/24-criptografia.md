@@ -30,7 +30,7 @@ Hash de contraseñas con Argon2id y firmas HMAC.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `hash`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -61,7 +61,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `signature`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

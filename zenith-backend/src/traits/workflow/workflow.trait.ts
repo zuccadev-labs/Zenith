@@ -10,7 +10,17 @@
  *   step by what happened before (core/durable-worker.ts, at least once).
  * - **HTTP trigger:** `POST /workflow-hooks/:path` with the workflow's own token, kept as a hash.
  */
-import { describeBodies, free, listOf, object, oneOf, ruled } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  free,
+  listOf,
+  object,
+  oneOf,
+  results,
+  ruled,
+} from "../../core/openapi-body.ts";
 import { clientClassName } from "../rest/crud.guard.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -924,6 +934,61 @@ export const WorkflowTrait = createTraitDescriptor({
       "POST /workflows/:name/executions/:executionId/retry": null,
       "POST /workflows/:name/rotate-token": null,
       "POST /workflow-hooks/:path": free("La entrada del workflow"),
+    });
+
+    const workflow = {
+      objectId: "string!",
+      name: "string!",
+      description: "string!",
+      trigger: config.trigger,
+      actions: config.actions,
+      enabled: "boolean!",
+      retry: object({ maxAttempts: "integer!" }),
+      url: "string Con un disparador http",
+      nextRunAt: "date?!",
+      createdAt: "date",
+      updatedAt: "date",
+    };
+    const token = "string Con un disparador http, solo la primera vez";
+    const always = { required: ["trigger", "actions", "retry"] };
+    const execution = object({
+      objectId: "string!",
+      workflow: "string!",
+      trigger: object({
+        type: config.trigger.properties!.type,
+        event: "string",
+        scheduledFor: "date",
+      }),
+      input: "any No sale con acceso de solo lectura",
+      status: oneOf(["pending", "succeeded", "failed"]),
+      results: listOf(object({
+        action: "string!",
+        skipped: "boolean No cumplía su when",
+        result: "any Lo que devolvió la función",
+        status: "integer El de la respuesta HTTP",
+        id: "string El objeto creado",
+        error: "string",
+      })),
+      attempts: "integer!",
+      maxAttempts: "integer!",
+      error: "string?",
+      nextAttemptAt: "date?!",
+      startedAt: "date?!",
+      completedAt: "date?!",
+      createdAt: "date",
+    }, { required: ["trigger", "status", "results"] });
+    describeAnswers(workflow_routes, {
+      "GET /workflows": results(object(workflow, always)),
+      "POST /workflows": { 201: object({ defined: "boolean!", ...workflow, token }, always) },
+      "GET /workflows/:name": object(workflow, always),
+      "PUT /workflows/:name": object({ ...workflow, token }, always),
+      "DELETE /workflows/:name": empty,
+      "POST /workflows/:name/execute": execution,
+      "GET /workflows/:name/executions": results(execution, { count: "integer!" }),
+      "GET /workflows/:name/executions/:executionId": execution,
+      "POST /workflows/:name/executions/:executionId/retry": execution,
+      "POST /workflows/:name/rotate-token": object({ token: "string!" }),
+      "POST /workflow-hooks/:path": { 202: object({ executionId: "string!" }) },
     });
 
     return {

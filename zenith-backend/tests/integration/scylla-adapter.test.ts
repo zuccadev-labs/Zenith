@@ -7,7 +7,7 @@
  *   docker run -d --name zenith-scylla-e2e -p 127.0.0.1:9042:9042 scylladb/scylla --smp 1 --developer-mode 1
  *   ZENITH_TEST_SCYLLA=127.0.0.1:9042 deno test -A --no-check tests/integration/scylla-adapter.test.ts
  */
-import { assert, assertEquals, assertInstanceOf } from "@std/assert";
+import { assert, assertEquals, assertInstanceOf, assertRejects } from "@std/assert";
 import cassandra from "cassandra-driver";
 import { createScyllaAdapter } from "../../src/adapters/database/scylla.adapter.ts";
 import { createDb } from "../../src/traits/db/db.trait.ts";
@@ -58,6 +58,8 @@ Deno.test({
             "name" text, "students" frozen<map<text, text>>)`,
           `CREATE TABLE "Student" (id text PRIMARY KEY, "createdAt" timestamp, "updatedAt" timestamp,
             "name" text)`,
+          `CREATE TABLE "Item" (id text PRIMARY KEY, "createdAt" timestamp, "updatedAt" timestamp,
+            "name" text, "n" bigint, "ok" boolean, "owner" frozen<map<text, text>>)`,
           `CREATE TABLE "_Session" (id text PRIMARY KEY, "updatedAt" timestamp, "tokenHash" text,
             "leaseUntil" bigint)`,
         ]
@@ -237,6 +239,71 @@ Deno.test({
         const row = await adapter.findOne("_Session", { where: { objectId: "s1" } });
         assertEquals(row!.leaseUntil, 15);
         assertEquals(typeof row!.updatedAt, "string");
+      });
+
+      await t.step("what CQL would do wrong in silence is refused or done right", async () => {
+        const code = async (p: Promise<unknown>) =>
+          (await assertRejects(() => p) as { code?: number }).code;
+        const item = async (id: string) =>
+          await adapter.findOne("Item", { where: { objectId: id } });
+        await adapter.insert("Item", { objectId: "a", name: "ana", n: 1, ok: true } as never);
+        await adapter.insert("Item", { objectId: "b", n: 2 } as never);
+
+        // Null in a WHERE matches nothing; a decimal in a bigint loses its decimals; "no" in a boolean is true.
+        assertEquals(await code(adapter.find("Item", { where: { name: null } })), 102);
+        assertEquals(
+          await code(adapter.find("Item", { where: { name: { $exists: false } } })),
+          102,
+        );
+        assertEquals(await code(adapter.find("Item", { where: { nope: 1 } })), 102);
+        assertEquals(await code(adapter.find("Item", { where: { n: 1.5 } })), 111);
+        assertEquals(await code(adapter.insert("Item", { n: 1.5 } as never)), 111);
+        assertEquals(await code(adapter.insert("Item", { ok: "no" } as never)), 111);
+        assertEquals(await code(adapter.insert("Item", { name: 5 } as never)), 111);
+
+        // An INSERT with a repeated id does not write over the row, nor an UPDATE of no row creates one.
+        assertEquals(
+          await code(adapter.insert("Item", { objectId: "a", name: "x" } as never)),
+          11000,
+        );
+        assertEquals((await item("a"))!.name, "ana");
+        await adapter.update("Item", "ghost", { name: "x" });
+        assertEquals(await adapter.updateIf!("Item", "ghost", { name: null }, { n: 1 }), null);
+        assertEquals(await item("ghost"), null);
+
+        // The operations of an update: done, or refused; never stored as a value.
+        await adapter.update("Item", "a", {
+          n: { __op: "Increment", amount: 4 },
+          name: { __op: "Delete" },
+          owner: { __op: "Delete" },
+        });
+        const { updatedAt: _, ...a } = (await item("a"))!;
+        assertEquals(a, { objectId: "a", n: 5, ok: true } as never);
+        assertEquals(
+          await code(adapter.update("Item", "a", { name: { __op: "AddUnique", objects: ["x"] } })),
+          102,
+        );
+      });
+
+      await t.step("more than one page of rows (5000), and order over all of them", async () => {
+        for (let i = 0; i < 5200; i += 200) {
+          await Promise.all(
+            Array.from(
+              { length: 200 },
+              (_, k) =>
+                client.execute(`INSERT INTO "Item" (id, n) VALUES (?, ?)`, [
+                  `m${i + k}`,
+                  1000 + i + k,
+                ], {
+                  prepare: true,
+                }),
+            ),
+          );
+        }
+        const where = { n: { $gte: 1000 } };
+        assertEquals((await adapter.find("Item", { where })).length, 5200);
+        const page = await adapter.find("Item", { where, order: "-n", skip: 1, limit: 2 });
+        assertEquals(page.map((o) => o.n), [6198, 6197]);
       });
     } finally {
       await client.shutdown();

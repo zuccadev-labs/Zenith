@@ -1,0 +1,130 @@
+---
+description: "Contactos, oportunidades y ventas con dueño y equipo, y productos, pedidos y facturas con control de stock, sin escribir las clases."
+tipo: guia
+---
+
+# ¿Cómo llevo clientes, ventas y pedidos?
+
+Con las piezas `crm` (contactos, leads y deals) y `erp` (productos, pedidos, facturas y empleados). Traen las clases, los
+permisos y la lógica que más se repite: puntuar un lead, convertirlo en venta, descontar el stock una sola vez. Si tu
+app solo necesita una lista de clientes, una [clase tuya](./02-objetos.md) es más simple.
+
+Las dos vienen encendidas. Para quitarlas: `features: { crm: false, erp: false }`.
+
+## Quién ve qué
+
+| Datos                           | Los crea y cambia                    | Los lee                                 |
+| ------------------------------- | ------------------------------------ | --------------------------------------- |
+| `Contact`, `Lead`, `Deal`       | El usuario que los crea, y su equipo | Lo mismo                                |
+| `ErpOrder`, `Invoice`           | La master key                        | El cliente (y el proveedor) que nombran |
+| `Product`, `Employee`, el stock | La master key                        | La master key                           |
+
+- El dueño de un registro es quien lo crea. Lo comparte con su `ACL`, o entero con un equipo escribiendo `workspaceId`
+  ([Trabajar en equipo](./66-trabajo-en-equipo.md)). Un registro ajeno responde 404, como si no existiera.
+- Estas clases no se leen ni se escriben por `/classes`: solo por sus rutas.
+- Una API key no entra: no es una persona a la que pueda pertenecer un contacto.
+
+## Del contacto a la venta
+
+```bash title="Un atajo para las peticiones"
+export ZEN=http://localhost:1409 APP=miapp       # TOKEN: el sessionToken del usuario; MASTER_KEY: la master key
+pedir() { curl -sS -X "$1" "$ZEN$2" -H "X-Parse-Application-Id: $APP" -H "Content-Type: application/json" "${@:3}"; }
+zen()   { pedir "$1" "$2" -H "X-Parse-Session-Token: $TOKEN" ${3:+-d "$3"}; }      # como el usuario
+admin() { pedir "$1" "$2" -H "X-Parse-Master-Key: $MASTER_KEY" ${3:+-d "$3"}; }    # como el servidor
+```
+
+`CLIENTE` es el `objectId` del usuario que compra, el mismo de `TOKEN` en este ejemplo.
+
+```bash title="Un contacto y su lead"
+CONTACTO=$(zen POST /zen/crm/contacts '{
+  "name": "Marta Ruiz", "email": "marta@example.com", "company": "Ruiz S. L.", "tags": ["web"]
+}' | jq -r .objectId)
+
+LEAD=$(zen POST /zen/crm/leads "{ \"contactId\": \"$CONTACTO\", \"value\": 3000, \"currency\": \"EUR\" }" | jq -r .objectId)
+zen POST /zen/crm/leads/$LEAD/qualify
+```
+
+`qualify` puntúa el lead por su etapa, su valor y las actividades que tiene, y guarda la nota en `score`:
+
+```json title="Respuesta"
+{ "leadId": "6b2e…", "score": 3, "breakdown": { "activityScore": 0, "valueScore": 3, "stageScore": 10 } }
+```
+
+```bash title="El lead pasa a ser un deal"
+DEAL=$(zen POST /zen/crm/leads/$LEAD/convert '{ "dealTitle": "Web de Ruiz", "stage": "proposal" }' | jq -r .deal.objectId)
+zen PUT /zen/crm/deals/$DEAL '{ "stage": "won" }'
+zen GET /zen/crm/pipeline/summary
+```
+
+`pipeline/summary` agrupa por etapa los deals que puedes leer, con cuántos hay y cuánto suman: es lo que pinta un
+tablero. Usa `totals`, que separa las monedas: `totalAmount` y `grandTotal` las suman juntas. Con `?deals=0` no trae los
+deals, solo las cuentas.
+
+Las etapas de un lead son fijas (`new`, `contacted`, `qualified`, `proposal`, `negotiation`, `won`, `lost`); las de un deal
+son las que tú escribas.
+
+Las listas aceptan `where`, `order`, `limit`, `skip` y `count`, como [las consultas](./03-consultas.md):
+
+```bash
+zen GET "/zen/crm/contacts?order=-createdAt&limit=20&count=1&where=$(jq -rn '{company: "Ruiz S. L."} | @uri')"
+```
+
+## Un pedido que descuenta el stock
+
+Esto lo hace tu servidor, con la master key:
+
+```bash title="Producto, pedido y entrega"
+SILLA=$(admin POST /zen/erp/products '{
+  "sku": "SILLA-1", "name": "Silla", "salePrice": 80, "stockQty": 5, "minStockQty": 2
+}' | jq -r .objectId)
+
+PEDIDO=$(admin POST /zen/erp/orders "{
+  \"type\": \"sale\",
+  \"customer\": { \"__type\": \"Pointer\", \"className\": \"_User\", \"objectId\": \"$CLIENTE\" },
+  \"items\": [{
+    \"product\": { \"__type\": \"Pointer\", \"className\": \"Product\", \"objectId\": \"$SILLA\" },
+    \"qty\": 4, \"price\": 80, \"tax\": 21
+  }]
+}" | jq -r .objectId)
+
+admin PUT /zen/erp/orders/$PEDIDO '{ "status": "approved" }'
+admin POST /zen/erp/orders/$PEDIDO/fulfill
+admin GET /zen/erp/inventory/$SILLA/stock
+```
+
+- Zenith calcula `subtotal`, `tax` y `total`: aquí 320, 67.2 y 387.2. `tax` es el porcentaje de cada línea.
+- `fulfill` solo vale para un pedido `approved`. Descuenta todo el stock o nada: si falta un producto responde 102 y
+  devuelve lo que ya había tomado. Dos peticiones a la vez no lo descuentan dos veces.
+- Con `"type": "purchase"`, `fulfill` suma al stock lo comprado.
+- Cuando un producto queda en su mínimo o por debajo, sale el evento `ERP.lowStock`, que puede lanzar una
+  [automatización](./28-automatizaciones.md).
+
+```bash title="La factura, y cómo la ve el cliente"
+admin POST /zen/erp/invoices "{
+  \"customer\": { \"__type\": \"Pointer\", \"className\": \"_User\", \"objectId\": \"$CLIENTE\" },
+  \"lines\": [{ \"description\": \"Silla\", \"qty\": 4, \"price\": 80, \"tax\": 21 }]
+}"
+zen GET /zen/erp/invoices
+```
+
+## Un equipo que ve todo
+
+Para que tu personal lleve los registros de todos, con permisos y sin la master key, está el
+[panel de ventas y gestión](./61-ventas-y-gestion.md).
+
+## Límites
+
+- **No es un programa de facturación legal.** Si no das `number`, Zenith pone uno con la hora (`INV-1798224122475`): ni
+  correlativo ni sin huecos. Pon tú el número, por ejemplo con [`increment`](./07-cloud-code.md#sumar-a-un-contador-increment).
+- No hay rutas para los cobros: marca la factura con `PUT /zen/erp/invoices/<id>` y `{ "status": "paid" }`.
+- `wonAt` y `lostAt` de un deal no se rellenan solos al cambiar la etapa: los escribe la master key.
+- El stock es un solo número por producto (`stockQty`). Hay clases para almacenes, pero ninguna ruta las mueve.
+
+## Lo que no he comprobado
+
+- Con muchos datos: `pipeline/summary` lee los deals que puedes ver y los suma en memoria.
+
+## Relacionado
+
+- [Importar desde un CSV](./67-objetos-y-csv.md#importar-un-csv), [Trabajar en equipo](./66-trabajo-en-equipo.md).
+- Todas las rutas: [CRM](../referencia/27-crm.md) y [ERP](../referencia/28-erp.md).

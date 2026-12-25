@@ -210,6 +210,12 @@ export const ZenithErrors = {
       401,
     ),
 
+  /** A provider the operation needs and nobody has set up: 501, never a success. */
+  missingProvider: (detail: string) =>
+    new ZenithError(ZenithErrorCode.MISSING_PROVIDER, detail, 501),
+  /** The provider was asked and did not do it. */
+  providerFailed: (detail: string) =>
+    new ZenithError(ZenithErrorCode.CONNECTION_FAILED, detail, 502),
   rateLimited: () =>
     new ZenithError(
       ZenithErrorCode.REQUEST_LIMIT_EXCEEDED,

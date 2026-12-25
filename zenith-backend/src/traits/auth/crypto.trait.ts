@@ -2,6 +2,7 @@
 /**
  * Argon2id password hashing, HMAC-SHA256 signing, AES-256-GCM symmetric encryption (Fortune 500-grade).
  */
+import { describeAnswers, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { randomBytes, randomHex, sha256Hex, toHex } from "../../core/crypto.ts";
 
@@ -228,6 +229,11 @@ export const CryptoTrait = createTraitDescriptor({
         },
       },
     ];
+
+    describeAnswers(crypto_routes, {
+      "POST /crypto/hash": object({ hash: "string! En formato PHC: $argon2id$…" }),
+      "POST /crypto/hmac": object({ signature: "string! En hexadecimal" }),
+    });
 
     return {
       "crypto-routes": crypto_routes,

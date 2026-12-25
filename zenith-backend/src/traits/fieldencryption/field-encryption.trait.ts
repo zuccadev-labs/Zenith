@@ -10,7 +10,7 @@
  * current key, shred a tenant's keys (GDPR art. 17) and change the piece's settings; `zen fields` drives them. A
  * shred and a settings change write an audit line (`event.dataset: zenith.field_encryption`), never key material.
  */
-import { describeBodies } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
@@ -533,6 +533,59 @@ export const FieldEncryptionTrait = createTraitDescriptor({
 
     describeBodies(routes, {
       "POST /field-encryption/keys/rewrap": null,
+    });
+
+    const page_ = {
+      done: "boolean! false: repite con skip = next",
+      next: "integer",
+      read: "integer!",
+      written: "integer!",
+    };
+    const settings = object({
+      liveQueryOnSensitive: oneOf(LIVE_QUERY_MODES),
+      source: oneOf(["stored", "config", "default"]),
+      updatedAt: "date",
+    }, { required: ["liveQueryOnSensitive", "source"] });
+    describeAnswers(routes, {
+      "GET /field-encryption/status": object({
+        provider: "string?!",
+        keyring: "string?!",
+        classes: listOf(object({
+          className: "string!",
+          fields: listOf(
+            object({ name: "string!", searchable: "boolean!", encrypting: "boolean!" }),
+          ),
+        })),
+        keys: listOf(object({
+          kid: "string!",
+          tenant: "string!",
+          generation: "integer!",
+          alg: "string!",
+          kek: "string!",
+          createdAt: "string!",
+        })),
+        shredded: listOf(object({ tenant: "string!", shreddedAt: "string!" })),
+        settings: { ...settings, type: ["object", "null"] },
+      }, { required: ["classes", "keys", "shredded", "settings"] }),
+      "POST /field-encryption/encrypt": object({
+        ...page_,
+        waitMs: "integer Espera antes de repetir",
+        left: "integer Valores sin cifrar que quedan",
+      }),
+      "POST /field-encryption/reencrypt": object(page_),
+      "POST /field-encryption/keys/rotate": object({ kid: "string!", tenant: "string!" }),
+      "POST /field-encryption/keys/rewrap": object({ total: "integer!", rewrapped: "integer!" }),
+      "POST /field-encryption/keys/shred": object({
+        tenant: "string!",
+        tenantId: "string!",
+        deleted: "integer!",
+        already: "boolean! Ya estaba destruida",
+        keyring: oneOf(["destroyed", "failed"]),
+        keyringKid: "string",
+        keyringImmediate: "boolean false: el keyring la destruye más tarde",
+      }, { required: ["keyring"] }),
+      "GET /field-encryption/settings": settings,
+      "PUT /field-encryption/settings": settings,
     });
 
     return { "field-encryption-routes": routes, "field-encryption": api };

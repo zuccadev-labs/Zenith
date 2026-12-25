@@ -1,5 +1,7 @@
 /** One run of an agent, shared by `agents.adk` and `agents.orchestrator`: its prompt, its tools and the steps it took. */
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { listOf, object } from "../../core/openapi-body.ts";
+import type { OpenApiSchema } from "../../core/openapi-generator.ts";
 import type { AiMessage } from "../../adapters/ai/types.ts";
 import type { AiApi } from "../ai/ai.trait.ts";
 import { type RunnableTool, runToolLoop } from "../ai/tool-loop.ts";
@@ -10,6 +12,13 @@ export interface AgentStep {
   action?: { tool: string; input: unknown };
   observation?: unknown;
 }
+
+/** The steps of a run, as the routes describe them. */
+export const STEPS: OpenApiSchema = listOf(object({
+  thought: "string!",
+  action: object({ tool: "string!", input: "any" }),
+  observation: "any Lo que devolvió la herramienta",
+}));
 
 /** What a run needs from the agent and from whoever asks. */
 export interface AgentRun<C> {

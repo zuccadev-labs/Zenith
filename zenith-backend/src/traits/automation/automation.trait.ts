@@ -17,7 +17,17 @@
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
  */
-import { describeBodies, free, listOf, object, ruled } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  free,
+  listOf,
+  object,
+  oneOf,
+  results,
+  ruled,
+  stored,
+} from "../../core/openapi-body.ts";
 import { clientClassName } from "../rest/crud.guard.ts";
 import type { LiveQueryFanout } from "../realtime/fanout.ts";
 import { ensureIndexes } from "../../core/gates.ts";
@@ -1312,6 +1322,40 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       "PUT /zen/automation/rules/:objectId": ruled(RULE_FIELDS, [], rule),
       "POST /zen/automation/rules/:objectId/toggle": null,
       "POST /zen/automation/rules/:objectId/test": free("El registro de muestra: sus campos"),
+    });
+
+    const ruleView = stored({
+      name: "String",
+      description: "String",
+      isActive: "Boolean",
+      runCount: "Number",
+      errorCount: "Number",
+      lastRunAt: "Date",
+      lastError: "String",
+      createdBy: { type: "Pointer", targetClass: "_User" },
+    }, rule);
+    const log = stored({
+      ruleId: "String",
+      triggerEvent: "String",
+      recordId: "String",
+      actionsRun: "Number",
+      durationMs: "Number",
+      error: "String",
+      attempts: "Number",
+      nextAttemptAt: "Date",
+    }, { status: oneOf(["success", "partial", "error"]) });
+    describeAnswers(automation_routes, {
+      "GET /zen/automation/rules": results(ruleView, { total: "integer!" }),
+      "GET /zen/automation/rules/:objectId": ruleView,
+      "POST /zen/automation/rules": { 201: ruleView },
+      "PUT /zen/automation/rules/:objectId": ruleView,
+      "POST /zen/automation/rules/:objectId/toggle": ruleView,
+      "POST /zen/automation/rules/:objectId/test": object({ log, message: "string!" }, {
+        required: ["log"],
+      }),
+      "GET /zen/automation/rules/:objectId/logs": results(log, { total: "integer!" }),
+      "DELETE /zen/automation/rules/:objectId": null,
+      "GET /zen/automation/actions": object({ actions: "string[]!" }),
     });
 
     return { automation_routes, automation: api };

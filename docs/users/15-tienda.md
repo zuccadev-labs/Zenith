@@ -141,14 +141,7 @@ que llame a `store_setExchangeRate`) es cosa del operador.
 
 El checkout reclama el carrito y reserva el stock con `updateIf` (`stockQty >= qty`): dos compras de la última unidad
 no la venden dos veces, y si algo falla después se devuelve lo reservado y el carrito vuelve a estar activo. Funciona
-sobre MongoDB, SurrealDB y ScyllaDB.
-
-:::caution
-
-Con ScyllaDB, la reserva de stock está probada contra un nodo, no contra un clúster con contención entre réplicas
-([ScyllaDB como base de datos](../development/01-piezas-por-dentro.md#scylladb-como-base-de-datos)).
-
-:::
+sobre MongoDB y SurrealDB.
 
 ## Carritos y órdenes sin `ownerId`
 

@@ -41,7 +41,7 @@ El servidor de autorización del cliente para su /t/:tenantId/mcp.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `resource`, `authorization_servers`, `scopes_supported`, `bearer_methods_supported`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -59,8 +59,7 @@ Responde 405: el servidor no abre flujo SSE
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
-- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+- Errores: `400`, `401`, `403`, `404`, `405`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl "http://localhost:1409/mcp" \
@@ -88,7 +87,8 @@ JSON-RPC 2.0: initialize, ping, tools/list y tools/call. Con una API key con fun
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `jsonrpc`, `id`, `result`, `error`, `error.code`, `error.message`.
+- `202`: aceptado.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -114,8 +114,7 @@ Responde 405: el servidor no abre flujo SSE
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
-- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+- Errores: `400`, `401`, `403`, `404`, `405`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl "http://localhost:1409/t/<tenantId>/mcp" \
@@ -147,7 +146,8 @@ Como /mcp, y además acepta tokens OAuth del proveedor de identidad del cliente 
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `jsonrpc`, `id`, `result`, `error`, `error.code`, `error.message`.
+- `202`: aceptado.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

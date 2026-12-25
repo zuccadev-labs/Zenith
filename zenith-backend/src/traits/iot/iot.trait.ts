@@ -4,7 +4,16 @@
  *
  * Devices, rules and alerts live in the database: every replica sees the same ones.
  */
-import { describeBodies, listOf, object, ruled } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  oneOf,
+  results,
+  ruled,
+  stored,
+} from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -783,6 +792,57 @@ export const IoTTrait = createTraitDescriptor({
           ),
         ],
       },
+    });
+
+    const device = {
+      deviceId: "String",
+      name: "String",
+      type: "String",
+      metadata: "Object",
+      lastSeen: "Date",
+    };
+    const severity = oneOf(["info", "warning", "critical"]);
+    const alertRule = stored({
+      name: "String",
+      deviceId: "String",
+      measurement: "String",
+      threshold: "Number",
+      enabled: "Boolean",
+    }, { comparison: oneOf(Object.keys(COMPARE)), severity, notify: "string[]" });
+    const mqtt = object({
+      result: oneOf(["allow", "deny", "ignore"]),
+      is_superuser: "boolean",
+    }, { required: ["result"] });
+    const ingested = object({ ingested: "boolean!", measurements: "integer!" });
+    describeAnswers(iot_routes, {
+      "POST /iot/devices": {
+        201: stored(device, { deviceToken: "string! La contraseña MQTT; solo sale esta vez" }),
+      },
+      "GET /iot/devices": object({ devices: listOf(stored(device)), total: "integer!" }, {
+        required: ["devices"],
+      }),
+      "POST /iot/devices/:deviceId/token": object({ deviceId: "string!", deviceToken: "string!" }),
+      "GET /iot/rules": results(alertRule, { total: "integer!" }),
+      "POST /iot/rules": { 201: alertRule },
+      "PUT /iot/rules/:objectId": alertRule,
+      "DELETE /iot/rules/:objectId": null,
+      "GET /iot/alerts": results(
+        stored({
+          deviceId: "String",
+          rule: "String",
+          ruleId: "String",
+          message: "String",
+          measurement: "String",
+          value: "Number",
+          triggeredAt: "Date",
+          resolvedAt: "Date",
+        }, { severity, status: oneOf(["open", "resolved"]) }),
+        { total: "integer!" },
+      ),
+      "POST /iot/mqtt/auth": mqtt,
+      "POST /iot/mqtt/acl": mqtt,
+      "POST /iot/mqtt/message": ingested,
+      "POST /iot/telemetry/:deviceId": ingested,
     });
 
     return {

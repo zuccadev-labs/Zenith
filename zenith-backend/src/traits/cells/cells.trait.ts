@@ -14,11 +14,11 @@
  *   `POST /zen/cells/:binding/:name/hibernate`.
  * - **Calls back** of the cells on workerd: `POST /zen/cells/bindings`, with the grant of the call (grant.ts).
  */
-import { describeAnswers, describeBodies, object } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
 import { type CellsApi, createCellsApi } from "./api.ts";
-import { cellStatus, opError } from "./bindings.ts";
+import { CELL_STATUS, cellStatus, opError } from "./bindings.ts";
 import type { GrantedCall } from "./grant.ts";
 import { cellDecode, cellEncode } from "./portable.ts";
 import type { JobQueueLike } from "./queue.ts";
@@ -191,6 +191,40 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
   describeAnswers([back], {
     "POST /zen/cells/bindings": object({ value: "any Lo que devuelve la operación" }),
   });
+  // The code of a cell's failure is a word, not Parse's number (`cellErr`).
+  const failed = object({ code: oneOf(Object.keys(CELL_STATUS)), error: "string!" }, {
+    required: ["code"],
+  });
+  describeAnswers(routes, {
+    "GET /zen/cells": {
+      oneOf: [
+        object({
+          provider: oneOf(["local"]),
+          classes: listOf(object({ className: "string!", binding: "string!" })),
+          resident: "integer! En memoria",
+          activations: "integer!",
+          hibernations: "integer!",
+          alarms: "integer! Pendientes",
+        }, { required: ["provider", "classes"] }),
+        object({ provider: oneOf(["workerd"]), url: "string!", classes: "string[]!" }, {
+          required: ["provider"],
+        }),
+      ],
+    },
+    "GET /zen/cells/:binding": object({
+      className: "string!",
+      cells: listOf(object({ id: "string!", name: "string?!" })),
+    }, { required: ["cells"] }),
+    "POST /zen/cells/:binding/:name/rpc/:method": {
+      200: object({ value: "any! Lo que devuelve el método, o null" }),
+      400: failed,
+      404: failed,
+    },
+    "POST /zen/cells/:binding/:name/hibernate": object({
+      hibernated: "boolean! false si estaba ocupada o no estaba en memoria",
+    }),
+  });
+
   return [back, ...routes];
 }
 

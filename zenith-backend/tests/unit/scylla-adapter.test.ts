@@ -126,7 +126,7 @@ Deno.test("scylla: objectId is the id column, in queries, inserts and results", 
   const { client, log } = fakeClient([
     [{ id: { toString: () => "u-1" }, name: "Ada" }],
     [],
-    [],
+    [{ "[applied]": true }],
   ]);
   const db = createScyllaAdapter(client);
   assertEquals(await db.findOne("Person", { where: { objectId: "u-1" } }), {
@@ -141,8 +141,51 @@ Deno.test("scylla: objectId is the id column, in queries, inserts and results", 
   );
   const created = await db.insert("Person", { name: "Bob", skip: undefined } as never);
   assertEquals(typeof created.objectId, "string");
-  assertEquals(log[2].cql, 'INSERT INTO "Person" (id, "name") VALUES (?, ?)');
+  assertEquals(log[2].cql, 'INSERT INTO "Person" (id, "name") VALUES (?, ?) IF NOT EXISTS');
   assertEquals(log[2].params, [created.objectId, "Bob"]);
+});
+
+Deno.test("scylla: a query CQL would answer wrong is refused with 102, and nothing runs", async () => {
+  const { client, log } = fakeClient([]);
+  const db = createScyllaAdapter(client);
+  for (
+    const where of [
+      { a: null }, // `"a" = null` in a WHERE matches no row, without an error
+      { a: { $exists: false } },
+      { a: { $lt: null } },
+      { a: { $in: ["x", null] } },
+      { a: { $ne: 1 } },
+      { $or: [{ a: 1 }] },
+      { "a.b": 1 },
+    ]
+  ) {
+    const e = await assertRejects(() => db.find("T", { where }));
+    assertEquals((e as { code?: number }).code, 102, JSON.stringify(where));
+  }
+  assertEquals(log, []);
+});
+
+Deno.test("scylla: an INSERT without rows in its answer, as the driver gives it, is not an error", async () => {
+  const client = { execute: () => Promise.resolve({}) } as unknown as CqlClient;
+  await createScyllaAdapter(client).insert(
+    "_Join:users:_Role",
+    { owningId: "r", relatedId: "u" } as never,
+  );
+});
+
+Deno.test("scylla updateIf: a condition that also holds without the row looks for the row first", async () => {
+  const gone = fakeClient([[]]);
+  assertEquals(
+    await createScyllaAdapter(gone.client).updateIf!("T", "x", { a: null }, { b: 1 }),
+    null,
+  );
+  assertEquals(gone.log.map((s) => s.cql), ['SELECT "updatedAt" FROM "T" WHERE id = ?']);
+  const { client, log } = fakeClient([[{ updatedAt: new Date() }], [{ "[applied]": true }]]);
+  await createScyllaAdapter(client).updateIf!("T", "x", { a: null }, { b: 1 });
+  assertEquals(
+    log[1].cql,
+    'UPDATE "T" SET "b" = ?, "updatedAt" = ? WHERE id = ? IF "a" = null AND "updatedAt" != null',
+  );
 });
 
 Deno.test("scylla: the engine-auth facade boots on the Scylla adapter (it has updateIf)", () => {
@@ -165,7 +208,7 @@ const ISO = "2026-03-01T10:00:00.000Z";
 
 Deno.test("scylla values: dates as timestamps, GeoPoints as tuples, both read back as with MongoDB", async () => {
   const { client, log } = fakeClient([
-    [],
+    [{ "[applied]": true }],
     [{
       id: "e1",
       createdAt: new Date(ISO),
@@ -224,7 +267,10 @@ Deno.test("scylla update: stamps updatedAt, never writes createdAt or the one it
     createdAt: "2000-01-01T00:00:00.000Z",
     updatedAt: "2000-01-01T00:00:00.000Z",
   });
-  assertEquals(log[0].cql, 'UPDATE "Event" SET "title" = ?, "updatedAt" = ? WHERE id = ?');
+  assertEquals(
+    log[0].cql,
+    'UPDATE "Event" SET "title" = ?, "updatedAt" = ? WHERE id = ? IF EXISTS',
+  );
   const stamp = log[0].params[1] as Date;
   assertInstanceOf(stamp, Date);
   assert(Date.now() - stamp.getTime() < 5_000);
@@ -238,7 +284,7 @@ Deno.test("scylla relations: _Join collections map to a CQL table, one per (fiel
 });
 
 Deno.test("scylla relations: the join table is created once; AddRelation and RemoveRelation write it", async () => {
-  const { client, log } = fakeClient([]);
+  const { client, log } = fakeClient([[{ "[applied]": true }]]);
   const db = createScyllaAdapter(client);
   await db.update("Course", "c1", {
     students: {
@@ -258,7 +304,7 @@ Deno.test("scylla relations: the join table is created once; AddRelation and Rem
   await db.find("_Join:students:Course", { where: { owningId: "c1" } });
   const join = '"_Join_8_students_Course"';
   assertEquals(log.map((s) => s.cql), [
-    'UPDATE "Course" SET "students" = ?, "updatedAt" = ? WHERE id = ?',
+    'UPDATE "Course" SET "students" = ?, "updatedAt" = ? WHERE id = ? IF EXISTS',
     `CREATE TABLE IF NOT EXISTS ${join} (id text PRIMARY KEY, "owningId" text, "relatedId" text)`,
     `CREATE INDEX IF NOT EXISTS ON ${join} ("owningId")`,
     `CREATE INDEX IF NOT EXISTS ON ${join} ("relatedId")`,

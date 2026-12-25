@@ -26,7 +26,7 @@ Deno.test({
     const appId = `own${Date.now()}`;
     try {
       const master = crypto.randomUUID() + crypto.randomUUID();
-      const { handler } = await createZenithApp({
+      const { handler, engine } = await createZenithApp({
         appId,
         masterKey: master,
         serverURL: "http://localhost:1/parse",
@@ -180,6 +180,11 @@ Deno.test({
       );
       assertEquals((await call("GET", "/zen/calendar/events", { token: bob.token })).body.total, 0);
 
+      (engine as any).emailSync.registerAdapter({
+        provider: "custom",
+        fetchMessages: () => Promise.resolve([]),
+        sendMessage: () => Promise.resolve({ messageId: "m0" }),
+      });
       const box = await call("POST", "/zen/email/channels", {
         token: ana.token,
         body: { email: "ana@example.test", provider: "custom", credentials: { password: "p" } },
@@ -205,6 +210,39 @@ Deno.test({
       await client.db(appId).dropDatabase().catch(() => {});
       await client.close();
       await ea.stop();
+    }
+  },
+});
+
+Deno.test({
+  name: "calendar: of several bookings of one slot at once, one gets it",
+  ignore: !MONGO,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const { MongoClient } = await import("mongodb");
+    const client = await new MongoClient(MONGO!).connect();
+    const appId = `slot${Date.now()}`;
+    try {
+      const { engine } = await createZenithApp({
+        appId,
+        masterKey: crypto.randomUUID() + crypto.randomUUID(),
+        serverURL: "http://localhost:1/parse",
+        port: 1,
+        databaseURI: `${MONGO}/${appId}?directConnection=true`,
+      } as any);
+      const calendar = (engine as any).calendarSync;
+      const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+      const channel = await calendar.createChannel({ email: "a@example.test", provider: "custom" });
+      const slot = await calendar.createSlot(channel.objectId, { startAt: at(1), endAt: at(2) });
+      const booked = await Promise.allSettled(
+        [1, 2, 3, 4].map((n) => calendar.bookSlot(slot.objectId, `u${n}@example.test`)),
+      );
+      assertEquals(booked.filter((b) => b.status === "fulfilled").length, 1);
+      assertEquals((await calendar.listEvents({})).total, 1);
+    } finally {
+      await client.db(appId).dropDatabase().catch(() => {});
+      await client.close();
     }
   },
 });

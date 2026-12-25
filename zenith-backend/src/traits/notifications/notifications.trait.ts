@@ -47,6 +47,36 @@ const NOTIFICATION_SCHEMA = {
   },
 } as const;
 
+/** What the notifications the engine writes by itself say, by language. */
+const TEXTS = {
+  es: {
+    mentioned: "Te mencionaron",
+    inAComment: "Mención en un comentario",
+    taskAssigned: "Nueva tarea asignada",
+  },
+  en: {
+    mentioned: "You were mentioned",
+    inAComment: "Mention in a comment",
+    taskAssigned: "New task assigned to you",
+  },
+} as const;
+type Language = keyof typeof TEXTS;
+
+/** `notifications` in the configuration. */
+export interface NotificationsConfig {
+  /**
+   * The language of what the engine writes by itself (a task assigned, a mention) to a user whose language it does not
+   * know or has no texts in. `es` by default.
+   */
+  readonly language?: Language;
+}
+
+/** `es` for `es-MX` or `es_MX`, when there are texts in it. */
+const languageOf = (v: unknown): Language | undefined => {
+  const short = typeof v === "string" ? v.toLowerCase().split(/[-_]/)[0] : "";
+  return Object.hasOwn(TEXTS, short) ? short as Language : undefined;
+};
+
 /** Canal SSE por userId — Map<userId, ReadableStreamDefaultController[]> */
 const SSE_CLIENTS = new Map<string, ReadableStreamDefaultController<string>[]>();
 
@@ -107,6 +137,27 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
       Notification: ["userId,-createdAt,objectId", "userId,isRead"],
     });
 
+    let language: Language = "es";
+    /**
+     * The texts for a user: in the `locale` of their profile, if the app keeps one; else in the one of the device of
+     * theirs used last (`localeIdentifier`, which Parse's SDKs send); else in the project's.
+     */
+    const textsFor = async (userId: string) => {
+      try {
+        const own = languageOf((await db.read("_User", userId))?.locale);
+        if (own) return TEXTS[own];
+        const [device] = await db.find("_Installation", { "user.objectId": userId }, {
+          order: "-updatedAt",
+          limit: 1,
+        });
+        return TEXTS[languageOf(device?.localeIdentifier) ?? language];
+      } catch (e) {
+        // A notification in the project's language is better than none.
+        console.warn(`[notifications] language of a user: ${(e as Error).message}`);
+        return TEXTS[language];
+      }
+    };
+
     // Escuchar eventos del sistema y convertirlos en notificaciones
     if (events) {
       events.on?.("Notification.create", async (data: any) => {
@@ -116,10 +167,11 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
       events.on?.("Comment.created", async (comment: any) => {
         for (const mention of comment.mentions ?? []) {
           if (mention.objectId) {
+            const text = await textsFor(mention.objectId);
             await api.create(mention.objectId, {
               type: "mention",
-              title: "Te mencionaron",
-              body: comment.body?.slice?.(0, 120) ?? "Mención en un comentario",
+              title: text.mentioned,
+              body: comment.body?.slice?.(0, 120) ?? text.inAComment,
               targetClassName: comment.targetClassName,
               targetId: comment.targetId,
               source: "user",
@@ -131,7 +183,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (task.assignee?.objectId) {
           await api.create(task.assignee.objectId, {
             type: "task",
-            title: "Nueva tarea asignada",
+            title: (await textsFor(task.assignee.objectId)).taskAssigned,
             body: task.title,
             targetClassName: "Task",
             targetId: task.objectId,
@@ -161,6 +213,14 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
 
     const api = {
+      configure(config: NotificationsConfig): void {
+        const wanted = config.language ?? "es";
+        if (!Object.hasOwn(TEXTS, wanted)) {
+          throw new Error(`notifications.language: ${Object.keys(TEXTS).join(" or ")}.`);
+        }
+        language = wanted;
+      },
+
       /** El último reenvío a engine-push (para pruebas y diagnóstico). */
       relayed: Promise.resolve(null) as Promise<unknown>,
 

@@ -127,6 +127,7 @@ import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.t
 import { mongoPresence } from "./traits/realtime/channel-presence.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
+import type { NotificationsConfig } from "./traits/notifications/notifications.trait.ts";
 import type { EventsConfig } from "./traits/events/events.trait.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
@@ -489,6 +490,7 @@ export type {
 export type { GrpcConfig };
 export type { EventsConfig } from "./traits/events/events.trait.ts";
 export type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
+export type { NotificationsConfig } from "./traits/notifications/notifications.trait.ts";
 export type {
   IoTAlert,
   IoTAlertRule,
@@ -1381,6 +1383,9 @@ export async function createZenithApp(
       | { configure?: (c: TimeSeriesConfig, d: { mongo: typeof appDb }) => Promise<void> }
       | undefined;
     await timeseries?.configure?.(config.timeseries ?? {}, { mongo: appDb });
+    (engineCaps["notifications"] as
+      | { configure?: (c: NotificationsConfig) => void }
+      | undefined)?.configure?.(config.notifications ?? {});
     (engineCaps["vectordb"] as
       | { configure?: (o: unknown, app: { appId: string }) => void }
       | undefined)?.configure?.(config.vectordb, { appId: config.appId });

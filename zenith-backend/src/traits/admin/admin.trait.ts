@@ -31,7 +31,14 @@
  *
  * Each target piece must be on: a route whose piece is off answers 404.
  */
-import { describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  oneOf,
+  results,
+} from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { jsonRes } from "../../core/trait-utils.ts";
@@ -957,6 +964,133 @@ export const AdminTrait = createTraitDescriptor({
         version: "string",
         releaseId: "string",
       }),
+    });
+
+    const roleView = object({
+      name: "string!",
+      description: "string!",
+      permissions: "string[]!",
+      base: "boolean! No se borra",
+      users: listOf(object({ objectId: "string!", username: "string?!", email: "string?!" })),
+    }, { required: ["users"] });
+    const done = object({ ok: "boolean!", role: "string!", userId: "string" });
+    const appView = {
+      objectId: "string!",
+      appId: "string!",
+      name: "string!",
+      kind: "string!",
+      description: "string!",
+      repository: "string!",
+      channels: listOf(channel),
+      active: "boolean!",
+      tags: "string[]!",
+      createdBy: "string?!",
+      createdAt: "date",
+      updatedAt: "date",
+    };
+    const release = object({
+      releaseId: "string!",
+      appId: "string!",
+      version: "string!",
+      platform: "string!",
+      channel,
+      artifactUrl: "string!",
+      artifactKind: "string!",
+      sha256: "string!",
+      size: "integer?!",
+      signature: "string?!",
+      signingKeyId: "string?!",
+      notes: "string?!",
+      status: "string!",
+      yanked: "boolean!",
+      rolloutPercent: "integer!",
+      minVersion: "string?!",
+      publishedAt: "date?!",
+      publishedBy: "string?!",
+      yankedBy: "string?!",
+      createdBy: "string?!",
+      createdAt: "date",
+    });
+    const deviceView = object({
+      objectId: "string!",
+      deviceId: "string!",
+      name: "string!",
+      platform: "string!",
+      arch: "string!",
+      osVersion: "string?!",
+      hostname: "string?!",
+      agent: "string?!",
+      surface: "string!",
+      apps: listOf(object({ appId: "string!", version: "string", channel: "string" })),
+      status: "string!",
+      statusMessage: "string?!",
+      online: "boolean!",
+      lastSeenAt: "date?!",
+      revoked: "boolean!",
+      createdAt: "date",
+      owner: object({ userId: "string!", username: "string?!", email: "string?!" }),
+      installedVersion: "string Con appId: la que tiene",
+      channel,
+    }, { required: ["apps", "owner"] });
+    describeAnswers([meRoute, ...roleRoutes, ...appRoutes, ...deviceRoutes], {
+      "GET /admin/me": object({
+        userId: "string!",
+        username: "string?!",
+        email: "string?!",
+        roles: "string[]!",
+        permissions: "string[]!",
+      }),
+      "GET /admin/roles": object({
+        roles: listOf(roleView),
+        permissions: listOf(
+          object({ name: "string!", description: "string!" }),
+          "Todos los que un rol puede tener",
+        ),
+      }, { required: ["roles", "permissions"] }),
+      "POST /admin/roles": { 201: roleView },
+      "PUT /admin/roles/:role": roleView,
+      "DELETE /admin/roles/:role": done,
+      "POST /admin/roles/:role/users": { 201: done },
+      "DELETE /admin/roles/:role/users/:userId": done,
+      "GET /admin/apps": results(
+        object({ ...appView, releases: listOf(release), releasesTotal: "integer!" }),
+        { total: "integer!" },
+      ),
+      "POST /admin/apps": { 201: object({ app: object(appView) }, { required: ["app"] }) },
+      "PUT /admin/apps": object({ app: object(appView) }, { required: ["app"] }),
+      "POST /admin/apps/releases": {
+        201: object({ success: "boolean!", release }, { required: ["release"] }),
+      },
+      "PUT /admin/apps/releases/:releaseId": object({ release }, { required: ["release"] }),
+      "DELETE /admin/apps/releases/:releaseId": object({ release }, { required: ["release"] }),
+      "GET /admin/devices": results(deviceView, { total: "integer!" }),
+      "POST /admin/devices/:deviceObjectId/update": {
+        201: object({
+          batchId: "string?! null si el equipo está revocado",
+          targeted: "integer!",
+          superseded: "integer! Órdenes anteriores que se cancelan",
+          commands: listOf(object({
+            objectId: "string!",
+            batchId: "string?!",
+            deviceObjectId: "string?!",
+            deviceName: "string?!",
+            appId: "string!",
+            channel,
+            status: "string!",
+            progress: "number!",
+            message: "string?!",
+            error: "string?!",
+            note: "string?!",
+            targetVersion: "string?!",
+            installedVersion: "string?!",
+            deliveredRelease: "any",
+            attempts: "integer!",
+            createdAt: "date",
+            deliveredAt: "date?!",
+            finishedAt: "date?!",
+          })),
+        }, { required: ["commands"] }),
+      },
     });
 
     return {

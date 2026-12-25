@@ -1060,7 +1060,7 @@ export const FileStorageTrait = createTraitDescriptor({
       },
     ];
 
-    const binary = content("application/octet-stream", { type: "string", format: "binary" });
+    const binary = content("*/*", { type: "string", format: "binary" });
     const chunk = {
       required: true,
       content: {
@@ -1091,8 +1091,8 @@ export const FileStorageTrait = createTraitDescriptor({
       })),
       "DELETE /zen/files/:filename": empty,
       "POST /files/:filename": { 201: object({ name: "string!", url: "string!" }) },
-      "GET /files/:filename": binary,
-      "GET /files/:objectId/:filename": binary,
+      "GET /files/:filename": { 200: binary, 206: binary, 304: null },
+      "GET /files/:objectId/:filename": { 200: binary, 206: binary, 304: null },
       "GET /zen/files/:filename/url": object({ url: "string!", expiresIn: "integer! Segundos" }),
       "PUT /zen/files/:filename/acl": object({ name: "string!", ACL: "object!" }),
       "DELETE /files/:filename": null,

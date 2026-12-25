@@ -10,6 +10,7 @@
  * back to the first registered app, anonymous.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { Device } from "./device.ts";
 import type { ZenithAuthContext, ZenithPrincipal } from "./types.ts";
 
 export interface ZenithContext {
@@ -20,6 +21,8 @@ export interface ZenithContext {
   tenantId?: string;
   /** Who made the request, so `Zen.Cloud.run` keeps it. */
   principal?: ZenithPrincipal;
+  /** The browser and system the request comes from, for the session a sign-in opens. */
+  device?: Device;
   /** Set while a job runs (its name): not a request, so `Zen.Cloud.run` may name a customer. */
   job?: string;
   /**

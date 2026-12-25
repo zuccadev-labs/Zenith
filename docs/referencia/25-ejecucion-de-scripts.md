@@ -24,7 +24,7 @@ Ejecutar un script en un sandbox y ver las ejecuciones activas.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `activeRuns`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -53,8 +53,9 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
-- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+- `200`: correcto. Campos: `output`, `error`, `durationMs`.
+- `500`: Internal Server Error. Campos: `output`, `error`, `durationMs`.
+- Errores: `400`, `401`, `403`, `404`, `429`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/runner/execute" \

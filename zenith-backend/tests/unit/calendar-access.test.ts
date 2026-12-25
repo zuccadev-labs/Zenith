@@ -60,7 +60,8 @@ Deno.test("calendar: a user's channel is its own and its credentials never come 
   );
   assertEquals(
     (await call(user("u1"), "POST", `/zen/calendar/channels/${ch.objectId}/sync`)).status,
-    200,
+    501,
+    "no adapter for its provider: nothing was synced",
   );
   assertEquals(
     (await call(user("u2"), "DELETE", `/zen/calendar/channels/${ch.objectId}`)).status,
@@ -307,4 +308,38 @@ Deno.test("calendar: ranges and conflicts compare instants, however the date was
   const page = await call(user("u1"), "GET", "/zen/calendar/events?limit=2&skip=1");
   assertEquals([page.body.results.length, page.body.total], [2, 7]);
   assertEquals((await call(user("u1"), "GET", "/zen/calendar/events?from=never")).status, 400);
+});
+
+Deno.test("calendar: a change the provider refuses is a 502 and is not made here either", async () => {
+  const { call, db, api } = setup();
+  const ch = await channelOf(call, "u1", { provider: "caldav" });
+  let up = true;
+  const answer = <T>(v: T) => up ? Promise.resolve(v) : Promise.reject(new Error("401 expired"));
+  api.registerAdapter({
+    provider: "caldav",
+    fetchEvents: () => answer([]),
+    createEvent: () => answer({ externalId: "x1" }),
+    updateEvent: () => answer(undefined),
+    deleteEvent: () => answer(undefined),
+  });
+  const event = {
+    channelId: ch.objectId,
+    title: "Call",
+    startAt: future(1),
+    endAt: future(2),
+  };
+  const made = await call(user("u1"), "POST", "/zen/calendar/events", event);
+  assertEquals([made.status, made.body.externalId], [201, "x1"]);
+  up = false;
+  const path = `/zen/calendar/events/${made.body.objectId}`;
+  for (
+    const res of [
+      await call(user("u1"), "POST", "/zen/calendar/events", event),
+      await call(user("u1"), "PUT", path, { title: "Moved" }),
+      await call(user("u1"), "DELETE", path),
+      await call(user("u1"), "POST", `/zen/calendar/channels/${ch.objectId}/sync`),
+    ]
+  ) assertEquals([res.status, res.body.code], [502, 100], JSON.stringify(res.body));
+  assertEquals(db.rows.CalendarEvent.map((e: any) => [e.title, e.status]), [["Call", "confirmed"]]);
+  assertEquals(db.rows.CalendarChannel[0].errorMsg, "401 expired");
 });

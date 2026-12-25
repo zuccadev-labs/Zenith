@@ -92,6 +92,53 @@ Code, `response.error(código, mensaje)` responde 400 con ese código ([Cloud Co
 | `ACCOUNT_LOCKED`         | 211    | Cuenta bloqueada                                                                            |
 | `UNAUTHORIZED`           | 212    | Petición no autorizada                                                                      |
 
+### Los errores de `/account`
+
+Los mensajes de Zenith están en inglés y pueden cambiar. Un cliente de Parse compara el código, y un mismo código vale
+para varios casos, así que todo error que responde una ruta `/account/…` lleva además `reason`, una palabra que no
+cambia y que tu interfaz traduce:
+
+```json
+{ "reason": "wrong_password", "code": 101, "error": "The current password is wrong." }
+```
+
+| `reason`                                                                                   | Código   | Cuándo                                                                              |
+| ------------------------------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------- |
+| `invalid_request`                                                                          | 142      | Falta un campo o está mal formado (107 si el cuerpo no es JSON)                     |
+| `email_missing`, `password_missing`                                                        | 204, 201 | Falta el correo o la contraseña                                                     |
+| `email_invalid`                                                                            | 125      | El correo no tiene forma de correo                                                  |
+| `wrong_password`                                                                           | 101      | La contraseña actual no es esa                                                      |
+| `weak_password`, `password_too_long`, `password_unchanged`                                 | 142      | La contraseña nueva no vale, o es la que ya tenía                                   |
+| `email_taken`, `username_taken`                                                            | 203, 202 | Ya es de otra cuenta                                                                |
+| `username_length`, `username_character`, `username_mixed_script`, `identifier_not_allowed` | 142      | El [nombre de usuario](./04-usuarios-y-sesiones.md#nombres-de-usuario) no se acepta |
+| `link_invalid`                                                                             | 142      | El enlace del correo no vale o ha caducado: hay que pedir otro                      |
+| `email_not_sent`                                                                           | 1        | No se pudo mandar el correo (503); se puede reintentar                              |
+| `account_disabled`                                                                         | 101      | La cuenta está desactivada o ya no existe                                           |
+| `not_applicable`                                                                           | 119      | La cuenta entra por LDAP o por un proveedor: eso no se cambia aquí                  |
+| `session_invalid`                                                                          | 209      | La sesión caducó o se cerró                                                         |
+| `session_not_found`                                                                        | 101      | No hay una sesión viva con ese `sid`                                                |
+| `session_limited`                                                                          | 119      | La sesión vale solo para una micro-app                                              |
+| `reauth_required`                                                                          | 210, 119 | Hay que volver a iniciar sesión                                                     |
+| `handoff_invalid`                                                                          | 101      | El código de traspaso no vale, caducó o ya se usó                                   |
+| `code_missing`, `bad_code`                                                                 | 142, 210 | Falta el código del segundo factor, o no es ese                                     |
+| `mfa_enrolled`, `mfa_not_pending`, `mfa_not_enrolled`                                      | 142      | El segundo factor ya está puesto, no se había empezado a poner o no lo hay          |
+| `mfa_required_by_policy`, `mfa_unavailable`                                                | 119      | La política lo exige y no se quita, o la cuenta no puede tenerlo                    |
+| `bad_token`                                                                                | 101      | El proveedor no aceptó la prueba, o está mal formada                                |
+| `provider_unknown`                                                                         | 252      | No hay un proveedor con ese nombre                                                  |
+| `identity_taken`, `already_linked`                                                         | 208      | Esa identidad es de otra cuenta, o la cuenta ya tiene una de ese proveedor          |
+| `last_factor`                                                                              | 119      | Es la única forma de entrar en la cuenta: no se quita                               |
+| `ceremony_expired`, `name_invalid`                                                         | 142      | Se tardó demasiado con la llave de acceso, o su nombre no vale                      |
+| `not_found`                                                                                | 101      | No hay tal llave de acceso, identidad o usuario                                     |
+| `forbidden`                                                                                | 119      | Otra cosa que esta sesión o este servidor no permite                                |
+| `rate_limited`                                                                             | 155      | Demasiados intentos (429)                                                           |
+| `unavailable`, `upstream_unavailable`                                                      | 100      | engine-auth o el proveedor no responde (502 o 503); se puede reintentar             |
+| `not_configured`                                                                           | -1       | El servidor no lo tiene configurado (501)                                           |
+| `internal_error`                                                                           | 1        | Otro fallo del servidor                                                             |
+
+Cualquier otra palabra viene tal cual de engine-auth: enseña un mensaje general. Lo que rechaza el router antes de
+llegar a la ruta (401 sin sesión, 403 con una API key) y el límite general de peticiones llevan solo `code` y `error`.
+`/login`, `/users` y las demás rutas de Parse responden como antes: llevan `reason` solo donde su guía lo dice.
+
 Una clave de dispositivo (`dk_…`) caducada responde 401, código 212, con `reason: "device_key_expired"`: el
 dispositivo vuelve a pedir acceso. Una clave desconocida o revocada responde 212 sin `reason`. `POST /device/token`
 responde sus errores con 400, el campo `error` de RFC 8628 y `error_description`: `authorization_pending` (124),

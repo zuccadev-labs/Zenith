@@ -110,7 +110,7 @@ Funciones con su acceso, triggers, jobs, horarios y rutas, y si se puede leer el
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `functions`, `functions[].name`, `functions[].access`, `functions[].roles`, `functions[].app`, `functions[].mcp`, `functions[].params`, `functions[].params[].name`, `functions[].params[].type`, `functions[].params[].required`, `triggers`, `triggers[].type`, `triggers[].className`, `jobs`, `jobs[].name`, `schedules`, `schedules[].name`, `schedules[].job`, `schedules[].every`, `schedules[].at`, `schedules[].cron`, `schedules[].timezone`, `schedules[].tenant`, `schedules[].app`, `routes`, `routes[].method`, `routes[].path`, `routes[].access`, `source`, `source.available`, `source.reason`, `source.message`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -139,7 +139,7 @@ path, como lo da la lista. Solo lectura, hasta 1 MiB.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `path`, `size`, `content`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -162,7 +162,7 @@ Necesita cloudCodeSource. Un binario compilado no los lleva.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].path`, `results[].size`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

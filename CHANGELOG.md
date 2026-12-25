@@ -32,6 +32,20 @@
   lists. Fulfilling a purchase now adds what was bought to the stock; it used to take it out.
 - **Paging** (`limit`, `skip`, `count=1`) in `/tenants` (also `q` and `status`), `/licenses` and `/zen/tasks`.
 - **`GET /admin/me`** lists the pieces that are on (`pieces`).
+- **OpenAPI: every route says what it answers.** The 158 operations that answered `2XX` without a schema (IoT, time series,
+  workflows, automation, agents, AI, vectors, search, queue, cells, metering, MCP, GraphQL, compliance, the ones of
+  `/admin`…) have the schema of what they return, checked against real answers. A new route that does not say it fails a
+  test. Corrected on the way: `/zen/export/:className` answers `{results}`, not a list; `lastSeenAt` of a session is a Parse date; the
+  limits of a license may be the app's own settings; `/files` answers 206 and 304; the 401 of `/iot/mqtt/*` has a `code`.
+- **Sessions: the device.** `GET /account/sessions` says the browser and the system each session was opened from
+  (`device: {browser?, system?}`). Only those two words are stored: neither the `User-Agent` nor the IP address.
+- **`/account` errors: `reason`.** Every error of these routes carries a word that does not change, for an interface to
+  translate; codes and messages are the ones they were (`docs/users/18-errores.md`).
+- **Notifications in the user's language.** "New task assigned to you" and the mentions are in the `locale` of the user's
+  profile, the one of their last device, or the project's (`notifications.language`, `es` by default). Texts in Spanish
+  and English.
+- **Guides for the pieces that only had a reference page** (`docs/users/65` to `70`): CRM and ERP, team work, custom objects
+  and CSV, mail and calendar, blog and forum, and queue, cache, circuit breaker and audit log. Every example has been run.
 - **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
 - **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
   `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at
@@ -112,6 +126,24 @@
 ### Fixed
 
 - **`Zen.Cloud.beforePublish` changing `request.sdp`** had no effect: the other member got the original description.
+- **Custom objects check what they hold.** The class of a custom object had types Parse does not know (`Currency`, `Select`…), a
+  required field was not required and a pointer lost its class: a record with anything in it was accepted. Now the class
+  has Parse's types (111 and 142). Creating one over an existing class is refused: it replaced its fields and opened its
+  permissions. Every instance sees the objects the others create, and a failure to change the class is no longer hidden.
+- **CSV import writes records the CRM and the ERP can use.** Numbers, dates and pointers were stored as text, the columns of
+  a product were not the ones the ERP reads (`price`, `stock`), and nobody could read what was imported. Each cell now has the
+  type of its field, the fields and required ones are those of the class, an unknown column is a 142, and the owner has
+  the record.
+- **Mail synchronization does not file the same message twice** (by its `messageId`).
+- **Two bookings of one calendar slot at once:** only one gets it, and one the provider refuses leaves the slot free.
+- **ScyllaDB adapter, on a real node.** Every plain write failed there (`page.rows is not iterable`). Creating a row with a
+  repeated id overwrote the one there, and updating one that does not exist created it half empty: now 11000 and nothing.
+  A filter it cannot do (`null`, `$exists`, `$ne`, `$or`…) answers 102, where searching for `null` found nothing without
+  saying so, and a value that does not fit its column answers 111 instead of being cut. The main database is still MongoDB:
+  the user guides no longer suggest otherwise.
+- **`emailSync` and `calendarSync` no longer say they did what they did not.** Without an adapter for the provider, sending a
+  message or synchronizing answers 501 (it stored the message as sent, or `synced: 0`); when the provider fails, 502, and
+  the message or the event is not stored.
 - **The client SDK installs in a project with any React 19.** It asked for 19.3.1 or later, and Expo 58 fixes 19.3.0: `npm
   install` stopped with `ERESOLVE`.
 - **Queries and deletes of Parse's Android and Apple SDKs.** They send them as a `POST` with the real method in `_method`:

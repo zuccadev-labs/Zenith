@@ -18,7 +18,7 @@
  * the objects that nested reads add (parse-operations.ts).
  * `GET /graphql` runs queries only; mutations go by POST. Without a session only a sign-in mutation runs.
  */
-import { describeBodies, object } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError } from "../../core/errors.ts";
 import { MAX_BATCH } from "../rest/crud.guard.ts";
@@ -475,6 +475,24 @@ export const GraphQLTrait = createTraitDescriptor({
 
     describeBodies(graphql_routes, {
       "POST /graphql": object({ query: "string!", variables: "object", operationName: "string" }),
+    });
+
+    const answer = object({
+      data: { type: ["object", "null"], description: "Lo que pide la consulta" },
+      errors: listOf(
+        object({
+          message: "string!",
+          locations: "array",
+          path: "array",
+          extensions: "object Con code, el código de Parse",
+        }),
+        "GraphQL responde 200 también cuando un campo falla",
+      ),
+      extensions: "object",
+    });
+    describeAnswers(graphql_routes, {
+      "POST /graphql": { 200: answer, 400: answer },
+      "GET /graphql": { 200: answer, 400: answer },
     });
 
     return {

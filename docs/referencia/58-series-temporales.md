@@ -44,7 +44,7 @@ La consulta de las fuentes JSON de Grafana. Con `intervalMs` devuelve la media d
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Lista de `target`, `datapoints`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -67,7 +67,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `metrics`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -102,7 +102,7 @@ Sin `aggregator`, los puntos en orden de tiempo. Con él, un valor para todo el 
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `metric`, `from`, `to`, `points`, `points[].timestamp`, `points[].value`, `points[].tags`, `truncated` o `metric`, `from`, `to`, `aggregator`, `value`, `count` o `metric`, `from`, `to`, `aggregator`, `interval`, `buckets`, `buckets[].timestamp`, `buckets[].value`, `buckets[].count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -141,7 +141,7 @@ Un punto, o hasta 5000 en `points`. Responde cuando la base de datos los tiene.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `written`, `metric`, `timestamp` o `written`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

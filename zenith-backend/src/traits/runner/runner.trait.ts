@@ -1,6 +1,7 @@
 /**
  * Code runner: scripts of the operator in a process of their own without permissions, with a memory limit and a deadline.
  */
+import { describeAnswers, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
@@ -142,6 +143,17 @@ export const RunnerTrait = createTraitDescriptor({
           }),
       },
     ];
+
+    const run = object({
+      output: "string!",
+      error: "string Por qué falló o se paró",
+      durationMs: "integer!",
+    });
+    describeAnswers(runner_routes, {
+      // A script that fails is a 500 with what it wrote before.
+      "POST /runner/execute": { 200: run, 500: run },
+      "GET /runner/active": object({ activeRuns: "string[]!" }),
+    });
 
     return {
       "runner-routes": runner_routes,
