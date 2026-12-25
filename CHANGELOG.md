@@ -15,6 +15,11 @@
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
   start and finish.
 - **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
+- **Alert rules for devices:** `/iot/rules` and `GET /iot/alerts`. An alert opens with the first reading that meets a
+  rule and resolves with the first that does not, once across replicas. It notifies the users in `notify` and emits
+  `iot.alert` and `iot.alert.resolved`, which automations can listen to.
+- **`POST /iot/mqtt/message`** takes telemetry from an MQTT broker's HTTP action. With the `timeseries` piece on, each
+  measurement is also a point of a series.
 
 ### Changed
 
@@ -25,6 +30,9 @@
 
 - **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
   the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
+- **`iot` keeps its devices in the database.** After a restart, or on another replica, `GET /iot/devices` was empty and
+  telemetry failed. A repeated `deviceId` is now a 409 (137), an unknown one a 404, and malformed telemetry a 400.
+  In code, `iot.listDevices` and `iot.addAlertRule` are now asynchronous.
 
 ## [0.9.1] — 2026-12-25
 

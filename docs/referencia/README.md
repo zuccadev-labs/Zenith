@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 447 rutas con todas las piezas: 302 se montan con las piezas por defecto y 145 son de piezas opcionales, marcadas en su página.
+Documenta 453 rutas con todas las piezas: 302 se montan con las piezas por defecto y 151 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 168 son master, 208 son de usuario y 71 son públicas.
+De ellas, 173 son master, 208 son de usuario y 72 son públicas.
 
 ## Errores
 
@@ -93,7 +93,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Claves E2EE](./49-claves-e2ee.md)                         | 3     | Claves públicas por dispositivo para el cifrado de extremo a extremo.                                              |
 | [Salas SFrame](./50-salas-sframe.md)                       | 3     | Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.                                                     |
 | [Eventos](./51-eventos.md)                                 | 2     | Emitir eventos de dominio y reproducir el registro de eventos.                                                     |
-| [IoT](./52-iot.md)                                         | 6     | Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.                                   |
+| [IoT](./52-iot.md)                                         | 12    | Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.                                   |
 | [Push](./53-push.md)                                       | 1     | Enviar notificaciones push.                                                                                        |
 | [Clientes](./54-clientes.md)                               | 20    | Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.          |
 | [Licencias](./55-licencias.md)                             | 8     | Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.                                  |
@@ -124,7 +124,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `events`          | 2     | [Eventos](./51-eventos.md)                                               |
 | `fieldEncryption` | 8     | [Cifrado de campos](./63-cifrado-de-campos.md)                           |
 | `gdpr`            | 4     | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)                             |
-| `iot`             | 6     | [IoT](./52-iot.md)                                                       |
+| `iot`             | 12    | [IoT](./52-iot.md)                                                       |
 | `licenses`        | 8     | [Licencias](./55-licencias.md)                                           |
 | `mcp`             | 5     | [MCP](./57-mcp.md)                                                       |
 | `metering`        | 2     | [Consumo](./56-consumo.md)                                               |

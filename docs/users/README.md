@@ -81,6 +81,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [CMS](./26-cms.md)                                             | ¿Cómo publico contenido con borradores, versiones e idiomas?         |
 | [CDN](./27-cdn.md)                                             | ¿Cómo pongo mi CDN delante de los archivos?                          |
 | [Automatizaciones](./28-automatizaciones.md)                   | ¿Cómo automatizo algo cuando cambian mis datos?                      |
+| [Dispositivos y alertas](./38-dispositivos-y-alertas.md)       | ¿Cómo recibo medidas de dispositivos y aviso cuando algo va mal?     |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un
