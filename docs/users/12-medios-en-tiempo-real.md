@@ -50,7 +50,7 @@ cifrado de extremo a extremo; el hook lo pasa a la sala como `e2eeMode: "off"`. 
 
 Si escribes tu propio cliente, la sala habla este protocolo por el WebSocket:
 
-1. El cliente manda `{type: "join", sessionToken, username, e2eeMode}`. La sesión también puede ir en la URL o en
+1. El cliente manda `{type: "join", sessionToken, username, e2eeMode, tenantId}`. La sesión también puede ir en la URL o en
    la cabecera de sesión. Sin una sesión válida, el socket se cierra con el error 355 o 209.
 2. El servidor responde `{type: "joined", participantId, participants, iceServers}` y avisa a los demás con
    `{type: "peer_joined", participantId, username}`. Ellos mandan su oferta al recién llegado.
@@ -124,6 +124,18 @@ Zen.Cloud.beforeWatch(async (request) => {
 Sin `beforeWatch`, lo único que protege una sala es su nombre. Usa nombres difíciles de adivinar.
 
 :::
+
+### En un proyecto con clientes
+
+Con la pieza `multiTenant`, cada cliente tiene sus salas: `soporte` de un cliente y `soporte` de otro son dos salas, y la
+de quien entra sin cliente es otra. El SDK manda el cliente activo (`Zenith.tenantId`, o la opción `tenantId` de la sala).
+
+- **Quién entra:** los miembros de ese cliente, mientras esté activo. A los demás, la sala les responde el error 119 y se
+  cierra. Un `tenantId` que no lo es da un 142.
+- **Tu código:** `beforeWatch`, `beforePublish` y `onStreamEvent` reciben `tenantId`, ya comprobado. Sin él, la sala no es de
+  ningún cliente: recházala en `beforeWatch` si tu app no las usa.
+- **Al entrar:** en una sala en malla se comprueba en ese momento. A quien deja de ser miembro durante la llamada no lo saca
+  nadie; con un [servidor de medios](#las-salas-de-cada-cliente), sí.
 
 ## Qué publica cada uno
 
@@ -204,7 +216,7 @@ uno no figura en la lista de los que entran por otro, y el límite de la sala se
 
 ### Qué puede hacer cada uno
 
-`beforeWatch` recibe además `transport: "sfu"`, `tenantId` y `permissions`, que puedes cambiar:
+`beforeWatch` recibe además `transport: "sfu"` y `permissions`, que puedes cambiar:
 
 ```ts title="cloud/main.ts"
 Zen.Cloud.beforeWatch(async (request) => {
@@ -241,9 +253,8 @@ de una persona: grande el de quien habla, `off` el de quien no se ve en pantalla
 ### Las salas de cada cliente
 
 En un proyecto con clientes (`multiTenant`), el SDK manda el cliente activo al entrar (`Zenith.tenantId`, o la opción
-`tenantId`). Zenith comprueba que la persona es miembro y que el cliente está activo. La misma sala de dos clientes son
-dos salas, con nombres imposibles de adivinar en LiveKit. Las salas en malla no separan clientes: ahí, comprueba el
-cliente en `beforeWatch`.
+`tenantId`). Funciona como en [las salas en malla](#en-un-proyecto-con-clientes); en LiveKit, además, los nombres de las salas son
+imposibles de adivinar, y quien deja de ser miembro sale de la llamada.
 
 Un cliente puede traer su propio LiveKit, con una key suya con el scope `tenant:admin`:
 

@@ -35,7 +35,7 @@ Zen.Agents.registerAgent({
     name: "tareas",
     description: "Las tareas del usuario con ese estado",
     parameters: { estado: { type: "string", description: "todo o done", required: true } },
-    handler: ({ estado }) => Zen.DB.find("Task", { status: estado }),
+    handler: ({ estado }) => Zen.DB.find("Task", { where: { status: estado } }),
   }],
 });
 
