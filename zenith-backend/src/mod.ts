@@ -1120,7 +1120,10 @@ export async function createZenithApp(
     // /classes for users: only schema-defined classes unless the app opts into client class creation.
     const crud =
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["crud"];
-    crud?.configure?.({ allowClientClassCreation: config.allowClientClassCreation === true });
+    crud?.configure?.({
+      allowClientClassCreation: config.allowClientClassCreation === true,
+      idempotency: config.idempotency,
+    });
 
     // What GET /serverInfo says of this server: the values in force, environment overrides applied.
     const parseConfig = (engine as unknown as Record<

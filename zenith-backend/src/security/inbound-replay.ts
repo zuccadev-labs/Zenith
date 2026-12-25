@@ -62,24 +62,25 @@ const canIndex = (db: DeliveryDb) =>
   typeof db.createIndex === "function" &&
   (typeof db.supports !== "function" || db.supports("createIndex"));
 
-/** The TTL index, created once per database. */
-const indexed = new WeakMap<DeliveryDb, Promise<unknown>>();
-function ensureTtlIndex(db: DeliveryDb): void {
-  if (indexed.has(db) || !canIndex(db)) return;
-  indexed.set(
-    db,
-    db.createIndex!(INBOUND_DELIVERY_CLASS, { expiresAt: 1 }, {
+/** The index that drops the rows of `cls` once their `expiresAt` passes, created once per database. */
+const indexed = new WeakMap<DeliveryDb, Set<string>>();
+export function ensureTtlIndex(db: DeliveryDb, cls: string = INBOUND_DELIVERY_CLASS): void {
+  const done = indexed.get(db) ?? new Set();
+  if (done.has(cls) || !canIndex(db)) return;
+  indexed.set(db, done.add(cls));
+  void Promise.resolve(
+    db.createIndex!(cls, { expiresAt: 1 }, {
       name: "expiresAt_ttl",
       expireAfterSeconds: 0,
     }).catch((e) => {
       console.warn(
-        `[inbound] TTL index on ${INBOUND_DELIVERY_CLASS} not created: ${(e as Error).message}`,
+        `[inbound] TTL index on ${cls} not created: ${(e as Error).message}`,
       );
     }),
   );
 }
 
-const dateOf = (ms: number) => ({ __type: "Date", iso: new Date(ms).toISOString() });
+export const dateOf = (ms: number) => ({ __type: "Date", iso: new Date(ms).toISOString() });
 
 function msOf(v: unknown): number {
   if (v instanceof Date) return v.getTime();
@@ -90,7 +91,7 @@ function msOf(v: unknown): number {
 }
 
 /** Unexpired: a row whose date cannot be read counts as unexpired (fail closed). */
-const live = (row: Row, now: number) => {
+export const live = (row: Row, now: number) => {
   const t = msOf(row.expiresAt);
   return Number.isNaN(t) || t > now;
 };
