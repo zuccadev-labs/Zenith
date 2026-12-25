@@ -117,6 +117,11 @@ export interface ZenithConfig {
   /** Whether clients may create classes by writing to them; false unless explicitly `true`. */
   readonly allowClientClassCreation?: boolean;
   /**
+   * Writes with a request id (`Zen-Request-Id`, `X-Parse-Request-Id`) run once: how long an id is remembered (default
+   * 30 days). `false` ignores the header, and a repeated request writes again.
+   */
+  readonly idempotency?: false | { readonly ttlSeconds?: number };
+  /**
    * Uploads to `POST /files/:filename`: largest size (`maxBytes`, default 10 MiB), accepted types
    * (`allowedTypes`, default images, PDF, plain text and common audio and video) and whether a request without
    * a user may upload (`allowAnonymous`, default `false`).

@@ -10,6 +10,12 @@
 
 ### Added
 
+- **Writes that run once:** `POST`, `PUT` and `DELETE` on `/classes` with `Zen-Request-Id` (or Parse's
+  `X-Parse-Request-Id`) are applied once across replicas. A repeat answers 159 (`Duplicate request`), as Parse Server,
+  plus `result` with the `objectId` and dates of the first one. Remembered 30 days; `idempotency` in the app's
+  configuration changes it or turns it off.
+- **`Zen-If-Updated-At`:** a `PUT` or `DELETE` over an object that changed since is refused with 409 and code 650
+  (`OBJECT_CHANGED`) instead of overwriting it.
 - **`push`: scheduled and expiring pushes** (`push_time`, `expiration_time`, `expiration_interval`), kept in
   `_PushStatus` with their counts and reasons, sent once across replicas and resumed after a restart; `badge` and
   languages (`alert-es`) as Parse; `/push_audiences` as Parse; and `/push_statuses` to list, read and cancel them.
