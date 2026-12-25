@@ -125,6 +125,7 @@ import type { EventsConfig } from "./traits/events/events.trait.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
+import { noStoredPasswordsMigration } from "./migrations/003_no_stored_passwords.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
@@ -1464,6 +1465,17 @@ export async function createZenithApp(
     const grpc = engineCaps["grpc"] as GrpcService | undefined;
     await grpc?.listen({ ...config.grpc, appId: config.appId, handler });
 
+    // The engine's own migrations, through the migration trait like a project's migrations/: each is
+    // recorded in _Migration and runs once. Without the trait (a piece list without it) nothing runs.
+    const migrations =
+      (engine as { migrations?: { register(m: unknown): void; migrate(): Promise<unknown> } })
+        .migrations;
+    if (migrations) {
+      migrations.register(parseValuesAsBsonMigration);
+      migrations.register(noStoredPasswordsMigration);
+      await migrations.migrate();
+    }
+
     return { engine, handler };
   } catch (error) {
     console.error(`❌ Failed to compose Zenith Engine for ${config.appId}:`, error);
@@ -1522,16 +1534,6 @@ if (import.meta.main) {
           appDef.config.topology?.join(",")
         })`,
       );
-    }
-
-    // The engine's own schema migration, through the migration trait like a project's migrations/: it is
-    // recorded in _Migration and runs once. Without the trait (a piece list without it) nothing runs.
-    const migrations =
-      (engine as { migrations?: { register(m: unknown): void; migrate(): Promise<unknown> } })
-        .migrations;
-    if (migrations) {
-      migrations.register(parseValuesAsBsonMigration);
-      await migrations.migrate();
     }
   }
 

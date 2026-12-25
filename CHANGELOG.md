@@ -118,6 +118,10 @@
 
 ### Fixed
 
+- `/aggregate` grouped by a pointer answered `"[object Object]"` as the group's `objectId`; now, as Parse, the
+  pointer's id, and numbers, dates and objects as they are instead of as text.
+- `POST /schemas/_User` (or another class of the system) answered 500; now 103, as for any class that exists.
+- `createZenithApp` runs the engine's migrations, as it said; only the whole server did.
 - **`timeseries` reads what every replica wrote, before and after a restart.** Queries only saw the points of their own
   process. Points now live in a MongoDB time-series collection (`_TimeSeries`), or in ScyllaDB with
   `timeseries: { uri: "scylla://…" }`, with `retentionDays`. Queries take `interval` and `limit`, writes take up to 5000
@@ -172,6 +176,10 @@
 
 ### Security
 
+- **No password stays in `_User`.** A write with the master key (`/classes/_User`, `/batch`, Cloud Code) kept the
+  `password` it was given in the profile, in clear, and any master access could read it. It is refused now (501, naming
+  `POST /users`), as `passwordHash` and `sessionToken` are, and migration `003_no_stored_passwords` deletes at boot the
+  ones already stored. Sign-up and sign-in never went that way.
 - **`POST /shell/exec` checks the options of each command, not only its name,** and no longer runs `env`. Commands that
   read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
 - **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default

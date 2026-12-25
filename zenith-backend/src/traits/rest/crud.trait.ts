@@ -66,7 +66,13 @@ import {
   installationAllows,
   installationWrite,
 } from "./installations.ts";
-import { isOwnProfile, ownProfileWrite, publicProfile, USER } from "./users-self.ts";
+import {
+  isOwnProfile,
+  ownProfileWrite,
+  publicProfile,
+  refuseCredentials,
+  USER,
+} from "./users-self.ts";
 import { checkProtectedQuery, hideProtectedFields } from "./protected-fields.ts";
 import {
   checkReadOnlyClass,
@@ -689,6 +695,7 @@ export const RestCrudTrait = createTraitDescriptor({
      * declared Parse types (111), and the required fields (142). Values already stored are not checked.
      */
     const validate = (className: string, data: Doc, keys?: Iterable<string>) => {
+      if (className === USER) refuseCredentials(data, keys);
       const r = schema.validate?.(className, data, keys);
       if (r && !r.valid) {
         const detail = r.errors.join("; ");

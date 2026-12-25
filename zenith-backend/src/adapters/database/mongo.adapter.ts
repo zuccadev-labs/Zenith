@@ -11,6 +11,7 @@ import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/type
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type Db, ObjectId } from "mongodb";
 import {
+  fromAggregate,
   fromStored,
   fromStoredDoc,
   GeoQueryError,
@@ -476,7 +477,7 @@ export function createMongoAdapter(
       });
       return (await timed(() =>
         db.collection(collection).aggregate(stages, { maxTimeMS }).toArray()
-      )).map((d) => fromStoredDoc(d) as ZenithObject);
+      )).map((d) => fromAggregate(d) as ZenithObject);
     },
 
     normalizeStoredValues: (only) => normalizeStoredValues(db, only),

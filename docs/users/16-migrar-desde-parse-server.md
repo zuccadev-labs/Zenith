@@ -40,6 +40,7 @@ de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-pa
 | Un objeto sin ACL es público                        | Es solo de quien lo crea                               |
 | Una función de Cloud Code la llama cualquiera       | Solo la master key, salvo que la abras                 |
 | Las contraseñas están en `_User`                    | Las cuentas están en engine-auth; `_User` es el perfil |
+| La master key crea usuarios en `/classes/_User`     | La cuenta se crea con `POST /users`; `password` da 501 |
 | `GET /login?username=…`                             | Solo `POST /login`: responde 405 a `GET`               |
 | Una REST API key única                              | API keys con scopes, lista de IP y rotación            |
 | Crear y actualizar responden con unos pocos campos  | Responden con el objeto entero                         |
