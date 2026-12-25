@@ -7,7 +7,7 @@ import { permissionsAtom, zenithAtom } from "../state";
 import { useLinks } from "../ui/links";
 import { useTask } from "../ui/use-task";
 import { type Book, BOOKS, routeOf } from "./definitions";
-import { mayManage, mayRead, type Row } from "./state";
+import { mayManage, mayRead, nameOf, type Row } from "./state";
 import { useMoney } from "./show";
 import { bookTexts } from "./texts";
 import { RecordForm } from "./RecordForm";
@@ -96,6 +96,37 @@ function StockStep({ row, onClose, onDone }: { row: Row; onClose: () => void; on
   );
 }
 
+function ConvertStep({ row, onClose }: { row: Row; onClose: () => void }) {
+  const t = bookTexts.useText();
+  const links = useLinks();
+  const { toast } = useToast();
+  const zenith = useAtomValue(zenithAtom)!;
+  const [name, setName] = useState(nameOf(row.contact, row.names));
+  const [tried, setTried] = useState(false);
+  return (
+    <Ask
+      title={t("convert")}
+      hint={t("convertHint")}
+      action={t("convert")}
+      onClose={onClose}
+      run={async () => {
+        setTried(true);
+        if (!name.trim()) return;
+        const { deal } = await zenith.call<{ deal: Row }>(`${routeOf(BOOKS.leads, row.objectId)}/convert`, {
+          method: "POST",
+          body: { dealTitle: name.trim() },
+        });
+        toast({ title: t("converted"), intent: "success" });
+        links.go(`deals/${encodeURIComponent(deal.objectId)}`);
+      }}
+    >
+      <Field label={t("dealName")} required error={tried && !name.trim() ? t("requiredField") : undefined}>
+        <Input name="dealTitle" maxLength={200} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+      </Field>
+    </Ask>
+  );
+}
+
 function PaymentStep({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
   const t = bookTexts.useText();
   const money = useMoney();
@@ -143,7 +174,6 @@ interface Step {
   route: string;
   body?: Record<string, unknown>;
   done: string;
-  after?: (answer: unknown) => void;
 }
 
 /** The steps this record can take now. */
@@ -166,8 +196,6 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
   });
   if (book.id === "leads" && !["won", "lost"].includes(String(row.stage))) {
     steps.push(
-      { id: "convert", label: t("convert"), hint: t("convertHint"), primary: true, route: "convert", body: {}, done: t("converted"),
-        after: (answer) => links.go(`deals/${encodeURIComponent((answer as { deal: Row }).deal.objectId)}`) },
       { id: "qualify", label: t("score"), route: "qualify", done: "" },
     );
   }
@@ -205,8 +233,7 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
     });
     toast({ title: step.done || t("scored", { score: Number(answer.score) }), intent: "success" });
     setAsking(null);
-    if (step.after) step.after(answer);
-    else onDone();
+    onDone();
   };
   const now = useTask(take);
   if (!mayManage(permissions, book)) return null;
@@ -219,6 +246,9 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
   return (
     <>
       {now.error ? <Alert tone="danger" role="alert">{now.error}</Alert> : null}
+      {book.id === "leads" && !["won", "lost"].includes(String(row.stage))
+        ? <Button variant="primary" onClick={() => setAsking("convert")}>{t("convert")}</Button>
+        : null}
       {book.id === "products" ? <Button variant="primary" onClick={() => setAsking("stock")}>{t("moveStock")}</Button> : null}
       {book.id === "invoices" && ["sent", "overdue"].includes(status)
         ? <Button variant="primary" onClick={() => setAsking("pay")}>{t("recordPayment")}</Button>
@@ -238,6 +268,7 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
         ? <Button onClick={() => setAsking("invoice")}>{t("invoiceIt")}</Button>
         : null}
       {asked ? <Ask title={asked.label} hint={asked.hint} action={asked.label} danger={asked.danger} run={() => take(asked)} onClose={close} /> : null}
+      {asking === "convert" ? <ConvertStep row={row} onClose={close} /> : null}
       {asking === "stock" ? <StockStep row={row} onClose={close} onDone={done} /> : null}
       {asking === "pay" ? <PaymentStep row={row} onClose={close} onDone={done} /> : null}
       {asking === "invoice"

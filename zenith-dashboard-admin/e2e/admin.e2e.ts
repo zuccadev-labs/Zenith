@@ -285,7 +285,7 @@ describe("sales and operations", () => {
     await page.getByRole("option", { name }).click();
   };
   const find = async (name: string) => {
-    await page.getByRole("searchbox").or(page.locator("search input")).first().fill(name);
+    await page.locator("search input").first().fill(name);
   };
 
   it("a contact is created, found, changed and deleted, and the list goes by pages", async () => {
@@ -335,7 +335,7 @@ describe("sales and operations", () => {
     await page.getByText("Lamps, spring order").waitFor();
     await page.getByText(/€12,400\.00/).first().waitFor();
     await shot("board-1440-light");
-    const card = page.locator('[class*="kanban"] [tabindex="0"], [class*="kanban"] button').filter({ hasText: "Lamps, spring order" }).first();
+    const card = page.locator(".z-kanban__card").filter({ hasText: "Lamps, spring order" });
     await card.focus();
     await page.keyboard.press("Space");
     await page.keyboard.press("ArrowRight");
@@ -360,9 +360,11 @@ describe("sales and operations", () => {
     await page.getByRole("link", { name: "Pablo Sáez" }).click();
     await page.getByRole("button", { name: "Turn into an opportunity" }).click();
     await page.getByRole("dialog").getByText("closed as won").waitFor();
+    await page.locator("input[name=dealTitle]").fill("Tables for the showroom");
     await page.getByRole("dialog").getByRole("button", { name: "Turn into an opportunity" }).click();
-    await page.getByRole("heading", { level: 1, name: /Pablo Sáez/ }).waitFor();
-    expect(page.url()).toContain("/deals/");
+    await page.getByText("It is now an opportunity").first().waitFor();
+    await page.waitForURL("**/deals/*");
+    await page.getByRole("heading", { level: 1, name: "Tables for the showroom" }).waitFor();
     await page.getByRole("link", { name: "Pablo Sáez", exact: true }).waitFor();
   });
 
@@ -377,11 +379,11 @@ describe("sales and operations", () => {
     const dialog = page.getByRole("dialog");
     await dialog.getByText("There are 120 in stock.").waitFor();
     await dialog.getByRole("radio", { name: "Units go out" }).click();
-    await dialog.locator("input[name=units]").fill("200");
+    await dialog.getByLabel("How many").fill("200");
     await dialog.locator("input[name=reason]").fill("Stock count");
     await dialog.getByRole("button", { name: "Save" }).click();
     await dialog.getByRole("alert").waitFor();
-    await dialog.locator("input[name=units]").fill("20");
+    await dialog.getByLabel("How many").fill("20");
     await dialog.getByRole("button", { name: "Save" }).click();
     await page.getByText("There are now 100 in stock").waitFor();
 
@@ -389,8 +391,8 @@ describe("sales and operations", () => {
     await page.getByRole("button", { name: "New order" }).click();
     await choose("Company", "Taller Ribera");
     await choose("Product", "Steel shelf 200");
-    await dialog.getByRole("textbox", { name: "Quantity" }).or(dialog.getByRole("spinbutton", { name: "Quantity" })).fill("4");
-    await dialog.getByRole("textbox", { name: "Tax %" }).or(dialog.getByRole("spinbutton", { name: "Tax %" })).fill("21");
+    await dialog.getByLabel("Quantity").fill("4");
+    await dialog.getByLabel("Tax %").fill("21");
     await dialog.getByText("€626.78").waitFor();
     await shot("order-form-1440");
     await dialog.getByRole("button", { name: "Create" }).click();

@@ -180,7 +180,11 @@ export default function BookPage({ book }: { book: Book }) {
                         header: fieldLabel(t, book.id, title.name),
                         sortable: sortable(title.kind),
                         pinned: "start",
-                        render: (row) => <RecordLink book={book} id={row.objectId}>{nameOf(book, row, page.names)}</RecordLink>,
+                        render: (row) => (
+                          <span className="book__name">
+                            <RecordLink book={book} id={row.objectId}>{nameOf(book, row, page.names)}</RecordLink>
+                          </span>
+                        ),
                       },
                       ...book.columns.map((name) => {
                         const field = fieldOf(book, name);
@@ -189,7 +193,7 @@ export default function BookPage({ book }: { book: Book }) {
                           header: fieldLabel(t, book.id, name),
                           sortable: sortable(field.kind),
                           align: NUMBERS.has(field.kind) ? "end" as const : "start" as const,
-                          render: (row: typeof page.results[number]) => <FieldValue field={field} row={row} names={page.names} />,
+                          render: (row: typeof page.results[number]) => <FieldValue field={field} row={row} names={page.names} plain />,
                         };
                       }),
                     ]}

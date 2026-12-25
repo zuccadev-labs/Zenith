@@ -59,7 +59,8 @@ interface Asker {
 
 /** The question a view asks Zenith. The names of what is linked are looked up first: a record only keeps its id. */
 export async function whereOf(book: Book, view: Pick<View, "q" | "filters">, ask: Asker): Promise<Where> {
-  const all: Where[] = [];
+  // What Zenith writes on its own is in the history of each record; here it would bury what people did.
+  const all: Where[] = book.id === "activities" ? [{ type: { $ne: "system" } }] : [];
   for (const [name, value] of Object.entries(view.filters)) {
     if (!value) continue;
     if (name === "owner") all.push({ "owner.objectId": ask.me });

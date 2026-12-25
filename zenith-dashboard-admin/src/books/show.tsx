@@ -63,13 +63,20 @@ export function RecordLink({ book, id, children }: { book: Book; id: string; chi
   return open ? <a className="z-link" {...links.to(`${book.id}/${encodeURIComponent(id)}`)}>{children}</a> : <>{children}</>;
 }
 
-export function FieldValue({ field, row, names }: { field: Field; row: Row; names?: Names }): ReactNode {
+export function FieldValue({ field, row, names, plain }: {
+  field: Field;
+  row: Row;
+  names?: Names;
+  /** In a list, where a link on every cell would hide the one that opens the row. */
+  plain?: boolean;
+}): ReactNode {
   const f = useFormat();
   const money = useMoney();
   const moment = useMoment();
   const t = bookTexts.useText();
   const value = row[field.name];
   if (value === null || value === undefined || value === "") return null;
+  if (plain && ["email", "tel", "url"].includes(field.kind)) return String(value);
   switch (field.kind) {
     case "money":
       return <span className="figure">{money(value, row.currency)}</span>;
@@ -81,9 +88,9 @@ export function FieldValue({ field, row, names }: { field: Field; row: Row; name
         </span>
       );
     case "day":
-      return f.day(value as When);
+      return <span className="figure">{f.day(value as When)}</span>;
     case "moment":
-      return moment(value);
+      return <span className="figure">{moment(value)}</span>;
     case "choice":
       return <Value of={value} />;
     case "tags":
@@ -93,7 +100,7 @@ export function FieldValue({ field, row, names }: { field: Field; row: Row; name
     case "link": {
       const id = idOf(value);
       const name = nameOf(value, names);
-      return id && name ? <RecordLink book={BOOKS[field.to!]} id={id}>{name}</RecordLink> : null;
+      return id && name ? plain ? name : <RecordLink book={BOOKS[field.to!]} id={id}>{name}</RecordLink> : null;
     }
     case "owner":
       return nameOf(value, names) || null;

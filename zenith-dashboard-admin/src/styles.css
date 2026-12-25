@@ -297,6 +297,7 @@
 }
 .figure {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .end {
   text-align: end;
@@ -311,6 +312,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--z-space-3) var(--z-space-5);
+}
+.filters label {
+  white-space: nowrap;
+}
+.filters select {
+  min-inline-size: 8.5rem;
 }
 .filters > :first-child {
   flex: 0 1 320px;
@@ -329,16 +336,33 @@
   min-inline-size: 0;
 }
 @media (min-width: 1100px) {
-  .record[data-aside] {
+  /* Only when something is beside the data. */
+  .record:has(.record__side > *) {
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   }
 }
-.record tfoot th {
-  font-weight: var(--z-weight-regular);
+.totals {
+  display: grid;
+  justify-content: end;
+  gap: var(--z-space-1);
+  margin: 0;
 }
-.record [data-total] :is(th, td) {
+.totals > div {
+  display: grid;
+  grid-template-columns: auto minmax(9rem, auto);
+  gap: var(--z-space-4);
+  text-align: end;
+}
+.totals dd {
+  margin: 0;
+}
+.totals [data-total] {
   font-size: var(--z-text-lead);
   font-weight: var(--z-weight-semibold);
+}
+.book__name {
+  display: inline-block;
+  min-inline-size: 9rem;
 }
 .note {
   display: flex;

@@ -1,6 +1,7 @@
 /** Creates a record or changes it, in a panel over the list. */
 import { useAtomValue } from "jotai";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Alert, Button, DateInput, Drawer, Field, Input, NativeSelect, NumberInput, Textarea, useToast } from "@zuccadev-labs/zuix/zui";
 import { useFormat } from "../format";
 import { texts } from "../i18n";
@@ -64,13 +65,13 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const found = problemsOf(book, form, creating, t);
-    setProblems(found);
+    // Drawn before the focus moves: a hidden message cannot be described by its field.
+    flushSync(() => setProblems(found));
     const first = book.fields.find((x) => found[x.name]);
     if (!first) return void save.start();
-    // After the messages are drawn.
-    requestAnimationFrame(() =>
-      element.current?.querySelector<HTMLElement>(`[data-field="${first.name}"] :is(input, select, textarea, button)`)?.focus()
-    );
+    element.current?.querySelector<HTMLElement>(
+      `[data-field="${first.name}"] :is(input:not([type="hidden"]), select, textarea, button)`,
+    )?.focus();
   };
 
   const control = (x: FieldDef): ReactNode => {

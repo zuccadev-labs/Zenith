@@ -131,15 +131,15 @@ function LinesTable({ book, row }: { book: Book; row: Row }) {
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          {(["subtotal", "tax", "total"] as const).map((k) => (
-            <tr key={k} data-total={k === "total" || undefined}>
-              <th scope="row" colSpan={4} className="end">{t(`f_${k}`)}</th>
-              <td className="end figure">{money(Number(row[k] ?? 0), row.currency)}</td>
-            </tr>
-          ))}
-        </tfoot>
       </Table>
+      <dl className="totals">
+        {(["subtotal", "tax", "total"] as const).map((k) => (
+          <div key={k} data-total={k === "total" || undefined}>
+            <dt>{t(`f_${k}`)}</dt>
+            <dd className="figure">{money(Number(row[k] ?? 0), row.currency)}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }
@@ -196,7 +196,7 @@ function Record({ book, row }: { book: Book; row: Row }) {
         </div>
       }
     >
-      <div className="record" data-aside={history || related.length > 0 || undefined}>
+      <div className="record">
         <div className="record__main">
           <LinesTable book={book} row={row} />
           <section className="panel">
