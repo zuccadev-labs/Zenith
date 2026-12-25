@@ -28,6 +28,7 @@ import { ensureIndexes } from "../../core/gates.ts";
 import { appOfFunction } from "../../core/micro-apps.ts";
 import { redactParams, scrubText, sensitiveValues } from "../../security/sanitize.ts";
 import { createScheduler, SCHEDULE_CLASS } from "./scheduler.ts";
+import { jobScheduleRoutes, storedSchedule } from "./job-schedules.ts";
 import {
   JOB_STATUS_FIRST_PURGE_MS,
   JOB_STATUS_INDEXES,
@@ -223,11 +224,13 @@ export const CloudCodeTrait = createTraitDescriptor({
     const scheduler = createScheduler({
       db,
       schedules: () => _cloudCodeRegistry.listSchedules(),
-      runJob: async (sched, tenantId) => {
+      stored: storedSchedule,
+      runJob: async (sched, tenantId, record) => {
         const run = () =>
           traitApi.startJob(sched.job, structuredClone(sched.params), {
             source: "schedule",
             schedule: sched.name,
+            scheduleId: record.objectId,
             ...(tenantId ? { tenantId } : {}),
           });
         // In the app's context, with the customer, so Zen.DB and Zen.Cloud.run see them.
@@ -399,7 +402,13 @@ export const CloudCodeTrait = createTraitDescriptor({
       startJob: async (
         name: string,
         params: Record<string, unknown> = {},
-        origin: { source?: "api" | "schedule"; schedule?: string; tenantId?: string } = {},
+        origin: {
+          source?: "api" | "schedule";
+          schedule?: string;
+          /** The `_JobSchedule` record of `schedule`. */
+          scheduleId?: string;
+          tenantId?: string;
+        } = {},
       ): Promise<{ jobStatusId: string; done: Promise<void> } | null> => {
         const handler = typeof name === "string" ? _cloudCodeRegistry.getJob(name) : undefined;
         if (!handler) return null;
@@ -412,6 +421,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           jobName: name,
           source: origin.source ?? "api",
           ...(origin.schedule ? { schedule: origin.schedule } : {}),
+          ...(origin.scheduleId ? { scheduleId: origin.scheduleId } : {}),
           ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
           status: "running",
           // The record keeps the params without secrets (password, token, apiKey…: security/sanitize.ts).
@@ -468,14 +478,15 @@ export const CloudCodeTrait = createTraitDescriptor({
       runSchedules: () => scheduler.tick(),
 
       /**
-       * Every `SCHEDULE_TICK_MS` (15 s), the schedules that are due, one instance per tick. Without schedules it
-       * reads nothing. Also the unique index on `_JobSchedule.name`, the `_JobStatus` indexes and its retention
+       * Every `SCHEDULE_TICK_MS` (15 s), the schedules that are due, one instance per tick. The stored ones cost one
+       * indexed read. Also the unique index on `_JobSchedule.name`, the `_JobStatus` indexes and its retention
        * (job-status-retention.ts): a pass a minute after boot, then every hour.
        */
       startBackground: async () => {
         if (scheduleTimer !== null) return;
         await ensureIndexes(db(), "cloud", [
           [SCHEDULE_CLASS, { name: 1 }, { unique: true }],
+          [SCHEDULE_CLASS, { source: 1, status: 1, nextAttemptAt: 1 }],
           ...JOB_STATUS_INDEXES,
         ]);
         const days = jobStatusRetentionDays();
@@ -494,7 +505,6 @@ export const CloudCodeTrait = createTraitDescriptor({
         }
         // Not awaited: each schedule runs on its own and one still running is skipped (scheduler.ts).
         scheduleTimer = setInterval(() => {
-          if (!_cloudCodeRegistry.listSchedules().length) return;
           void scheduler.tick().catch((e) =>
             console.warn(`[schedule] ${(e as Error)?.message ?? e}`)
           );
@@ -795,6 +805,13 @@ export const CloudCodeTrait = createTraitDescriptor({
           });
         },
       },
+      ...jobScheduleRoutes({
+        db,
+        jobs: () => _cloudCodeRegistry.listJobs(),
+        declared: () => _cloudCodeRegistry.listSchedules(),
+        recordOf: scheduler.recordOf,
+        startJob: (name, params, origin) => traitApi.startJob(name, params, origin),
+      }),
     ];
 
     return {

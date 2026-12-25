@@ -391,18 +391,27 @@ Zen.Cloud.schedule("inv_sync", {
 });
 ```
 
-| Opción   | Qué hace                                                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------- |
-| `every`  | Cada `<n>m`, `<n>h` o `<n>d`, de 1 minuto a 7 días, en los múltiplos desde 1970 (`15m`: :00, :15…)      |
-| `at`     | Cada día a esa hora UTC, `HH:MM`                                                                        |
-| `cron`   | Solo `*/N * * * *` (cada N minutos) y `M H * * *` (cada día a H:M UTC); otra expresión se rechaza       |
-| `job`    | El job de `Zen.Cloud.job` que corre                                                                     |
-| `params` | Lo que recibe en `req.params`                                                                           |
-| `tenant` | Sin él, una ejecución para la app; `"<id>"`, para ese cliente; `"all"`, una por cliente no suspendido   |
-| `app`    | La micro-app del job; sin él, la de su prefijo de nombre. Con `tenant`, salta los clientes sin licencia |
+| Opción     | Qué hace                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------- |
+| `every`    | Cada `<n>m`, `<n>h` o `<n>d`, de 1 minuto a 7 días, en los múltiplos desde 1970 (`15m`: :00, :15…)      |
+| `at`       | Cada día a esa hora, `HH:MM`                                                                            |
+| `cron`     | Una expresión cron de cinco campos: `minuto hora día mes día-de-la-semana` (`0 9 * * MON-FRI`)          |
+| `timezone` | La zona horaria de `at` o `cron` (`"Europe/Madrid"`); sin ella, UTC                                     |
+| `job`      | El job de `Zen.Cloud.job` que corre                                                                     |
+| `params`   | Lo que recibe en `req.params`                                                                           |
+| `tenant`   | Sin él, una ejecución para la app; `"<id>"`, para ese cliente; `"all"`, una por cliente no suspendido   |
+| `app`      | La micro-app del job; sin él, la de su prefijo de nombre. Con `tenant`, salta los clientes sin licencia |
 
 Va exactamente una de `every`, `at` o `cron`. Una declaración que no se entiende
 lanza un error al cargar Cloud Code; repetir el nombre sustituye la anterior.
+
+Un campo cron es `*`, un número, un rango (`9-17`), un paso (`*/15`, `9-17/4`) o
+una lista de ellos con comas. Los meses y los días de la semana van también por
+su nombre en inglés (`JAN`, `MON`) y el domingo es `0` o `7`. Si pones a la vez el
+día del mes y el de la semana, basta con que se cumpla uno. Un paso más largo que
+su campo (`*/90` en los minutos) se rechaza: para cada 90 minutos, `every: "90m"`.
+Cuando el reloj se adelanta, una hora fija que ese día no existe corre justo
+después del cambio; cuando se atrasa, corre una sola vez.
 
 - **Una instancia por turno.** Cada 15 segundos, cada instancia mira qué toca.
   El registro del horario en `_JobSchedule` (solo de la master key) se reclama
@@ -433,8 +442,103 @@ lanza un error al cargar Cloud Code; repetir el nombre sustituye la anterior.
 - **Si algo falta**, no corre y el log lo avisa una vez: un job que no existe,
   un cliente que no existe o está suspendido, o `tenant: "all"` sin la pieza
   `multiTenant`.
-- Una expresión cron completa (días de la semana, listas, rangos) no está: para
-  eso, un temporizador de fuera con una key `jobs:invoke:<job>`, como arriba.
+
+### Horarios guardados y ejecuciones por HTTP
+
+Los horarios también se crean sin tocar el código, con las rutas que usa el panel
+de Parse Server. Parse Server solo los guarda y deja que otro proceso los lance;
+aquí los corre el motor, con las mismas garantías que los de `Zen.Cloud.schedule`.
+Todas piden la master key.
+
+| Ruta                               | Qué hace                                                                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /cloud_code/jobs`             | `{ results }`: los horarios guardados y los que declara el código                                                                 |
+| `GET /cloud_code/jobs/data`        | `{ in_use, jobs }`: los nombres de los jobs con horario y los de todos los jobs                                                   |
+| `POST /cloud_code/jobs`            | Crea un horario. 201 `{ objectId, createdAt }`                                                                                    |
+| `PUT /cloud_code/jobs/<id>`        | Cambia los campos que llegan. `{ updatedAt }`                                                                                     |
+| `DELETE /cloud_code/jobs/<id>`     | Lo borra. `{}`                                                                                                                    |
+| `POST /cloud_code/jobs/<id>/run`   | Lanza ya su job con sus `params`, sin mover la próxima ejecución. `{ jobStatusId }`                                               |
+| `GET /cloud_code/jobs/status`      | `{ results, count }`: las ejecuciones, la más nueva primero. Filtros `jobName`, `status`, `source` y `schedule`; `limit` y `skip` |
+| `GET /cloud_code/jobs/status/<id>` | Una ejecución                                                                                                                     |
+
+`/run` y `/status` no están en Parse Server.
+
+```bash title="Cada lunes a las 9 en Madrid"
+curl -X POST http://localhost:1409/cloud_code/jobs -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $MASTER_KEY" -H "Content-Type: application/json" \
+  -d '{"job_schedule": {"jobName": "cleanup", "cron": "0 9 * * MON", "timezone": "Europe/Madrid"}}'
+```
+
+Los campos van dentro de `job_schedule`, como los manda Parse:
+
+| Campo           | Qué es                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `jobName`       | El job. Uno que no existe responde 400 con el código 1, como en Parse                         |
+| `description`   | Un texto tuyo                                                                                 |
+| `params`        | Un objeto JSON, o su texto. Se devuelve como texto                                            |
+| `startAfter`    | No corre antes de esa fecha ISO. Sin ella, desde ahora                                        |
+| `repeatMinutes` | Cada cuántos minutos, hasta 10080 (7 días). Sin él, o con `0`, corre una sola vez             |
+| `daysOfWeek`    | Siete marcas (`0` o `1`), el domingo primero: los días en que corre, en UTC                   |
+| `timeOfDay`     | La hora UTC, `HH:MM`, desde la que se cuenta cada día. Sin ella se cuenta desde `startAfter`  |
+| `cron`          | Una expresión cron, en lugar de `repeatMinutes`, `daysOfWeek` y `timeOfDay`. No está en Parse |
+| `timezone`      | La zona horaria de `cron`. No está en Parse                                                   |
+| `enabled`       | `false` lo pausa. No está en Parse                                                            |
+
+Cada elemento de `results` lleva esos campos y además:
+
+```json
+{
+  "objectId": "6b2dd4261f7abfc73e36837a",
+  "jobName": "cleanup",
+  "description": "",
+  "params": "{}",
+  "startAfter": "2026-12-25T10:00:00.000Z",
+  "cron": "0 9 * * MON",
+  "timezone": "Europe/Madrid",
+  "source": "api",
+  "schedule": "api:0b7c…",
+  "enabled": true,
+  "nextRunAt": "2026-12-28T08:00:00.000Z",
+  "lastRunAt": null,
+  "lastError": null,
+  "createdAt": "2026-12-25T10:00:00.000Z",
+  "updatedAt": "2026-12-25T10:00:00.000Z"
+}
+```
+
+- `source` es `api` para los guardados y `code` para los de `Zen.Cloud.schedule`,
+  que llevan `every`, `at` o `cron` y, si lo tienen, `tenant` y `app`. Los de
+  código cambian solo en el código: `PUT` y `DELETE` responden 119.
+- `nextRunAt` es `null` si está en pausa o si ya corrió la única vez que tocaba.
+- `lastError` dice por qué no arrancó la última vez, por ejemplo si su job ya no
+  está desplegado.
+
+Una ejecución (`_JobStatus`) es así. `status` es `running`, `succeeded` o `failed`;
+`source`, `api` si la lanzaste tú o `schedule`; `scheduleId`, el `objectId` de su
+horario, y falta si no vino de uno, igual que `finishedAt` mientras corre:
+
+```json
+{
+  "objectId": "6b2dd4261f7abfc73e36837b",
+  "jobName": "cleanup",
+  "source": "schedule",
+  "schedule": "api:0b7c…",
+  "scheduleId": "6b2dd4261f7abfc73e36837a",
+  "status": "succeeded",
+  "params": {},
+  "message": "120 borrados",
+  "startedAt": "2026-12-28T08:00:03.120Z",
+  "finishedAt": "2026-12-28T08:00:04.900Z",
+  "createdAt": "2026-12-28T08:00:03.120Z",
+  "updatedAt": "2026-12-28T08:00:04.900Z"
+}
+```
+
+:::note[Diferente de Parse]
+Parse Server responde `daysOfWeek` y `repeatMinutes` tal como llegaron; aquí las
+marcas salen como `0` o `1`, y un horario que no podría correr nunca se rechaza
+con el código 142.
+:::
 
 ## Triggers
 

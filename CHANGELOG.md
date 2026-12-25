@@ -8,6 +8,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
+  /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
+  replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
+  start and finish.
+- **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
+
 ### Fixed
 
 - **`GET /schemas` lists every stored class.** After a restart, or on another replica, a class made through the API was
@@ -24,6 +32,8 @@
 
 ### Changed
 
+- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
+  refuses a step longer than its field (`*/90`): use `every: "90m"`.
 - **syncbin-ffi 0.3.2** keeps the engines' libraries mapped until the process ends, so Zenith's own workaround for the
   crash at exit is gone.
 
