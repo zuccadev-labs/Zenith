@@ -86,7 +86,7 @@ Zen.Cloud.define("asistente", async (req) => {
       name: "mis_tareas",
       description: "Las tareas pendientes del usuario",
       parameters: { type: "object", properties: {} },
-      run: () => Zen.DB.find("Task", { status: "todo" }),
+      run: () => Zen.DB.find("Task", { where: { status: "todo" } }),
     }],
   });
   return reply.text;

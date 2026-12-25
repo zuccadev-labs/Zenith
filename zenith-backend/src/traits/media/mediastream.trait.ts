@@ -5,11 +5,13 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { sessionAuthenticator } from "../../core/ws.ts";
 import { createMediaRoomServer } from "./media-room.ts";
+import { tenantDoor } from "./tenant-door.ts";
 
 /**
  * @barrits-trait ZenithMediaStream
  * @barrits-summary ZenithMediaStream
  * @barrits-provides mediastream-routes, mediastream, mediaRooms
+ * @barrits-tags uses:tenantManager
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
@@ -21,6 +23,7 @@ export const MediaStreamTrait = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const mediaRooms = createMediaRoomServer({
       authenticate: (token: string) => sessionAuthenticator(deps.traits["authentication"])(token),
+      tenants: tenantDoor(() => deps.traits["tenantManager"]),
     });
 
     const mediastream_routes = [

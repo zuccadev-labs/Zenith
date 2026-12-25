@@ -249,6 +249,13 @@ export {
   UNDECLARED_LIMIT_CEILING,
 } from "./traits/licenses/licenses.trait.ts";
 export type { ParseConfig } from "./traits/parse-config/parse-config.trait.ts";
+import { applyRegistrations } from "./core/cloud-registrations.ts";
+export type {
+  ZenCalendarAPI,
+  ZenEmailAPI,
+  ZenQueueAPI,
+  ZenQueueJob,
+} from "./core/cloud-registrations.ts";
 export type { CloudMcpTool, ZenChannelsAPI } from "./core/cloud.ts";
 export type { ChannelAccess, ChannelRequest, ChannelRule } from "./core/channel-rules.ts";
 export type { ChannelMember } from "./traits/realtime/channel-presence.ts";
@@ -902,6 +909,20 @@ export async function createZenithApp(
       }
     }
 
+    // Notifications to a user connected to another replica, with the same choice.
+    const notifications = engineCaps["notifications"] as
+      | { useFanout?: (f: LiveQueryFanout) => Promise<void> }
+      | undefined;
+    if (notifications?.useFanout && liveQueryFanoutKind(config) === "mongo") {
+      await notifications.useFanout(
+        mongoFanout(appDb, {
+          collection: "_NotificationEvent",
+          sizeBytes: 1024 * 1024,
+          ttlMs: 60_000,
+        }),
+      );
+    }
+
     // Media rooms across replicas: the same choice as LiveQuery, since both answer "is there more than one replica?".
     const mediaRooms = engineCaps["mediaRooms"] as MediaRoomServer | undefined;
     if (mediaRooms?.useRegistry && liveQueryFanoutKind(config) === "mongo") {
@@ -1524,6 +1545,8 @@ export async function createZenithApp(
 
     // Before Cloud Code loads: a module that reaches the engine at import time (Zen.Stores…) finds it.
     (ZENITH_ENGINE as { current: EngineAPI | null }).current = engine;
+    // What Cloud Code linked in a binary registered before there was an engine.
+    applyRegistrations(engine as unknown as Record<string, unknown>, config.appId);
 
     // Cloud Code loads (and its defineSchema options, such as tenantScoped, take effect) before this function returns
     // the handler, and the server listens only once every app is composed: no request ever reaches a class whose

@@ -18,6 +18,10 @@
  * - When a member leaves, the others get `{type: "peer_left", participantId}`. A user who joins again (another tab, a
  *   reconnection) replaces their previous socket.
  *
+ * The room of a customer: with the `multiTenant` piece on, `join` may name one (`tenantId`; the client SDK sends the active
+ * one). The caller has to be a member of it, and it active, or the join is refused; the same room id of two customers, or
+ * of none, is a different room. `beforeWatch`, `beforePublish` and `onStreamEvent` get the `tenantId`.
+ *
  * Who may join which room: any signed-in user of the app, unless Cloud Code says otherwise with
  * `Zen.Cloud.beforeWatch` (key `MediaStream`, request `{roomId, user, master}`): if it throws, the join is refused.
  *
@@ -32,10 +36,9 @@
  * observes: it does not hold the socket, and what it throws is only logged.
  *
  * With the `mediaSfu` piece on, the room has a media server (sfu.trait.ts) and there are no signals to relay:
- * - `join` also takes `tenantId`, the customer whose room it is, checked against the caller's membership.
  * - `joined` carries `transport: "sfu"` and `sfu: {provider, url, token, publish, moderate}`; the client sends its
  *   media there. `strict_sframe` is refused: end-to-end encryption does not go through the media server.
- * - `beforeWatch` gets `transport: "sfu"`, `tenantId` and `permissions: {publish: ["audio", "video"], moderate:
+ * - `beforeWatch` gets `transport: "sfu"` and `permissions: {publish: ["audio", "video"], moderate:
  *   false}`, which it may change. `beforePublish` runs once, at the door, with `type: "media"`: if it throws, the
  *   member enters and only listens.
  * - A member who may moderate sends `{type: "remove" | "mute" | "close", id?, target?, kinds?, muted?, forSeconds?}`
@@ -51,6 +54,7 @@
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import type { IceServer } from "./ice-servers.ts";
 import type { MediaParticipant } from "./sfu.trait.ts";
+import type { TenantDoor } from "./tenant-door.ts";
 import type { SfuKind } from "./sfu-providers.ts";
 import {
   localRoomRegistry,
@@ -139,6 +143,8 @@ export interface MediaServerTransport {
 export interface MediaRoomDeps {
   authenticate: (token: string) => Promise<SocketCaller | null>;
   runTrigger?: typeof runRegistryTrigger;
+  /** Who may enter the rooms of each customer. Without it, a `tenantId` in `join` means nothing. */
+  tenants?: TenantDoor;
   limits?: Partial<MediaRoomLimits>;
   log?: (message: string, error?: unknown) => void;
 }
@@ -152,6 +158,8 @@ interface Member {
   e2ee: boolean;
   guard: ReturnType<typeof socketGuard>;
   caller: SocketCaller;
+  /** The customer whose room it is. */
+  tenantId?: string;
   /** With a media server. */
   seat?: MediaServerSeat;
   /** Leaves the room now, whether or not the client answers the close. */
@@ -378,7 +386,11 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     refuse(guard, known.code, known.message, known.httpStatus >= 500 ? 1013 : 4003);
   };
 
-  const hookCaller = (m: Member) => ({ user: m.caller.user ?? undefined, master: m.caller.master });
+  const hookCaller = (m: Member) => ({
+    user: m.caller.user ?? undefined,
+    master: m.caller.master,
+    ...(m.tenantId ? { tenantId: m.tenantId } : {}),
+  });
 
   /** `onStreamEvent`: observes after the fact; it never holds the socket and what it throws is only logged. */
   const notify = (
@@ -426,7 +438,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     });
     const guard = socketGuard(socket, limits);
     let me: Member | undefined;
-    /** The room's name in the registry; with a media server it is another. */
+    /** The room's name in the registry; a customer's, or with a media server, is another. */
     let key = roomId;
     let server: MediaServerRoom | undefined;
     let joining = false;
@@ -507,6 +519,14 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           return refuseWith(guard, e);
         }
         key = server.key;
+      } else if (deps.tenants?.enabled()) {
+        try {
+          tenantId = await deps.tenants.check(msg.tenantId ?? ctx.tenantId, caller);
+        } catch (e) {
+          return refuseWith(guard, e);
+        }
+        // Neither a room id nor a media server's name has this shape.
+        if (tenantId) key = `mesh:${tenantId}/${roomId}`;
       }
       const hook = {
         user: caller.user ?? undefined,
@@ -578,6 +598,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         e2ee: msg.e2eeMode === "strict_sframe",
         guard,
         caller,
+        tenantId,
         drop: leave,
       };
       const iceServers = await iceServersOf?.(participantId);

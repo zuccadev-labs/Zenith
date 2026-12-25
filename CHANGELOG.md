@@ -10,6 +10,9 @@
 
 ### Added
 
+- **`Zen.Queue`, `Zen.Email` and `Zen.Calendar`** in Cloud Code: register the workers of the queue and the adapters of mail
+  and calendar, enqueue a job and read a channel from a scheduled one, with `zen dev` and in the binary of `zen compile`. A
+  worker also gets `{ jobId, attempt }`.
 - **Business dashboard: content.** Entries with drafts, languages, versions, dates and a link to share a draft; a library
   of files; and the types, made without seeing a name of the code. By the `cms:*` permissions, for the project's own
   content. The panel of the engine (`/zen/cms/panel`) stays, for the editors of a customer.
@@ -123,6 +126,10 @@
 
 ### Changed
 
+- **The peer-to-peer rooms of `/media/:roomId` are of each customer.** With the `multiTenant` piece on, a `join` with
+  `tenantId` (the client SDK sends the active one) needs a member of that customer, and it active; the same room id of
+  two customers is two rooms. `beforeWatch`, `beforePublish` and `onStreamEvent` get the `tenantId`. Without it, or
+  without the piece, nothing changes.
 - **`/zen/cells`: `code` is Parse's number** and the word it carried (`not_found`, `remote`…) goes in `reason`. Neither `zen` nor
   the SDK read it. `CellError.code`, in the code, is still the word.
 - **Cells on workerd:** generate the project again. RPC now carries dates, bytes, `Map`, `Set` and `bigint`, and the code
@@ -153,6 +160,10 @@
 
 ### Fixed
 
+- **Live notifications with several replicas** reach the user connected to another one, with the same fan-out as LiveQuery
+  (`liveQuery.fanout: "mongo"`).
+- **`Zen.Agents.registerAgent` and `registerTool` at load** stopped a binary of `zen compile` from starting: Cloud Code runs
+  there before the engine.
 - **`wonAt` and `lostAt` of a deal** are written when it enters `won` or `lost`, and removed when it goes back. Nobody wrote them.
 - **Errors without a code:** the 404 of `/cache/:key` is a 101, and a script that fails in `/runner/execute`, a 141.
   `/cache/:key` decodes the key: one with `/`, `:` or spaces could not be read or deleted.
