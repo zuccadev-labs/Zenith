@@ -22,7 +22,8 @@ Vale cualquier servidor con la API de embeddings de OpenAI: OpenAI, Hugging Face
 Ollama en tu propia máquina. También puedes ponerlo en el entorno, con `ZENITH_EMBEDDINGS_URL`,
 `ZENITH_EMBEDDINGS_MODEL` y `ZENITH_EMBEDDINGS_DIMENSIONS`.
 
-Sin embedder la pieza funciona igual con tus propios vectores; si le das un texto, responde 501 (código 502, «No
+Si la pieza [`ai`](./41-modelos-de-ia.md) tiene un proveedor con `embeddingModel`, se usa ese y no hace falta `embedder`.
+Sin ninguno la pieza funciona igual con tus propios vectores; si le das un texto, responde 501 (código 502, «No
 embedder is configured»).
 
 ## Guardar y buscar

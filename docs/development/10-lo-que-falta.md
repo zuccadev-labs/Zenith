@@ -22,7 +22,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | Pieza        | Qué pasa hoy                                                                                                                    |
   | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
   | `agents`     | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
-  | `ai`         | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
 
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).

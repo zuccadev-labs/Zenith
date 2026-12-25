@@ -43,6 +43,11 @@
 - **Events go to a real Kafka** with `events: { kafka: { brokers, topic, names, tls, sasl } }`. They wait in `_Event`
   until the brokers have them, through outages and restarts (at least once). `consume` turns the messages of other
   topics into `kafka.<topic>` events, read by one replica. Off unless configured.
+- **`Zen.AI`** (`ai` piece): `chat`, `stream`, `run` (runs the tools the model asks for), `rag` and `embed` from Cloud
+  Code, with Claude, OpenAI, Gemini or any server with OpenAI's API. Providers are named in `aiConfig.providers`, with
+  their keys in the environment; a missing key stops the boot. `GET /ai/providers` lists them, and `/ai/chat` streams
+  with `stream: true`.
+- **A limit of model calls per user** (`aiConfig.limits`): 20 per minute by default, and per day if you set it.
 
 ### Changed
 
@@ -56,6 +61,8 @@
 - **`workflow`: a failed step stops the run,** which is retried from that step up to `retry.maxAttempts` (5); before, the
   rest ran as if nothing had happened. A non-2xx answer is a failure. `defineWorkflow`, `enable` and `disable` are
   asynchronous now, and Cloud Code functions run with the server's access, as jobs do.
+- **`/ai/chat` answers the same shape for every provider:** `text`, `toolCalls`, `stopReason`, `usage`, `model` and
+  `message`. Before, it returned whatever each provider sent.
 
 ### Fixed
 
@@ -98,6 +105,8 @@
   loaded and nothing listened. `zenith.ZenithFederation/Call` runs any route that answers JSON, with the access rules of
   HTTP, and `Ping` says the node is alive. Production requires mTLS; without it, development listens only on
   `127.0.0.1`. **A node that already had `grpc` in its topology now opens that port,** and does not start if it is taken.
+- **The `ai` piece can be configured.** `aiConfig` was never read, so no provider was ever registered; system messages
+  were dropped for Claude and the context of `/ai/rag` was always empty. Without a provider, 501 (code 502).
 
 ### Security
 

@@ -198,6 +198,28 @@ export type {
 export { createMongoVectorAdapter } from "./adapters/vectordb/mongo.adapter.ts";
 export { createSurrealVectorAdapter } from "./adapters/vectordb/surreal.adapter.ts";
 export type { SurrealVectorConfig } from "./adapters/vectordb/surreal.adapter.ts";
+export type {
+  AiApi,
+  AiChatOptions,
+  AiRagOptions,
+  AiRunOptions,
+  AiSource,
+} from "./traits/ai/ai.trait.ts";
+export type {
+  AiConfig,
+  AiLimits,
+  AiProviderConfig,
+  AiProviderKind,
+} from "./traits/ai/providers.ts";
+export type { AiRunResult, AiToolRun, RunnableTool } from "./traits/ai/tool-loop.ts";
+export type {
+  AiEvent,
+  AiMessage,
+  AiReply,
+  AiStopReason,
+  AiTool,
+  AiToolCall,
+} from "./adapters/ai/types.ts";
 export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
 export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
 // The rule that decides whether a license change lifts a cap (plans:manage), for engines that write licenses
