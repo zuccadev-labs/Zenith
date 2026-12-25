@@ -180,7 +180,7 @@ Deno.test("cells codec: what it cannot carry is refused, and plain JSON does not
   assertEquals(cellEncode(plain), plain);
   const loop: Any = {};
   loop.self = loop;
-  for (const bad of [() => 1, Symbol("s"), loop, Promise.resolve(1), new Response("x")]) {
+  for (const bad of [() => 1, Symbol("s"), loop, Promise.resolve(1), new Response("x"), /x/]) {
     assertThrows(() => cellEncode({ bad }), TypeError);
   }
   assertThrows(() => cellDecode({ __z: "function", v: "x" }), TypeError);

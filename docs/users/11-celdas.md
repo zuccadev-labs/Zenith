@@ -73,7 +73,7 @@ También se puede extender `DurableObject`, que Zenith exporta: guarda `this.ctx
 - **El _stub_:**
   - `fetch(request)` llega al manejador `fetch()` de la celda;
   - cualquier otro método público es RPC. Los argumentos y resultados se copian: fechas, bytes, `Map`, `Set` y `bigint`
-    llegan como salieron, igual en los dos proveedores;
+    llegan como salieron, igual en los dos proveedores. Una función, un ciclo o una `RegExp` es un `TypeError`;
   - un error llega como `Error` con el mismo `name`, `message` y `code`. Compara esos campos, no la clase: en workerd
     `instanceof RangeError` es falso;
   - los métodos que empiezan por `_` no son llamables.

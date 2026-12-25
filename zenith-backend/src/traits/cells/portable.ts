@@ -30,7 +30,7 @@ export interface CellErrorInfo {
 /**
  * `value` as JSON that {@linkcode cellDecode} turns back into the same value: what `structuredClone` copies (dates,
  * bytes, `Map`, `Set`, `bigint`, `undefined`…), and MongoDB's bytes and ids as bytes and text. Plain JSON stays as it
- * is. Throws a `TypeError` for a function, a symbol or a cycle.
+ * is. Throws a `TypeError` for a function, a symbol, a `RegExp` (one that arrived could hang the reader) or a cycle.
  */
 export function cellEncode(value: unknown, parents: unknown[] = []): unknown {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
@@ -70,7 +70,6 @@ export function cellEncode(value: unknown, parents: unknown[] = []): unknown {
     return { __z: "map", v: Array.from(value, ([k, v]) => [each(k), each(v)]) };
   }
   if (value instanceof Set) return { __z: "set", v: Array.from(value, each) };
-  if (value instanceof RegExp) return { __z: "regexp", v: value.source, f: value.flags };
   if (value instanceof Error) return { __z: "error", v: cellErrorInfo(value) };
   // deno-lint-ignore no-explicit-any
   const bson = value as any;
@@ -95,7 +94,7 @@ export function cellDecode(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cellDecode(v)]));
   }
   // deno-lint-ignore no-explicit-any
-  const { __z: type, v, t, f } = value as any;
+  const { __z: type, v, t } = value as any;
   switch (type) {
     case "undefined":
       return undefined;
@@ -131,8 +130,6 @@ export function cellDecode(value: unknown): unknown {
       return new Map(v.map(([k, x]: [unknown, unknown]) => [cellDecode(k), cellDecode(x)]));
     case "set":
       return new Set(v.map(cellDecode));
-    case "regexp":
-      return new RegExp(v, f);
     case "error":
       return cellErrorOf(v);
     case "object":
