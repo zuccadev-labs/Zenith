@@ -303,11 +303,11 @@ curl -X POST "http://localhost:1409/account/passkeys/register/verify" \
 
 **Acceso:** usuario con sesión.
 
-Responde `{results: [{sid, current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?, installationId?, app?}]}`: las sesiones vivas de la cuenta en engine-auth, de cualquier cliente, la más reciente primero; current marca esta. objectId es la \_Session de este Zenith, si la hay. Sin engineAuth.accountSocket, 501.
+Responde `{results: [{sid, current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?, device?, installationId?, app?}]}`: las sesiones vivas de la cuenta en engine-auth, de cualquier cliente, la más reciente primero; current marca esta. objectId es la \_Session de este Zenith, si la hay; device, el navegador y el sistema desde los que se inició (`{browser?, system?}`), si se reconocen. Sin engineAuth.accountSocket, 501.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].installationId`, `results[].app`.
+- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].device`, `results[].device.browser`, `results[].device.system`, `results[].installationId`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -425,7 +425,7 @@ Como GET /account/sessions para el usuario objectId, sin marcar ninguna como act
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].installationId`, `results[].app`.
+- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].device`, `results[].device.browser`, `results[].device.system`, `results[].installationId`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

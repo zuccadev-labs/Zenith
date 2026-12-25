@@ -193,6 +193,10 @@ export interface ZenithConfig {
     readonly ses?: { readonly region: string; readonly configurationSet?: string };
   };
 
+  /** The notifications piece: the language of the ones the engine writes by itself (`es` by default). */
+  readonly notifications?:
+    import("../traits/notifications/notifications.trait.ts").NotificationsConfig;
+
   /**
    * Text messages from Cloud Code (features.sms): who delivers them, the countries that are open with their messages
    * per day, and the limit per number. The provider's credential is only read from the environment.

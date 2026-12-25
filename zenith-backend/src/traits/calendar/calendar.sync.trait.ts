@@ -416,22 +416,23 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       const adapter = CALENDAR_ADAPTERS.get(channel.provider);
       if (!adapter) {
-        await db.update("CalendarChannel", { objectId: channelId }, {
-          lastSyncAt: now(),
-          updatedAt: now(),
-        });
-        return { synced: 0, created: 0, updated: 0 };
+        throw ZenithErrors.missingProvider(
+          `There is no adapter for the calendar provider ${channel.provider} (calendarSync.registerAdapter).`,
+        );
       }
 
       const from = new Date(Date.now() - fromDays * 86400000);
       const to = new Date(Date.now() + toDays * 86400000);
-      const remote = await adapter.fetchEvents(channel, from, to).catch((e: Error) => {
-        db.update("CalendarChannel", { objectId: channelId }, {
+      const remote = await adapter.fetchEvents(channel, from, to).catch(async (e: Error) => {
+        await db.update("CalendarChannel", { objectId: channelId }, {
           status: "error",
-          errorMsg: e.message,
+          errorMsg: e?.message ?? String(e),
           updatedAt: now(),
         });
-        return [];
+        // Not "0 synced": the caller would take it for an empty calendar.
+        throw ZenithErrors.providerFailed(
+          "The calendar could not be read: see the channel's errorMsg.",
+        );
       });
 
       const owner = await ownerAccess(channel);
@@ -485,10 +486,17 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       await db.update("CalendarChannel", { objectId: channelId }, {
         lastSyncAt: now(),
         status: "active",
+        errorMsg: null,
         updatedAt: now(),
       });
       return { synced: remote.length, created, updated };
     }
+
+    /** An event the provider refused is not changed here either: the two calendars would no longer agree. */
+    const refused = (channel: any) => (e: unknown): never => {
+      console.warn(`[calendarSync] ${channel.provider}: ${(e as Error)?.message ?? e}`);
+      throw ZenithErrors.providerFailed("The calendar provider did not take the change.");
+    };
 
     /** Creates an event in `channel` (and on the provider), with the channel's ACL and workspace. */
     async function insertEvent(channel: any, data: Record<string, any>, createdBy: string | null) {
@@ -500,10 +508,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       let meetingUrl: string | undefined;
       const adapter = CALENDAR_ADAPTERS.get(channel.provider);
       if (adapter) {
-        const res = await adapter.createEvent(channel, data).catch((): {
-          externalId: string;
-          meetingUrl?: string;
-        } => ({ externalId }));
+        const res = await adapter.createEvent(channel, data).catch(refused(channel));
         externalId = res.externalId ?? externalId;
         meetingUrl = res.meetingUrl;
       }
@@ -652,7 +657,9 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (channel) {
           const adapter = CALENDAR_ADAPTERS.get(channel.provider);
           if (adapter) {
-            await adapter.updateEvent(channel, ev.externalId, { ...ev, ...data }).catch(() => {});
+            await adapter.updateEvent(channel, ev.externalId, { ...ev, ...data }).catch(
+              refused(channel),
+            );
           }
         }
 
@@ -669,7 +676,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const channel = await db.read("CalendarChannel", ev.channelId);
         if (channel) {
           const adapter = CALENDAR_ADAPTERS.get(channel.provider);
-          if (adapter) await adapter.deleteEvent(channel, ev.externalId).catch(() => {});
+          if (adapter) await adapter.deleteEvent(channel, ev.externalId).catch(refused(channel));
         }
         await db.update("CalendarEvent", { objectId }, { status: "cancelled", updatedAt: now() });
         if (events) events.emit("Calendar.eventCancelled", { objectId, channelId: ev.channelId });

@@ -10,6 +10,12 @@ import { anon, keyOnly, master, memDb, routerFor, user } from "./_route_harness.
 function setup() {
   const db = memDb();
   const t = (EmailSyncTrait as any).create({ traits: { db } });
+  // The provider of these tests' mailboxes: it takes every message and has none to read.
+  t.emailSync.registerAdapter({
+    provider: "custom",
+    fetchMessages: () => Promise.resolve([]),
+    sendMessage: () => Promise.resolve({ messageId: "m0" }),
+  });
   return { db, call: routerFor(t.email_routes), api: t.emailSync };
 }
 
@@ -268,7 +274,10 @@ Deno.test("email: a user's hosts are resolved again at each connection (DNS rebi
   assertEquals(seen.pop(), { imap: ["93.184.216.34"] }, "the adapter gets the checked addresses");
 
   answer = ["127.0.0.1"];
-  await call(user("u1"), "POST", `/zen/email/channels/${ch.objectId}/sync`);
+  assertEquals(
+    (await call(user("u1"), "POST", `/zen/email/channels/${ch.objectId}/sync`)).status,
+    400,
+  );
   assertEquals(seen.length, 0, "the adapter is never called");
   assertEquals(db.rows.EmailChannel[0].status, "error");
   const send = await call(user("u1"), "POST", "/zen/email/send", {
@@ -292,4 +301,28 @@ Deno.test("email: a user's hosts are resolved again at each connection (DNS rebi
   });
   assertEquals(sent.status, 201);
   assertEquals(seen.pop(), undefined, "trusted hosts are not resolved by Zenith");
+});
+
+Deno.test("email: without an adapter, or when the provider fails, nothing is said to be sent or read", async () => {
+  const { call, db, api } = setup();
+  const ch = await mailbox(call, "u1", { provider: "mailgun" });
+  const send = () =>
+    call(user("u1"), "POST", "/zen/email/send", {
+      channelId: ch.objectId,
+      to: ["c@example.test"],
+      subject: "Hi",
+    });
+  const sync = () => call(user("u1"), "POST", `/zen/email/channels/${ch.objectId}/sync`);
+  for (const res of [await send(), await sync()]) {
+    assertEquals([res.status, res.body.code], [501, 502], JSON.stringify(res.body));
+  }
+  assertEquals(db.rows.EmailChannel[0].lastSyncAt, undefined);
+
+  const down = () => Promise.reject(new Error("535 bad password"));
+  api.registerAdapter({ provider: "mailgun", fetchMessages: down, sendMessage: down });
+  for (const res of [await send(), await sync()]) {
+    assertEquals([res.status, res.body.code], [502, 100], JSON.stringify(res.body));
+  }
+  assertEquals(db.rows.EmailChannel[0].errorMsg, "535 bad password");
+  assertEquals([db.rows.EmailMessage, db.rows.MessageThread], [undefined, undefined]);
 });

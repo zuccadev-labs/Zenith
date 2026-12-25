@@ -2521,7 +2521,7 @@
       "get": {
         "operationId": "get_account_sessions",
         "summary": "Sesiones abiertas del usuario de la sesión",
-        "description": "Responde {results: [{sid, current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?, installationId?, app?}]}: las sesiones vivas de la cuenta en engine-auth, de cualquier cliente, la más reciente primero; current marca esta. objectId es la _Session de este Zenith, si la hay. Sin engineAuth.accountSocket, 501.",
+        "description": "Responde {results: [{sid, current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?, device?, installationId?, app?}]}: las sesiones vivas de la cuenta en engine-auth, de cualquier cliente, la más reciente primero; current marca esta. objectId es la _Session de este Zenith, si la hay; device, el navegador y el sistema desde los que se inició ({browser?, system?}), si se reconocen. Sin engineAuth.accountSocket, 501.",
         "tags": [
           "User Management"
         ],
@@ -2616,6 +2616,17 @@
                           },
                           "objectId": {
                             "type": "string"
+                          },
+                          "device": {
+                            "type": "object",
+                            "properties": {
+                              "browser": {
+                                "type": "string"
+                              },
+                              "system": {
+                                "type": "string"
+                              }
+                            }
                           },
                           "installationId": {
                             "type": "string"
@@ -3379,6 +3390,17 @@
                           },
                           "objectId": {
                             "type": "string"
+                          },
+                          "device": {
+                            "type": "object",
+                            "properties": {
+                              "browser": {
+                                "type": "string"
+                              },
+                              "system": {
+                                "type": "string"
+                              }
+                            }
                           },
                           "installationId": {
                             "type": "string"
@@ -21643,6 +21665,17 @@
                           },
                           "objectId": {
                             "type": "string"
+                          },
+                          "device": {
+                            "type": "object",
+                            "properties": {
+                              "browser": {
+                                "type": "string"
+                              },
+                              "system": {
+                                "type": "string"
+                              }
+                            }
                           },
                           "installationId": {
                             "type": "string"
@@ -95649,6 +95682,10 @@
           "error": {
             "type": "string",
             "example": "Invalid username/password."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Una palabra que no cambia, para traducir el error; la traen siempre los de /account"
           }
         },
         "required": [

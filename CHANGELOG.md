@@ -28,6 +28,13 @@
   `/admin`…) have the schema of what they return, checked against real answers. A new route that does not say it fails a
   test. Corrected on the way: `/zen/export/:className` answers `{results}`, not a list; `lastSeenAt` of a session is a Parse date; the
   limits of a license may be the app's own settings; `/files` answers 206 and 304; the 401 of `/iot/mqtt/*` has a `code`.
+- **Sessions: the device.** `GET /account/sessions` says the browser and the system each session was opened from
+  (`device: {browser?, system?}`). Only those two words are stored: neither the `User-Agent` nor the IP address.
+- **`/account` errors: `reason`.** Every error of these routes carries a word that does not change, for an interface to
+  translate; codes and messages are the ones they were (`docs/users/18-errores.md`).
+- **Notifications in the user's language.** "New task assigned to you" and the mentions are in the `locale` of the user's
+  profile, the one of their last device, or the project's (`notifications.language`, `es` by default). Texts in Spanish
+  and English.
 - **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
 - **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
   `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at
@@ -107,6 +114,9 @@
 
 ### Fixed
 
+- **`emailSync` and `calendarSync` no longer say they did what they did not.** Without an adapter for the provider, sending a
+  message or synchronizing answers 501 (it stored the message as sent, or `synced: 0`); when the provider fails, 502, and
+  the message or the event is not stored.
 - **The client SDK installs in a project with any React 19.** It asked for 19.3.1 or later, and Expo 58 fixes 19.3.0: `npm
   install` stopped with `ERESOLVE`.
 - **Queries and deletes of Parse's Android and Apple SDKs.** They send them as a `POST` with the real method in `_method`:

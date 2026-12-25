@@ -21,6 +21,7 @@ import {
   isAnonymousAmr,
   type SessionsApi,
 } from "./account-client.ts";
+import type { Device } from "../../core/device.ts";
 import { Limiter } from "./account-flows.ts";
 
 const SESSIONS = "_Session";
@@ -49,6 +50,8 @@ export interface SessionView {
   expiresAt: { __type: "Date"; iso: string } | null;
   /** The Zenith `_Session` objectId, when the session belongs to this Zenith. */
   objectId?: string;
+  /** The browser and system the sign-in came from, as its client said it. */
+  device?: Device;
   installationId?: string;
   /** The micro-app the Zenith session is limited to. */
   app?: string;
@@ -92,6 +95,7 @@ export class AccountSessions {
           lastSeenAt: date(s.lastSeenAt),
           expiresAt: date(s.expiresAt),
           ...(z && typeof z.objectId === "string" ? { objectId: z.objectId } : {}),
+          ...(z?.device ? { device: z.device as Device } : {}),
           ...(z && typeof z.installationId === "string"
             ? { installationId: z.installationId }
             : {}),
@@ -186,7 +190,7 @@ export class AccountSessions {
     }
     switch (e.code) {
       case "not_found":
-        return new ParseError(P.OBJECT_NOT_FOUND, "Session not found.", 404);
+        return new ParseError(P.OBJECT_NOT_FOUND, "Session not found.", 404, "session_not_found");
       // An anonymous account (Zenith accepts none): what a bad session token gets.
       case "anonymous_account":
         return new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);

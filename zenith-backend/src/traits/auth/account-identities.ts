@@ -88,7 +88,7 @@ const unsupported = () =>
   new ParseError(P.UNSUPPORTED_SERVICE, "This authentication method is unsupported.", 400);
 
 const invalidAuthData = (provider: string, why: string) =>
-  new ParseError(P.OBJECT_NOT_FOUND, `Invalid authData.${provider}: ${why}`, 404);
+  new ParseError(P.OBJECT_NOT_FOUND, `Invalid authData.${provider}: ${why}`, 404, "bad_token");
 
 const iso = (s: number | null | undefined) =>
   typeof s === "number" && s > 0 ? new Date(s * 1000).toISOString() : null;
@@ -385,7 +385,12 @@ export class AccountIdentities {
     } else if (typeof v === "string" && v.trim() && v.trim().length <= 64) {
       return v.trim();
     }
-    throw new ParseError(P.VALIDATION_ERROR, "A passkey's name has 1 to 64 characters.", 400);
+    throw new ParseError(
+      P.VALIDATION_ERROR,
+      "A passkey's name has 1 to 64 characters.",
+      400,
+      "name_invalid",
+    );
   }
 
   async #call<T>(fn: () => Promise<T>): Promise<T> {

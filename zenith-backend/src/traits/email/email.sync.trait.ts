@@ -26,7 +26,7 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { ZenithErrors } from "../../core/errors.ts";
+import { ZenithError, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import {
   checkOutboundUrl,
@@ -476,20 +476,21 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // ── Sync job ──────────────────────────────────────────────────────────────
 
+    /** The adapter of the channel's provider. Without one nothing is read or sent, and the answer says so. */
+    const adapterFor = (channel: any): EmailAdapterDef => {
+      const adapter = EMAIL_ADAPTERS.get(channel.provider);
+      if (adapter) return adapter;
+      throw ZenithErrors.missingProvider(
+        `There is no adapter for the mail provider ${channel.provider} (emailSync.registerAdapter).`,
+      );
+    };
+
     async function syncChannel(channelId: string): Promise<{ synced: number; threads: number }> {
       const channel = await db.read("EmailChannel", channelId);
       if (!channel) throw ZenithErrors.notFound("EmailChannel", channelId);
       if (channel.status === "paused") return { synced: 0, threads: 0 };
 
-      const adapter = EMAIL_ADAPTERS.get(channel.provider);
-      if (!adapter) {
-        // Sin adaptador real: retorna estado de simulación
-        await db.update("EmailChannel", { objectId: channelId }, {
-          lastSyncAt: now(),
-          updatedAt: now(),
-        });
-        return { synced: 0, threads: 0 };
-      }
+      const adapter = adapterFor(channel);
 
       const since = channel.lastSyncAt
         ? new Date(channel.lastSyncAt)
@@ -507,7 +508,11 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           errorMsg: (e as Error)?.message ?? String(e),
           updatedAt: now(),
         });
-        return { synced: 0, threads: 0 };
+        // Not "0 synced": the caller would take it for an empty mailbox. The reason is in the channel's errorMsg.
+        if (e instanceof ZenithError) throw e;
+        throw ZenithErrors.providerFailed(
+          "The mailbox could not be read: see the channel's errorMsg.",
+        );
       }
 
       const owner = await ownerAccess(channel);
@@ -585,13 +590,13 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       threadId?: string,
     ) {
       const channelId = channel.objectId;
-      let messageId = `zenith_${Date.now()}`;
-      const adapter = EMAIL_ADAPTERS.get(channel.provider);
-      if (adapter) {
-        const ready = await connectableChannel(channel, ["smtp"], hostResolver);
-        const res = await adapter.sendMessage(ready, to, subject, body, html);
-        messageId = res.messageId;
-      }
+      const adapter = adapterFor(channel);
+      const ready = await connectableChannel(channel, ["smtp"], hostResolver);
+      const { messageId } = await adapter.sendMessage(ready, to, subject, body, html).catch((e) => {
+        if (e instanceof ZenithError) throw e;
+        console.warn(`[emailSync] ${channel.provider}: ${(e as Error)?.message ?? e}`);
+        throw ZenithErrors.providerFailed("The mail provider did not take the message.");
+      });
 
       let resolvedThreadId = threadId;
       if (!resolvedThreadId) {

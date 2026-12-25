@@ -58,6 +58,7 @@ import {
   toBase64Url as b64u,
   toHex as hex,
 } from "../../core/crypto.ts";
+import { zenithContext } from "../../core/context.ts";
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import { triggerFailure } from "../cloud/validator.ts";
 import type { AccountFlows } from "./account-flows.ts";
@@ -223,9 +224,11 @@ export class ParseError extends Error {
   engineError?: string;
   /** Fields the answer carries besides `{code, error}` (the `mfaToken` of a sign-in that owes its second factor). */
   extra?: Record<string, unknown>;
-  constructor(readonly code: number, message: string, readonly status = 400) {
+  /** `reason`: the stable word an interface translates, when the code alone does not tell the cases apart. */
+  constructor(readonly code: number, message: string, readonly status = 400, reason?: string) {
     super(message);
     this.name = "ParseError";
+    if (reason) this.extra = { reason };
   }
 }
 
@@ -286,13 +289,12 @@ export function passedMfa(amr: unknown): boolean {
  * `reason: "reauth_required"`. The client signs in again and retries with the new session.
  */
 export function reauthRequired(): ParseError {
-  const e = new ParseError(
+  return new ParseError(
     P.MFA_REQUIRED,
     "Sign in again to confirm it is you: this change needs a recent sign-in.",
     403,
+    "reauth_required",
   );
-  e.extra = { reason: "reauth_required" };
-  return e;
 }
 
 /** `{authTime}` (ms) from an OIDC `auth_time` claim in seconds, or nothing when it is missing or not a number. */
@@ -324,6 +326,7 @@ export function scopedSessionRefusal(app: string): ParseError {
     P.OPERATION_FORBIDDEN,
     `This session is limited to the micro-app ${app}; it cannot reach this route.`,
     403,
+    "session_limited",
   );
 }
 
@@ -375,13 +378,12 @@ export const USERNAME_REFUSALS = new Set([
  * translate. engine-auth before 0.1.14 says `invalid_request` instead, without a reason.
  */
 export function usernameRefusal(reason: string, message?: string): ParseError {
-  const e = new ParseError(
+  return new ParseError(
     P.VALIDATION_ERROR,
     message || "username: 3 to 64 letters, digits, '.', '_' or '-', in one alphabet.",
     400,
+    reason,
   );
-  e.extra = { reason };
-  return e;
 }
 
 /**
@@ -401,6 +403,13 @@ export function refuseAnonymousAuthData(body: Record<string, unknown>): void {
 
 /** engine-auth error codes → Parse codes. Messages come from engine-auth and are user-facing. */
 function fromEngine(
+  status: number,
+  body: { error?: string; error_description?: string },
+): ParseError {
+  return Object.assign(parseErrorOf(status, body), { engineError: body.error });
+}
+
+function parseErrorOf(
   status: number,
   body: { error?: string; error_description?: string },
 ): ParseError {
@@ -460,11 +469,8 @@ function fromEngine(
     case "last_factor":
       return new ParseError(P.OPERATION_FORBIDDEN, msg, 403);
     // A WebAuthn ceremony is single-use and lasts 5 minutes: start again (142, with the reason).
-    case "ceremony_expired": {
-      const e = new ParseError(P.VALIDATION_ERROR, msg, 400);
-      e.extra = { reason: "ceremony_expired" };
-      return e;
-    }
+    case "ceremony_expired":
+      return new ParseError(P.VALIDATION_ERROR, msg, 400, "ceremony_expired");
     case "passwordless_disabled":
     case "passkeys_unavailable":
     case "webauthn_unavailable":
@@ -530,6 +536,7 @@ function factorOf(body: Record<string, unknown>): { code: string } | { recoveryC
     P.VALIDATION_ERROR,
     "Send the authenticator's code or a recovery code (code or recoveryCode).",
     400,
+    "code_missing",
   );
 }
 
@@ -1397,7 +1404,12 @@ export class EngineAuthFacade {
   ): Promise<Record<string, unknown>> {
     const code = typeof body.code === "string" ? body.code.trim() : "";
     if (!code || code.length > 16) {
-      throw new ParseError(P.VALIDATION_ERROR, "Send the first code the authenticator app shows.");
+      throw new ParseError(
+        P.VALIDATION_ERROR,
+        "Send the first code the authenticator app shows.",
+        400,
+        "code_missing",
+      );
     }
     const { at } = await this.#mfaBearer(token);
     return await this.#withBearer("POST", "/api/mfa/totp/confirm", at, ip, { code });
@@ -1432,6 +1444,7 @@ export class EngineAuthFacade {
         P.OPERATION_FORBIDDEN,
         "Two-factor authentication is required for this account; it cannot be turned off here.",
         403,
+        "mfa_required_by_policy",
       );
     }
     return await this.#withBearer("POST", "/api/mfa/disable", at, ip, factor);
@@ -1552,7 +1565,12 @@ export class EngineAuthFacade {
     parentHash?: string,
   ): Promise<Record<string, unknown>> {
     if (!parentSid) {
-      throw new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
+      throw new ParseError(
+        P.OBJECT_NOT_FOUND,
+        "Invalid or expired handoff code.",
+        400,
+        "handoff_invalid",
+      );
     }
     let tokens: Tokens;
     try {
@@ -1585,7 +1603,12 @@ export class EngineAuthFacade {
       // The issuing session ended between the code's check and now: no session from it (fail closed, so a cookie
       // session's child is never left untied).
       if (parentHash && (!parent || parent.sub !== id.sub || parent.expiresAt <= Date.now())) {
-        throw new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
+        throw new ParseError(
+          P.OBJECT_NOT_FOUND,
+          "Invalid or expired handoff code.",
+          400,
+          "handoff_invalid",
+        );
       }
       // From a cookie session (bound to a browser key), the new session is tied to it: it ends with it and never
       // outlives it, so a short access handle cannot turn into a free-standing long-lived session.
@@ -1627,7 +1650,12 @@ export class EngineAuthFacade {
       code === "account_disabled" || code === "unauthorized" || code === "invalid_grant" ||
       code === "bad_args"
     ) {
-      return new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
+      return new ParseError(
+        P.OBJECT_NOT_FOUND,
+        "Invalid or expired handoff code.",
+        400,
+        "handoff_invalid",
+      );
     }
     // invalid_client, unauthorized_client (not first-party), invalid_target, an unreachable socket: this server's
     // configuration or infrastructure, logged below and answered 503.
@@ -1658,6 +1686,7 @@ export class EngineAuthFacade {
     const token = `r:${hex(randomBytes(32))}`;
     const hash = await sha256(token);
     const exp = this.#exp(t.access_token);
+    const device = zenithContext.getStore()?.device;
     await this.#db.insert(SESSIONS, {
       tokenHash: hash,
       user: { __type: "Pointer", className: USERS, objectId: id.sub },
@@ -1679,6 +1708,7 @@ export class EngineAuthFacade {
       restricted: !!app,
       mfa,
       authAt,
+      ...(device ? { device } : {}),
       ...(installationId ? { installationId } : {}),
       ...(app ? { app } : {}),
       ...(tie ? { parentSession: tie.parentSession } : {}),
@@ -2180,13 +2210,56 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json", "cache-control": "no-store" },
   });
 
+/** The `reason` of an error of `/account` that brings none of its own: what its Parse code already says. */
+const REASONS: Record<number, string> = {
+  [P.CONNECTION_FAILED]: "unavailable",
+  [P.OBJECT_NOT_FOUND]: "not_found",
+  [P.INVALID_JSON]: "invalid_request",
+  [P.OPERATION_FORBIDDEN]: "forbidden",
+  [P.INVALID_EMAIL_ADDRESS]: "email_invalid",
+  [P.VALIDATION_ERROR]: "invalid_request",
+  [P.REQUEST_LIMIT_EXCEEDED]: "rate_limited",
+  [P.USERNAME_MISSING]: "username_missing",
+  [P.PASSWORD_MISSING]: "password_missing",
+  [P.USERNAME_TAKEN]: "username_taken",
+  [P.EMAIL_TAKEN]: "email_taken",
+  [P.EMAIL_MISSING]: "email_missing",
+  [P.ACCOUNT_ALREADY_LINKED]: "already_linked",
+  [P.INVALID_SESSION_TOKEN]: "session_invalid",
+  [P.MFA_REQUIRED]: "mfa_required",
+  [P.UNSUPPORTED_SERVICE]: "provider_unknown",
+};
+/** What engine-auth called each error answered by {@link fail}, for {@link withReason}. */
+const engineReasons = new WeakMap<Response, string>();
+
 const fail = (e: unknown) => {
   if (e instanceof ParseError) {
-    return json({ ...(e.extra ?? {}), code: e.code, error: e.message }, e.status);
+    const res = json({ ...(e.extra ?? {}), code: e.code, error: e.message }, e.status);
+    // Not a code Zenith does not map: it answers those without saying more.
+    if (e.engineError && e.code !== P.INTERNAL_SERVER_ERROR) engineReasons.set(res, e.engineError);
+    return res;
   }
   console.error("[engine-auth] unexpected error:", e);
   return json({ code: P.INTERNAL_SERVER_ERROR, error: "Internal server error." }, 500);
 };
+
+/**
+ * Every error of an `/account` route says its `reason`: a word that does not change, for an interface to translate.
+ * Parse's own routes (`/login`, `/users`) answer as they did.
+ */
+async function withReason(res: Response): Promise<Response> {
+  if (res.status < 400) return res;
+  const said = await res.clone().json().catch(() => null);
+  if (!said || typeof said !== "object" || said.reason) return res;
+  // A session or an e-mail that is missing is one case, whatever engine-auth calls it.
+  const one = said.code === P.INVALID_SESSION_TOKEN || said.code === P.EMAIL_MISSING;
+  const reason = (one ? undefined : engineReasons.get(res)) ?? REASONS[said.code] ??
+    (res.status === 501 ? "not_configured" : res.status === 503 ? "unavailable" : "internal_error");
+  return new Response(JSON.stringify({ ...said, reason }), {
+    status: res.status,
+    headers: res.headers,
+  });
+}
 
 /** An account route: 501 until the account flows are configured; errors as Parse errors. */
 const withAccount = (
@@ -2196,11 +2269,13 @@ const withAccount = (
 async (req: Request, ctx: Ctx): Promise<Response> => {
   const flows = account();
   if (!flows) {
-    return json({
-      code: P.OTHER_CAUSE,
-      error:
+    return fail(
+      new ParseError(
+        P.OTHER_CAUSE,
         "Account e-mails are not configured on this server (engineAuth.accountSocket, email and accountLinks).",
-    }, 501);
+        501,
+      ),
+    );
   }
   try {
     return await run(flows, req, ctx);
@@ -2944,7 +3019,7 @@ export function userRoutes(
       _openapi: {
         summary: "Sesiones abiertas del usuario de la sesión",
         description:
-          "Responde {results: [{sid, current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?, installationId?, app?}]}: las sesiones vivas de la cuenta en engine-auth, de cualquier cliente, la más reciente primero; current marca esta. objectId es la _Session de este Zenith, si la hay. Sin engineAuth.accountSocket, 501.",
+          "Responde {results: [{sid, current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?, device?, installationId?, app?}]}: las sesiones vivas de la cuenta en engine-auth, de cualquier cliente, la más reciente primero; current marca esta. objectId es la _Session de este Zenith, si la hay; device, el navegador y el sistema desde los que se inició ({browser?, system?}), si se reconocen. Sin engineAuth.accountSocket, 501.",
         tags: ["User Management"],
       },
       handler: withSessions(sessions, async (s, req, ctx) => {
@@ -3298,6 +3373,7 @@ export function userRoutes(
     lastSeenAt: { anyOf: [parseDate, { type: "null" }] },
     expiresAt: parseDate,
     objectId: "string",
+    device: object({ browser: "string", system: "string" }),
     installationId: "string",
     app: "string",
   }));
@@ -3418,5 +3494,10 @@ export function userRoutes(
     })),
     "DELETE /account/device-keys/:keyId": object({ revoked: "boolean!" }),
   });
+  for (const route of routes) {
+    if (!route.path.startsWith("/account/")) continue;
+    const handler = route.handler as (req: Request, ctx: Ctx) => Promise<Response>;
+    route.handler = async (req: Request, ctx: Ctx) => await withReason(await handler(req, ctx));
+  }
   return routes;
 }

@@ -609,20 +609,35 @@ otro.
 
 Cada sesión de la lista trae:
 
-| Campo                               | Qué es                                                                                           |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `sid`                               | El id de la sesión en engine-auth: el que se pasa a `DELETE`                                     |
-| `current`                           | Es la sesión de la petición                                                                      |
-| `clientId`, `provider`, `amr`       | El cliente de engine-auth, el proveedor de la cuenta y cómo se inició (`pwd`, `otp`, `handoff`…) |
-| `parentSid`                         | La sesión desde la que se traspasó, si viene de [un traspaso](#pasar-la-sesión-a-otra-web)       |
-| `createdAt`                         | Cuándo se inició, en ISO 8601                                                                    |
-| `lastSeenAt`, `expiresAt`           | La última renovación y la caducidad, como `{"__type": "Date", "iso": …}`                         |
-| `objectId`, `installationId`, `app` | La `_Session` de este Zenith, si la sesión es de aquí, y la micro-app a la que está limitada     |
+| Campo                               | Qué es                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `sid`                               | El id de la sesión en engine-auth: el que se pasa a `DELETE`                                      |
+| `current`                           | Es la sesión de la petición                                                                       |
+| `clientId`, `provider`, `amr`       | El cliente de engine-auth, el proveedor de la cuenta y cómo se inició (`pwd`, `otp`, `handoff`…)  |
+| `parentSid`                         | La sesión desde la que se traspasó, si viene de [un traspaso](#pasar-la-sesión-a-otra-web)        |
+| `createdAt`                         | Cuándo se inició, en ISO 8601                                                                     |
+| `lastSeenAt`, `expiresAt`           | El último uso y la caducidad, como `{"__type": "Date", "iso": …}`                                 |
+| `device`                            | Desde dónde se inició: `{"browser": "Firefox", "system": "Windows"}`. Falta lo que no se reconoce |
+| `objectId`, `installationId`, `app` | La `_Session` de este Zenith, si la sesión es de aquí, y la micro-app a la que está limitada      |
 
 ```bash
 curl https://api.example.com/account/sessions -H "X-Parse-Session-Token: r:…"
 curl -X DELETE https://api.example.com/account/sessions/eas_0196… -H "X-Parse-Session-Token: r:…"
 ```
+
+`lastSeenAt` es la última vez que engine-auth renovó la sesión, y se renueva como mucho cada vez que caduca su token
+(15 min por defecto): una sesión en uso puede llevar ese retraso. Es `null` si aún no se ha renovado.
+
+`device` sale de la cabecera `User-Agent` (o de la versión del SDK nativo de Parse, `a4.3.0` o `i5.1.1`) al iniciar
+sesión. Zenith guarda solo esas dos palabras, no la cabecera entera, que distingue a unos navegadores de otros más de lo
+que hace falta aquí. La escribe el cliente: sirve para reconocer una sesión, no para demostrar nada. Una sesión de
+otro cliente de engine-auth, o iniciada antes de que Zenith lo guardara, no lo trae. En una web que inicia la sesión
+desde su propio servidor, el navegador que se ve es el de ese servidor (ninguno).
+
+La lista no dice la dirección IP, y Zenith no la guarda con la sesión. Es un dato personal que la lista no necesita, a
+la persona no le dice de qué equipo es, y detrás de un proxy que no esté en
+[`trustedProxies`](./05-seguridad.md#detrás-de-un-proxy) es la del proxy. Para investigar un acceso están los logs del
+proxy.
 
 Cerrar una sesión la cierra en engine-auth al momento, con sus refresh tokens y todas las que se traspasaron desde
 ella. Zenith borra además la `_Session` de cada una de las que cerró, así que su `sessionToken` deja de valer en el

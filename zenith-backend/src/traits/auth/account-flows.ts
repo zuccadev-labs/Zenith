@@ -169,6 +169,8 @@ export class AccountFlows {
       throw new ParseError(
         P.VALIDATION_ERROR,
         "The new password must differ from the current one.",
+        400,
+        "password_unchanged",
       );
     }
     await this.#call(() =>
@@ -266,6 +268,7 @@ export class AccountFlows {
         P.INTERNAL_SERVER_ERROR,
         "The e-mail could not be sent; try again later.",
         503,
+        "email_not_sent",
       );
     }
   }
@@ -322,9 +325,16 @@ export class AccountFlows {
         return new ParseError(
           P.VALIDATION_ERROR,
           "The link is wrong or has expired; ask for a new one.",
+          400,
+          "link_invalid",
         );
       case "invalid_credentials":
-        return new ParseError(P.OBJECT_NOT_FOUND, "The current password is wrong.");
+        return new ParseError(
+          P.OBJECT_NOT_FOUND,
+          "The current password is wrong.",
+          400,
+          "wrong_password",
+        );
       case "email_taken":
         return new ParseError(P.EMAIL_TAKEN, "Account already exists for this email address.");
       case "username_taken":
@@ -332,6 +342,7 @@ export class AccountFlows {
       case "email_required":
         return new ParseError(P.EMAIL_MISSING, e.message);
       case "weak_password":
+        return new ParseError(P.VALIDATION_ERROR, e.message, 400, "weak_password");
       case "bad_args":
       case "invalid_request":
         return new ParseError(P.VALIDATION_ERROR, e.message);
@@ -339,9 +350,14 @@ export class AccountFlows {
         return limited();
       case "account_disabled":
       case "unauthorized":
-        return new ParseError(P.OBJECT_NOT_FOUND, "This account is disabled or does not exist.");
+        return new ParseError(
+          P.OBJECT_NOT_FOUND,
+          "This account is disabled or does not exist.",
+          400,
+          "account_disabled",
+        );
       case "not_applicable":
-        return new ParseError(P.OPERATION_FORBIDDEN, e.message, 403);
+        return new ParseError(P.OPERATION_FORBIDDEN, e.message, 403, "not_applicable");
       // An anonymous account (Zenith accepts none): what a bad session token gets.
       case "anonymous_account":
         return new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
@@ -368,6 +384,8 @@ export class AccountFlows {
       throw new ParseError(
         P.VALIDATION_ERROR,
         "The link is wrong or has expired; ask for a new one.",
+        400,
+        "link_invalid",
       );
     }
     return v;
@@ -381,9 +399,18 @@ export class AccountFlows {
       throw new ParseError(
         P.VALIDATION_ERROR,
         `The password needs at least ${this.#o.passwordMinLength} characters.`,
+        400,
+        "weak_password",
       );
     }
-    if (v.length > 1024) throw new ParseError(P.VALIDATION_ERROR, "The password is too long.");
+    if (v.length > 1024) {
+      throw new ParseError(
+        P.VALIDATION_ERROR,
+        "The password is too long.",
+        400,
+        "password_too_long",
+      );
+    }
     return v;
   }
 

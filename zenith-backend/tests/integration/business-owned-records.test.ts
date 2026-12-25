@@ -26,7 +26,7 @@ Deno.test({
     const appId = `own${Date.now()}`;
     try {
       const master = crypto.randomUUID() + crypto.randomUUID();
-      const { handler } = await createZenithApp({
+      const { handler, engine } = await createZenithApp({
         appId,
         masterKey: master,
         serverURL: "http://localhost:1/parse",
@@ -180,6 +180,11 @@ Deno.test({
       );
       assertEquals((await call("GET", "/zen/calendar/events", { token: bob.token })).body.total, 0);
 
+      (engine as any).emailSync.registerAdapter({
+        provider: "custom",
+        fetchMessages: () => Promise.resolve([]),
+        sendMessage: () => Promise.resolve({ messageId: "m0" }),
+      });
       const box = await call("POST", "/zen/email/channels", {
         token: ana.token,
         body: { email: "ana@example.test", provider: "custom", credentials: { password: "p" } },
