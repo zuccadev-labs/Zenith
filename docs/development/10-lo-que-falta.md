@@ -17,12 +17,6 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. En l
 `marketplace` solo apuntaba instalaciones (el market del ecosistema es syncbin), `edge` corría WebAssembly sin límite
 de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir sesión. Esto es lo que sigue faltando:
 
-- **Piezas que no hacen lo que anuncian** (revisión del 2026-12-25, leyendo el código; las voy a arreglar):
-
-  | Pieza    | Qué pasa hoy                                                                                                                    |
-  | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
-  | `agents` | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
-
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
@@ -134,10 +128,6 @@ y con su razón. Los dos casos que se podrían abrir más adelante con trabajo p
   otro con un correo que nadie verifica. Abrirlo pide límites y verificación del correo.
 - **Automatizaciones:** una regla ejecuta acciones con el acceso del servidor. Abrirla pediría ejecutar cada acción
   con los permisos de quien la escribió.
-
-`/zen/search` busca en la base, con el ACL y el CLP de `/classes`. El adaptador de OpenSearch ya guarda y filtra
-por los lectores de cada documento, pero nada indexa en cada escritura: un proyecto que quiera OpenSearch indexa
-desde sus triggers.
 
 ## Riesgos aceptados
 

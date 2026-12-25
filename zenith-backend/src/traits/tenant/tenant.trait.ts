@@ -296,6 +296,8 @@ export const TenantTrait = createTraitDescriptor({
           erased[cls] = (erased[cls] ?? 0) + rows.length;
         }
       }
+      // And out of the search indexes, in the indexer's next turn.
+      await deps.traits["search"]?.sweepSoon?.();
     };
     const countObjects = async (tenantId: string): Promise<Record<string, number>> => {
       const out: Record<string, number> = {};

@@ -167,6 +167,60 @@ curl -X DELETE http://localhost:1409/classes/Todo/6750c0ffee0000000000abcd \
 
 Responde 200 con `{}`. Borrar necesita permiso de escritura, como actualizar.
 
+## Repetir una petición sin escribir dos veces
+
+Si se corta la conexión, no sabes si el servidor llegó a escribir. Manda en `POST`, `PUT` y `DELETE` de `/classes` un
+identificador tuyo, distinto en cada escritura (un UUID), y repite la petición con el mismo:
+
+```bash title="curl"
+curl -X POST http://localhost:1409/classes/Todo \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  -H "Zen-Request-Id: 0c8a1f0e-5a51-4c37-9a6e-1f1f6d1c2b3a" \
+  -H "Content-Type: application/json" -d '{"title": "Comprar pan"}'
+```
+
+La segunda no escribe nada y responde 400 con el código 159, como Parse Server, y con lo que dijo la primera:
+
+```json
+{
+  "code": 159,
+  "error": "Duplicate request",
+  "result": { "objectId": "6750c0ffee0000000000abcd", "createdAt": "2026-12-25T10:00:00.000Z" }
+}
+```
+
+- Si la primera sigue en marcha, responde 409 con el código 159, `"pending": true` y sin `result`: repite en unos
+  segundos.
+- Una escritura rechazada se olvida: puedes corregirla y mandarla con el mismo identificador.
+- El identificador es de quien llama, del método y de la ruta: el de otro usuario es otra petición. Lleva de 8 a 128
+  letras, dígitos, `-` o `_`.
+- Se recuerda 30 días. Cámbialo con `idempotency: { ttlSeconds: 86400 }` en la configuración de la app, o apágalo con
+  `idempotency: false`. También vale la cabecera de Parse, `X-Parse-Request-Id`. `/batch` no la mira.
+- Si el proceso del servidor muere justo entre escribir y anotarlo, la repetición de un `POST` encuentra el objeto; la
+  de un `PUT` se aplica otra vez pasados dos minutos, y un `Increment` contaría dos veces.
+
+:::note[Diferente de Parse]
+
+En Parse Server esto se enciende con `idempotencyOptions` y la respuesta 159 no trae `result`. Aquí está encendido y
+solo actúa cuando la petición lleva la cabecera.
+
+:::
+
+## No pisar un cambio más nuevo
+
+Con `Zen-If-Updated-At`, un `PUT` o un `DELETE` solo se aplica si el objeto sigue siendo el que leíste. Manda el
+`updatedAt` que tienes:
+
+```bash title="curl"
+curl -X PUT http://localhost:1409/classes/Todo/6750c0ffee0000000000abcd \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  -H "Zen-If-Updated-At: 2026-12-25T10:00:00.000Z" \
+  -H "Content-Type: application/json" -d '{"done": true}'
+```
+
+Si otro lo cambió, responde 409 con el código 650 y no escribe. En MongoDB la comprobación y la escritura son una sola
+operación.
+
 ## Tipos de datos
 
 Un campo puede guardar cualquier valor JSON. El esquema de la clase dice qué tipo espera cada uno:

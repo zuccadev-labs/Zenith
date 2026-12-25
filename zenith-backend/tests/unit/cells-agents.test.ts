@@ -1,11 +1,12 @@
 /**
  * ADK agent sessions as cells (ADR-019): history in the session cell, carried into the next turn,
  * one turn at a time, surviving hibernation and a restart; the `ADKSession` mirror and the result
- * shape of `run()` stay; without `cells`, the previous path is unchanged.
+ * shape of `run()` stay; without `cells`, the history lives in `ADKSession`.
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { composeZenith } from "../../src/core/compose.ts";
+import { aiReply } from "./_fake_ai.ts";
 import { fakeDb } from "./_fake_db.ts";
 import { ADKAgentsTrait, AGENT_SESSION_CELL } from "../../src/traits/agents/adk.agents.trait.ts";
 import { CellsTrait } from "../../src/traits/cells/cells.trait.ts";
@@ -29,7 +30,7 @@ function fakeAi(delayMs = 0) {
       await sleep(delayMs);
       active--;
       const last = messages[messages.length - 1].content;
-      return { content: [{ type: "text", text: `seen ${messages.length}: ${last}` }] };
+      return aiReply(`seen ${messages.length}: ${last}`);
     },
   };
 }
@@ -168,16 +169,17 @@ Deno.test("agents as cells: tool handlers get the caller's context through the c
         return { ok: true };
       },
     });
+    adk.registerAgent({ ...adk.getAgent("crm_assistant"), id: "who", tools: ["whoami"] });
     let first = true;
     z.engine.ai.chat = async () => {
       if (first) {
         first = false;
-        return { content: [{ type: "tool_use", name: "whoami", input: {} }] };
+        return aiReply([{ name: "whoami", input: {} }]);
       }
-      return { content: [{ type: "text", text: "listo" }] };
+      return aiReply("listo");
     };
     const ctx = { user: { objectId: "u1" }, fn: () => {} }; // not cloneable: it must not cross RPC
-    const r = await adk.run("crm_assistant", "x", ctx, "s-tools");
+    const r = await adk.run("who", "x", ctx, "s-tools");
     assertEquals(r.finalAnswer, "listo");
     assertEquals(seen, "u1");
   } finally {
@@ -185,7 +187,7 @@ Deno.test("agents as cells: tool handlers get the caller's context through the c
   }
 });
 
-Deno.test("agents without cells: the previous path is unchanged", async () => {
+Deno.test("agents without cells: the history is in the database and the model sees it", async () => {
   const z = await boot({ cells: false });
   try {
     const adk = z.engine.adkAgents;
@@ -200,8 +202,9 @@ Deno.test("agents without cells: the previous path is unchanged", async () => {
       "sessionId",
     ]);
     await adk.run("crm_assistant", "otra", {}, s.objectId);
-    // No earlier history reaches the model on this path.
-    assertEquals(z.ai.calls[1].length, 2);
+    assertEquals(z.ai.calls[1].map((m) => m.role), ["system", "user", "assistant", "user"]);
+    assertEquals((await adk.history("crm_assistant", s.objectId)).history.length, 4);
+    await assertRejects(() => adk.run("lead_scorer", "x", {}, s.objectId), Error, "not found");
   } finally {
     await z.close();
   }

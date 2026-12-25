@@ -2383,7 +2383,7 @@
       "name": "Agent Orchestrator",
       "item": [
         {
-          "name": "Registra un agente",
+          "name": "Guarda un agente",
           "request": {
             "method": "POST",
             "header": [
@@ -2409,7 +2409,7 @@
           "response": []
         },
         {
-          "name": "Lista los agentes registrados",
+          "name": "Lista los agentes guardados",
           "request": {
             "method": "GET",
             "header": [
@@ -2429,6 +2429,33 @@
               ],
               "path": [
                 "agents"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un agente",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/agents/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "agents",
+                ":name"
               ]
             }
           },
@@ -13458,6 +13485,63 @@
               "path": [
                 "zen",
                 "search"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Estado de los índices de búsqueda",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/search/indexes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "search",
+                "indexes"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rehace los índices de búsqueda",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/search/indexes/rebuild",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "search",
+                "indexes",
+                "rebuild"
               ]
             }
           },

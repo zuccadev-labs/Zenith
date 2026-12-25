@@ -14,18 +14,49 @@
  * the matching; the score is computed on the rows it returns. A class is searched on its configured fields
  * (SEARCH_INDEX) and on its `String` fields from the schema.
  *
- * `mode=semantic` (VectorDB) is the master key's: the vector index does not carry ACLs, so a user falls back
- * to the text search.
+ * `mode=semantic` searches by meaning the classes of `search.semantic`, and the classes of `search.opensearch` find their
+ * words in OpenSearch instead of the database. Those indexes (search-index.ts) only propose objects: they are read
+ * through the CRUD like the rest, so the same rules hold.
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { ZenithError, ZenithErrors } from "../../core/errors.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import {
   applyFilter,
   errRes,
+  jsonObject,
   jsonRes,
   parseFilterParam,
   sortResults,
 } from "../../core/trait-utils.ts";
+
+import type { SearchAdapter } from "../../core/types.ts";
+import { callerOf } from "../rest/crud.trait.ts";
+import type { VectorDBApi } from "../vectordb/vectordb.trait.ts";
+import { openSearchEngine, semanticEngine } from "./engines.ts";
+import { searchIndexer, type SearchIndexerOptions } from "./search-index.ts";
+
+/** Configuration of the search piece (`search` in zen.config.ts). */
+export interface SearchConfig {
+  /** Classes also searched by meaning (`mode=semantic`): the vectordb piece, with an embedder. */
+  readonly semantic?: {
+    readonly classes: readonly string[];
+    /** Searches by meaning of each user or API key per minute, 20 by default: each one pays for an embedding. */
+    readonly perUserPerMinute?: number;
+  };
+  /** Classes whose words are searched in OpenSearch, with typos and beginnings of words. */
+  readonly opensearch?: {
+    /** `https://search.example.com:9200`; `ZENITH_OPENSEARCH_USERNAME` and `_PASSWORD` in the environment. */
+    readonly url: string;
+    readonly classes: readonly string[];
+    /** Start of the indexes' names (`zenith-<appId>` by default). */
+    readonly indexPrefix?: string;
+    /** Wait for each answer (30 seconds by default). */
+    readonly timeoutMs?: number;
+  };
+}
+
+/** Searches by meaning per caller and minute, unless `search.semantic.perUserPerMinute` says another number. */
+const DEFAULT_PER_MINUTE = 20;
 
 /** Searchable fields of the classes searched when the caller names none. */
 export const SEARCH_INDEX: Record<string, string[]> = {
@@ -58,6 +89,9 @@ const MAX_SCHEMA_FIELDS = 10;
 /** Rows read per class: the CRUD's own maximum page. */
 export const PER_CLASS = 1000;
 
+/** Longest question of a search by meaning. */
+const MAX_QUESTION = 2000;
+
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -69,7 +103,7 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * @barrits-summary ZenithSearch
  * @barrits-provides search_routes, search
  * @barrits-consumes crud, db
- * @barrits-tags uses:schema, uses:vectordb
+ * @barrits-tags uses:schema, uses:vectordb, uses:search-engine, uses:ratelimit, uses:events
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -77,18 +111,24 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithSearch",
   provides: ["search_routes", "search"],
   consumes: ["crud", "db"],
-  tags: ["uses:schema", "uses:vectordb"],
+  tags: ["uses:schema", "uses:vectordb", "uses:search-engine", "uses:ratelimit", "uses:events"],
   state: [],
   runtimes: ["deno"],
 
   summary:
-    "Full-text search across classes through the CRUD (schema, CLP, read ACL, triggers), ranked by score; optional semantic search via VectorDB for the master key.",
+    "Full-text search across classes through the CRUD (schema, CLP, read ACL, triggers), ranked by score; optionally by meaning (vectordb) and with OpenSearch.",
 
   create: (deps: Record<string, any>) => {
     const crud = deps.traits["crud"];
     const schema = deps.traits["schema"];
-    const vectordb = deps.traits["vectordb"];
+    const vectordb = deps.traits["vectordb"] as VectorDBApi | undefined;
     const MASTER = { master: true };
+    let semantic:
+      | { classes: readonly string[]; perMinute: number; engine: ReturnType<typeof semanticEngine> }
+      | null = null;
+    let words: { classes: readonly string[]; engine: ReturnType<typeof openSearchEngine> } | null =
+      null;
+    let indexer: ReturnType<typeof searchIndexer> | null = null;
 
     /**
      * The fields to search in `className`: the configured ones (SEARCH_INDEX) plus its String fields in the
@@ -101,6 +141,34 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
         .map(([k]) => k)
         .slice(0, MAX_SCHEMA_FIELDS);
       return [...new Set([...(SEARCH_INDEX[className] ?? []), ...fromSchema])];
+    };
+
+    /** The fields of {@link fieldsOf} that may leave the database: not the encrypted or protected ones. */
+    const indexedFieldsOf = async (className: string): Promise<string[]> => {
+      const def = await schema?.resolve?.(className);
+      const hidden = new Set(
+        Object.values(def?.classLevelPermissions?.protectedFields ?? {}).flat() as string[],
+      );
+      return (await fieldsOf(className)).filter((f) =>
+        !hidden.has(f) && def?.fields?.[f]?.sensitive !== true
+      );
+    };
+
+    /** The objects an index proposed, read as `ctx` and best first, with a score out of `top`. */
+    const readCandidates = async (
+      className: string,
+      candidates: Array<{ id: string; score: number }>,
+      ctx: any,
+      scoreOf: (score: number) => number,
+    ) => {
+      if (!candidates.length) return [];
+      const scores = new Map(candidates.map((c) => [c.id, c.score]));
+      const rows = await readAs(className, { objectId: { $in: [...scores.keys()] } }, ctx);
+      return rows.map((r) => ({
+        ...r,
+        _type: className,
+        _score: scoreOf(scores.get(r.objectId)!),
+      }));
     };
 
     /**
@@ -156,6 +224,22 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
         const hits: Array<{ _type: string; _score: number; [key: string]: any }> = [];
 
         await Promise.all(targets.map(async (className) => {
+          if (term && words?.classes.includes(className)) {
+            const fields = await indexedFieldsOf(className);
+            if (!fields.length) return;
+            const found = await words.engine.find(
+              className,
+              term,
+              fields,
+              PER_CLASS,
+              callerOf(ctx),
+            );
+            const top = Math.max(...found.map((c) => c.score));
+            // Out of 100, as the scores below: those of OpenSearch have no fixed scale.
+            const rows = await readCandidates(className, found, ctx, (s) => 100 * s / top);
+            hits.push(...rows.filter((r) => !filterGroup || applyFilter(r, filterGroup)));
+            return;
+          }
           const fields = await fieldsOf(className);
           if (term && !fields.length) return;
           const where = term
@@ -185,23 +269,121 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { results: sortResults(hits, "-_score").slice(0, max), total: hits.length };
       },
 
-      /** Semantic search (VectorDB) for the master key; anyone else, or without VectorDB, gets the text search. */
+      /** The classes searched by meaning (`search.semantic`). */
+      semanticClasses: (): readonly string[] => semantic?.classes ?? [],
+
+      /** The objects closest in meaning to `q`, as `ctx` reads them, in the classes of `search.semantic`. */
       async semanticSearch(
         q: string,
         types?: string[],
         limit = 10,
         ctx: any = MASTER,
-      ): Promise<any> {
-        if (!vectordb || !ctx?.master) return api.search(q, types, limit, undefined, ctx);
-        try {
-          return await vectordb.search("crm_insights", q, {
-            topK: limit,
-            filter: types ? { _type: { $in: types } } : undefined,
-          });
-        } catch {
-          return api.search(q, types, limit, undefined, ctx);
+        filter?: string,
+      ): Promise<{ results: any[]; total: number }> {
+        if (!semantic || !vectordb) {
+          throw new ZenithError(
+            ZenithErrorCode.MISSING_PROVIDER,
+            "Search by meaning is not configured (search.semantic in zen.config.ts).",
+            501,
+          );
+        }
+        const { classes, engine } = semantic;
+        const targets = checkTypes(types) ?? classes;
+        const other = targets.find((t) => !classes.includes(t));
+        if (other) {
+          throw ZenithErrors.validationFailed(
+            `${other} is not searched by meaning; these are: ${classes.join(", ")}.`,
+          );
+        }
+        const text = String(q ?? "").trim();
+        if (!text || text.length > MAX_QUESTION) {
+          throw ZenithErrors.validationFailed(`q: a text of at most ${MAX_QUESTION} characters.`);
+        }
+        const max = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : 10;
+        const filterGroup = parseFilterParam(filter);
+        const who = callerOf(ctx);
+        if (!who.master) {
+          const caller = who.user
+            ? `user:${who.user.objectId}`
+            : ctx?.apiKey?.id
+            ? `key:${ctx.apiKey.id}`
+            : "nobody";
+          const limited = await deps.traits["ratelimit"]?.limit(
+            `semantic:${caller}`,
+            semantic.perMinute,
+            60_000,
+          );
+          if (limited && !limited.allowed) throw ZenithErrors.rateLimited();
+        }
+        const vector = await vectordb.embed(text);
+        const found = await Promise.all(targets.map(async (className) =>
+          // More than asked: some may be gone, or closed to the caller since they were indexed.
+          await readCandidates(
+            className,
+            await engine.find(className, vector, filterGroup ? 500 : max * 3, who),
+            ctx,
+            (s) => s,
+          )
+        ));
+        const hits = found.flat().filter((r) => !filterGroup || applyFilter(r, filterGroup));
+        const results = sortResults(hits, "-_score").slice(0, max);
+        return { results, total: results.length };
+      },
+
+      /** Sets where the classes are indexed; called at boot. */
+      configure(config: SearchConfig | undefined, app: { appId: string }) {
+        const checked = (option: string, classes: unknown): string[] => {
+          const ok = Array.isArray(classes) && classes.length &&
+            classes.every((c) => typeof c === "string" && CLASS_NAME.test(c)) &&
+            new Set(classes.map((c) => c.toLowerCase())).size === classes.length;
+          if (!ok) throw new Error(`${option}.classes: a list of class names, each one once.`);
+          return classes as string[];
+        };
+        const engines: SearchIndexerOptions["engines"] = {};
+        if (config?.semantic) {
+          const classes = checked("search.semantic", config.semantic.classes);
+          if (!vectordb) {
+            throw new Error("search.semantic needs the vectordb piece (features.vectordb).");
+          }
+          const perMinute = config.semantic.perUserPerMinute ?? DEFAULT_PER_MINUTE;
+          if (!Number.isInteger(perMinute) || perMinute < 1) {
+            throw new Error("search.semantic.perUserPerMinute: a positive integer.");
+          }
+          semantic = { classes, perMinute, engine: semanticEngine(vectordb) };
+          engines.semantic = semantic;
+        }
+        if (config?.opensearch) {
+          const classes = checked("search.opensearch", config.opensearch.classes);
+          const adapter = deps.traits["search-engine"] as SearchAdapter | undefined;
+          if (!adapter) {
+            throw new Error(
+              "search.opensearch needs the search.opensearch piece (features.ecommerce).",
+            );
+          }
+          const prefix = config.opensearch.indexPrefix ??
+            `zenith-${app.appId.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+          words = { classes, engine: openSearchEngine(adapter, prefix) };
+          engines.opensearch = words;
+        }
+        const db = deps.traits["db"];
+        indexer = searchIndexer({ db, engines, fieldsOf: indexedFieldsOf });
+        for (const cls of new Set([...semantic?.classes ?? [], ...words?.classes ?? []])) {
+          deps.traits["events"]?.on?.(`${cls}.deleted`, (o: { objectId?: string }) =>
+            o?.objectId &&
+            indexer!.removed(cls, o.objectId).catch((e) =>
+              // The daily pass takes it out.
+              console.warn(`[search] ${cls} ${o.objectId} still indexed: ${(e as Error).message}`)
+            ));
         }
       },
+      startBackground: () => indexer?.start(),
+      stopBackground: () => indexer?.stop(),
+      /** The state of each index. */
+      indexes: async () => await indexer?.status() ?? [],
+      /** Indexes a class (all without one) again from nothing. */
+      rebuild: async (className?: string) => await indexer?.rebuild(className) ?? [],
+      /** Takes deleted objects out of the indexes now, not in the daily pass. */
+      sweepSoon: async () => await indexer?.sweepSoon(),
 
       /** Up to 5 completions for a searchbox: records whose quick field starts with `q`, as `ctx` reads them. */
       async suggest(
@@ -264,7 +446,8 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
             {
               name: "mode",
               in: "query",
-              description: "text|semantic (default: text; semantic is the master key's)",
+              description:
+                "text|semantic (default: text; semantic, by meaning, on the classes of search.semantic)",
               schema: { type: "string" },
             },
           ],
@@ -278,7 +461,7 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
             const filter = url.searchParams.get("filter") ?? undefined;
             const mode = url.searchParams.get("mode") ?? "text";
             const result = mode === "semantic"
-              ? await api.semanticSearch(q, types, limit, ctx)
+              ? await api.semanticSearch(q, types, limit, ctx, filter)
               : await api.search(q, types, limit, filter, ctx);
             return jsonRes(result);
           } catch (e) {
@@ -301,6 +484,40 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
           try {
             const q = new URL(req.url).searchParams.get("q") ?? "";
             return jsonRes(await api.suggest(q, ctx));
+          } catch (e) {
+            return errRes(e);
+          }
+        },
+      },
+      {
+        access: "master" as const,
+        method: "GET" as const,
+        path: "/zen/search/indexes",
+        readOnly: true,
+        _openapi: { summary: "Estado de los índices de búsqueda", tags: ["Search"] },
+        handler: async () => {
+          try {
+            return jsonRes({ results: await api.indexes() });
+          } catch (e) {
+            return errRes(e);
+          }
+        },
+      },
+      {
+        access: "master" as const,
+        method: "POST" as const,
+        path: "/zen/search/indexes/rebuild",
+        _openapi: {
+          summary: "Rehace los índices de búsqueda",
+          description: "`className` limita a una clase. Hasta que termina, faltan resultados.",
+          tags: ["Search"],
+        },
+        handler: async (req: Request) => {
+          try {
+            const { className } = await jsonObject(req);
+            const rebuilding = await api.rebuild(className);
+            if (!rebuilding.length) throw ZenithErrors.notFound("SearchIndex", className);
+            return jsonRes({ rebuilding }, 202);
           } catch (e) {
             return errRes(e);
           }

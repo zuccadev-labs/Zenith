@@ -117,6 +117,11 @@ export interface ZenithConfig {
   /** Whether clients may create classes by writing to them; false unless explicitly `true`. */
   readonly allowClientClassCreation?: boolean;
   /**
+   * Writes with a request id (`Zen-Request-Id`, `X-Parse-Request-Id`) run once: how long an id is remembered (default
+   * 30 days). `false` ignores the header, and a repeated request writes again.
+   */
+  readonly idempotency?: false | { readonly ttlSeconds?: number };
+  /**
    * Uploads to `POST /files/:filename`: largest size (`maxBytes`, default 10 MiB), accepted types
    * (`allowedTypes`, default images, PDF, plain text and common audio and video) and whether a request without
    * a user may upload (`allowAnonymous`, default `false`).
@@ -368,6 +373,9 @@ export interface ZenithConfig {
    * TEI, vLLM), which ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY also set.
    */
   readonly vectordb?: import("../traits/vectordb/vectordb.trait.ts").VectorDBConfig;
+
+  /** The search piece: the classes searched by meaning (`vectordb`) or in OpenSearch. */
+  readonly search?: import("../traits/search/search.trait.ts").SearchConfig;
 
   /** The ai piece: model providers, by name, and the limit per user. Their keys come from the environment. */
   readonly aiConfig?: import("../traits/ai/providers.ts").AiConfig;
@@ -779,6 +787,14 @@ export interface SearchAdapter {
     limit?: number,
     caller?: SearchCaller,
   ): Promise<any[]>;
+  /** Stores several documents at once; answers the ones refused. */
+  bulkIndex?(
+    index: string,
+    documents: Array<{ id: string; document: Record<string, unknown> }>,
+  ): Promise<Array<{ id: string; error: string }>>;
+  /** Creates the index if it is missing, with those text fields; adds them if it exists. */
+  prepareIndex?(index: string, textFields: string[]): Promise<void>;
+  deleteIndex?(index: string): Promise<void>;
   /** Declares the field the read-ACL filter uses (OpenSearch: `_readers` as `keyword`). */
   ensureAclMapping?(index: string): Promise<void>;
   deleteDocument(index: string, id: string): Promise<void>;

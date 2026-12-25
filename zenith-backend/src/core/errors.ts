@@ -51,6 +51,7 @@ export enum ZenithErrorCode {
   INVALID_PUSH_TIME_ERROR = 152,
   FILE_DELETE_ERROR = 153,
   REQUEST_LIMIT_EXCEEDED = 155, // Also RATE_LIMIT_EXCEEDED
+  DUPLICATE_REQUEST = 159,
   INVALID_EVENT_NAME = 160,
   CLASS_NOT_EMPTY = 255,
 
@@ -100,6 +101,9 @@ export enum ZenithErrorCode {
   SHELL_COMMAND_NOT_ALLOWED = 600,
   SHELL_EXECUTION_FAILED = 601,
   PLUGIN_INITIALIZATION_ERROR = 602,
+
+  // Zenith data (650 - 699)
+  OBJECT_CHANGED = 650,
 }
 
 // ─── Clase de Error Estándar ───────────────────────────────────────────────────

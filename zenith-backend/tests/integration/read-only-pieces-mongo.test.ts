@@ -148,6 +148,14 @@ Deno.test({
       assertEquals((await series({ apiKey: "sk-1" })).body.code, 119);
       assertEquals((await call("/timeseries/metrics")).body.metrics, ["temp"]);
 
+      const stored = { name: "greeter", systemPrompt: "Greet." };
+      assertEquals((await call("/agents", masterKey, "POST", stored)).status, 201);
+      const quiet = await call("/agents");
+      assertEquals([quiet.status, quiet.body.definitions], [200, [{ name: "greeter" }]]);
+      assertEquals((await call("/agents", masterKey)).body.definitions, [stored]);
+      assertEquals((await call("/classes/_AgentDefinition")).status, 403);
+      assertEquals((await call("/zen/search/indexes")).body, { results: [] });
+      assertEquals((await call("/zen/search/indexes/rebuild", undefined, "POST", {})).status, 403);
       const { agents } = (await call("/zen/agents")).body;
       assert(agents.length && agents.every((a: Any) => a.name && !("systemPrompt" in a)));
       const one = await call(`/zen/agents/${agents[0].id}`);

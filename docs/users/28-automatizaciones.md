@@ -49,6 +49,33 @@ engine.automation.registerAction("cobrar", async (params, ctx) => {
 });
 ```
 
+### Ejecutar un agente
+
+`run_agent` pasa el registro a un [agente](./45-agentes.md). Ese texto lo puede haber escrito cualquiera, también un
+formulario sin sesión, y un modelo puede hacer caso de lo que dice. Por eso el agente **actúa como quien escribió el
+registro**: con sus permisos y su [límite de llamadas al modelo](./41-modelos-de-ia.md#límites-por-usuario). Si no había
+un usuario (un formulario anónimo, una API key, la master key), solo lee lo que es público.
+
+```json
+{
+  "type": "run_agent",
+  "params": { "agentId": "lead_scorer", "inputTemplate": "Puntúa: {{notas}}", "notify": ["uVentas"] }
+}
+```
+
+| Parámetro        | Por defecto | Qué hace                                                                                       |
+| ---------------- | ----------- | ---------------------------------------------------------------------------------------------- |
+| `inputTemplate`  | El registro | El texto para el agente; `{{campo}}` pone un campo, marcado como datos y no como instrucciones |
+| `maxRunsPerHour` | 60          | Veces por hora que esta regla puede ejecutar su agente. Al pasarse, la acción falla            |
+| `notify`         | Nadie       | Ids de los usuarios a los que el agente puede avisar, además de quien escribió el registro     |
+| `notifyAssigned` | `false`     | También a quien esté en `assignedTo` o `assignee` del registro                                 |
+| `asMaster`       | `false`     | El agente lee y actúa con acceso total                                                         |
+
+**Riesgo de `asMaster`:** quien escribe el registro puede dar órdenes a un agente que lo ve todo; úsalo solo si confías
+en todos los que pueden escribirlo. Con él, el agente avisa solo a quien nombra la regla, no crea tareas (usa la acción
+`create_task`) y no cuenta en el límite por usuario, pero sí en `maxRunsPerHour`. Tus herramientas las controlas tú. No
+lo juntes con `notifyAssigned` si el autor puede elegir a quién se asigna el registro: se lo asignaría a sí mismo.
+
 ## Si algo falla
 
 - **Se reintenta solo lo que falló**, hasta cinco intentos en alrededor de medio minuto. Lo que ya funcionó no se
@@ -58,7 +85,8 @@ engine.automation.registerAction("cobrar", async (params, ctx) => {
 - **Una acción cortada justo a mitad puede ejecutarse dos veces.** Para no duplicar un cobro, `send_webhook` manda la
   cabecera `Idempotency-Key` y tus acciones reciben el mismo valor en `ctx.idempotencyKey`: es igual en todos los
   intentos de esa acción.
-- **El reintento conserva la app y el cliente** de la petición, pero no la sesión del usuario que la hizo.
+- **El reintento conserva la app y el cliente** de la petición, y qué usuario la hizo para `run_agent`, con los roles
+  que tenga en ese momento.
 - **Apagar o borrar la regla** detiene sus reintentos.
 
 Una regla no se dispara a sí misma: el evento que causan sus propias acciones no vuelve a ejecutarla.

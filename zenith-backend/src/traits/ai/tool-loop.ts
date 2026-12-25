@@ -77,9 +77,22 @@ export async function runToolLoop<C>(options: {
   context: C;
   /** Model calls at most (10 by default). */
   maxIterations?: number;
+  /** Tokens (read and written) after which no other call is made. Without it, no limit. */
+  maxTokens?: number;
+  /** Ends the wait for the model or a tool, and the run, with its reason. */
+  signal?: AbortSignal;
 }): Promise<AiRunResult> {
-  const { chat, tools, context, maxIterations = 10 } = options;
+  const { chat, tools, context, maxIterations = 10, maxTokens = Infinity, signal } = options;
   const messages = [...options.messages];
+  /** `work()`, or the signal's reason if it comes first. */
+  const inTime = <T>(work: () => T | Promise<T>): Promise<T> => {
+    if (!signal) return Promise.resolve(work());
+    signal.throwIfAborted();
+    const { promise, reject } = Promise.withResolvers<never>();
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    return Promise.race([work(), promise]).finally(() => signal.removeEventListener("abort", stop));
+  };
   const byName = new Map(tools.map((t) => [t.name, t]));
   const seen: AiTool[] = tools.map(({ name, description, parameters }) => ({
     name,
@@ -99,17 +112,19 @@ export async function runToolLoop<C>(options: {
     const tool = byName.get(call.name);
     if (!tool) return done(`There is no tool ${call.name}.`, true);
     if (!call.input) return done("The arguments are not a JSON object.", true);
-    const invalid = invalidInput(tool.parameters, call.input);
+    const input = call.input;
+    const invalid = invalidInput(tool.parameters, input);
     if (invalid) return done(invalid, true);
     try {
-      return done(asText(await tool.run(call.input, context)), false);
+      return done(asText(await inTime(() => tool.run(input, context))), false);
     } catch (e) {
+      signal?.throwIfAborted();
       return done(failureText(call.name, e), true);
     }
   };
 
   for (let i = 1; i <= maxIterations; i++) {
-    const reply = await chat(messages, seen);
+    const reply = await inTime(() => chat(messages, seen));
     usage.inputTokens += reply.usage.inputTokens;
     usage.outputTokens += reply.usage.outputTokens;
     if (reply.stopReason === "refusal") {
@@ -123,6 +138,13 @@ export async function runToolLoop<C>(options: {
           ? "The model ran out of tokens before answering (maxTokens)."
           : "The model ended without an answer.",
         502,
+      );
+    }
+    if (usage.inputTokens + usage.outputTokens >= maxTokens) {
+      throw new ZenithError(
+        ZenithErrorCode.SCRIPT_FAILED,
+        `The run used its ${maxTokens} tokens without an answer.`,
+        422,
       );
     }
     messages.push(reply.message);
