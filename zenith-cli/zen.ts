@@ -99,8 +99,17 @@ async function projectDenoJson(source: "jsr" | "local", dir: string): Promise<st
     tasks: { dev: "zen dev", compile: "zen compile" },
   };
   if (source === "jsr") {
-    return JSON.stringify({ imports: { "@zuccadev-labs/zenith": ENGINE_JSR }, ...base }, null, 2) +
-      "\n";
+    // Deno skips versions under a day old. That protects the project from third parties, and would also hide the
+    // engine this very zen asks for on the day both are published: Zenith's own packages are exempt.
+    const minimumDependencyAge = {
+      age: "1440",
+      exclude: ["zenith", "barrits", "syncbin-ffi"].map((n) => `jsr:@zuccadev-labs/${n}`),
+    };
+    return JSON.stringify(
+      { imports: { "@zuccadev-labs/zenith": ENGINE_JSR }, ...base, minimumDependencyAge },
+      null,
+      2,
+    ) + "\n";
   }
   const core = JSON.parse(await Deno.readTextFile(CORE_DENO_JSON));
   // The engine's own relative imports (`./src/…`) are relative to its deno.json, not to the project.

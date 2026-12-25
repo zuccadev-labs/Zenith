@@ -21,6 +21,11 @@
 - **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
   refuses a step longer than its field (`*/90`): use `every: "90m"`.
 
+### Fixed
+
+- **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
+  the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
+
 ## [0.9.1] — 2026-12-25
 
 ### Fixed

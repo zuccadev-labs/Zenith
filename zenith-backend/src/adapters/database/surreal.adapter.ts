@@ -25,7 +25,7 @@ import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/type
 
 /** Connection settings of a SurrealDB server reached over its HTTP API. */
 export interface SurrealConfig {
-  /** Base URL of the server, e.g. `http://localhost:58000`. */
+  /** Base URL of the server, e.g. `http://localhost:8000`. */
   url: string;
   /** User for HTTP basic auth, e.g. `root`. */
   user: string;
