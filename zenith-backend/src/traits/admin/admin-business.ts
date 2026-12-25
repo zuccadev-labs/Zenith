@@ -28,10 +28,11 @@ import {
   LINE_RULES,
   ORDER_RULES,
   ORDER_STEPS,
-  PAYMENT_METHODS,
   PRODUCT_RULES,
   SUPPLIER_RULES,
 } from "../erp/erp-team.ts";
+import { PAYMENT_RULES, REFUND_RULES } from "../erp/erp-money.ts";
+import { SERIES_KINDS, SERIES_RULES } from "../erp/erp-numbers.ts";
 
 registerPermissions([
   { name: "crm:read", description: "Ver los contactos, empresas, oportunidades y actividades" },
@@ -273,7 +274,9 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
         `${area}:read`,
         async (req) => named(await erp()[plural].list(queryOf(req))),
         200,
-        detail,
+        plural === "products"
+          ? `${detail} Con low=1, solo los que están en su mínimo o por debajo.`
+          : detail,
       ),
       guarded(
         "GET",
@@ -352,13 +355,54 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     ),
     act(
       "/admin/erp/invoices/:objectId/status",
-      "Marca una factura como enviada, vencida o cancelada",
+      "Marca una factura como enviada (toma su número), vencida o cancelada",
       (api, ctx, body) => api.invoices.move(ctx.params.objectId, body, ctx),
     ),
     act(
       "/admin/erp/invoices/:objectId/payment",
-      "Registra el cobro de una factura",
+      "Registra un cobro de una factura: lo que se diga, o todo lo pendiente",
       (api, ctx, body) => api.invoices.pay(ctx.params.objectId, body, ctx),
+    ),
+    act(
+      "/admin/erp/invoices/:objectId/refund",
+      "Registra una devolución, hasta lo cobrado",
+      (api, ctx, body) => api.invoices.refund(ctx.params.objectId, body, ctx),
+    ),
+    guarded(
+      "GET",
+      "/admin/erp/invoices/:objectId/payments",
+      "Lista los cobros y devoluciones de una factura",
+      "erp:read",
+      async (req, ctx) => erp().invoices.payments(ctx.params.objectId, queryOf(req)),
+      200,
+      erpDetail,
+    ),
+    guarded(
+      "GET",
+      "/admin/erp/series",
+      "Lista las series de números de pedidos y facturas, con su siguiente número",
+      "erp:read",
+      async () => erp().series.list(),
+      200,
+      erpDetail,
+    ),
+    guarded(
+      "POST",
+      "/admin/erp/series",
+      "Crea una serie de números",
+      "erp:manage",
+      async (req, ctx) => erp().series.create(await bodyOf(req), team(ctx)),
+      201,
+      erpDetail,
+    ),
+    guarded(
+      "PUT",
+      "/admin/erp/series/:objectId",
+      "Cambia una serie; su prefijo y su comienzo, solo antes de usarla",
+      "erp:manage",
+      async (req, ctx) => erp().series.update(ctx.params.objectId, await bodyOf(req), team(ctx)),
+      200,
+      erpDetail,
     ),
   ];
 
@@ -422,9 +466,10 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     ruled(ORDER_RULES, [], { items }),
     false,
   );
+  const pending = { pendingAmount: "number Lo que falta por cobrar" };
   crudDocs(
     "/admin/erp/invoices",
-    E.Invoice.fields,
+    { ...E.Invoice.fields, pendingAmount: "Number" },
     ruled(INVOICE_RULES, ["lines"], { lines }),
     ruled(INVOICE_RULES, [], { lines }),
     false,
@@ -443,6 +488,10 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     items: object({ currency: "string!", amount: "number!" }),
   };
   const deal = stored(CRM_SCHEMAS.Deal.fields);
+  const series = stored(E.ErpSeries.fields, {
+    last: "string El último número que dio",
+    next: "string! El que dará",
+  });
   const routes = [...crmRoutes, ...erpRoutes];
   describeBodies(routes, {
     ...bodies,
@@ -460,11 +509,21 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     }),
     "POST /admin/erp/orders/:objectId/status": states(ORDER_STEPS),
     "POST /admin/erp/orders/:objectId/fulfill": null,
-    "POST /admin/erp/invoices/:objectId/status": states(INVOICE_STEPS),
-    "POST /admin/erp/invoices/:objectId/payment": object({
-      method: oneOf(PAYMENT_METHODS),
-      transactionId: "string",
-    }, { required: ["method"] }),
+    "POST /admin/erp/invoices/:objectId/status": object({
+      status: oneOf([...new Set(Object.values(INVOICE_STEPS).flat())]),
+      seriesId: "string La serie de su número al enviarla; sin ella, la que está en uso",
+    }, { required: ["status"] }),
+    "POST /admin/erp/invoices/:objectId/payment": ruled(PAYMENT_RULES, ["method"]),
+    "POST /admin/erp/invoices/:objectId/refund": ruled(REFUND_RULES, [
+      "amount",
+      "method",
+      "reason",
+    ]),
+    "POST /admin/erp/series": ruled(
+      { ...SERIES_RULES, kind: { type: "enum", values: Object.keys(SERIES_KINDS) } },
+      ["kind", "name", "prefix"],
+    ),
+    "PUT /admin/erp/series/:objectId": ruled(SERIES_RULES),
   });
   describeAnswers(routes, {
     ...answers,
@@ -493,8 +552,16 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     "POST /admin/erp/products/:objectId/stock": stored(E.Product.fields),
     "POST /admin/erp/orders/:objectId/status": stored(E.ErpOrder.fields),
     "POST /admin/erp/orders/:objectId/fulfill": stored(E.ErpOrder.fields),
-    "POST /admin/erp/invoices/:objectId/status": stored(E.Invoice.fields),
-    "POST /admin/erp/invoices/:objectId/payment": stored(E.Invoice.fields),
+    "POST /admin/erp/invoices/:objectId/status": stored(E.Invoice.fields, pending),
+    "POST /admin/erp/invoices/:objectId/payment": stored(E.Invoice.fields, pending),
+    "POST /admin/erp/invoices/:objectId/refund": stored(E.Invoice.fields, pending),
+    "GET /admin/erp/invoices/:objectId/payments": results(stored(E.Payment.fields), { count }),
+    "GET /admin/erp/series": object({
+      results: { type: "array", items: series },
+      consecutive: "boolean! Si la base de datos da números seguidos (MongoDB)",
+    }, { required: ["results"] }),
+    "POST /admin/erp/series": { 201: series },
+    "PUT /admin/erp/series/:objectId": series,
   });
   return routes;
 }

@@ -81,7 +81,6 @@ export interface ZenithMfaStatus {
   required: boolean;
 }
 
-/** One session of the signed-in user's account (`ZenithUser.sessions()`), from any client of the server's sign-in. */
 /** The session the SDK is using, from `GET /sessions/me`. */
 export interface ZenithCurrentSession {
   /** The `_Session` row, if the server has one. */
@@ -96,6 +95,7 @@ export interface ZenithCurrentSession {
   installationId: string | null;
 }
 
+/** One session of the signed-in user's account (`ZenithUser.sessions()`), from any client of the server's sign-in. */
 export interface ZenithSessionInfo {
   /** The session's id: pass it to {@link ZenithUser.revokeSession}. */
   sid: string;
@@ -113,6 +113,8 @@ export interface ZenithSessionInfo {
   expiresAt: { __type: "Date"; iso: string } | null;
   /** The server's `_Session` behind it, when it belongs to this server. */
   objectId?: string;
+  /** Where the sign-in came from, as its browser or app said it: `{browser: "Firefox", system: "Windows"}`. */
+  device?: { browser?: string; system?: string };
   installationId?: string;
   /** The micro-app the session is limited to. */
   app?: string;

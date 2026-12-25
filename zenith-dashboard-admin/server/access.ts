@@ -8,6 +8,8 @@ import { matches } from "../../zenith-dashboard-core/server/access.ts";
 const CRM = ["contacts", "accounts", "leads", "deals", "activities"].map((list) => `/admin/crm/${list}`);
 const ERP = ["products", "suppliers", "orders", "invoices", "employees"].map((list) => `/admin/erp/${list}`);
 
+const ENTRY = "/zen/cms/entries/*";
+
 const ROUTES: Record<string, string[]> = {
   GET: [
     // Who am I and what may I do.
@@ -20,8 +22,17 @@ const ROUTES: Record<string, string[]> = {
     // Sales and operations.
     ...CRM.flatMap((list) => [list, `${list}/*`]),
     ...ERP.flatMap((list) => [list, `${list}/*`]),
+    "/admin/erp/invoices/*/payments",
+    "/admin/erp/series",
     "/admin/crm/people",
     "/admin/crm/pipeline/summary",
+    // Content. The files are the ones it links to, signed by Zenith.
+    "/zen/cms/entries",
+    ENTRY,
+    `${ENTRY}/versions`,
+    "/zen/cms/media",
+    "/zen/cms/types",
+    "/files/*/*",
     // Home.
     "/admin/licenses",
     "/admin/tenants",
@@ -36,10 +47,17 @@ const ROUTES: Record<string, string[]> = {
     "/admin/crm/leads/*/convert",
     "/admin/crm/leads/*/qualify",
     "/admin/erp/invoices/*/payment",
+    "/admin/erp/invoices/*/refund",
     "/admin/erp/invoices/*/status",
     "/admin/erp/orders/*/fulfill",
     "/admin/erp/orders/*/status",
     "/admin/erp/products/*/stock",
+    "/admin/erp/series",
+    "/files/*",
+    "/zen/cms/entries",
+    ...["preview-link", "publish", "schedule", "unpublish", "versions/*/restore"].map((step) => `${ENTRY}/${step}`),
+    "/zen/cms/media",
+    "/zen/cms/types",
     "/account/mfa/disable",
     "/account/mfa/recovery",
     "/account/mfa/totp/confirm",
@@ -52,11 +70,19 @@ const ROUTES: Record<string, string[]> = {
   ],
   PUT: [
     ...[...CRM, ...ERP].map((list) => `${list}/*`),
+    "/admin/erp/series/*",
+    ENTRY,
+    "/zen/cms/media/*",
+    "/zen/cms/types/*",
     "/account/passkeys/*",
     "/zen/notifications/*/read",
   ],
   DELETE: [
     ...[...CRM, "/admin/erp/products", "/admin/erp/suppliers"].map((list) => `${list}/*`),
+    ENTRY,
+    `${ENTRY}/preview-link`,
+    "/zen/cms/media/*",
+    "/zen/cms/types/*",
     "/account/passkeys/*",
     "/account/sessions/*",
     "/zen/notifications/*",

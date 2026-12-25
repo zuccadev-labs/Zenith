@@ -30,7 +30,14 @@ import {
 } from "../../core/trait-utils.ts";
 
 import type { SearchAdapter } from "../../core/types.ts";
-import { describeBodies, object } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  results,
+  stored,
+} from "../../core/openapi-body.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import type { VectorDBApi } from "../vectordb/vectordb.trait.ts";
 import { openSearchEngine, semanticEngine } from "./engines.ts";
@@ -528,6 +535,24 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     describeBodies(search_routes, {
       "POST /zen/search/indexes/rebuild": object({ className: "string Sin ella, todas" }),
+    });
+
+    describeAnswers(search_routes, {
+      "GET /zen/search": results(
+        stored({}, { _type: "string! Su clase", _score: "number!" }),
+        { total: "integer!" },
+      ),
+      "GET /zen/search/suggest": object({
+        suggestions: listOf(object({ label: "string!", type: "string!", objectId: "string!" })),
+      }, { required: ["suggestions"] }),
+      "GET /zen/search/indexes": results(object({
+        name: "string!",
+        className: "string!",
+        objects: "integer!",
+        upToDateAt: "date?!",
+        rebuilding: "boolean!",
+      })),
+      "POST /zen/search/indexes/rebuild": { 202: object({ rebuilding: "string[]!" }) },
     });
 
     return { search_routes, search: api };

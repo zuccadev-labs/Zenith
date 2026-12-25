@@ -692,7 +692,7 @@ Zen.Cloud.defineSchema("inv_Asset", {
 - Si uno no se puede crear (ya hay otro con ese nombre y otros campos, o la base
   no tiene índices), el log lo avisa y el arranque sigue.
 - **Uno `unique` que no se puede crear detiene el arranque**: hay duplicados,
-  otro índice con ese nombre o una base sin índices (ScyllaDB, SurrealDB). Tu
+  otro índice con ese nombre o una base sin índices (SurrealDB). Tu
   código cuenta con esa unicidad; sin ella, no arranca.
 - Una declaración mal formada también detiene el arranque, con el error 105 o
   102 que dice cuál.
@@ -1034,12 +1034,7 @@ await Zen.DB.increment("Product", id, "stock", -2, { useMasterKey: true }); // r
 `Zen.DB.increment(clase, id, campo, cantidad = 1, opciones?)` suma `cantidad`
 (negativa resta) a un campo numérico en un solo paso de la base, y devuelve el
 valor que quedó guardado. Dos llamadas a la vez nunca pierden una suma ni
-devuelven el mismo número, así que sirve para numerar (facturas, turnos):
-
-| Base de datos | Cómo lo hace                                                                                                   |
-| ------------- | -------------------------------------------------------------------------------------------------------------- |
-| MongoDB       | Un `findOneAndUpdate` con `$inc`, que devuelve el documento después de escribir                                |
-| ScyllaDB      | Una transacción ligera (`UPDATE … IF`) que relee y reintenta si otra escritura cambió el campo (hasta 5 veces) |
+devuelven el mismo número, así que sirve para numerar (facturas, turnos).
 
 - Comprueba lo mismo que `updateIf`: la clase y el CLP de `update` y el ACL de
   escritura del objeto (con `useMasterKey`, nada de eso). No corre triggers.
@@ -1080,8 +1075,7 @@ Code falla con 102 tras actualizar, mueve esas claves a `where`.
 - Un `objectId` que eliges tú se respeta con `useMasterKey` (o en un job), como
   el `allowCustomObjectId` de Parse: de 1 a 64 letras, cifras, `-` o `_` (111 si
   no). Un segundo `insert` con el mismo id responde 137, así que sirve como
-  clave de idempotencia. Como usuario responde 119. Funciona con MongoDB y
-  ScyllaDB; SurrealDB pone su propio id. Entre la 0.3.17 y la 0.3.23 se ignoraba
+  clave de idempotencia. Como usuario responde 119. Con SurrealDB no: pone su propio id. Entre la 0.3.17 y la 0.3.23 se ignoraba
   sin avisar y se guardaba otro.
 - Los nombres de campo son los de Parse: empiezan por una letra y siguen con
   letras, cifras o `_` (105 si no).

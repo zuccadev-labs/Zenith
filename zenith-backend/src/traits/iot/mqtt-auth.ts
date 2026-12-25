@@ -151,7 +151,7 @@ export async function checkMqttSecret(
   warn: (m: string) => void = console.warn,
 ): Promise<Response | null> {
   const json = (status: number, error: string) =>
-    new Response(JSON.stringify({ error }), {
+    new Response(JSON.stringify({ code: 119, error }), {
       status,
       headers: { "content-type": "application/json" },
     });

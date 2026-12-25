@@ -22,7 +22,7 @@ function setup(seed: Record<string, any[]> = {}) {
   });
   const schema = schemaOf({
     Note: { fields: { title: { type: "String" }, secret: { type: "String" } } },
-    Contact: { clp: CLOSED, fields: {} },
+    Contact: { clp: CLOSED, fields: { name: { type: "String", required: true } } },
     Big: { fields: { n: { type: "Number" } } },
   });
   const { crud } = (RestCrudTrait as any).create({ traits: { db, schema, cloud: cloudStub() } });

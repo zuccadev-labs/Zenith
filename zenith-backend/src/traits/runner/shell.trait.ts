@@ -1,6 +1,7 @@
 /**
  * Read-only system commands for the operator: an allowed list with the options of each one, a deadline and a history.
  */
+import { describeAnswers, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
@@ -229,6 +230,28 @@ export const ShellApiTrait = createTraitDescriptor({
         },
       },
     ];
+
+    const result = object({
+      output: "string!",
+      exitCode: "integer!",
+      durationMs: "integer!",
+      allowed: "boolean!",
+      timedOut: "boolean",
+      truncated: "boolean La salida pasó de 1 MiB",
+    });
+    describeAnswers(shell_routes, {
+      // A command that is refused answers 403 with the same fields.
+      "POST /shell/exec": { 200: result, 403: result },
+      "GET /shell/history": object({
+        history: listOf(object({
+          command: "string!",
+          output: "string!",
+          exitCode: "integer!",
+          timestamp: "integer! Milisegundos Unix",
+          userId: "string!",
+        })),
+      }, { required: ["history"] }),
+    });
 
     return {
       "shell-routes": shell_routes,

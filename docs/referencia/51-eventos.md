@@ -37,7 +37,7 @@ Responde cuando el evento está guardado y sus suscriptores de esta réplica han
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `emitted`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -72,7 +72,7 @@ Del más antiguo al más nuevo, hasta `limit` (10000 por defecto y como mucho). 
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `events`, `events[].objectId`, `events[].event`, `events[].payload`, `events[].timestamp`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

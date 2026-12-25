@@ -6,9 +6,9 @@ import type { IconName } from "@zuccadev-labs/zuix/zicon/core";
 
 import { type BookId, BOOKS } from "./books/definitions";
 
-export type ModuleId = "home" | "notifications" | BookId;
+export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | BookId;
 /** What the areas of the menu have in common. */
-export type GroupId = "sales" | "operations";
+export type GroupId = "sales" | "operations" | "contentGroup";
 
 export interface Module {
   id: ModuleId;
@@ -36,4 +36,8 @@ export const MODULES: readonly Module[] = [
   { id: "notifications", path: "notifications", icon: "bell" },
   ...(["deals", "leads", "contacts", "accounts", "activities"] as const).map((id) => book(id, "sales")),
   ...(["orders", "invoices", "products", "suppliers", "employees"] as const).map((id) => book(id, "operations")),
+  { id: "numbering", path: "numbering", icon: "numbered-list", needs: "erp:manage", piece: "erp", group: "operations" },
+  { id: "content", path: "content", icon: "newspaper", needs: "cms:read", piece: "cms", group: "contentGroup" },
+  { id: "media", path: "media", icon: "photo", needs: "cms:read", piece: "cms", group: "contentGroup" },
+  { id: "content-types", path: "content-types", icon: "rectangle-stack", needs: "cms:types", piece: "cms", group: "contentGroup" },
 ];

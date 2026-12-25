@@ -18,7 +18,7 @@
  * - **API HTTP** (solo master key): `POST /queue/enqueue`, `GET /queue/jobs?status=` y
  *   `POST /queue/jobs/:jobId/retry`.
  */
-import { describeBodies, object } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes } from "../../core/gates.ts";
 import { claimDue, isLeased, scan } from "../../core/outbox.ts";
@@ -388,6 +388,30 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
           idempotencyKey: "string",
         }),
         "POST /queue/jobs/:jobId/retry": null,
+      });
+
+      const job = object({
+        objectId: "string!",
+        jobId: "string!",
+        type: "string!",
+        data: "any",
+        status: oneOf(["pending", "running", "completed", "failed"]),
+        priority: "number!",
+        attempts: "integer!",
+        maxAttempts: "integer!",
+        nextAttemptAt: "date?",
+        leaseUntil: "date?",
+        idempotencyKey: "string",
+        lastError: "string?",
+        result: "any",
+        finishedAt: "date",
+        createdAt: "date",
+        updatedAt: "date",
+      }, { required: ["status"] });
+      describeAnswers(queue_routes, {
+        "POST /queue/enqueue": { 201: job },
+        "GET /queue/jobs": object({ jobs: listOf(job) }, { required: ["jobs"] }),
+        "POST /queue/jobs/:jobId/retry": job,
       });
 
       return { "queue-routes": queue_routes, queue: traitApi, jobQueue: traitApi };

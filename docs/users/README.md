@@ -35,6 +35,7 @@ Las diferencias con Parse, una por una, están en [Migrar desde Parse Server](./
 | [Panel de desarrollo](./42-panel-de-desarrollo.md) | ¿Cómo veo y cambio mis datos desde el navegador?                                    |
 | [Panel del negocio](./60-panel-del-negocio.md)     | ¿Cómo doy a mi equipo un panel para llevar el negocio?                              |
 | [Ventas y gestión](./61-ventas-y-gestion.md)       | ¿Cómo llevo las ventas y la gestión desde el panel?                                 |
+| [Contenidos en el panel](./62-contenidos.md)       | ¿Cómo escribo y publico contenido desde el panel?                                   |
 | Consultar una ruta o un código de error            | [Referencia rápida](./17-referencia-rapida.md) y [Errores](./18-errores.md)         |
 | Copiar una app entera y restaurarla en otra        | [Copias y restauración](./48-copias-y-restauracion.md)                              |
 
@@ -110,6 +111,12 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [iOS](./58-ios.md)                                             | ¿Cómo uso Zenith en una app iOS?                                     |
 | [Flutter](./59-flutter.md)                                     | ¿Cómo uso Zenith en una app Flutter?                                 |
 | [React Native y Expo](./56-react-native.md)                    | ¿Cómo uso Zenith en React Native o Expo?                             |
+| [CRM y ERP](./65-crm-y-erp.md)                                 | ¿Cómo llevo clientes, ventas y pedidos?                              |
+| [Trabajo en equipo](./66-trabajo-en-equipo.md)                 | ¿Cómo trabaja un equipo sobre los mismos datos?                      |
+| [Objetos propios y CSV](./67-objetos-y-csv.md)                 | ¿Cómo dejo que mis usuarios creen sus propios objetos?               |
+| [Correo y calendario](./68-correo-y-calendario.md)             | ¿Cómo junto el correo y las citas con mis clientes?                  |
+| [Blog y foro](./69-blog-y-foro.md)                             | ¿Cómo monto un blog o un foro?                                       |
+| [Cola y caché](./70-cola-y-cache.md)                           | ¿Cómo hago trabajo en segundo plano y aguanto un servicio lento?     |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un

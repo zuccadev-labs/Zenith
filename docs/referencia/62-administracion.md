@@ -62,8 +62,10 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Crea una factura](#post-admin-erp-invoices)                                                             | `POST /admin/erp/invoices`                          | Usuario |
 | [Lee una factura](#get-admin-erp-invoices-objectid)                                                      | `GET /admin/erp/invoices/{objectId}`                | Usuario |
 | [Cambia una factura](#put-admin-erp-invoices-objectid)                                                   | `PUT /admin/erp/invoices/{objectId}`                | Usuario |
-| [Registra el cobro de una factura](#post-admin-erp-invoices-objectid-payment)                            | `POST /admin/erp/invoices/{objectId}/payment`       | Usuario |
-| [Marca una factura como enviada, vencida o cancelada](#post-admin-erp-invoices-objectid-status)          | `POST /admin/erp/invoices/{objectId}/status`        | Usuario |
+| [Registra un cobro de una factura](#post-admin-erp-invoices-objectid-payment)                            | `POST /admin/erp/invoices/{objectId}/payment`       | Usuario |
+| [Lista los cobros y devoluciones de una factura](#get-admin-erp-invoices-objectid-payments)              | `GET /admin/erp/invoices/{objectId}/payments`       | Usuario |
+| [Registra una devolución, hasta lo cobrado](#post-admin-erp-invoices-objectid-refund)                    | `POST /admin/erp/invoices/{objectId}/refund`        | Usuario |
+| [Marca una factura como enviada](#post-admin-erp-invoices-objectid-status)                               | `POST /admin/erp/invoices/{objectId}/status`        | Usuario |
 | [Lista los pedidos](#get-admin-erp-orders)                                                               | `GET /admin/erp/orders`                             | Usuario |
 | [Crea un pedido](#post-admin-erp-orders)                                                                 | `POST /admin/erp/orders`                            | Usuario |
 | [Lee un pedido](#get-admin-erp-orders-objectid)                                                          | `GET /admin/erp/orders/{objectId}`                  | Usuario |
@@ -76,6 +78,9 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Cambia un producto](#put-admin-erp-products-objectid)                                                   | `PUT /admin/erp/products/{objectId}`                | Usuario |
 | [Borra un producto](#delete-admin-erp-products-objectid)                                                 | `DELETE /admin/erp/products/{objectId}`             | Usuario |
 | [Suma o resta unidades de un producto, con su motivo](#post-admin-erp-products-objectid-stock)           | `POST /admin/erp/products/{objectId}/stock`         | Usuario |
+| [Lista las series de números de pedidos y facturas, con su siguiente número](#get-admin-erp-series)      | `GET /admin/erp/series`                             | Usuario |
+| [Crea una serie de números](#post-admin-erp-series)                                                      | `POST /admin/erp/series`                            | Usuario |
+| [Cambia una serie](#put-admin-erp-series-objectid)                                                       | `PUT /admin/erp/series/{objectId}`                  | Usuario |
 | [Lista los proveedores](#get-admin-erp-suppliers)                                                        | `GET /admin/erp/suppliers`                          | Usuario |
 | [Crea un proveedor](#post-admin-erp-suppliers)                                                           | `POST /admin/erp/suppliers`                         | Usuario |
 | [Lee un proveedor](#get-admin-erp-suppliers-objectid)                                                    | `GET /admin/erp/suppliers/{objectId}`               | Usuario |
@@ -120,7 +125,7 @@ Con el permiso apps:read (RBAC). Ejecuta las funciones de la pieza apps con la s
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].appId`, `results[].name`, `results[].kind`, `results[].description`, `results[].repository`, `results[].channels`, `results[].active`, `results[].tags`, `results[].createdBy`, `results[].createdAt`, `results[].updatedAt`, `results[].releases`, `results[].releases[].releaseId`, `results[].releases[].appId`, `results[].releases[].version`, `results[].releases[].platform`, `results[].releases[].channel`, `results[].releases[].artifactUrl`, `results[].releases[].artifactKind`, `results[].releases[].sha256`, `results[].releases[].size`, `results[].releases[].signature`, `results[].releases[].signingKeyId`, `results[].releases[].notes`, `results[].releases[].status`, `results[].releases[].yanked`, `results[].releases[].rolloutPercent`, `results[].releases[].minVersion`, `results[].releases[].publishedAt`, `results[].releases[].publishedBy`, `results[].releases[].yankedBy`, `results[].releases[].createdBy`, `results[].releases[].createdAt`, `results[].releasesTotal`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -151,7 +156,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `app`, `app.objectId`, `app.appId`, `app.name`, `app.kind`, `app.description`, `app.repository`, `app.channels`, `app.active`, `app.tags`, `app.createdBy`, `app.createdAt`, `app.updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -187,7 +192,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `app`, `app.objectId`, `app.appId`, `app.name`, `app.kind`, `app.description`, `app.repository`, `app.channels`, `app.active`, `app.tags`, `app.createdBy`, `app.createdAt`, `app.updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -228,7 +233,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `success`, `release`, `release.releaseId`, `release.appId`, `release.version`, `release.platform`, `release.channel`, `release.artifactUrl`, `release.artifactKind`, `release.sha256`, `release.size`, `release.signature`, `release.signingKeyId`, `release.notes`, `release.status`, `release.yanked`, `release.rolloutPercent`, `release.minVersion`, `release.publishedAt`, `release.publishedBy`, `release.yankedBy`, `release.createdBy`, `release.createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -263,7 +268,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `release`, `release.releaseId`, `release.appId`, `release.version`, `release.platform`, `release.channel`, `release.artifactUrl`, `release.artifactKind`, `release.sha256`, `release.size`, `release.signature`, `release.signingKeyId`, `release.notes`, `release.status`, `release.yanked`, `release.rolloutPercent`, `release.minVersion`, `release.publishedAt`, `release.publishedBy`, `release.yankedBy`, `release.createdBy`, `release.createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -292,7 +297,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `release`, `release.releaseId`, `release.appId`, `release.version`, `release.platform`, `release.channel`, `release.artifactUrl`, `release.artifactKind`, `release.sha256`, `release.size`, `release.signature`, `release.signingKeyId`, `release.notes`, `release.status`, `release.yanked`, `release.rolloutPercent`, `release.minVersion`, `release.publishedAt`, `release.publishedBy`, `release.yankedBy`, `release.createdBy`, `release.createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1170,7 +1175,7 @@ Con el permiso devices:read (RBAC). Ejecuta la pieza devices sobre los equipos d
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].deviceId`, `results[].name`, `results[].platform`, `results[].arch`, `results[].osVersion`, `results[].hostname`, `results[].agent`, `results[].surface`, `results[].apps`, `results[].apps[].appId`, `results[].apps[].version`, `results[].apps[].channel`, `results[].status`, `results[].statusMessage`, `results[].online`, `results[].lastSeenAt`, `results[].revoked`, `results[].createdAt`, `results[].owner`, `results[].owner.userId`, `results[].owner.username`, `results[].owner.email`, `results[].installedVersion`, `results[].channel`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1204,7 +1209,7 @@ Con el permiso devices:manage (RBAC). Ejecuta la pieza devices sobre los equipos
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `batchId`, `targeted`, `superseded`, `commands`, `commands[].objectId`, `commands[].batchId`, `commands[].deviceObjectId`, `commands[].deviceName`, `commands[].appId`, `commands[].channel`, `commands[].status`, `commands[].progress`, `commands[].message`, `commands[].error`, `commands[].note`, `commands[].targetVersion`, `commands[].installedVersion`, `commands[].deliveredRelease`, `commands[].attempts`, `commands[].createdAt`, `commands[].deliveredAt`, `commands[].finishedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1346,7 +1351,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].number`, `results[].customer`, `results[].account`, `results[].order`, `results[].currency`, `results[].notes`, `results[].lines`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].status`, `results[].dueDate`, `results[].paidAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].number`, `results[].series`, `results[].seq`, `results[].customer`, `results[].account`, `results[].order`, `results[].currency`, `results[].notes`, `results[].lines`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].status`, `results[].dueDate`, `results[].paidAt`, `results[].paidAmount`, `results[].refundedAmount`, `results[].waivedAmount`, `results[].lastPayment`, `results[].pendingAmount`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1383,7 +1388,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `pendingAmount`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1410,7 +1415,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- `200`: correcto. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `pendingAmount`, `createdAt`, `updatedAt`, `ACL`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1453,7 +1458,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `pendingAmount`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1464,9 +1469,73 @@ curl -X PUT "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX" \
   -d '{}'
 ```
 
-## Registra el cobro de una factura {#post-admin-erp-invoices-objectid-payment}
+## Registra un cobro de una factura {#post-admin-erp-invoices-objectid-payment}
 
 `POST /admin/erp/invoices/{objectId}/payment`
+
+**Acceso:** usuario con sesión.
+
+Registra un cobro de una factura: lo que se diga, o todo lo pendiente
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre          | Tipo                                              | Requerido |
+| --------------- | ------------------------------------------------- | --------- |
+| `method`        | `"bank_transfer" \| "card" \| "cash" \| "crypto"` | Sí        |
+| `amount`        | `number`                                          | No        |
+| `transactionId` | `string \| null`                                  | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `createdAt`, `updatedAt`, `ACL`, `pendingAmount`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX/payment" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"method":"bank_transfer"}'
+```
+
+## Lista los cobros y devoluciones de una factura {#get-admin-erp-invoices-objectid-payments}
+
+`GET /admin/erp/invoices/{objectId}/payments`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].amount`, `results[].currency`, `results[].method`, `results[].invoice`, `results[].status`, `results[].transactionId`, `results[].reason`, `results[].processedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX/payments" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Registra una devolución, hasta lo cobrado {#post-admin-erp-invoices-objectid-refund}
+
+`POST /admin/erp/invoices/{objectId}/refund`
 
 **Acceso:** usuario con sesión.
 
@@ -1483,26 +1552,33 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 | Nombre          | Tipo                                              | Requerido |
 | --------------- | ------------------------------------------------- | --------- |
 | `method`        | `"bank_transfer" \| "card" \| "cash" \| "crypto"` | Sí        |
-| `transactionId` | `string`                                          | No        |
+| `amount`        | `number`                                          | Sí        |
+| `reason`        | `string`                                          | Sí        |
+| `stillOwed`     | `boolean`                                         | No        |
+| `transactionId` | `string \| null`                                  | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `createdAt`, `updatedAt`, `ACL`, `pendingAmount`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX/payment" \
+curl -X POST "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX/refund" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"method":"bank_transfer"}'
+  -d '{"amount":0,"method":"bank_transfer","reason":"<reason>"}'
 ```
 
-## Marca una factura como enviada, vencida o cancelada {#post-admin-erp-invoices-objectid-status}
+## Marca una factura como enviada {#post-admin-erp-invoices-objectid-status}
 
 `POST /admin/erp/invoices/{objectId}/status`
 
 **Acceso:** usuario con sesión.
+
+Marca una factura como enviada (toma su número), vencida o cancelada
 
 Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
 
@@ -1514,13 +1590,14 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 
 **Cuerpo** (`application/json`)
 
-| Nombre   | Tipo                                 | Requerido |
-| -------- | ------------------------------------ | --------- |
-| `status` | `"sent" \| "cancelled" \| "overdue"` | Sí        |
+| Nombre     | Tipo                                 | Requerido | Descripción                                                     |
+| ---------- | ------------------------------------ | --------- | --------------------------------------------------------------- |
+| `status`   | `"sent" \| "cancelled" \| "overdue"` | Sí        |                                                                 |
+| `seriesId` | `string`                             | No        | La serie de su número al enviarla; sin ella, la que está en uso |
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `number`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `number`, `series`, `seq`, `customer`, `account`, `order`, `currency`, `notes`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `paidAmount`, `refundedAmount`, `waivedAmount`, `lastPayment`, `createdAt`, `updatedAt`, `ACL`, `pendingAmount`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1541,7 +1618,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].account`, `results[].vendor`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].series`, `results[].seq`, `results[].account`, `results[].vendor`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1579,7 +1656,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1606,7 +1683,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1649,7 +1726,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1680,7 +1757,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1711,7 +1788,7 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1728,7 +1805,7 @@ curl -X POST "http://localhost:1409/admin/erp/orders/xWMyZ4YYGX/status" \
 
 **Acceso:** usuario con sesión.
 
-Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit. Con low=1, solo los que están en su mínimo o por debajo.
 
 **Respuestas**
 
@@ -1904,6 +1981,100 @@ curl -X POST "http://localhost:1409/admin/erp/products/xWMyZ4YYGX/stock" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"change":0,"reason":"<reason>"}'
+```
+
+## Lista las series de números de pedidos y facturas, con su siguiente número {#get-admin-erp-series}
+
+`GET /admin/erp/series`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].kind`, `results[].name`, `results[].prefix`, `results[].start`, `results[].digits`, `results[].isDefault`, `results[].used`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].last`, `results[].next`, `consecutive`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/series" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una serie de números {#post-admin-erp-series}
+
+`POST /admin/erp/series`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                | Requerido |
+| ----------- | ----------------------------------- | --------- |
+| `name`      | `string`                            | Sí        |
+| `prefix`    | `string`                            | Sí        |
+| `start`     | `integer`                           | No        |
+| `digits`    | `integer`                           | No        |
+| `isDefault` | `boolean`                           | No        |
+| `kind`      | `"invoice" \| "sale" \| "purchase"` | Sí        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `kind`, `name`, `prefix`, `start`, `digits`, `isDefault`, `used`, `createdAt`, `updatedAt`, `ACL`, `last`, `next`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/series" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"invoice","name":"<name>","prefix":"<prefix>"}'
+```
+
+## Cambia una serie {#put-admin-erp-series-objectid}
+
+`PUT /admin/erp/series/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Cambia una serie; su prefijo y su comienzo, solo antes de usarla
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo      | Requerido |
+| ----------- | --------- | --------- |
+| `name`      | `string`  | No        |
+| `prefix`    | `string`  | No        |
+| `start`     | `integer` | No        |
+| `digits`    | `integer` | No        |
+| `isDefault` | `boolean` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `kind`, `name`, `prefix`, `start`, `digits`, `isDefault`, `used`, `createdAt`, `updatedAt`, `ACL`, `last`, `next`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/erp/series/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Lista los proveedores {#get-admin-erp-suppliers}
@@ -2082,16 +2253,16 @@ Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                              |
-| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
-| `tenantId`  | `string`                               | Sí        |                                          |
-| `app`       | `string`                               | Sí        |                                          |
-| `plan`      | `string`                               | Sí        |                                          |
-| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
-| `unlimited` | `boolean`                              | No        |                                          |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
+| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
+| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `tenantId`  | `string`                               | Sí        |                                                                           |
+| `app`       | `string`                               | Sí        |                                                                           |
+| `plan`      | `string`                               | Sí        |                                                                           |
+| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited` | `boolean`                              | No        |                                                                           |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
 
 **Respuestas**
 
@@ -2122,14 +2293,14 @@ Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                              |
-| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
-| `plan`      | `string`                               | No        |                                          |
-| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
-| `unlimited` | `boolean`                              | No        |                                          |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
+| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
+| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `plan`      | `string`                               | No        |                                                                           |
+| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited` | `boolean`                              | No        |                                                                           |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
 
 **Respuestas**
 
@@ -2175,7 +2346,7 @@ Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"]. pi
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `userId`, `username`, `email`, `roles`, `permissions`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2229,9 +2400,9 @@ Con el permiso plans:manage (RBAC); ejecuta PUT /plans/:app/:plan.
 
 **Cuerpo** (`application/json`)
 
-| Nombre   | Tipo     | Requerido | Descripción                              |
-| -------- | -------- | --------- | ---------------------------------------- |
-| `limits` | `object` | Sí        | Cada límite con su número; null lo quita |
+| Nombre   | Tipo     | Requerido | Descripción                                                               |
+| -------- | -------- | --------- | ------------------------------------------------------------------------- |
+| `limits` | `object` | Sí        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
 
 **Respuestas**
 
@@ -2282,7 +2453,7 @@ Con el permiso roles:read (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `roles`, `roles[].name`, `roles[].description`, `roles[].permissions`, `roles[].base`, `roles[].users`, `roles[].users[].objectId`, `roles[].users[].username`, `roles[].users[].email`, `permissions`, `permissions[].name`, `permissions[].description`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2309,7 +2480,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `name`, `description`, `permissions`, `base`, `users`, `users[].objectId`, `users[].username`, `users[].email`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2343,7 +2514,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `name`, `description`, `permissions`, `base`, `users`, `users[].objectId`, `users[].username`, `users[].email`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2370,7 +2541,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `ok`, `role`, `userId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2401,7 +2572,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `ok`, `role`, `userId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2429,7 +2600,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `ok`, `role`, `userId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2656,7 +2827,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `month`, `tenantId`, `totals`, `totals.ok`, `totals.error`, `totals.denied`, `totals.billable`, `totals.operator`, `byTenant`, `byMicroApp`, `bySubject`, `byOperation`, `byDay`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2675,7 +2846,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.csv.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. `text/csv`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2744,7 +2915,7 @@ Con el permiso users:read (RBAC); ejecuta GET /account/users/:objectId/sessions.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].installationId`, `results[].app`.
+- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].device`, `results[].device.browser`, `results[].device.system`, `results[].installationId`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

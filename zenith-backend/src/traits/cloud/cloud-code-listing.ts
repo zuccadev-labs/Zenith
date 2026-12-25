@@ -7,6 +7,7 @@
  *   config. Only `.ts` and `.js` files under the directories of `cloudCodePath`, never through a link, and only a path
  *   the list itself gives.
  */
+import { describeAnswers, listOf, object, oneOf, results } from "../../core/openapi-body.ts";
 import { fromFileUrl, join, relative } from "@std/path";
 import { _cloudCodeRegistry, type CloudValidator, customRouteTable } from "../../core/cloud.ts";
 import { appOfFunction } from "../../core/micro-apps.ts";
@@ -160,7 +161,9 @@ export function cloudCodeListingRoutes(options: () => SourceOptions) {
       }
     },
   });
-  return [
+  const access = oneOf(["public", "user", "master"]);
+  const file = { path: "string!", size: "integer! Bytes" };
+  return describeAnswers([
     route(
       "/zen/cloud-code",
       "Lista lo que hay en Cloud Code",
@@ -201,5 +204,38 @@ export function cloudCodeListingRoutes(options: () => SourceOptions) {
       },
       [{ name: "path", in: "query", required: true, schema: { type: "string" } }],
     ),
-  ];
+  ], {
+    "GET /zen/cloud-code": object({
+      functions: listOf(object({
+        name: "string!",
+        access,
+        roles: "string[]",
+        app: "string Su micro-app",
+        mcp: "boolean",
+        params: listOf(object({ name: "string!", type: "string", required: "boolean!" })),
+      }, { required: ["access", "params"] })),
+      triggers: listOf(object({ type: "string!", className: "string!" })),
+      jobs: listOf(object({ name: "string!" })),
+      schedules: listOf(object({
+        name: "string!",
+        job: "string!",
+        every: "string",
+        at: "string",
+        cron: "string",
+        timezone: "string",
+        tenant: "string",
+        app: "string",
+      })),
+      routes: listOf(
+        object({ method: "string!", path: "string!", access }, { required: ["access"] }),
+      ),
+      source: object({
+        available: "boolean!",
+        reason: oneOf(["disabled", "compiled", "not-found"]),
+        message: "string",
+      }),
+    }, { required: ["functions", "triggers", "jobs", "schedules", "routes", "source"] }),
+    "GET /zen/cloud-code/files": results(object(file)),
+    "GET /zen/cloud-code/file": object({ ...file, content: "string!" }),
+  });
 }

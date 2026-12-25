@@ -68,16 +68,16 @@ tenantId, app, plan, y opcionalmente limits (un número o null por límite), unl
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                              |
-| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
-| `tenantId`  | `string`                               | Sí        |                                          |
-| `app`       | `string`                               | Sí        |                                          |
-| `plan`      | `string`                               | Sí        |                                          |
-| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
-| `unlimited` | `boolean`                              | No        |                                          |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
+| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
+| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `tenantId`  | `string`                               | Sí        |                                                                           |
+| `app`       | `string`                               | Sí        |                                                                           |
+| `plan`      | `string`                               | Sí        |                                                                           |
+| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited` | `boolean`                              | No        |                                                                           |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
 
 **Respuestas**
 
@@ -112,14 +112,14 @@ plan, limits, unlimited, status (active, suspended, revoked), startsAt y expires
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                              |
-| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
-| `plan`      | `string`                               | No        |                                          |
-| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
-| `unlimited` | `boolean`                              | No        |                                          |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
+| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
+| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `plan`      | `string`                               | No        |                                                                           |
+| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited` | `boolean`                              | No        |                                                                           |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
 
 **Respuestas**
 
@@ -208,9 +208,9 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-| Nombre   | Tipo     | Requerido | Descripción                              |
-| -------- | -------- | --------- | ---------------------------------------- |
-| `limits` | `object` | Sí        | Cada límite con su número; null lo quita |
+| Nombre   | Tipo     | Requerido | Descripción                                                               |
+| -------- | -------- | --------- | ------------------------------------------------------------------------- |
+| `limits` | `object` | Sí        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
 
 **Respuestas**
 

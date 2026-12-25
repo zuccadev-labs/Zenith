@@ -3,7 +3,7 @@ import "@core/ui/icons";
 import { type IconDef, registerIcons } from "@zuccadev-labs/zuix/zicon/core";
 
 const modules = import.meta.glob<Record<string, IconDef>>(
-  "/node_modules/@zuccadev-labs/zuix-zicon/dist/esm/icons/{briefcase,document-text,envelope,envelope-open,finger-print,home,identification,phone,shopping-cart,trophy,truck,user-plus}.js",
+  "/node_modules/@zuccadev-labs/zuix-zicon/dist/esm/icons/{bold,briefcase,chat-bubble-bottom-text,document-text,envelope,envelope-open,film,finger-print,home,identification,italic,musical-note,newspaper,numbered-list,phone,photo,rectangle-stack,shopping-cart,trophy,truck,user-plus}.js",
   { eager: true },
 );
 registerIcons(Object.values(modules).flatMap((m) => Object.values(m)));

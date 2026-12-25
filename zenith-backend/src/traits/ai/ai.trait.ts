@@ -3,6 +3,7 @@
  * `zen.config.ts` with their keys in the environment. Chat, streaming, tools, embeddings and answers from the
  * project's own vectors (RAG), with a limit per user.
  */
+import { describeAnswers, listOf, object, oneOf, results } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { zenithContext } from "../../core/context.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -518,6 +519,45 @@ export const AITrait = createTraitDescriptor({
         }),
       },
     ];
+
+    const toolCalls = listOf(object({ id: "string!", name: "string!", input: "object?!" }));
+    const reply = {
+      text: "string!",
+      toolCalls,
+      stopReason: oneOf(["end", "tool_use", "length", "refusal", "other"]),
+      usage: object({ inputTokens: "integer!", outputTokens: "integer!" }),
+      model: "string!",
+      message: object({
+        role: oneOf(["assistant"]),
+        content: "string!",
+        toolCalls,
+        raw: "any El turno como lo da el proveedor",
+      }, { description: "El turno, para la petición siguiente" }),
+    };
+    const always = { required: ["toolCalls", "stopReason", "usage", "message"] };
+    describeAnswers(ai_routes, {
+      "GET /ai/providers": results(object({
+        name: "string!",
+        kind: "string!",
+        model: "string",
+        embeddingModel: "string",
+        default: "boolean!",
+      })),
+      "POST /ai/chat": {
+        200: {
+          content: {
+            "application/json": { schema: object(reply, always) },
+            "text/event-stream": {
+              schema: { type: "string", description: "Con stream: eventos text, done y error" },
+            },
+          },
+        },
+      },
+      "POST /ai/rag": object({
+        ...reply,
+        sources: listOf(object({ id: "string!", score: "number!", metadata: "object!" })),
+      }, { required: [...always.required, "sources"] }),
+    });
 
     return {
       "ai-routes": ai_routes,

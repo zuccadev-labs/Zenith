@@ -19,7 +19,13 @@
  *   - segment_analyzer  : Segmenta usuarios por comportamiento (VectorDB RAG)
  *   - support_agent     : Responde tickets usando base de conocimiento del foro
  */
-import { describeBodies, object } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { zenithContext } from "../../core/context.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -37,7 +43,7 @@ import type { AiMessage } from "../../adapters/ai/types.ts";
 import type { AiApi } from "../ai/ai.trait.ts";
 import type { RunnableTool } from "../ai/tool-loop.ts";
 import { accessOf, readQuery } from "../rest/owned-records.ts";
-import { runAgentTurn } from "./agent-run.ts";
+import { runAgentTurn, STEPS } from "./agent-run.ts";
 
 /** Class and binding of the agent session cells. */
 export const AGENT_SESSION_CELL = {
@@ -669,6 +675,55 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       }),
       "POST /zen/agents/:agentId/sessions": null,
       "POST /zen/agents/:agentId/sessions/:sessionId/messages": object({ input: "string!" }),
+    });
+
+    const agent = {
+      id: "string!",
+      name: "string!",
+      description: "string!",
+      systemPrompt: "string No sale con acceso de solo lectura",
+      model: "string",
+      provider: "string",
+      temperature: "number",
+      maxTokens: "integer",
+      timeoutMs: "integer",
+      maxRunTokens: "integer",
+      isBuiltin: "boolean!",
+      userAccess: "boolean",
+    };
+    const message = object({ role: "string!", content: "string!", timestamp: "date!" });
+    const ran = object({
+      agentId: "string!",
+      sessionId: "string",
+      finalAnswer: "string!",
+      iterations: STEPS,
+      durationMs: "integer!",
+      turn: "integer Con cells: el número del turno",
+      backend: "string",
+    }, { required: ["iterations"] });
+    describeAnswers(adk_routes, {
+      "GET /zen/agents": object({ agents: listOf(object(agent)) }, { required: ["agents"] }),
+      "GET /zen/agents/:agentId": object({
+        ...agent,
+        tools: {
+          type: "array",
+          items: {},
+          description: "Nombres de herramientas, o la herramienta",
+        },
+      }, { required: ["tools"] }),
+      "POST /zen/agents/:agentId/run": ran,
+      "POST /zen/agents/:agentId/sessions": {
+        201: stored({ agentId: "String" }, {
+          messages: listOf(message),
+          userId: "object? Un puntero a _User",
+        }),
+      },
+      "GET /zen/agents/:agentId/sessions/:sessionId/messages": object({
+        sessionId: "string!",
+        agentId: "string!",
+        history: listOf(message),
+      }, { additionalProperties: true, required: ["history"] }),
+      "POST /zen/agents/:agentId/sessions/:sessionId/messages": ran,
     });
 
     return { adk_routes, adkAgents: api };

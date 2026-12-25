@@ -19,6 +19,7 @@
  *   a business limit. The operator has its own cap instead.
  * - **Reports:** `GET /metering/usage` (JSON) and `GET /metering/usage.csv` (to invoice).
  */
+import { content, describeAnswers, mapOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
   ensureIndexes,
@@ -645,6 +646,22 @@ export const MeteringTrait = createTraitDescriptor({
         },
       },
     ];
+
+    const counts = object({ ok: "integer!", error: "integer!", denied: "integer!" });
+    const totals = { ok: "integer!", error: "integer!", denied: "integer!", billable: "integer!" };
+    describeAnswers(routes, {
+      "GET /metering/usage": object({
+        month: "string! 2026-12",
+        tenantId: "string",
+        totals: object({ ...totals, operator: "integer Peticiones del operador, si las hay" }),
+        byTenant: mapOf(counts, "Por cliente; no sale si se pide uno"),
+        byMicroApp: mapOf(counts, "Por micro-app"),
+        bySubject: mapOf(counts, "Por usuario, API key…"),
+        byOperation: mapOf(counts, "Por operación"),
+        byDay: mapOf(counts, "Por día"),
+      }, { required: ["totals", "byMicroApp", "bySubject", "byOperation", "byDay"] }),
+      "GET /metering/usage.csv": content("text/csv"),
+    });
 
     const api = {
       configure: (o: MeteringOptions) => {

@@ -511,6 +511,10 @@ En Parse Server la master key vale desde cualquier sitio. En Zenith, una master 
 servidor ([ADR-013](../investigations/adr/13-composition-and-access.md)).
 :::
 
+Zenith usa la IP del cliente para los límites y para las listas de las API keys. No la guarda con la sesión del
+usuario ni la enseña en [su lista de sesiones](./04-usuarios-y-sesiones.md#ver-y-cerrar-las-propias-sesiones). Donde
+queda escrita es en la auditoría: los rechazos de una API key y el traspaso de sesiones.
+
 ## API keys
 
 Una **API key** identifica a un servicio, no a un usuario: un backend tuyo, un job, una integración. Tiene sus

@@ -252,7 +252,8 @@ calcula para la app y cada tenant con claves (hasta 200; más, 102 pidiendo `ten
   que probar.
 - `zen fields rewrap` con `hashicorp` cuenta `rewrapped` por cambio de `kid`, y tras rotar la clave de Transit el
   `kid` no cambia: reenvuelve, pero cuenta 0.
-- ScyllaDB: sin prueba; su `INSERT` sobrescribe, así que la carrera de la primera clave no está protegida.
+- ScyllaDB: sin prueba. Su `INSERT` ya no sobrescribe (`IF NOT EXISTS`), que es lo que protege la carrera de la
+  primera clave.
 - `_User`: no admite campos sensibles; engine-auth y el perfil leen `_User` por campos.
 - `immediate: false`: ningún keyring publicado lo responde; solo el doble de pruebas.
 - Varias instancias sobre un mismo directorio `local` compartido por red.

@@ -129,6 +129,8 @@ cliente conectado a ese keyspace. Lo que hay que saber:
   | Pointer, File y la marca de un campo Relation | `frozen<map<text, text>>`       | El mismo objeto                               |
   | Número entero grande                          | `bigint`                        | Número                                        |
 
+  Un valor que no cabe en la columna tal cual (un decimal en un `bigint`, un texto en un `boolean`) responde 111: el
+  cliente de Cassandra lo convertía o lo cortaba sin avisar. Una clase sin tabla o un campo sin columna responde 102.
   Una columna que la fila no tiene (`null`) no aparece en el objeto. `update` y `updateIf` escriben `updatedAt` con
   la hora de la escritura e ignoran el `createdAt` y el `updatedAt` que reciben, como el adaptador de MongoDB: toda
   tabla que se actualiza necesita la columna `updatedAt`.
@@ -138,7 +140,12 @@ cliente conectado a ese keyspace. Lo que hay que saber:
   uno; un miembro es una fila con id fijo, así que añadirlo dos veces no lo duplica. `AddRelation`, `RemoveRelation`
   y `Batch` funcionan desde el CRUD y desde una pieza que escribe con `db`, y `$relatedTo` lee esa tabla. El nombre
   completo no puede pasar de 48 caracteres.
-- **Filtros:** igualdad y `$lt`, `$lte`, `$gt`, `$gte` y `$in`. Un filtro por algo que no sea `objectId` lleva
+- **Escribir:** crear es `INSERT … IF NOT EXISTS`: con un `objectId` que ya existe falla con el código 11000, como en
+  MongoDB, y el CRUD responde 137. Actualizar y borrar llevan `IF EXISTS`: en CQL, un `UPDATE` de una fila que no está
+  la crea a medias. Son transacciones ligeras, así que cada escritura cuesta más que una simple. `update` entiende
+  `Increment` y `Delete`; las demás operaciones atómicas (`Add`, `AddUnique`, `Remove`) responden 102.
+- **Filtros:** igualdad y `$lt`, `$lte`, `$gt`, `$gte` y `$in`. Los demás responden 102 y no leen nada: `$ne`, `$nin`,
+  `$or`, `$regex`, `$exists`, los campos con punto y buscar `null`, porque CQL no busca filas sin valor. Un filtro por algo que no sea `objectId` lleva
   `ALLOW FILTERING`: funciona, pero recorre la tabla. Para clases grandes hace falta un índice o una tabla pensada
   para esa consulta.
 - **Consultas geográficas:** `$nearSphere` (con o sin distancia máxima), `$within` con `$box` y `$geoWithin` con
@@ -163,7 +170,8 @@ cliente conectado a ese keyspace. Lo que hay que saber:
 Lo he probado con un cliente de Cassandra simulado que comprueba cada sentencia CQL
 (`tests/unit/scylla-adapter.test.ts`) y contra un nodo de ScyllaDB en Docker (`tests/integration/scylla-adapter.test.ts`,
 con `ZENITH_TEST_SCYLLA=host:puerto`): fechas, GeoPoints y las cinco consultas geográficas, relaciones escritas como
-las escribe el CRUD y con `AddRelation`/`RemoveRelation`, `$relatedTo` y `updateIf` con `Increment`. El orden lo
+las escribe el CRUD y con `AddRelation`/`RemoveRelation`, `$relatedTo`, `updateIf` con `Increment`, ids repetidos, filas que no existen, valores que no caben, `order` y `skip`, y
+lecturas de más de una página (5000 filas). El orden lo
 compara con el de un MongoDB real `tests/integration/scylla-order-parity-mongo.test.ts`, con las filas servidas por el
 cliente simulado.
 
@@ -171,8 +179,6 @@ cliente simulado.
 
 - Un clúster de ScyllaDB: solo un nodo, y en la CI no hay ScyllaDB. Tampoco cómo se comportan las transacciones
   ligeras de `updateIf` con mucha contención entre réplicas.
-- `order`, `skip` y la lectura de resultados de más de una página (5000 filas) contra un nodo real: solo con el
-  cliente simulado.
 - El CRUD entero sobre ScyllaDB: sus filtros de ACL usan `$or` y la búsqueda de roles campos con punto
   (`users.objectId`), que el adaptador no traduce a CQL; la prueba contra el nodo llama al adaptador como lo llama
   el CRUD, no por `/classes`.

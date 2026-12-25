@@ -1,7 +1,7 @@
 /** What an order carries or an invoice charges, line by line, with what it adds up to. */
 import { useId } from "react";
-import { Button, Field, IconButton, Input, NumberInput } from "@zuccadev-labs/zuix/zui";
-import { useFormat } from "../format";
+import { Button, Field, IconButton, Input } from "@zuccadev-labs/zuix/zui";
+import { Figure } from "../ui/Figure";
 import { RecordPicker } from "./Picker";
 import { useMoney } from "./show";
 import { bookTexts } from "./texts";
@@ -17,7 +17,6 @@ export function LinesField({ kind, label, rows, purchase, currency, error, onCha
   onChange: (rows: FormLine[]) => void;
 }) {
   const t = bookTexts.useText();
-  const f = useFormat();
   const money = useMoney();
   const problem = useId();
   const set = (key: number, change: Partial<FormLine>) => onChange(rows.map((r) => r.key === key ? { ...r, ...change } : r));
@@ -46,20 +45,13 @@ export function LinesField({ kind, label, rows, purchase, currency, error, onCha
               : <Input value={row.description} maxLength={500} onChange={(e) => set(row.key, { description: e.target.value })} />}
           </Field>
           <Field label={t("quantity")}>
-            <NumberInput value={row.qty} min={0} locale={f.locale} controls="none" onValueChange={(qty) => set(row.key, { qty })} />
+            <Figure kind="units" value={row.qty} onChange={(qty) => set(row.key, { qty })} />
           </Field>
           <Field label={t("price")}>
-            <NumberInput
-              value={row.price}
-              min={0}
-              locale={f.locale}
-              controls="none"
-              formatOptions={{ minimumFractionDigits: 2, maximumFractionDigits: 4 }}
-              onValueChange={(price) => set(row.key, { price })}
-            />
+            <Figure kind="price" value={row.price} onChange={(price) => set(row.key, { price })} />
           </Field>
           <Field label={t("taxPercent")}>
-            <NumberInput value={row.tax} min={0} max={100} locale={f.locale} controls="none" onValueChange={(tax) => set(row.key, { tax })} />
+            <Figure kind="percent" max={100} value={row.tax} onChange={(tax) => set(row.key, { tax })} />
           </Field>
           <IconButton
             icon="trash"

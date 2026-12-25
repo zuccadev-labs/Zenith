@@ -12,7 +12,7 @@
  * anyone's active public keys. The master key may publish for a user (`userId` in the body). API keys are not
  * accepted.
  */
-import { describeBodies, ruled } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, listOf, object, ruled } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -344,6 +344,24 @@ export const E2EEKeysTrait = createTraitDescriptor({
 
     describeBodies(e2ee_keys_routes, {
       "POST /e2ee/keys": ruled(KEY_RULES, ["publicKey", "algorithm"]),
+    });
+
+    const key = object({
+      keyId: "string!",
+      userId: "string!",
+      deviceId: "string!",
+      algorithm: "string!",
+      publicKey: "string!",
+      createdAt: "date",
+    });
+    describeAnswers(e2ee_keys_routes, {
+      "POST /e2ee/keys": { 201: key },
+      "GET /e2ee/keys/:userId": object({
+        userId: "string!",
+        publicKey: "string! La más reciente",
+        keys: listOf(key),
+      }, { required: ["keys"] }),
+      "DELETE /e2ee/keys/:keyId": null,
     });
 
     return {

@@ -10,6 +10,12 @@
 
 ### Added
 
+- **Business dashboard: content.** Entries with drafts, languages, versions, dates and a link to share a draft; a library
+  of files; and the types, made without seeing a name of the code. By the `cms:*` permissions, for the project's own
+  content. The panel of the engine (`/zen/cms/panel`) stays, for the editors of a customer.
+- **CMS: a library of files** (`/zen/cms/media`) that the editors of a project, or of a customer, share: a file whoever
+  can write it puts there can be used by the others in their entries, with a title, search and paging. One in use is not
+  deleted. The entries and versions of the project also carry the names of who wrote and published them (`names`).
 - **Calls of more than 16 people:** the `mediaSfu` piece (off by default) sends the rooms of `/media/:roomId` through a
   LiveKit that the project runs or hires, or through each customer's own. Zenith decides who enters and signs a
   one-minute token for that room; removing or muting somebody, closing a room, ending a session or a membership takes
@@ -32,6 +38,20 @@
   lists. Fulfilling a purchase now adds what was bought to the stock; it used to take it out.
 - **Paging** (`limit`, `skip`, `count=1`) in `/tenants` (also `q` and `status`), `/licenses` and `/zen/tasks`.
 - **`GET /admin/me`** lists the pieces that are on (`pieces`).
+- **OpenAPI: every route says what it answers.** The 158 operations that answered `2XX` without a schema (IoT, time series,
+  workflows, automation, agents, AI, vectors, search, queue, cells, metering, MCP, GraphQL, compliance, the ones of
+  `/admin`…) have the schema of what they return, checked against real answers. A new route that does not say it fails a
+  test. Corrected on the way: `/zen/export/:className` answers `{results}`, not a list; `lastSeenAt` of a session is a Parse date; the
+  limits of a license may be the app's own settings; `/files` answers 206 and 304; the 401 of `/iot/mqtt/*` has a `code`.
+- **Sessions: the device.** `GET /account/sessions` says the browser and the system each session was opened from
+  (`device: {browser?, system?}`). Only those two words are stored: neither the `User-Agent` nor the IP address.
+- **`/account` errors: `reason`.** Every error of these routes carries a word that does not change, for an interface to
+  translate; codes and messages are the ones they were (`docs/users/18-errores.md`).
+- **Notifications in the user's language.** "New task assigned to you" and the mentions are in the `locale` of the user's
+  profile, the one of their last device, or the project's (`notifications.language`, `es` by default). Texts in Spanish
+  and English.
+- **Guides for the pieces that only had a reference page** (`docs/users/65` to `70`): CRM and ERP, team work, custom objects
+  and CSV, mail and calendar, blog and forum, and queue, cache, circuit breaker and audit log. Every example has been run.
 - **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
 - **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
   `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at
@@ -66,6 +86,13 @@
   companies and activities with their history; orders, invoices, products with their stock, suppliers and employees.
   Search, filters, order and pages are Zenith's; lists go out to CSV, and some come in from it. Each list shows only with
   its permission and its piece on.
+- **ERP: consecutive numbers.** On MongoDB, invoices and orders take the next number of their series (`ErpSeries`:
+  prefix, first number, digits), with no gaps or repeats on several replicas. `GET`/`POST /admin/erp/series` and
+  `PUT /admin/erp/series/:objectId` manage them. Existing numbers do not change; other databases keep the old ones.
+- **ERP: part payments and refunds.** `POST /admin/erp/invoices/:objectId/payment` takes an `amount`; new
+  `POST …/refund` and `GET …/payments`. Invoices answer `paidAmount`, `refundedAmount` and `pendingAmount`. Two payments
+  at once never go over the total, nor a refund over what was paid; each leaves its `Payment` and its `ERP_Audit`.
+- **`GET /admin/erp/products?low=1`:** only the products at or under their minimum, filtered by MongoDB.
 - **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
   `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
   the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
@@ -102,6 +129,16 @@
   customer, which that customer no longer reads.
 - **Queue consumers of cells:** a `Zen.Cells.consume` handler runs as the server in the customer that sent the
   message (`message.tenantId`).
+- **ERP invoices on MongoDB have no number until they are sent.** It used to come with the draft, from the date. A
+  number the caller gives is kept.
+- **ERP `Payment` with the master key** counts towards the invoice: it is paid when its payments reach the total, and one
+  payment over what is pending does not count for more.
+- **CRM pipeline summary:** each stage brings its newest 100 deals; `count` and the totals are still of all of them. The
+  database adds them up, and also pages `/zen/tasks`, which used to be read whole.
+- **Client SDK: `ZenithMediaRoom.join()` settles when the room answers.** It resolves once inside and rejects with the
+  server's reason; it used to resolve when the socket opened. A socket closed because the session ended, the person was
+  taken out or joined from another tab no longer reconnects by itself.
+- **`GET /metering/usage.csv` has a last column, `units`.**
 
 ### Security
 
@@ -112,6 +149,24 @@
 ### Fixed
 
 - **`Zen.Cloud.beforePublish` changing `request.sdp`** had no effect: the other member got the original description.
+- **Custom objects check what they hold.** The class of a custom object had types Parse does not know (`Currency`, `Select`…), a
+  required field was not required and a pointer lost its class: a record with anything in it was accepted. Now the class
+  has Parse's types (111 and 142). Creating one over an existing class is refused: it replaced its fields and opened its
+  permissions. Every instance sees the objects the others create, and a failure to change the class is no longer hidden.
+- **CSV import writes records the CRM and the ERP can use.** Numbers, dates and pointers were stored as text, the columns of
+  a product were not the ones the ERP reads (`price`, `stock`), and nobody could read what was imported. Each cell now has the
+  type of its field, the fields and required ones are those of the class, an unknown column is a 142, and the owner has
+  the record.
+- **Mail synchronization does not file the same message twice** (by its `messageId`).
+- **Two bookings of one calendar slot at once:** only one gets it, and one the provider refuses leaves the slot free.
+- **ScyllaDB adapter, on a real node.** Every plain write failed there (`page.rows is not iterable`). Creating a row with a
+  repeated id overwrote the one there, and updating one that does not exist created it half empty: now 11000 and nothing.
+  A filter it cannot do (`null`, `$exists`, `$ne`, `$or`…) answers 102, where searching for `null` found nothing without
+  saying so, and a value that does not fit its column answers 111 instead of being cut. The main database is still MongoDB:
+  the user guides no longer suggest otherwise.
+- **`emailSync` and `calendarSync` no longer say they did what they did not.** Without an adapter for the provider, sending a
+  message or synchronizing answers 501 (it stored the message as sent, or `synced: 0`); when the provider fails, 502, and
+  the message or the event is not stored.
 - **The client SDK installs in a project with any React 19.** It asked for 19.3.1 or later, and Expo 58 fixes 19.3.0: `npm
   install` stopped with `ERESOLVE`.
 - **Queries and deletes of Parse's Android and Apple SDKs.** They send them as a `POST` with the real method in `_method`:
@@ -126,13 +181,6 @@
 - **Subqueries on a Relation:** `$inQuery` and `$notInQuery` on a Relation field look at its members. Before, the first
   matched no object and the second matched all of them.
 - **CAPTCHA:** a name in `captcha.functions` that is no function's protected nothing and nobody knew. The boot now says it.
-
-### Changed
-
-- **Client SDK: `ZenithMediaRoom.join()` settles when the room answers.** It resolves once inside and rejects with the
-  server's reason; it used to resolve when the socket opened. A socket closed because the session ended, the person was
-  taken out or joined from another tab no longer reconnects by itself.
-- **`GET /metering/usage.csv` has a last column, `units`.**
 
 ## [0.10.0] — 2026-12-25
 

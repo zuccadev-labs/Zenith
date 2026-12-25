@@ -673,7 +673,12 @@ export function generateOpenApiSchema(
       description: "La especificación OpenAPI 3.1 completa de esta instancia de Zenith.",
       tags: ["Meta"],
       parameters: [],
-      responses: { "200": { description: "OpenAPI JSON spec" } },
+      responses: {
+        "200": {
+          description: "OpenAPI JSON spec",
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+      },
     },
   };
 
@@ -684,7 +689,12 @@ export function generateOpenApiSchema(
       description: "Documentación interactiva con Swagger UI.",
       tags: ["Meta"],
       parameters: [],
-      responses: { "200": { description: "HTML Swagger UI" } },
+      responses: {
+        "200": {
+          description: "HTML Swagger UI",
+          content: { "text/html": { schema: { type: "string" } } },
+        },
+      },
     },
   };
 

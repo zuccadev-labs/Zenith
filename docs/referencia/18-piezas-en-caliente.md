@@ -24,7 +24,7 @@ Las piezas cargadas y su estado; encenderlas o apagarlas sin reiniciar.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].group`, `results[].summary`, `results[].required`, `results[].enabled`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -59,7 +59,7 @@ Sin reiniciar. Sus rutas responden 404 mientras está apagada.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `id`, `group`, `summary`, `required`, `enabled`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

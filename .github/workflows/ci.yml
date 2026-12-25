@@ -286,6 +286,17 @@ jobs:
           npm ci --ignore-scripts
           npm run build
           npm run e2e
+      # Eighteen people in one call, in the runner's Chrome.
+      - name: "Client SDK, large calls: browser, against two Zeniths and LiveKit"
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: sdk/Typescript
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+        run: |
+          npm ci --ignore-scripts
+          npm run e2e:sfu
       # Its people sign in through engine-auth, so its browser tests only run here.
       - name: Business dashboard, in a browser
         if: steps.creds.outputs.ok == 'true'

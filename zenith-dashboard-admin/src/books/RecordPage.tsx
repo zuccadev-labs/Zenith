@@ -22,6 +22,7 @@ import { Screen } from "../ui/Screen";
 import { useLinks } from "../ui/links";
 import { useQuickTask } from "../ui/use-task";
 import { type Book, type BookId, BOOKS, routeOf } from "./definitions";
+import { Payments, useReloadPayments } from "./Billing";
 import { ABOUT, History } from "./History";
 import { RecordForm } from "./RecordForm";
 import { mayManage, mayRead, type Page, placeAtom, recordAtom, type Row } from "./state";
@@ -133,8 +134,15 @@ function LinesTable({ book, row }: { book: Book; row: Row }) {
         </tbody>
       </Table>
       <dl className="totals">
-        {(["subtotal", "tax", "total"] as const).map((k) => (
-          <div key={k} data-total={k === "total" || undefined}>
+        {([
+          "subtotal",
+          "tax",
+          "total",
+          ...(row.paidAmount ? ["paidAmount" as const] : []),
+          ...(row.refundedAmount ? ["refundedAmount" as const] : []),
+          ...(row.paidAmount && row.pendingAmount ? ["pendingAmount" as const] : []),
+        ] as const).map((k) => (
+          <div key={k} data-total={k === "total" || k === "pendingAmount" || undefined}>
             <dt>{t(`f_${k}`)}</dt>
             <dd className="figure">{money(Number(row[k] ?? 0), row.currency)}</dd>
           </div>
@@ -152,6 +160,7 @@ function Record({ book, row }: { book: Book; row: Row }) {
   const zenith = useAtomValue(zenithAtom)!;
   const permissions = useAtomValue(permissionsAtom);
   const reload = useSetAtom(recordAtom);
+  const reloadPayments = useReloadPayments();
   const recordName = useRecordName();
   const [editing, setEditing] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -188,7 +197,14 @@ function Record({ book, row }: { book: Book; row: Row }) {
       beside={state ? <Value of={row[state.name]} /> : null}
       actions={
         <div className="dash-row">
-          <Steps book={book} row={row} onDone={reload} />
+          <Steps
+            book={book}
+            row={row}
+            onDone={() => {
+              reload();
+              reloadPayments();
+            }}
+          />
           {manages && !closed ? <Button icon="pencil" onClick={() => setEditing(true)}>{t("edit")}</Button> : null}
           {manages && book.canDelete
             ? <IconButton icon="trash" variant="ghost" label={c("deleteNamed", { name })} onClick={() => setLeaving(true)} />
@@ -199,6 +215,7 @@ function Record({ book, row }: { book: Book; row: Row }) {
       <div className="record">
         <div className="record__main">
           <LinesTable book={book} row={row} />
+          {book.id === "invoices" && row.status !== "draft" ? <Payments row={row} /> : null}
           <section className="panel">
             <h2>{t("details")}</h2>
             <DescriptionList divided items={items} />

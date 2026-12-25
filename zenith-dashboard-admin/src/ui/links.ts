@@ -11,7 +11,7 @@ export function useLinks() {
   return useMemo(() => {
     const path = (to: string) => `/apps/${encodeURIComponent(slug)}/${to}`;
     return {
-      go: (to: string) => navigate(path(to)),
+      go: (to: string, replace = false) => navigate(path(to), { replace }),
       to: (to: string) => ({
         href: root + path(to),
         onClick: (e: MouseEvent) => {

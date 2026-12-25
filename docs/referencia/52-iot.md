@@ -49,7 +49,7 @@ Pieza opcional: estas rutas se montan con `features.iot: true` en `zen.config.ts
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].deviceId`, `results[].rule`, `results[].ruleId`, `results[].message`, `results[].measurement`, `results[].value`, `results[].triggeredAt`, `results[].resolvedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].severity`, `results[].status`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -77,7 +77,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `devices`, `devices[].objectId`, `devices[].deviceId`, `devices[].name`, `devices[].type`, `devices[].metadata`, `devices[].lastSeen`, `devices[].createdAt`, `devices[].updatedAt`, `devices[].ACL`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -111,7 +111,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `objectId`, `deviceId`, `name`, `type`, `metadata`, `lastSeen`, `createdAt`, `updatedAt`, `ACL`, `deviceToken`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -144,7 +144,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `deviceId`, `deviceToken`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -176,7 +176,7 @@ Autorizador HTTP de EMQX. EMQX envía `{username, topic, action}`. Un dispositiv
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `result`, `is_superuser`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -204,7 +204,7 @@ Autenticador HTTP de EMQX. EMQX envía `{username, password, clientid}`: el devi
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `result`, `is_superuser`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -231,7 +231,7 @@ Para una regla de EMQX con salida HTTP: `{topic, payload}`, con el topic zenith/
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `ingested`, `measurements`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -257,7 +257,7 @@ curl -X POST "http://localhost:1409/iot/mqtt/message" \
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].deviceId`, `results[].measurement`, `results[].threshold`, `results[].enabled`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].comparison`, `results[].severity`, `results[].notify`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -293,7 +293,7 @@ Se mira con cada lectura. La alerta se abre cuando la medida cumple la regla y s
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `objectId`, `name`, `deviceId`, `measurement`, `threshold`, `enabled`, `createdAt`, `updatedAt`, `ACL`, `comparison`, `severity`, `notify`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -337,7 +337,7 @@ Sus alertas abiertas se resuelven; la siguiente lectura decide de nuevo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `deviceId`, `measurement`, `threshold`, `enabled`, `createdAt`, `updatedAt`, `ACL`, `comparison`, `severity`, `notify`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -366,7 +366,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `204`: sin contenido.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -404,7 +404,7 @@ O `object[]` (SenML).
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `ingested`, `measurements`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

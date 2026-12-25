@@ -87,7 +87,24 @@ export const HEALTH_ROUTE: TraitRoute = {
   _openapi: {
     tag: "Meta",
     summary: "Health check",
-    responses: { "200": { description: "The server is up" } },
+    answers: {
+      "200": {
+        description: "The server is up",
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: {
+                status: { type: "string" },
+                runtime: { type: "string" },
+                name: { type: "string" },
+              },
+              required: ["status", "runtime", "name"],
+            },
+          },
+        },
+      },
+    },
   },
 };
 

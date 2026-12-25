@@ -16,9 +16,18 @@
  * (CLP create, default ACL, schema validation of typed values, beforeSave). A user who needs to load records
  * uses `/batch`, which goes through the CRUD.
  */
-import { describeBodies, fileForm } from "../../core/openapi-body.ts";
+import {
+  content,
+  describeAnswers,
+  describeBodies,
+  fileForm,
+  listOf,
+  object,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { applyFields, type CloudSchemaField } from "../../core/cloud-schema.ts";
+import { aclFor } from "../rest/owned-records-migration.ts";
 import { parseCsvObjects } from "./csv-parse.ts";
 import { dataTransferRoutes } from "./data-transfer.ts";
 import { clientClassName, fieldList, MAX_LIMIT } from "../rest/crud.guard.ts";
@@ -31,112 +40,47 @@ import {
   pathParams,
 } from "../../core/trait-utils.ts";
 
-/** Campos exportables por clase */
-const EXPORT_FIELDS: Record<string, string[]> = {
-  Contact: [
-    "objectId",
-    "name",
-    "email",
-    "phone",
-    "company",
-    "title",
-    "stage",
-    "score",
-    "currency",
-    "createdAt",
-    "updatedAt",
-  ],
-  Lead: [
-    "objectId",
-    "contactId",
-    "stage",
-    "score",
-    "currency",
-    "probability",
-    "notes",
-    "createdAt",
-    "updatedAt",
-  ],
-  Deal: [
-    "objectId",
-    "title",
-    "amount",
-    "stage",
-    "pipeline",
-    "currency",
-    "closeDate",
-    "probability",
-    "createdAt",
-    "updatedAt",
-  ],
-  Account: [
-    "objectId",
-    "name",
-    "email",
-    "phone",
-    "industry",
-    "website",
-    "employees",
-    "revenue",
-    "createdAt",
-    "updatedAt",
-  ],
-  Product: [
-    "objectId",
-    "name",
-    "sku",
-    "price",
-    "currency",
-    "stock",
-    "category",
-    "status",
-    "createdAt",
-    "updatedAt",
-  ],
-  Employee: [
-    "objectId",
-    "name",
-    "email",
-    "role",
-    "department",
-    "salary",
-    "currency",
-    "hireDate",
-    "status",
-    "createdAt",
-    "updatedAt",
-  ],
-  Invoice: [
-    "objectId",
-    "number",
-    "status",
-    "currency",
-    "subtotal",
-    "tax",
-    "discount",
-    "total",
-    "dueDate",
-    "paidAt",
-    "createdAt",
-    "updatedAt",
-  ],
-};
-
-/** Campos requeridos para importación */
-const REQUIRED_FIELDS: Record<string, string[]> = {
-  Contact: ["name"],
-  Lead: ["contactId", "stage"],
-  Deal: ["title", "stage"],
-  Account: ["name"],
-  Product: ["name", "sku", "price"],
-  Employee: ["name", "email", "role"],
-  Invoice: ["currency"],
-};
+/** The classes a CSV file loads: records of the CRM and the ERP. Any other class: `/zen/import/:className` or `/batch`. */
+const IMPORTABLE = ["Contact", "Lead", "Deal", "Account", "Product", "Employee", "Invoice"];
 
 /** Most rows one export writes. */
 export const MAX_EXPORT_ROWS = 10_000;
 /** Fields every export may carry. */
 const SERVER_COLUMNS = ["objectId", "createdAt", "updatedAt"];
+
+/** A cell of an imported file as a value of its field's type; throws what is wrong with it. */
+function cellValue(text: string, field: CloudSchemaField): unknown {
+  switch (field.type) {
+    case "Number": {
+      const n = Number(text);
+      if (!Number.isFinite(n)) throw new Error("no es un número");
+      return n;
+    }
+    case "Boolean":
+      if (text !== "true" && text !== "false") throw new Error("tiene que ser true o false");
+      return text === "true";
+    case "Date": {
+      const at = new Date(text);
+      if (Number.isNaN(at.getTime())) throw new Error("no es una fecha (2027-01-31)");
+      return at.toISOString();
+    }
+    case "Pointer":
+      return { __type: "Pointer", className: field.targetClass, objectId: text };
+    case "Array":
+    case "Object": {
+      let v: unknown;
+      try {
+        v = JSON.parse(text);
+      } catch { /* below */ }
+      if (field.type === "Array" ? Array.isArray(v) : v && typeof v === "object") return v;
+      throw new Error("no es JSON de su tipo");
+    }
+    case "String":
+      return text;
+    default:
+      throw new Error("no se importa desde un CSV");
+  }
+}
 
 /** A CSV cell: quoted when needed, and with a leading `'` when a spreadsheet would read it as a formula. */
 export function csvCell(v: unknown): string {
@@ -184,8 +128,18 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
     const allowedColumns = async (className: string): Promise<string[]> => {
       const def = await schema?.resolve?.(className).catch(() => null);
       const names = Object.keys(def?.fields ?? {}).filter((k) => k !== "ACL");
-      return [...new Set([...(EXPORT_FIELDS[className] ?? SERVER_COLUMNS), ...names])];
+      return [...new Set([...SERVER_COLUMNS, ...names])];
     };
+
+    /** The fields of `className` a file may bring, by name. */
+    const importFields = async (className: string): Promise<Map<string, CloudSchemaField>> => {
+      const def = await schema?.resolve?.(className);
+      return new Map(
+        Object.entries<CloudSchemaField>(def?.fields ?? {})
+          .filter(([name]) => name !== "ACL" && !SERVER_COLUMNS.includes(name)),
+      );
+    };
+    const isRequired = (f: CloudSchemaField) => !!f.required && f.defaultValue === undefined;
 
     const api = {
       async importCSV(
@@ -193,7 +147,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         csvText: string,
         options: { batchSize?: number; dryRun?: boolean } = {},
       ) {
-        if (!EXPORT_FIELDS[className]) {
+        if (!IMPORTABLE.includes(className)) {
           throw ZenithErrors.validationFailed(
             `Clase '${className}' no soportada para importación.`,
           );
@@ -201,20 +155,43 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         const rows = parseCsvObjects(csvText);
         if (!rows.length) throw ZenithErrors.validationFailed("El CSV no contiene datos válidos.");
 
-        const required = REQUIRED_FIELDS[className] ?? [];
+        const fields = await importFields(className);
+        // A file this server exported brings them; the server sets its own.
+        const columns = Object.keys(rows[0]).filter((c) => !SERVER_COLUMNS.includes(c));
+        const unknown = columns.filter((c) => !fields.has(c));
+        if (unknown.length) {
+          throw ZenithErrors.validationFailed(
+            `${className} no tiene estos campos: ${unknown.join(", ")}.`,
+          );
+        }
+        const required = [...fields].filter(([, f]) => isRequired(f)).map(([name]) => name);
         const errors: Array<{ row: number; field: string; message: string }> = [];
         const valid: Record<string, any>[] = [];
 
         for (let i = 0; i < rows.length; i++) {
-          const row = rows[i];
-          let rowValid = true;
+          const record: Record<string, any> = {};
+          const before = errors.length;
+          const wrong = (field: string, message: string) =>
+            errors.push({ row: i + 2, field, message });
           for (const field of required) {
-            if (!row[field]) {
-              errors.push({ row: i + 2, field, message: `Campo '${field}' es requerido.` });
-              rowValid = false;
+            if (!rows[i][field]) wrong(field, `Campo '${field}' es requerido.`);
+          }
+          for (const name of columns) {
+            const text = rows[i][name];
+            if (!text) continue;
+            try {
+              record[name] = cellValue(text, fields.get(name)!);
+            } catch (e) {
+              wrong(name, `'${text.slice(0, 100)}' ${(e as Error).message}.`);
             }
           }
-          if (rowValid) valid.push(row);
+          if (errors.length > before) continue;
+          // As the piece's own routes: the owner has the record; the customer of an invoice reads it.
+          const ACL = aclFor([record.owner?.objectId], [record.customer?.objectId]);
+          valid.push(applyFields(className, Object.fromEntries(fields), {
+            ...record,
+            ...(ACL ? { ACL } : {}),
+          }));
         }
 
         if (options.dryRun) {
@@ -313,13 +290,16 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         });
       },
 
-      /** The classes with a fixed export list and their required import fields (any readable class exports). */
-      schema() {
+      /** The classes a file may be imported into, with their fields (any readable class exports). */
+      async schema() {
         return {
-          classes: Object.entries(EXPORT_FIELDS).map(([name, fields]) => ({
-            name,
-            fields,
-            required: REQUIRED_FIELDS[name] ?? [],
+          classes: await Promise.all(IMPORTABLE.map(async (name) => {
+            const fields = await importFields(name);
+            return {
+              name,
+              fields: [...fields.keys()],
+              required: [...fields].filter(([, f]) => isRequired(f)).map(([field]) => field),
+            };
           })),
         };
       },
@@ -340,7 +320,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
               name: "className",
               in: "path",
               required: true,
-              schema: { type: "string", enum: Object.keys(EXPORT_FIELDS) },
+              schema: { type: "string", enum: IMPORTABLE },
             },
             {
               name: "dryRun",
@@ -442,13 +422,13 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       {
-        // Static: the fixed export lists and the import requirements.
+        // The names of the business fields, and nothing of their records.
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/csv/schema",
         readOnly: true,
         _openapi: { summary: "Clases y campos que admite el CSV", tags: ["CSV"] },
-        handler: async (_req: Request, _ctx: any) => jsonRes(api.schema()),
+        handler: async (_req: Request, _ctx: any) => jsonRes(await api.schema()),
       },
     ];
 
@@ -457,6 +437,34 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         required: true,
         content: { ...fileForm().content, "text/csv": { schema: { type: "string" } } },
       },
+    });
+
+    const problems = listOf(
+      object({ row: "integer! La línea del archivo", field: "string!", message: "string!" }),
+    );
+    describeAnswers(csv_routes, {
+      "POST /zen/csv/import/:className": {
+        oneOf: [
+          object({
+            totalRows: "integer!",
+            inserted: "integer!",
+            skipped: "integer!",
+            errors: problems,
+          }, {
+            required: ["errors"],
+          }),
+          object({
+            dryRun: "boolean! Con dryRun=true: no se guarda nada",
+            totalRows: "integer!",
+            valid: "integer!",
+            errors: problems,
+          }, { required: ["errors"] }),
+        ],
+      },
+      "GET /zen/csv/export/:className": content("text/csv"),
+      "GET /zen/csv/schema": object({
+        classes: listOf(object({ name: "string!", fields: "string[]!", required: "string[]!" })),
+      }, { required: ["classes"] }),
     });
 
     return {

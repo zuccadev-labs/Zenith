@@ -7,7 +7,14 @@
  * order they came: a bad row does not stop the others. The export streams NDJSON, CSV or Parse's
  * `{"results": […]}`, one page in memory at a time (`crud.exportPages`), and the import reads all three back.
  */
-import { describeAnswers, describeBodies, free, listOf, object } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  free,
+  listOf,
+  object,
+  results,
+} from "../../core/openapi-body.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { jsonRes, pathParams } from "../../core/trait-utils.ts";
 import { csvRowToObject, parseCsvObjects } from "./csv-parse.ts";
@@ -302,7 +309,7 @@ export function dataTransferRoutes(crud: Any, schema: Any) {
     }),
     "GET /zen/export/:className": {
       content: {
-        "application/json": { schema: listOf(free("Un objeto")) },
+        "application/json": { schema: results(free("Un objeto")) },
         "application/x-ndjson": { schema: file },
         "text/csv": { schema: file },
       },

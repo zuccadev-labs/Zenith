@@ -36,6 +36,10 @@ Pieza opcional: estas rutas se montan con `features.cms: true` en `zen.config.ts
 | [Lee una versión de una entrada](#get-zen-cms-entries-objectid-versions-version)                         | `GET /zen/cms/entries/{objectId}/versions/{version}`          | Usuario |
 | [Copia una versión al borrador](#post-zen-cms-entries-objectid-versions-version-restore)                 | `POST /zen/cms/entries/{objectId}/versions/{version}/restore` | Usuario |
 | [Lo que puede hacer quien llama en el CMS](#get-zen-cms-me)                                              | `GET /zen/cms/me`                                             | Usuario |
+| [Lista la biblioteca de archivos](#get-zen-cms-media)                                                    | `GET /zen/cms/media`                                          | Usuario |
+| [Añade a la biblioteca un archivo ya subido](#post-zen-cms-media)                                        | `POST /zen/cms/media`                                         | Usuario |
+| [Cambia el título de un archivo de la biblioteca, o lo abre a cualquiera](#put-zen-cms-media-name)       | `PUT /zen/cms/media/{name}`                                   | Usuario |
+| [Borra un archivo de la biblioteca](#delete-zen-cms-media-name)                                          | `DELETE /zen/cms/media/{name}`                                | Usuario |
 | [Panel de edición](#get-zen-cms-panel)                                                                   | `GET /zen/cms/panel`                                          | Pública |
 | [Abre un enlace de vista previa](#get-zen-cms-preview-token)                                             | `GET /zen/cms/preview/{token}`                                | Pública |
 | [Lista los tipos de contenido](#get-zen-cms-types)                                                       | `GET /zen/cms/types`                                          | Usuario |
@@ -185,7 +189,7 @@ Permiso cms:read. Solo las del cliente de la petición.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].tenantId`, `results[].rev`, `results[].status`, `results[].fields`, `results[].slug`, `results[].publishedVersion`, `results[].publishedAt`, `results[].publishAt`, `results[].unpublishAt`, `results[].scheduleError`, `results[].createdBy`, `results[].updatedBy`, `results[].createdAt`, `results[].updatedAt`, `count`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].tenantId`, `results[].rev`, `results[].status`, `results[].fields`, `results[].slug`, `results[].publishedVersion`, `results[].publishedAt`, `results[].publishAt`, `results[].unpublishAt`, `results[].scheduleError`, `results[].createdBy`, `results[].updatedBy`, `results[].createdAt`, `results[].updatedAt`, `count`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -239,7 +243,7 @@ Permiso cms:read.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`.
+- `200`: correcto. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -510,7 +514,7 @@ Permiso cms:read. De la más nueva a la más antigua; limit y skip.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].version`, `results[].publishedAt`, `results[].publishedBy`, `results[].live`.
+- `200`: correcto. Campos: `results`, `results[].version`, `results[].publishedAt`, `results[].publishedBy`, `results[].live`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -594,6 +598,124 @@ read, edit, publish y types en el cliente de la petición, y places: el proyecto
 
 ```bash
 curl "http://localhost:1409/zen/cms/me" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista la biblioteca de archivos {#get-zen-cms-media}
+
+`GET /zen/cms/media`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:read. Los archivos que comparten los editores del proyecto, o del cliente de la petición, del más nuevo al más antiguo. Las URL son firmadas y caducan.
+
+**Parámetros**
+
+| Nombre  | En       | Tipo     | Requerido | Descripción                                                       |
+| ------- | -------- | -------- | --------- | ----------------------------------------------------------------- |
+| `q`     | consulta | `string` | No        | Palabras del título, o su principio.                              |
+| `kind`  | consulta | `string` | No        | image, video, audio o document.                                   |
+| `names` | consulta | `string` | No        | Solo estos, por su nombre y separados por comas (100 como mucho). |
+| `limit` | consulta | `string` | No        | De 1 a 100; por defecto 20.                                       |
+| `skip`  | consulta | `string` | No        | De 0 a 10 000.                                                    |
+| `count` | consulta | `string` | No        | 1 para recibir también el total.                                  |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].name`, `results[].title`, `results[].contentType`, `results[].size`, `results[].public`, `results[].url`, `results[].createdAt`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/media" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Añade a la biblioteca un archivo ya subido {#post-zen-cms-media}
+
+`POST /zen/cms/media`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. Quien puede escribirlo, que suele ser quien lo subió. Con public: true lo puede abrir cualquiera que tenga su enlace, y puede salir en contenido público.
+
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo      | Requerido |
+| -------- | --------- | --------- |
+| `name`   | `string`  | Sí        |
+| `title`  | `string`  | No        |
+| `public` | `boolean` | No        |
+
+**Respuestas**
+
+- `201`: creado. Campos: `name`, `title`, `contentType`, `size`, `public`, `url`, `createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cms/media" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
+```
+
+## Cambia el título de un archivo de la biblioteca, o lo abre a cualquiera {#put-zen-cms-media-name}
+
+`PUT /zen/cms/media/{name}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. public solo admite true: algo publicado puede estar enseñándolo.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `name` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo      | Requerido |
+| -------- | --------- | --------- |
+| `title`  | `string`  | No        |
+| `public` | `boolean` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `name`, `title`, `contentType`, `size`, `public`, `url`, `createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/zen/cms/media/<name>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra un archivo de la biblioteca {#delete-zen-cms-media-name}
+
+`DELETE /zen/cms/media/{name}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. 409 si está en alguna entrada: en su borrador, en lo publicado o en lo programado.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `name` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/zen/cms/media/<name>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

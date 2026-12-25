@@ -31,7 +31,7 @@ Reglas IF-THEN, sus acciones, sus pruebas y su historial.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `actions`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -52,7 +52,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].description`, `results[].isActive`, `results[].runCount`, `results[].errorCount`, `results[].lastRunAt`, `results[].lastError`, `results[].createdBy`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].trigger`, `results[].trigger.event`, `results[].trigger.className`, `results[].trigger.conditions`, `results[].actions`, `results[].actions[].type`, `results[].actions[].params`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -90,7 +90,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `objectId`, `name`, `description`, `isActive`, `runCount`, `errorCount`, `lastRunAt`, `lastError`, `createdBy`, `createdAt`, `updatedAt`, `ACL`, `trigger`, `trigger.event`, `trigger.className`, `trigger.conditions`, `actions`, `actions[].type`, `actions[].params`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -119,7 +119,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `isActive`, `runCount`, `errorCount`, `lastRunAt`, `lastError`, `createdBy`, `createdAt`, `updatedAt`, `ACL`, `trigger`, `trigger.event`, `trigger.className`, `trigger.conditions`, `actions`, `actions[].type`, `actions[].params`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -163,7 +163,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `isActive`, `runCount`, `errorCount`, `lastRunAt`, `lastError`, `createdBy`, `createdAt`, `updatedAt`, `ACL`, `trigger`, `trigger.event`, `trigger.className`, `trigger.conditions`, `actions`, `actions[].type`, `actions[].params`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -192,7 +192,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `204`: sin contenido.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -219,7 +219,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].ruleId`, `results[].triggerEvent`, `results[].recordId`, `results[].actionsRun`, `results[].durationMs`, `results[].error`, `results[].attempts`, `results[].nextAttemptAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].status`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -252,7 +252,7 @@ El registro de muestra: sus campos.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `log`, `log.objectId`, `log.ruleId`, `log.triggerEvent`, `log.recordId`, `log.actionsRun`, `log.durationMs`, `log.error`, `log.attempts`, `log.nextAttemptAt`, `log.createdAt`, `log.updatedAt`, `log.ACL`, `log.status`, `message`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -283,7 +283,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `isActive`, `runCount`, `errorCount`, `lastRunAt`, `lastError`, `createdBy`, `createdAt`, `updatedAt`, `ACL`, `trigger`, `trigger.event`, `trigger.className`, `trigger.conditions`, `actions`, `actions[].type`, `actions[].params`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

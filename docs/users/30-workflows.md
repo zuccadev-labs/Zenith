@@ -160,7 +160,6 @@ Las ejecuciones se borran a los 30 días.
 ## Lo que no he comprobado
 
 - Con carga alta: cada réplica corre cinco ejecuciones a la vez, y no he medido más.
-- Sobre ScyllaDB: los índices únicos que evitan duplicados son de MongoDB.
 
 ## Relacionado
 

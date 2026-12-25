@@ -16,7 +16,7 @@
  *   the agent understands it and goes on.
  * - **Origin:** a request with `Origin` must name one of `mcp.allowedOrigins` (DNS rebinding from a browser).
  */
-import { describeBodies, object } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, object, refused } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { CloudMcpTool, CloudValidator } from "../../core/cloud.ts";
 import type { GateContext } from "../../core/gates.ts";
@@ -405,6 +405,28 @@ export const McpTrait = createTraitDescriptor({
     describeBodies(routes, {
       "POST /mcp": rpc,
       "POST /t/:tenantId/mcp": rpc,
+    });
+
+    const answered = {
+      200: object({
+        jsonrpc: { type: "string", enum: ["2.0"] },
+        id: { type: ["string", "integer"] },
+        result: "object Según method",
+        error: object({ code: "integer!", message: "string!" }),
+      }, { required: ["jsonrpc", "id"] }),
+      202: null, // a notification
+    };
+    describeAnswers(routes, {
+      "POST /mcp": answered,
+      "GET /mcp": { 405: refused },
+      "POST /t/:tenantId/mcp": answered,
+      "GET /t/:tenantId/mcp": { 405: refused },
+      "GET /.well-known/oauth-protected-resource/t/:tenantId/mcp": object({
+        resource: "string!",
+        authorization_servers: "string[]!",
+        scopes_supported: "string[]",
+        bearer_methods_supported: "string[]!",
+      }),
     });
 
     const api = {

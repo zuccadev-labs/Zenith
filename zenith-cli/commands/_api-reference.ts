@@ -581,6 +581,8 @@ const RESPONSE_TEXT: Record<string, string> = {
   Created: "creado",
   "No Content": "sin contenido",
   Accepted: "aceptado",
+  "Partial Content": "una parte, la que pide `Range`",
+  "Not Modified": "no ha cambiado",
 };
 
 /** What an answer carries: the fields of its JSON, or its media type. */

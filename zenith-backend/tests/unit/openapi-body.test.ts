@@ -1,7 +1,7 @@
 /**
  * Every POST, PUT and PATCH route says what it reads: a body whose fields are described, or `null` when it reads
  * none (openapi-body.ts). A new route without either fails here, not in someone's generated client. The same for what a
- * route answers, except in the pieces of `UNANSWERED`.
+ * route answers when it works, but the few of `NO_ANSWER`.
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import { selectTraits } from "../../src/mod.ts";
@@ -54,22 +54,36 @@ Deno.test("openapi: every route that writes describes its body, or says it reads
   );
 });
 
-/** What still answers without saying what: take a line out when it is described; do not add one. */
-const UNANSWERED =
-  /^\/(cache|crypto|billing|e2ee|metering|health|ready|metrics|version|scriptlog|queue|ratelimit|runner|field-encryption|compliance|events|segments|gdpr|sframe|shell|timeseries|iot|cdn|admin|mcp|graphql|vectordb|ai|agents|workflows|workflow-hooks|\.well-known|t\/:tenantId\/mcp|zen\/(logs|cells|features|metadata|timeline|cloud-code|cdn|channels|csv|agents|automation|search))(\/|\.|$)/;
+/** The routes that have no body to describe when they work, each with its reason. */
+const NO_ANSWER: Record<string, string> = {
+  "GET /login": "always 405: a password does not travel in a URL",
+  "GET /mcp": "always 405: this MCP server opens no stream of its own",
+  "GET /t/:tenantId/mcp": "always 405, as /mcp",
+  "GET /livequery": "101: from there on it is a WebSocket",
+  "GET /media/:roomId": "101: from there on it is a WebSocket",
+  "POST /zen/uploads": "201 with its Location in a header, as tus says",
+  "POST /zen/uploads/:uploadId": "201 with its Location in a header, as tus says",
+};
 
-Deno.test("openapi: every route says what it answers, but the ones known not to", () => {
+Deno.test("openapi: every route says what it answers when it works", () => {
   const byKey = new Map(routes.map((r) => [`${r.method} ${r.path}`, r._openapi]));
   const silent = routes.filter((r) => {
-    if (r._openapi?.responses) return false; // the ones of a WebSocket
-    const own = r._openapi?.answers ?? byKey.get(r._openapi?.sameAs ?? "")?.answers;
-    return !own || !Object.keys(own).length ||
-      Object.values(own).some((a) => Object.values(a.content ?? {}).some((c) => vague(c.schema)));
+    // `responses` is every answer, written by hand; `answers`, the ones of describeAnswers.
+    const said = r._openapi?.responses ?? r._openapi?.answers ??
+      byKey.get(r._openapi?.sameAs ?? "")?.answers ?? {};
+    const works = Object.entries(said).filter(([status]) => /^[23]\d\d$/.test(status));
+    return !works.length ||
+      works.some(([status, a]) =>
+        a.content
+          ? Object.values(a.content).some((c) => vague(c.schema))
+          : r._openapi?.responses || !(/^(202|204|304)$/.test(status) || r.method === "HEAD")
+      );
   }).map((r) => `${r.method} ${r.path}`);
   assertEquals(
-    silent.filter((k) => !UNANSWERED.test(k.split(" ")[1])),
-    ["GET /login"], // always an error: a password does not travel in a URL
-    "describe their answers with describeAnswers (core/openapi-body.ts)",
+    silent.sort(),
+    Object.keys(NO_ANSWER).sort(),
+    "describe their answers with describeAnswers (core/openapi-body.ts); only a route that never answers a body " +
+      "goes in NO_ANSWER, with its reason",
   );
 });
 
@@ -103,7 +117,7 @@ Deno.test("openapi: answers by status, without content, and none invented", () =
     Object.keys(spec.paths[path][method].responses).filter((c) => c.startsWith("2"));
   assertEquals(codes("/t/{tenantId}/members", "post"), ["201", "202"]);
   assertEquals(codes("/admin/tenants", "post"), ["201"]);
-  assertEquals(codes("/health", "get"), ["2XX"]);
+  assertEquals(codes("/health", "get"), ["200"]);
 });
 
 Deno.test("openapi: a route run under another path has that route's body", () => {

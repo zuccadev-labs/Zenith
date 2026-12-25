@@ -1,5 +1,5 @@
 import { Zenith } from "../core/Zenith.js";
-import { ZenithObject } from "../objects/ZenithObject.js";
+import { connectMediaTransport, type MediaKind, type MediaQuality, type MediaTransport } from "./transport.js";
 
 export type MediaRoomOptions = {
   roomId: string;
@@ -11,7 +11,30 @@ export type MediaRoomOptions = {
   onSignalData?: (data: any) => void;
   /** STUN and TURN servers. By default, the ones the server gives (its `media` setting), or a public STUN server. */
   iceServers?: RTCIceServer[];
+  /** The customer whose room it is, in a server with a media server. By default, `Zenith.tenantId`. */
+  tenantId?: string;
 };
+
+/** The server closed the room for us, and coming back by itself would be wrong: session, other tab, taken out, closed. */
+const FINAL = new Set([4001, 4002, 4003, 4006]);
+/** The server also ends the socket when it takes somebody out of the media server: its reason arrives by then. */
+const LOST_MS = 2000;
+
+/** What a member sends, in the room of a media server. */
+interface Remote {
+  identity: string;
+  stream: MediaStream;
+}
+
+/** The room's error, with its code. */
+const refusalOf = (data: { error?: string; code?: number }): Error => {
+  const e: Error & { code?: number } = new Error(data.error ?? "The room refused.");
+  e.code = data.code;
+  return e;
+};
+
+/** The member of a name in the media server. */
+const memberOf = (identity: string) => identity.slice(0, identity.lastIndexOf("#"));
 
 /** Used when neither the app nor the server names one. */
 const DEFAULT_ICE: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
@@ -39,6 +62,9 @@ const MAX_REPAIRS = 3;
 /**
  * One connection to each member of the room. Both sides may start, or change what they send, at the same moment:
  * when two offers cross, the side with the smaller id gives way ("perfect negotiation").
+ *
+ * When the server has a media server (`transport: "sfu"` in `joined`), there is one connection, to it, through the
+ * transport registered for it (transport.ts). The calls and the callbacks are the same.
  */
 export class ZenithMediaRoom {
   private roomId: string;
@@ -59,6 +85,19 @@ export class ZenithMediaRoom {
   private isLeaving = false;
   private reconnectAttempts = 0;
   private reconnectTimeout: number | null = null;
+  /** Whether we have been inside: only then does a cut bring us back by itself. */
+  private wasIn = false;
+  private sfu: MediaTransport | null = null;
+  private stopListening: (() => void) | null = null;
+  /** The number of our entry: what an earlier connection to the media server says no longer counts. */
+  private entry = 0;
+  private remotes: Map<string, Remote> = new Map();
+  /** Whose end the media server told before the room did: the app is told once. */
+  private told: Set<string> = new Set();
+  private qualities: Map<string, MediaQuality> = new Map();
+  /** What we asked as moderators, waiting for its answer. */
+  private asked: Map<number, { resolve: () => void; reject: (e: Error) => void }> = new Map();
+  private asks = 0;
 
   constructor(options: MediaRoomOptions) {
     this.roomId = options.roomId;
@@ -67,7 +106,9 @@ export class ZenithMediaRoom {
     if (options.iceServers) this.iceServers = options.iceServers;
   }
 
+  /** Enters the room. It fails with the server's reason when the room does not take us. */
   public async join() {
+    this.isLeaving = false;
     const config = Zenith.getConfig();
     // Each part is encoded: a room id with "/", "?" or "#" must not reach another path or add parameters.
     let wsUrl = config.serverURL.replace(/^http/, "ws") + "/media/" + encodeURIComponent(this.roomId) +
@@ -75,36 +116,55 @@ export class ZenithMediaRoom {
     // The session goes only in the first message ("join"), never in the URL: URLs end up in proxy and server logs.
     
     return new Promise<void>((resolve, reject) => {
-      this.ws = new WebSocket(wsUrl);
-      this.ws.onopen = () => {
-        // Enviar handshake inicial
-        this.ws?.send(JSON.stringify({
+      const ws = this.ws = new WebSocket(wsUrl);
+      let refusal: Error | undefined;
+      ws.onopen = async () => {
+        // A cookie session's token lasts minutes: a new one, if it is about to end.
+        const sessionToken = await Zenith.ensureSession().catch(() => Zenith.sessionToken);
+        if (this.ws !== ws || this.isLeaving) return;
+        const tenantId = this.callbacks.tenantId ?? Zenith.tenantId;
+        ws.send(JSON.stringify({
           type: "join",
           appId: config.appId,
-          sessionToken: Zenith.sessionToken,
+          sessionToken,
           e2eeMode: this.e2eeMode,
           username: this.callbacks.username,
+          ...(tenantId ? { tenantId } : {}),
         }));
-        
-        // Reset reconnect attempts on success
-        this.reconnectAttempts = 0;
-        if (this.callbacks.onSignalData) {
-          this.callbacks.onSignalData({ type: "reconnect_success" });
-        }
-        resolve();
       };
-
-      this.ws.onerror = (e) => reject(e);
-      this.ws.onmessage = (evt) => {
-        this.handling = this.handling.then(() => this.handleSignalingMessage(evt)).catch((e) =>
-          console.error("[ZenithMediaRoom] A signal could not be handled.", e)
-        );
-      };
-      
-      this.ws.onclose = () => {
-        if (!this.isLeaving) {
-          this.scheduleReconnect();
+      ws.onerror = () => reject(new Error("The room could not be reached."));
+      ws.onmessage = (evt) => {
+        const data = JSON.parse(evt.data);
+        if (data.type === "error" && !refusal) {
+          refusal = refusalOf(data);
         }
+        this.handling = this.handling.then(async () => {
+          await this.handleSignalingMessage(data);
+          if (data.type !== "joined" || this.ws !== ws || this.isLeaving) return;
+          this.wasIn = true;
+          this.reconnectAttempts = 0;
+          this.callbacks.onSignalData?.({ type: "reconnect_success" });
+          resolve();
+        }).catch((e) => {
+          if (data.type !== "joined") {
+            // One line, whatever the server's words bring.
+            const why = String((e as Error)?.message ?? e).replace(/\n|\r/g, "");
+            return console.error(`[ZenithMediaRoom] A signal could not be handled: ${why}`);
+          }
+          // Inside the room but not in the media server: nobody would hear us, so we are not in.
+          reject(e);
+          ws.close();
+        });
+      };
+      ws.onclose = (evt) => {
+        reject(refusal ?? new Error("The room closed the connection."));
+        if (this.ws !== ws) return;
+        for (const { reject: no } of this.asked.values()) no(new Error("The connection to the room was lost."));
+        this.asked.clear();
+        if (this.isLeaving || !this.wasIn) return this.disconnect();
+        if (!FINAL.has(evt?.code)) return this.scheduleReconnect();
+        this.disconnect();
+        this.callbacks.onSignalData?.({ type: "closed", code: evt.code, reason: evt.reason });
       };
     });
   }
@@ -133,12 +193,18 @@ export class ZenithMediaRoom {
     }, delay);
   }
 
-  private async handleSignalingMessage(evt: MessageEvent) {
-    let data = JSON.parse(evt.data);
+  private async handleSignalingMessage(data: any) {
     if (this.callbacks.onSignalData) {
       this.callbacks.onSignalData(data);
     }
     if (this.isLeaving) return;
+    const asked = this.asked.get(data.id);
+    if (asked && (data.type === "done" || data.type === "error")) {
+      this.asked.delete(data.id);
+      if (data.type === "done") return asked.resolve();
+      return asked.reject(refusalOf(data));
+    }
+    if (data.type === "permissions") return await this.sfu?.allow(data.publish);
 
     let senderId = "";
     if (data.type === "standard_signal" || data.type === "e2ee_signal") {
@@ -154,6 +220,13 @@ export class ZenithMediaRoom {
     if (!peerId) return;
     if (username) this.peerUsernames.set(peerId, username);
 
+    if (this.sfu) {
+      if (type === "peer_joined") this.members.add(peerId);
+      // The media server may have told us first.
+      else if (type === "peer_left" && this.members.delete(peerId)) this.forget(peerId);
+      this.adjust();
+      return;
+    }
     if (type === "peer_joined") {
       // Somebody new, or the same person on a new connection: what we had with them is gone.
       this.removePeer(peerId);
@@ -170,18 +243,137 @@ export class ZenithMediaRoom {
   }
 
   /** We are in, for the first time or again: the members already inside offer to us. */
-  private entered(data: any) {
+  private async entered(data: any) {
     this.selfId = data.participantId ?? "";
     if (!this.callbacks.iceServers && Array.isArray(data.iceServers) && data.iceServers.length) {
       this.iceServers = data.iceServers;
     }
-    for (const id of [...this.peers.keys()]) this.removePeer(id);
-    this.members = new Set();
+    this.disconnect();
     for (const p of data.participants ?? []) {
       this.members.add(p.participantId);
       if (p.username) this.peerUsernames.set(p.participantId, p.username);
-      if (this.localStream) this.connect(p.participantId, false);
+      if (this.localStream && data.transport !== "sfu") this.connect(p.participantId, false);
     }
+    if (data.transport === "sfu") await this.enterMediaServer(data.sfu);
+  }
+
+  /** Ends what connects us to the others; the local stream stays. */
+  private disconnect() {
+    this.entry++;
+    for (const id of [...this.peers.keys()]) this.removePeer(id);
+    if (this.sfu) for (const id of this.members) this.forget(id);
+    this.remotes.clear();
+    this.told.clear();
+    this.members = new Set();
+    this.stopListening?.();
+    this.stopListening = null;
+    this.sfu?.close().catch(() => {});
+    this.sfu = null;
+  }
+
+  private async enterMediaServer(
+    { provider, url, token, publish }: { provider: string; url: string; token: string; publish: MediaKind[] },
+  ) {
+    const entry = this.entry;
+    // The server looks at our session again and again: it needs the token that replaces the one we entered with.
+    this.stopListening = Zenith.onSessionChange(() => {
+      if (Zenith.sessionToken) this.signal({ type: "session", sessionToken: Zenith.sessionToken });
+    });
+    const ws = this.ws;
+    const current = () => this.entry === entry;
+    const sfu = await connectMediaTransport(provider, {
+      url,
+      token,
+      publish,
+      iceServers: this.callbacks.iceServers,
+      onTrack: (identity, track) => {
+        if (!current()) return;
+        const id = memberOf(identity);
+        this.told.delete(id);
+        let remote = this.remotes.get(id);
+        if (remote?.identity !== identity) {
+          remote = { identity, stream: new MediaStream() };
+          this.remotes.set(id, remote);
+        }
+        remote.stream.addTrack(track);
+        this.callbacks.onRemoteStream?.(id, remote.stream, this.peerUsernames.get(id));
+        this.adjust();
+      },
+      onTrackEnded: (identity, track) => {
+        const remote = this.remotes.get(memberOf(identity));
+        if (current() && remote?.identity === identity) remote.stream.removeTrack(track);
+      },
+      onGone: (identity) => {
+        const id = memberOf(identity);
+        // The same person may already be back, with another name.
+        if (current() && this.remotes.get(id)?.identity === identity) {
+          this.forget(id);
+          this.told.add(id);
+        }
+      },
+      onClosed: () => {
+        if (current()) setTimeout(() => current() && ws?.close(), LOST_MS);
+      },
+    });
+    // We left, or were cut, while it connected.
+    if (!current() || this.isLeaving || ws?.readyState !== 1) return await sfu.close();
+    this.sfu = sfu;
+    this.adjust();
+    if (this.localStream) await sfu.send(this.localStream.getTracks());
+  }
+
+  /** Somebody left. */
+  private forget(id: string) {
+    this.remotes.delete(id);
+    if (!this.told.delete(id)) this.callbacks.onPeerLeft?.(id);
+  }
+
+  /** The more people, the smaller each video: what one connection can take does not grow with the room. */
+  private adjust() {
+    const n = this.members.size;
+    const usual: MediaQuality = n <= 4 ? "high" : n <= 9 ? "medium" : "low";
+    for (const [id, { identity }] of this.remotes) {
+      this.sfu?.quality(identity, this.qualities.get(id) ?? usual);
+    }
+  }
+
+  /**
+   * How good a member's video has to be, in a room with a media server: `high` for who is on the big screen, `off` for
+   * who is not on screen. By default it goes down as the room grows. In a room without one it does nothing.
+   */
+  public setRemoteQuality(participantId: string, quality: MediaQuality) {
+    this.qualities.set(participantId, quality);
+    this.adjust();
+  }
+
+  /** What only who moderates may ask, and only in a room with a media server. */
+  private ask(message: Record<string, unknown>): Promise<void> {
+    if (!this.sfu || this.ws?.readyState !== 1) {
+      return Promise.reject(new Error("This needs to be inside a room with a media server."));
+    }
+    const id = ++this.asks;
+    return new Promise((resolve, reject) => {
+      this.asked.set(id, { resolve, reject });
+      this.signal({ ...message, id });
+    });
+  }
+
+  /** Takes somebody out, and keeps them out for `forSeconds` (10 minutes by default). For who moderates. */
+  public removeParticipant(participantId: string, forSeconds?: number): Promise<void> {
+    return this.ask({ type: "remove", target: participantId, forSeconds });
+  }
+
+  /** Stops what somebody sends (their microphone by default), or lets them send again. For who moderates. */
+  public muteParticipant(
+    participantId: string,
+    { kinds, muted = true }: { kinds?: MediaKind[]; muted?: boolean } = {},
+  ): Promise<void> {
+    return this.ask({ type: "mute", target: participantId, kinds, muted });
+  }
+
+  /** Ends the room for everybody. For who moderates. */
+  public closeRoom(): Promise<void> {
+    return this.ask({ type: "close" });
   }
 
   private signal(message: Record<string, unknown>) {
@@ -364,6 +556,7 @@ export class ZenithMediaRoom {
 
     // To everybody inside: each connection negotiates by itself what changed.
     if (!this.localStream) return;
+    if (this.sfu) return await this.sfu.send(this.localStream.getTracks());
     for (const id of this.members) {
       const peer = this.peers.get(id);
       if (peer) this.sendTracks(id, peer);
@@ -381,6 +574,7 @@ export class ZenithMediaRoom {
     });
     this.peers.clear();
     this.members.clear();
+    this.disconnect();
     this.peerUsernames.clear();
     this.ws?.close();
   }

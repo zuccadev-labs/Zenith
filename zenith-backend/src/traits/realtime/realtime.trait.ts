@@ -5,6 +5,7 @@
  * `liveQuery.publish` delivers a write to this replica's sockets and hands it to the fan-out (fanout.ts), which
  * carries it to the other replicas; `liveQuery.useFanout` installs one (the boot does, from `liveQuery.fanout`).
  */
+import { describeAnswers, object, results } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { sessionAuthenticator } from "../../core/ws.ts";
 import { createLiveQueryServer, type LiveQueryOp } from "./livequery.ts";
@@ -257,6 +258,16 @@ export const RealtimeTrait = createTraitDescriptor({
         },
       },
     ];
+
+    describeAnswers(realtime_routes, {
+      "POST /zen/channels/broadcast": object({ sent: "boolean!" }),
+      "GET /zen/channels/members": results(object({
+        clientId: "string!",
+        userId: "string?!",
+        joinedAt: "date!",
+        state: "any Lo que el cliente dijo de sí mismo",
+      })),
+    });
 
     return {
       "realtime-routes": realtime_routes,
