@@ -36,6 +36,8 @@ export interface DashboardApp {
   cloudConfigHistoryLimit?: number;
   scripts?: unknown[];
   infoPanel?: unknown[];
+  /** Lets the assistant read this app's rows and propose changes. The rows go to the model provider set in Zenith. */
+  agent?: boolean;
 }
 
 /** One dashboard user. `apps` limits which apps it sees; without it, all of them. */
@@ -183,6 +185,7 @@ function appOf(value: unknown, i: number): DashboardApp {
     cloudConfigHistoryLimit: count(raw, "cloudConfigHistoryLimit", where),
     scripts: list(raw, "scripts", where),
     infoPanel: list(raw, "infoPanel", where),
+    agent: flag(raw, "agent", where),
   };
   if (app.readOnlyMasterKey && app.readOnlyMasterKey === app.masterKey) {
     throw new ConfigError(`${where}.readOnlyMasterKey must not be the master key.`);
@@ -249,6 +252,12 @@ export function parseConfig(
   const users = (list(raw, "users", "config") ?? []).map(userOf);
   if (new Set(users.map((u) => u.user)).size !== users.length) {
     throw new ConfigError("Two entries of users[] have the same user name.");
+  }
+  if (raw.agent !== undefined) {
+    console.warn(
+      "[dashboard] agent at the top of the configuration is not read: the models and their keys go in Zenith's " +
+        "aiConfig.providers, and each app turns the agent on with apps[].agent: true.",
+    );
   }
   const host = text(raw, "host", "config") ?? "127.0.0.1";
   const useEncryptedPasswords = flag(raw, "useEncryptedPasswords", "config");
@@ -328,6 +337,7 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
     cloudConfigHistoryLimit: app.cloudConfigHistoryLimit ?? 100,
     scripts: app.scripts ?? [],
     infoPanel: app.infoPanel ?? [],
+    agent: !!app.agent && !readOnly,
     readOnly,
   };
 }

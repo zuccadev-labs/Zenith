@@ -28,6 +28,8 @@
   usage. Each section shows only when its piece is on.
 - **Views, scripts and an assistant in the dashboard:** a question about a class as a table or a chart, Parse Dashboard's
   `scripts` and `infoPanel`, and a model that knows your classes' names and types but not your data.
+- **A data agent in the dashboard** (`apps[].agent: true`, off by default): the assistant reads rows and proposes changes,
+  and each one waits for you to accept it on screen, with the exact request and how many objects it touches.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
   /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,

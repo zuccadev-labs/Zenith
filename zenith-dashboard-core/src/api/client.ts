@@ -25,6 +25,7 @@ export interface AppInfo {
   cloudConfigHistoryLimit: number;
   scripts: unknown[];
   infoPanel: unknown[];
+  agent: boolean;
   readOnly: boolean;
 }
 

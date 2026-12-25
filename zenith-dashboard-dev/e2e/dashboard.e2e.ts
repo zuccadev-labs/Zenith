@@ -765,6 +765,33 @@ describe("views, scripts and the assistant", () => {
     for (const secret of ["Aceros del Norte", "Desk lamp", "welcome", masterKey]) expect(told).not.toContain(secret);
     await shot("assistant");
   });
+
+  it.runIf(inject("withAssistant"))("changes nothing the operator has not accepted, whatever the model asks for", async () => {
+    await open();
+    await enter();
+    const tags = async () => {
+      await page.goto(`${url}/apps/test/browser/Tag`);
+      await page.getByRole("heading", { level: 1, name: "Tag" }).waitFor();
+      return await page.locator(".browser__grid tbody tr[data-row-key]").count();
+    };
+    const ask = async () => {
+      await page.goto(`${url}/apps/test/assistant`);
+      await page.getByText("goes to the model provider").waitFor();
+      await page.getByLabel("Your question").fill("Tidy up the tags");
+      await page.getByRole("button", { name: "Ask" }).click();
+      await page.getByRole("heading", { name: "Delete 5 rows of Tag" }).waitFor();
+    };
+    await ask();
+    await shot("agent");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Decline" }).click();
+    await page.getByText("declined this change").waitFor();
+    await expect.poll(tags).toBe(5);
+    await ask();
+    await page.getByRole("button", { name: "Delete 5 rows of Tag" }).click();
+    await page.getByText("Done", { exact: true }).waitFor();
+    await expect.poll(tags).toBe(0);
+  });
 });
 
 describe.each([

@@ -922,6 +922,28 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.change {
+  display: grid;
+  gap: var(--z-space-3);
+  padding: var(--z-space-4);
+  border: 1px solid var(--z-line-strong, var(--z-line));
+  border-radius: var(--z-card-radius);
+}
+.change:focus-visible {
+  outline: var(--z-focus-width) solid var(--z-accent-ring);
+}
+.change__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--z-space-2);
+}
+.change__head h2 {
+  margin: 0;
+  font-size: var(--z-text-body);
+  font-weight: var(--z-weight-semibold);
+}
 @media (max-width: 45rem) {
   .browser__main {
     flex-direction: column;

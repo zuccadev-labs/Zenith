@@ -105,7 +105,7 @@ export default async function setup(project: TestProject) {
           infoPanel: [{ title: "Product card", classes: ["Product"], cloudCodeFunction: "productCard" }],
         },
         // As when Zenith is on another machine: the dashboard signs a token per request.
-        { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test" },
+        { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test", agent: true },
       ],
       users: [
         { user: "dev", pass: "dev-password" },

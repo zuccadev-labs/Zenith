@@ -60,6 +60,7 @@ Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté 
 | `apps[].internalTokenKey`, `internalTokenKeyFile`      | Si Zenith está en otra máquina (abajo)                                         |
 | `apps[].preventSchemaEdits`, `preventDataExport`       | Prohíbe cambiar esquemas o exportar. Lo aplica el servidor del panel           |
 | `apps[].columnPreference`, `classPreference`           | Columnas y filtros guardados que ve todo el equipo                             |
+| `apps[].agent`                                         | Deja que el asistente lea filas y proponga cambios (abajo)                     |
 | `apps[].production`, `iconName`, `iconsFolder`         | Marca de producción y logotipo                                                 |
 | `users[].readOnly`, `users[].apps`                     | Quién solo mira, y qué apps ve cada cual                                       |
 | `host`, `port`, `mountPath`                            | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
@@ -152,7 +153,8 @@ Bajo «Zenith» están las secciones que Parse Dashboard no tiene. Cada una sale
 - **Motor**: la cola, las migraciones, las células, los límites de peticiones, el cifrado de campos y la auditoría.
 - **Clientes**: tenants y sus miembros, licencias de tus micro-apps y el uso medido.
 - **Asistente**: preguntas a un modelo que conoce los nombres y tipos de tus clases, no tus datos ni tus ajustes, y que
-  no cambia nada. Sale si la pieza `ai` tiene un proveedor; lo que escribes le llega a él.
+  no cambia nada. Sale si la pieza `ai` tiene un proveedor; lo que escribes le llega a él. Con `apps[].agent` hace
+  [bastante más](#el-agente-de-datos).
 
 Quien solo mira no tiene Registros, API keys ni Asistente.
 
@@ -178,6 +180,25 @@ el puntero de la fila en `params.object`:
 
 La función del panel responde `{ panel: { segments: [{ title, items }] } }`. Corren con acceso master y no salen para
 quien solo mira.
+
+### El agente de datos
+
+Con `"agent": true` en una app, el asistente también lee sus filas y propone cambios: añadir, cambiar o borrar objetos y
+crear clases. Está apagado mientras no lo pongas, porque **las filas que lee van al proveedor de modelos** que configuraste
+en Zenith.
+
+- Cada cambio espera a que lo aceptes en pantalla, donde ves la petición, los datos exactos y cuántas filas toca. Se
+  aceptan de uno en uno: no hay un «sí a todo».
+- Lo que aceptas es una lista de objetos fijada al proponerlo: una fila que coincida más tarde no entra.
+- Una fila puede llevar texto que intente darle órdenes al modelo. Como mucho conseguirá una propuesta que tú verás, así
+  que léela antes de aceptarla.
+- Límites: 50 filas por lectura, 12 pasos por pregunta, 100 objetos por propuesta. En `_User` y `_Role` solo lee, y las
+  demás clases del servidor no las ve.
+- Con `preventDataExport` solo cuenta filas, no las lee; con `preventSchemaEdits` no crea clases. Quien solo mira no lo
+  tiene.
+
+En Parse Dashboard es `agent.models`, con la clave del modelo en el panel. Aquí los modelos y sus claves van en
+`aiConfig.providers` de Zenith ([Modelos de IA](./41-modelos-de-ia.md)).
 
 ## Seguridad
 
