@@ -142,6 +142,9 @@
   pointer's id, and numbers, dates and objects as they are instead of as text.
 - `POST /schemas/_User` (or another class of the system) answered 500; now 103, as for any class that exists.
 - `createZenithApp` runs the engine's migrations, as it said; only the whole server did.
+- **`PUT /schemas/:className` keeps every field it is sent.** With two or more (or with fields and CLP in one request) the
+  last one was lost, though the answer was a 200. Also, `_User`, `_Role` and the engine's other classes no longer
+  disappear from `/schemas/:className` after somebody lists `/schemas`.
 - **`timeseries` reads what every replica wrote, before and after a restart.** Queries only saw the points of their own
   process. Points now live in a MongoDB time-series collection (`_TimeSeries`), or in ScyllaDB with
   `timeseries: { uri: "scylla://…" }`, with `retentionDays`. Queries take `interval` and `limit`, writes take up to 5000
