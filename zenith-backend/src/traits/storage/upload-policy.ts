@@ -4,6 +4,7 @@
  *
  * @module
  */
+import type { S3FilesConfig } from "../../adapters/storage/s3-content.ts";
 
 /** File upload limits of an app (`files` in its configuration). */
 export interface FileUploadConfig {
@@ -23,6 +24,12 @@ export interface FileUploadConfig {
    * shared with, `PUT /zen/files/:name/acl`) gets a URL for it.
    */
   readonly publicRead?: boolean;
+  /**
+   * Keeps the contents in a bucket of an S3 server (AWS S3, Cloudflare R2, MinIO, RustFS…) instead of the directory
+   * `ZENITH_FILES_DIR`. `ZENITH_FILES_S3_BUCKET` and its companions do the same from the environment. Files uploaded
+   * before are still read from the directory.
+   */
+  readonly s3?: S3FilesConfig;
 }
 
 /** The limits once defaults are applied. */
@@ -231,6 +238,51 @@ export class TooLargeError extends Error {
   constructor(readonly limit: number) {
     super(`The file is larger than ${limit} bytes.`);
   }
+}
+
+/** Bytes the content sniff looks at. */
+const SNIFF_BYTES = 512;
+
+/**
+ * An upload as it arrives: its first bytes, to check what it is, and the whole of it as a stream that fails with
+ * {@link TooLargeError} at `limit`. Nothing else is read until someone pulls the stream.
+ */
+export async function openUpload(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+): Promise<{ head: Uint8Array; body: ReadableStream<Uint8Array> }> {
+  const reader = (body ?? new Blob([]).stream()).getReader();
+  let total = 0;
+  const next = async (): Promise<Uint8Array | null> => {
+    const { done, value } = await reader.read();
+    if (done) return null;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      throw new TooLargeError(limit);
+    }
+    return value;
+  };
+  const first: Uint8Array[] = [];
+  while (total < SNIFF_BYTES) {
+    const chunk = await next();
+    if (!chunk) break;
+    first.push(chunk);
+  }
+  const head = new Uint8Array(await new Blob(first as BlobPart[]).arrayBuffer());
+  let sent = head.byteLength === 0;
+  return {
+    head,
+    body: new ReadableStream<Uint8Array>({
+      async pull(c) {
+        const chunk = sent ? await next() : head;
+        sent = true;
+        if (chunk) c.enqueue(chunk);
+        else c.close();
+      },
+      cancel: (why) => reader.cancel(why),
+    }, { highWaterMark: 0 }),
+  };
 }
 
 /**

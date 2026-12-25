@@ -196,6 +196,7 @@ deno test --allow-all --no-check --unstable-kv --frozen \
 | `ENGINE_AUTH_LIB_DIR` (opcional)                                                                                                                 | engine-auth usa las de `ZUTOOL_LIB_DIR`; con ella, Zenith se prueba solo con la fachada `auth`                           |
 | `ENGINE_AUTH_PURGE_WAIT=1` (con engine-auth 0.1.16)                                                                                              | Se omite la prueba que espera el barrido de engine-auth (5 minutos) y la limpieza de Zenith de una cuenta caducada       |
 | `ZENITH_TEST_SURREAL_URL`, `VAULT_TEST_ADDR`                                                                                                     | Se omiten las de SurrealDB y Vault                                                                                       |
+| `ZENITH_TEST_S3_URL`, `ZENITH_TEST_S3_ACCESS_KEY_ID`, `ZENITH_TEST_S3_SECRET_ACCESS_KEY`                                                         | Se omiten las de archivos en un bucket S3                                                                                |
 | `SYNCBIN_LIB_DIR`; `ZENITH_TEST_VAULT_TRANSIT` con `SYNCBIN_KEYRING_VAULT_ADDR` y `SYNCBIN_KEYRING_VAULT_TOKEN` (o `VAULT_ADDR` y `VAULT_TOKEN`) | Se omite `field-encryption-engine-vault` (las bibliotecas reales de engine-vault); sin Vault, solo su pasada `hashicorp` |
 
 `tests/integration/engine.test.ts` necesita el laboratorio entero y se lanza aparte

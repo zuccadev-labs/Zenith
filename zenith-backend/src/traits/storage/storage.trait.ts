@@ -8,15 +8,23 @@ import { callerFields, denied } from "../../core/router.ts";
 import { aclAllows, type Caller, normalizeAcl } from "../rest/crud.guard.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
-import { ZenithError } from "../../core/errors.ts";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import { PRIVATE_NO_STORE, serveFile } from "./serve-file.ts";
+import {
+  bytesOf,
+  type ContentStore,
+  ContentStoreError,
+  diskStore,
+  streamOf,
+} from "./content-store.ts";
+import { s3FilesFromEnv, s3FilesSettings, s3Store } from "../../adapters/storage/s3-content.ts";
 import {
   contentRefusal,
   declaredType,
   type FileUploadConfig,
   type FileUploadPolicy,
-  readLimited,
+  openUpload,
   storedFileName,
   TooLargeError,
   uploadPolicy,
@@ -36,9 +44,8 @@ export function filesDir(): string {
   }
 }
 
-/** The content of a `_File`: by its storageKey (older records used their objectId). */
-const contentPath = (file: { storageKey?: string; objectId: string }) =>
-  `${filesDir()}/${file.storageKey ?? file.objectId}`;
+/** Largest content a `beforeSaveFile` trigger gets whole in `request.data`; a larger one, from `request.stream()`. */
+export const TRIGGER_DATA_BYTES = 32 * 1024 * 1024;
 
 /** HMAC-SHA256 of `objectId:expires`, truncated to 128 bits (hex). */
 export async function signFile(objectId: string, expiresMs: number): Promise<string> {
@@ -134,13 +141,21 @@ export interface PublicFileUrls {
   retire(file: Doc): Promise<void>;
 }
 
-/** What identifies the content of a `_File`: written once, never overwritten. */
+/** What identifies the content of a `_File`, and its key in the store: written once, never overwritten. */
 export const contentId = (file: Doc): string => String(file.storageKey ?? file.objectId);
 
 /** The `_File` as an HTTP answer to a GET or HEAD, or null if its content is missing. */
-export const fileResponse = (req: Request, file: Doc, headers: Record<string, string>) =>
+const fileResponse = (
+  store: ContentStore,
+  req: Request,
+  file: Doc,
+  headers: Record<string, string>,
+) =>
   serveFile(req, {
-    path: contentPath(file as { storageKey?: string; objectId: string }),
+    store,
+    key: contentId(file),
+    // The record knows the size: one call to the bucket per download instead of two.
+    ...(store.kind === "s3" && typeof file.size === "number" ? { size: file.size } : {}),
     contentId: contentId(file),
     contentType: file.contentType,
     ...(file.createdAt
@@ -200,6 +215,32 @@ export const FileStorageTrait = createTraitDescriptor({
     let policy: FileUploadPolicy = uploadPolicy();
     let publicBase: string | undefined;
     let publicUrls: PublicFileUrls | undefined;
+    // Each file is read from where it was written (`store` in its record; without it, the directory), so an app that
+    // moves to a bucket keeps the files it had.
+    const disk = diskStore(filesDir);
+    let bucket: ContentStore | undefined;
+    const storeOf = (file: Doc): ContentStore => {
+      if (file.store !== "s3") return disk;
+      if (bucket) return bucket;
+      console.error("[Files] A file is in S3 and files.s3 is not set.");
+      throw storageDown();
+    };
+    /** The refusal a client gets when the storage fails; the log says why. */
+    const storageDown = () =>
+      new ZenithError(
+        ZenithErrorCode.FILE_SAVE_ERROR,
+        "The file storage is not available. Try again later.",
+        503,
+      );
+    const answered = async <T>(work: () => Promise<T>): Promise<T> => {
+      try {
+        return await work();
+      } catch (e) {
+        if (!(e instanceof ContentStoreError)) throw e;
+        console.error(`[Files] ${e.message}`);
+        throw storageDown();
+      }
+    };
 
     /** `/files/<objectId>/<name>?expires=…&sig=…` for a `_File` record. */
     const signedPath = async (file: Doc, expires: number) =>
@@ -213,6 +254,45 @@ export const FileStorageTrait = createTraitDescriptor({
     const appQuery = (appId: unknown) =>
       typeof appId === "string" && appId ? `&appId=${encodeURIComponent(appId)}` : "";
 
+    const callerOfTrigger = (caller?: Pick<Caller, "master" | "user">) => ({
+      master: caller?.master === true,
+      user: caller?.user ?? undefined,
+    });
+
+    /**
+     * The `beforeSaveFile` triggers over a content already stored, with nothing pointing to it yet. `data` is the whole
+     * content up to {@link TRIGGER_DATA_BYTES}; beyond that reading it throws, so a scan that does not know about
+     * `stream()` refuses the upload instead of letting it through unread.
+     */
+    const runBeforeSave = async (
+      store: ContentStore,
+      file: Doc,
+      caller?: Pick<Caller, "master" | "user">,
+    ): Promise<void> => {
+      if (!cloud?.runFileTrigger) return;
+      if (cloud.hasFileTrigger && !cloud.hasFileTrigger("beforeWrite")) return;
+      const stream = async () => {
+        const body = await answered(() => store.read(file.storageKey, 0, file.size));
+        if (!body) throw storageDown();
+        return body;
+      };
+      const data = file.size <= TRIGGER_DATA_BYTES ? await bytesOf(await stream()) : undefined;
+      await cloud.runFileTrigger("beforeWrite", {
+        file,
+        fileSize: file.size,
+        stream,
+        get data(): Uint8Array {
+          if (!data) {
+            throw new Error(
+              `The file is larger than ${TRIGGER_DATA_BYTES} bytes: read it with request.stream().`,
+            );
+          }
+          return data;
+        },
+        ...callerOfTrigger(caller),
+      });
+    };
+
     const traitApi: any = {
       defaultBucket: "zenith-files",
 
@@ -220,10 +300,19 @@ export const FileStorageTrait = createTraitDescriptor({
        * Sets the upload limits and the public URL file links start with (`publicServerURL`); throws on an invalid
        * configuration so the app does not boot with it.
        */
-      configure: (config: FileUploadConfig = {}, opts: { publicServerURL?: string } = {}) => {
+      configure: (
+        config: FileUploadConfig = {},
+        opts: { publicServerURL?: string; appId?: string } = {},
+      ) => {
         policy = uploadPolicy(config);
         publicBase = publicServerUrl(opts.publicServerURL);
+        const s3 = config.s3 ?? s3FilesFromEnv();
+        bucket = s3 ? s3Store(s3FilesSettings(s3, opts.appId ?? "zenith")) : undefined;
       },
+
+      /** The `_File` as the answer to a GET or HEAD (validators, one range), or null if its content is missing. */
+      respond: (req: Request, file: Doc, headers: Record<string, string>) =>
+        answered(async () => await fileResponse(storeOf(file), req, file, headers)),
 
       /** The `cdn` piece: lasting URLs for public files, and notice of those that stop being public. */
       usePublicUrls: (urls: PublicFileUrls) => {
@@ -305,27 +394,39 @@ export const FileStorageTrait = createTraitDescriptor({
         return "application/octet-stream";
       },
 
+      /**
+       * Stores a content and its `_File`. A stream is never held whole in memory; whoever passes one bounds it
+       * (openUpload).
+       */
       upload: async (
         filename: string,
-        data: Uint8Array,
+        data: Uint8Array | ReadableStream<Uint8Array>,
         options: {
           contentType?: string;
           acl?: any;
           metadata?: Record<string, any>;
           /** The customer the file belongs to: the request's, as the tenant gate left it. */
           tenantId?: string;
+          /** Who uploads, for the triggers and their validators. */
+          caller?: Pick<Caller, "master" | "user">;
         } = {},
       ) => {
-        const contentType = options.contentType || traitApi.detectContentType(filename, data);
+        const contentType = options.contentType ||
+          traitApi.detectContentType(
+            filename,
+            data instanceof Uint8Array ? data : new Uint8Array(),
+          );
         // The content gets its own key: the database assigns the record's objectId.
         const storageKey = crypto.randomUUID();
+        const store = bucket ?? disk;
         const file = {
           __type: "File",
           name: filename,
           url: `/files/${encodeURIComponent(filename)}`,
           contentType,
-          size: data.length,
+          size: 0,
           storageKey,
+          ...(store.kind === "s3" ? { store: "s3" } : {}),
           metadata: options.metadata || {},
           ...(typeof options.tenantId === "string" && TENANT_ID_PATTERN.test(options.tenantId)
             ? { tenantId: options.tenantId }
@@ -333,24 +434,31 @@ export const FileStorageTrait = createTraitDescriptor({
           createdAt: new Date().toISOString(),
         };
         const aclPolicy = options.acl || { "*": { r: true, w: false } };
-        if (cloud?.runFileTrigger) {
-          await cloud.runFileTrigger("beforeWrite", { file, data, user: options.metadata?.user });
-        }
-        // Content first, record after: a failed write must not leave a _File without data (before, the
-        // error was swallowed and the directory was never created, so every upload lost its content).
-        await Deno.mkdir(filesDir(), { recursive: true });
-        await Deno.writeFile(`${filesDir()}/${storageKey}`, data);
+        // Content first, record after: a failed write must not leave a _File without data. Until the record exists
+        // nothing serves the content, so the beforeSaveFile trigger can still refuse it.
+        file.size = await answered(() =>
+          store.put(
+            storageKey,
+            data instanceof Uint8Array ? streamOf(data) : data,
+            contentType,
+            data instanceof Uint8Array ? data.byteLength : policy.maxBytes,
+          )
+        );
         let fileRecord;
         try {
+          await runBeforeSave(store, file, options.caller);
           fileRecord = await db.create("_File", { ...file, ACL: aclPolicy });
         } catch (e) {
-          await Deno.remove(`${filesDir()}/${storageKey}`).catch(() => {});
+          await store.remove(storageKey).catch((err) =>
+            console.warn(`[Files] A refused upload stays in the storage: ${(err as Error).message}`)
+          );
           throw e;
         }
         if (cloud?.runFileTrigger) {
           await cloud.runFileTrigger("afterWrite", {
             file: fileRecord,
-            user: options.metadata?.user,
+            fileSize: file.size,
+            ...callerOfTrigger(options.caller),
           });
         }
         return fileRecord;
@@ -360,12 +468,10 @@ export const FileStorageTrait = createTraitDescriptor({
         const files = await db.find("_File", { name });
         if (files.length === 0) return null;
         const file = files[0];
-        try {
-          const data = await Deno.readFile(contentPath(file));
-          return { data, contentType: file.contentType };
-        } catch (_e) {
-          return null;
-        }
+        const store = storeOf(file);
+        const size = await store.size(contentId(file));
+        const body = size === null ? null : await store.read(contentId(file), 0, size);
+        return body ? { data: await bytesOf(body), contentType: file.contentType } : null;
       },
 
       delete: async (name: string): Promise<boolean> => {
@@ -375,7 +481,9 @@ export const FileStorageTrait = createTraitDescriptor({
         if (cloud?.runFileTrigger) await cloud.runFileTrigger("beforeDelete", { file, user: null });
         if (isPublicFile(file)) await publicUrls?.retire(file);
         await db.delete("_File", { objectId: file.objectId });
-        await Deno.remove(contentPath(file)).catch(() => {});
+        await storeOf(file).remove(contentId(file)).catch((e) =>
+          console.warn(`[Files] The content of a deleted file stays: ${(e as Error).message}`)
+        );
         if (cloud?.runFileTrigger) await cloud.runFileTrigger("afterDelete", { file, user: null });
         return true;
       },
@@ -393,9 +501,7 @@ export const FileStorageTrait = createTraitDescriptor({
             await Promise.all(
               rows.slice(i, i + 20).map(async (file) => {
                 if (isPublicFile(file)) await publicUrls?.retire(file);
-                await Deno.remove(contentPath(file as { objectId: string })).catch((e) => {
-                  if (!(e instanceof Deno.errors.NotFound)) throw e;
-                });
+                await storeOf(file).remove(contentId(file));
                 await db.delete("_File", { objectId: file.objectId });
               }),
             );
@@ -485,33 +591,37 @@ export const FileStorageTrait = createTraitDescriptor({
             await req.body?.cancel().catch(() => {});
             return fileError(413, 130, `The file is larger than ${policy.maxBytes} bytes.`);
           }
-          let data: Uint8Array;
+          const type = declaredType(req.headers.get("content-type"), raw);
+          const owner = userId ?? null;
+          let file: Doc;
           try {
-            data = await readLimited(req.body, policy.maxBytes);
+            const { head, body } = await openUpload(req.body, policy.maxBytes);
+            const why = contentRefusal(type, head, policy);
+            if (why) {
+              await body.cancel().catch(() => {});
+              return fileError(415, 130, why);
+            }
+            file = await traitApi.upload(name, body, {
+              contentType: type!,
+              // Readable and writable by its owner only (and the master key): the ACL guards the _File
+              // record. Contents are served by name to the master key or through a signed URL.
+              // With files.publicRead, anyone may read it too (Parse's public files).
+              acl: {
+                ...(policy.publicRead ? { "*": { r: true } } : {}),
+                ...(owner ? { [owner]: { r: true, w: true } } : {}),
+              },
+              tenantId: ctx?.tenantId,
+              metadata: {
+                owner,
+                originalName: raw.slice(0, 256),
+                ...(ctx?.apiKey?.id ? { apiKeyId: ctx.apiKey.id } : {}),
+              },
+              caller: routeCaller(ctx),
+            });
           } catch (e) {
             if (e instanceof TooLargeError) return fileError(413, 130, e.message);
             throw e;
           }
-          const type = declaredType(req.headers.get("content-type"), raw);
-          const why = contentRefusal(type, data, policy);
-          if (why) return fileError(415, 130, why);
-          const owner = userId ?? null;
-          const file = await traitApi.upload(name, data, {
-            contentType: type!,
-            // Readable and writable by its owner only (and the master key): the ACL guards the _File
-            // record. Contents are served by name to the master key or through a signed URL.
-            // With files.publicRead, anyone may read it too (Parse's public files).
-            acl: {
-              ...(policy.publicRead ? { "*": { r: true } } : {}),
-              ...(owner ? { [owner]: { r: true, w: true } } : {}),
-            },
-            tenantId: ctx?.tenantId,
-            metadata: {
-              owner,
-              originalName: raw.slice(0, 256),
-              ...(ctx?.apiKey?.id ? { apiKeyId: ctx.apiKey.id } : {}),
-            },
-          });
           // The Parse answer: name and an absolute URL (publicServerURL, or the request's origin and mount
           // prefix). `url` is signed and opens without headers for about an hour, so `file.url()` works in an
           // <img>; reading an object back gives a fresh one (signFileFields). GET /files/:filename by name stays
@@ -543,7 +653,8 @@ export const FileStorageTrait = createTraitDescriptor({
         handler: async (req: Request) => {
           const filename = decodeURIComponent(new URL(req.url).pathname.split("/")[2]);
           const [file] = await db.find("_File", { name: filename });
-          const res = file && await fileResponse(req, file, { "cache-control": PRIVATE_NO_STORE });
+          const res = file &&
+            await traitApi.respond(req, file, { "cache-control": PRIVATE_NO_STORE });
           return res || new Response(JSON.stringify({ error: "file not found" }), {
             status: 404,
             headers: { "content-type": "application/json" },
@@ -575,7 +686,7 @@ export const FileStorageTrait = createTraitDescriptor({
             url.searchParams.get("sig"),
           );
           // no-store whatever the file's ACL: the URL is a credential, and a copy would outlive its expiry.
-          const res = file && await fileResponse(req, file, {
+          const res = file && await traitApi.respond(req, file, {
             "x-content-type-options": "nosniff",
             "cache-control": PRIVATE_NO_STORE,
             "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,

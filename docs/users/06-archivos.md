@@ -89,7 +89,9 @@ files: {
 | `allowAnonymous` | `false`                                           | 401, 209   |
 
 - **Tamaño.** Se cuenta mientras llegan los bytes, sin fiarse de `Content-Length`: una subida enorme se corta al pasar
-  el límite y nunca entra entera en memoria.
+  el límite. El contenido pasa al disco o al bucket según llega y se sirve igual, así que con un `maxBytes` de varios
+  GiB cada subida ocupa unos MiB de memoria. La excepción es la subida en base64 del SDK de JavaScript de Parse, que va
+  entera en memoria: 100 MiB como máximo.
 - **Tipos por defecto:** `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/avif`, `application/pdf`,
   `text/plain`, `audio/mpeg`, `audio/ogg`, `audio/wav`, `audio/webm`, `audio/mp4`, `video/mp4`, `video/webm` y
   `video/ogg`. `text/html`, `image/svg+xml` o `application/javascript` solo entran si los añades tú, porque un
@@ -180,14 +182,65 @@ entregada vale hasta que caduca, la pida quien la pida.
 
 El contenido va al disco, a `ZENITH_FILES_DIR` (por defecto `./.zenith-storage`), con un nombre aleatorio. El
 registro, con el dueño y el nombre original en `metadata`, va a la clase `_File`. Con varias réplicas, esa carpeta
-tiene que ser compartida, y `FILE_SIGNING_KEY` igual en todas ([Producción](./13-produccion.md#varias-réplicas)).
+tiene que ser compartida, o usa un bucket; y `FILE_SIGNING_KEY`, igual en todas
+([Producción](./13-produccion.md#varias-réplicas)).
 
-El motor trae también un adaptador S3 para RustFS (la pieza `objectStorage`), pero `/files` no lo usa hoy.
+### En un bucket S3
+
+Con `files.s3`, el contenido va a un bucket de cualquier servidor S3: AWS S3, Cloudflare R2, MinIO, RustFS… El bucket
+tiene que existir y ser privado; Zenith no lo crea, y las descargas siguen pasando por Zenith, que comprueba quién puede
+leer.
+
+```ts title="zen.config.ts"
+files: {
+  maxBytes: 2 * 1024 ** 3,
+  s3: {
+    bucket: "mi-app-archivos",
+    endpoint: "https://<cuenta>.r2.cloudflarestorage.com", // sin él, AWS S3
+    region: "auto", // la de tu bucket; obligatoria en AWS
+  },
+},
+```
+
+| Opción            | Variable                     | Por defecto                                                               |
+| ----------------- | ---------------------------- | ------------------------------------------------------------------------- |
+| `bucket`          | `ZENITH_FILES_S3_BUCKET`     | Obligatorio                                                               |
+| `endpoint`        | `ZENITH_FILES_S3_ENDPOINT`   | AWS S3                                                                    |
+| `region`          | `ZENITH_FILES_S3_REGION`     | `us-east-1` con `endpoint`; obligatoria en AWS                            |
+| `prefix`          | `ZENITH_FILES_S3_PREFIX`     | `<appId>/`, así varias apps comparten un bucket                           |
+| `forcePathStyle`  | `ZENITH_FILES_S3_PATH_STYLE` | `true` con `endpoint` (`host/bucket/…`); `false` en AWS (`bucket.host/…`) |
+| `credentials.env` | —                            | `ZENITH_FILES_S3`: el principio de las variables de abajo                 |
+
+Las variables solo cuentan si la configuración no tiene `files.s3`. Las credenciales no van en la configuración: se leen de
+`ZENITH_FILES_S3_ACCESS_KEY_ID` y `ZENITH_FILES_S3_SECRET_ACCESS_KEY`, y `ZENITH_FILES_S3_SESSION_TOKEN` si son
+temporales. En AWS puedes no darlas: se usa la cadena del SDK de AWS (`AWS_*`, el rol de la máquina o del pod). Dales
+permiso solo sobre ese bucket: leer, escribir y borrar objetos, y abortar subidas por partes.
+
+- **Al activarlo** sobre una app que ya tiene archivos, los nuevos van al bucket y los anteriores se siguen leyendo de la
+  carpeta: no la borres. Cambiar `bucket` o `prefix` no mueve lo que ya hay.
+- **Si el bucket no responde**, subir y descargar dan 503 con el código 130, y el log dice por qué sin mostrar las
+  credenciales. Una configuración inválida o sin credenciales detiene el arranque.
+- **Un corte del servidor a mitad de una subida** puede dejar partes sueltas en el bucket. Pon una regla de ciclo de vida
+  que borre las subidas incompletas a los pocos días.
+
+La pieza `objectStorage` (`RUSTFS_URI`) es otra cosa: un adaptador S3 para el código del motor, que `/files` no usa.
 
 ## Triggers
 
 `Zen.Cloud.beforeSaveFile`, `afterSaveFile`, `beforeDeleteFile` y `afterDeleteFile` corren alrededor de la subida y
-el borrado, como en Parse Server, después de comprobar tamaño y tipo ([Cloud Code](./07-cloud-code.md)).
+el borrado, como en Parse Server, después de comprobar tamaño y tipo ([Cloud Code](./07-cloud-code.md)). Al subir reciben
+`file`, `fileSize`, `user` y `master`. `beforeSaveFile` recibe también el contenido, que en ese momento ya está guardado
+pero nadie puede leer; si lanza un error, se borra y la subida responde 400 con el código 142:
+
+```ts
+Zen.Cloud.beforeSaveFile(async (req) => {
+  for await (const chunk of await req.stream()) scanner.update(chunk); // cualquier tamaño, sin cargarlo entero
+  if (scanner.infected()) throw new Error("El archivo no pasa el antivirus.");
+});
+```
+
+`req.data` tiene los bytes completos hasta 32 MiB. En un archivo mayor, leer `req.data` lanza un error y rechaza la subida:
+usa `req.stream()`.
 
 ## Problemas frecuentes
 
@@ -197,6 +250,7 @@ el borrado, como en Parse Server, después de comprobar tamaño y tipo ([Cloud C
 | 403 `{ "code": 119 }` al subir con API key | La key no tiene `files:write`                    | Darle ese scope                                    |
 | 413 `{ "code": 130 }`                      | El archivo pasa de `files.maxBytes`              | Subir el límite o reducir el archivo               |
 | 415 `{ "code": 130 }`                      | Tipo no permitido o contenido que no coincide    | Mandar el `Content-Type` correcto o añadir el tipo |
+| 503 `{ "code": 130 }`                      | El bucket de `files.s3` no responde o rechaza    | Mirar el log (`[Files] …`) y las credenciales      |
 | 400 `{ "code": 122 }`                      | El nombre no deja nada usable (`....`)           | Usar letras o dígitos en el nombre                 |
 | 403 `Invalid or expired signed URL.`       | Firma mala, URL caducada o archivo que no existe | Pedir otra URL                                     |
 | Las URLs dejan de valer al reiniciar       | Falta `FILE_SIGNING_KEY`                         | Fijarla, igual en todas las réplicas               |
@@ -206,4 +260,9 @@ La respuesta a una URL inválida es la misma en los tres casos, para que la URL 
 ## Relacionado
 
 - [Seguridad](./05-seguridad.md): ACL y API keys.
-- Código: `zenith-backend/src/traits/storage/storage.trait.ts`.
+- Código: `zenith-backend/src/traits/storage/storage.trait.ts` y `zenith-backend/src/adapters/storage/s3-content.ts`.
+
+## Lo que no he comprobado
+
+`files.s3` está probado contra RustFS 1.1.0. Las direcciones que genera para AWS S3 y Cloudflare R2 están comprobadas, pero
+no he subido archivos a ninguno de los dos, ni a MinIO.

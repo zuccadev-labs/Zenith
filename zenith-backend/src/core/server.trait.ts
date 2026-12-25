@@ -13,7 +13,7 @@ import {
 } from "./mod.ts";
 import { hstsEnabled, productionMode, staticMasterKeyEnabled } from "./pipeline.ts";
 import { resolveMaxBodyBytes } from "./body-limit.ts";
-import { fromParseJsBody } from "./parse-js-body.ts";
+import { fromParseJsBody, MAX_BASE64_UPLOAD_BYTES } from "./parse-js-body.ts";
 import { errRes } from "./trait-utils.ts";
 import type { ZenithConfig } from "./types.ts";
 import { ApiKeyManager } from "../security/api-keys/manager.ts";
@@ -259,7 +259,8 @@ export const ServerTrait = createTraitDescriptor({
             parsed = await fromParseJsBody(
               req,
               maxBodyBytes,
-              caps["storage"]?.uploadPolicy?.()?.maxBytes,
+              // Decoded in memory: a larger file goes as bytes, which stream.
+              Math.min(caps["storage"]?.uploadPolicy?.()?.maxBytes ?? 0, MAX_BASE64_UPLOAD_BYTES),
             );
           } catch (e) {
             return errRes(e);

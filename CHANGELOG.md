@@ -16,6 +16,10 @@
 - **`workflow`: an HTTP trigger that works** (`POST /workflow-hooks/:path`, with the workflow's own token and
   `Idempotency-Key`), conditions per step (`when`), `continueOnError`, and routes to list, change, delete and read the
   history of the workflows.
+- **Files in any S3 server** (`files.s3`, or `ZENITH_FILES_S3_*`): AWS S3, Cloudflare R2, MinIO, RustFS. Path style or
+  virtual host, region, a prefix per app and credentials from the environment. Files uploaded before are still read from
+  the directory. If the bucket fails, uploads and downloads answer 503 with code 130.
+- **`request.stream()` in `beforeSaveFile`**, with `fileSize`: the content of a file of any size without loading it.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
   /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
@@ -98,6 +102,10 @@
   `max` of no points are `null`. The points copied to `_TimeSeriesPoint` by earlier versions are not moved.
 - `createScyllaTimeSeriesAdapter` works on current ScyllaDB (`NetworkTopologyStrategy`), deletes a
   device's readings for real and reports the errors, and takes `ttlSeconds` and `replicationFactor`. New `scanDay`.
+- **Files are streamed both ways.** An upload or a download held the whole file in memory. A base64 upload from the
+  Parse JavaScript SDK still does, up to 100 MiB.
+- **`beforeSaveFile` and `afterSaveFile` receive who uploads** (`user`, `master`). Without them, `requireUser` in their
+  validator refused every upload.
 - **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
   the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
 - **`runner`: a script runs in a process of its own,** with its `memoryMb` and `timeout` enforced. Before, any script

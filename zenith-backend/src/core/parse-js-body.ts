@@ -41,6 +41,8 @@ const METHODS = new Set(["GET", "POST", "PUT", "DELETE"]);
 
 /** The route of a file upload (POST /files/:filename). */
 const FILE_UPLOAD = /^\/files\/[^/]+$/;
+/** Largest file taken as base64, whatever `files.maxBytes` allows: the whole of it is held in memory. */
+export const MAX_BASE64_UPLOAD_BYTES = 100 * 1024 * 1024;
 /** Room for the JSON around the base64 of a file. */
 const FILE_ENVELOPE_BYTES = 64 * 1024;
 

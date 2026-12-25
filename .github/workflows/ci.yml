@@ -115,8 +115,19 @@ jobs:
           until docker exec vault sh -c 'ls /tmp/vault-tls*/vault-ca.pem' >/dev/null 2>&1; do sleep 1; done
           docker exec vault sh -c 'cat /tmp/vault-tls*/vault-ca.pem' > "$RUNNER_TEMP/vault-ca.pem"
           until curl -sf --cacert "$RUNNER_TEMP/vault-ca.pem" https://127.0.0.1:28200/v1/sys/health; do sleep 1; done
+      - name: Start an S3 server (RustFS)
+        working-directory: .
+        run: |
+          docker run -d --name s3 -p 127.0.0.1:29001:9000 -e "RUSTFS_VOLUMES=/data/rustfs{0..3}" \
+            -e RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true -e RUSTFS_ADDRESS=0.0.0.0:9000 \
+            -e RUSTFS_ACCESS_KEY=zenith-ci -e RUSTFS_SECRET_KEY=zenith-ci \
+            rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+          until curl -sf http://127.0.0.1:29001/health; do sleep 1; done
       - name: Integration tests
         env:
+          ZENITH_TEST_S3_URL: http://127.0.0.1:29001
+          ZENITH_TEST_S3_ACCESS_KEY_ID: zenith-ci
+          ZENITH_TEST_S3_SECRET_ACCESS_KEY: zenith-ci
           ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
           ZENITH_TEST_MONGO_URI: mongodb://127.0.0.1:27999/?directConnection=true
           MONGO_TEST_URI: mongodb://127.0.0.1:28000/?replicaSet=rs0&directConnection=true

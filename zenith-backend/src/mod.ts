@@ -1116,9 +1116,12 @@ export async function createZenithApp(
     // boot here.
     const storage = (engine as unknown as Record<
       string,
-      { configure?: (c: unknown, o?: { publicServerURL?: string }) => void }
+      { configure?: (c: unknown, o?: { publicServerURL?: string; appId?: string }) => void }
     >)["storage"];
-    storage?.configure?.(config.files ?? {}, { publicServerURL: config.publicServerURL });
+    storage?.configure?.(config.files ?? {}, {
+      publicServerURL: config.publicServerURL,
+      appId: config.appId,
+    });
     if (storage && !config.publicServerURL && isProductionMode()) {
       console.warn(
         "[ZenithBoot] ⚠️ publicServerURL is not set: file URLs start with the origin each request arrived at (behind a TLS proxy that may be http://).",

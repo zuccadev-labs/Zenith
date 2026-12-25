@@ -191,14 +191,15 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 
 ### Modo, archivos y firmas
 
-| Variable                                 | Para qué                                                   | Sin ella                                          |
-| ---------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------- |
-| `ZENITH_MODE`                            | `production` activa el modo producción                     | Desarrollo                                        |
-| `ZENITH_FILES_DIR`                       | Carpeta del contenido de `/files`                          | `./.zenith-storage`                               |
-| `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY`  | Firman las URLs de archivos y la auditoría de `compliance` | Una clave aleatoria por proceso, con aviso        |
-| `ZENITH_ALLOW_UNVERIFIED_PLUGINS`        | `true` salta un plugin que no pasa sus comprobaciones      | El arranque se detiene                            |
-| `ZENITH_LOGS_PATH`                       | `Zen.Logger` escribe también en `<carpeta>/zenith.log`     | Solo la salida estándar                           |
-| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | Credenciales del almacenamiento de objetos                 | `admin`/`admin` en desarrollo; nada en producción |
+| Variable                                 | Para qué                                                                               | Sin ella                                          |
+| ---------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `ZENITH_MODE`                            | `production` activa el modo producción                                                 | Desarrollo                                        |
+| `ZENITH_FILES_DIR`                       | Carpeta del contenido de `/files`                                                      | `./.zenith-storage`                               |
+| `ZENITH_FILES_S3_*`                      | Bucket S3 para el contenido de `/files` ([Archivos](./06-archivos.md#en-un-bucket-s3)) | La carpeta de arriba                              |
+| `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY`  | Firman las URLs de archivos y la auditoría de `compliance`                             | Una clave aleatoria por proceso, con aviso        |
+| `ZENITH_ALLOW_UNVERIFIED_PLUGINS`        | `true` salta un plugin que no pasa sus comprobaciones                                  | El arranque se detiene                            |
+| `ZENITH_LOGS_PATH`                       | `Zen.Logger` escribe también en `<carpeta>/zenith.log`                                 | Solo la salida estándar                           |
+| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | Credenciales del almacenamiento de objetos                                             | `admin`/`admin` en desarrollo; nada en producción |
 
 ### Seguridad y secretos
 
