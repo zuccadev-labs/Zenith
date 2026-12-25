@@ -90,6 +90,13 @@
   source under `cloudCodePath`, to master access only; a compiled binary says it does not carry it.
 - **`GET /schemas/:className/indexes` lists the indexes a class really has** in the database, with their options, which ones
   the schema declares, and the declared ones that are missing.
+- **`Zen.Agents`** (`agents` piece): your own agents and tools from Cloud Code, run as the request's user and within
+  its limit of model calls. `DELETE /agents/:name` deletes a stored agent, and `GET /agents` gives the definitions.
+- **The automation action `run_agent` acts as the user whose write fired the rule,** with its permissions and its limit
+  of model calls; without a user it reads only what is public. It acted as the server over a text anyone may have
+  written. Full access is the rule's choice (`asMaster: true`), it notifies only the people the rule names, and a rule
+  runs its agent 60 times an hour at most (`maxRunsPerHour`).
+- **A run of an agent has limits:** 8 or 10 model calls, 5 minutes (`timeoutMs`) and 200,000 tokens (`maxRunTokens`).
 
 ### Changed
 
@@ -102,6 +109,8 @@
   refuses a step longer than its field (`*/90`): use `every: "90m"`.
 - **`/ai/chat` answers the same shape for every provider:** `text`, `toolCalls`, `stopReason`, `usage`, `model` and
   `message`. Before, it returned whatever each provider sent.
+- **Agents use the project's model.** `provider` in an agent is now a name of `aiConfig.providers`, and `model` is
+  optional; the built-in agents no longer name one.
 
 ### Fixed
 
@@ -149,6 +158,13 @@
   `$expr`, `$not` and other operators a client query does not have are refused, to the full master key too, and paging
   is done by the database. `limit=0` answers an empty list in CRM and ERP.
 - **CSV import reads line breaks inside a quoted cell.** `POST /zen/csv/import/:className` cut such a row in two.
+- **An agent fails when its model does.** It answered with the user's own text; now the run is an error (501 without a
+  provider).
+- **Agents get their tools,** and only the ones of their list can run. The CRM tools read, create and notify with the
+  permissions of whoever asks. A tool whose piece is off says so instead of returning a sample.
+- **Agents stored with `POST /agents` live in the database.** They were lost on a restart and unknown to other replicas.
+  Their tool calls work with every provider.
+- **Agent sessions without the `cells` piece remember the conversation.**
 
 ### Security
 

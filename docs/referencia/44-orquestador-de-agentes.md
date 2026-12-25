@@ -15,17 +15,20 @@ Registrar agentes y lanzar ejecuciones.
 Pieza opcional: estas rutas se montan con `features.agents: true` en `zen.config.ts`.
 :::
 
-| Operación                                    | Ruta                      | Acceso |
-| -------------------------------------------- | ------------------------- | ------ |
-| [Lista los agentes registrados](#get-agents) | `GET /agents`             | Master |
-| [Registra un agente](#post-agents)           | `POST /agents`            | Master |
-| [Ejecuta un agente](#post-agents-name-run)   | `POST /agents/{name}/run` | Master |
+| Operación                                  | Ruta                      | Acceso |
+| ------------------------------------------ | ------------------------- | ------ |
+| [Lista los agentes guardados](#get-agents) | `GET /agents`             | Master |
+| [Guarda un agente](#post-agents)           | `POST /agents`            | Master |
+| [Borra un agente](#delete-agents-name)     | `DELETE /agents/{name}`   | Master |
+| [Ejecuta un agente](#post-agents-name-run) | `POST /agents/{name}/run` | Master |
 
-## Lista los agentes registrados {#get-agents}
+## Lista los agentes guardados {#get-agents}
 
 `GET /agents`
 
 **Acceso:** master key.
+
+Con acceso de solo lectura, sin `systemPrompt`.
 
 **Respuestas**
 
@@ -42,11 +45,13 @@ curl "http://localhost:1409/agents" \
 La master key solo se acepta desde localhost.
 :::
 
-## Registra un agente {#post-agents}
+## Guarda un agente {#post-agents}
 
 `POST /agents`
 
 **Acceso:** master key.
+
+Sustituye al que tenga el mismo nombre.
 
 La especificación no describe el cuerpo.
 
@@ -57,6 +62,33 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/agents" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Borra un agente {#delete-agents-name}
+
+`DELETE /agents/{name}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `name` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/agents/<name>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

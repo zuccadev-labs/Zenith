@@ -344,7 +344,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     feature: "agents",
     group: "ai",
     default: false,
-    summary: "Orquestador de agentes (ReAct y herramientas)",
+    summary: "Agentes guardados por la API, con herramientas",
     traits: [AgentOrchestratorTrait],
   },
   {
@@ -568,7 +568,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     feature: "agents",
     group: "ai",
     default: true,
-    summary: "Agentes de negocio (Google ADK)",
+    summary: "Agentes de negocio y los tuyos, con sesiones",
     traits: [ADKAgentsTrait],
   },
   {

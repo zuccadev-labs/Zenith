@@ -7,7 +7,7 @@ import { uuidOf, vectorConditions } from "./filter.ts";
 
 /** Connection settings of a Qdrant server. */
 export interface QdrantConfig {
-  /** Base URL of the Qdrant REST API, e.g. `http://localhost:56333`. */
+  /** Base URL of the Qdrant REST API, e.g. `http://localhost:6333`. */
   url: string;
   /** API key sent as the `api-key` header, when the server requires one. */
   apiKey?: string;
