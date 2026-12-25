@@ -103,6 +103,11 @@ registerPermissions([
     name: "roles:manage",
     description: "Crear y editar roles y asignarlos (solo con permisos que uno tiene)",
   },
+  {
+    name: "audit:read",
+    description:
+      "Ver el registro de auditoría: qué hizo cada persona del equipo y desde qué dirección",
+  },
 ]);
 
 /** The six base roles and their permissions. */
@@ -126,6 +131,7 @@ export const BASE_ROLES: ReadonlyArray<
       "employees:*",
       "roles:read",
       "roles:manage",
+      "audit:read",
     ],
   },
   {
@@ -151,12 +157,13 @@ const PERMISSION = /^(\*|\*:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*:(\*|[a-z][a-z0-9-]*)
 /**
  * Permissions only `*` (superadmin), the exact name or their own namespace (`plans:*`) give: a pattern like
  * `*:manage` or `*:read` does not, so a role that manages everything else does not lift caps, nor one that sees
- * everything else sees salaries.
+ * everything else sees salaries or what each person of the team does.
  */
 export const EXPLICIT_PERMISSIONS: ReadonlySet<string> = new Set([
   "plans:manage",
   "employees:read",
   "employees:manage",
+  "audit:read",
 ]);
 
 /** Whether `granted` (one permission or pattern) gives `wanted`. */
