@@ -408,7 +408,14 @@ export type {
   TimeSeriesPoint,
   TimeSeriesQuery,
 } from "./adapters/timeseries/scylla.timeseries.adapter.ts";
-export type { IoTAlert, IoTDevice, SenMLRecord, TelemetryPayload } from "./traits/iot/iot.trait.ts";
+export type {
+  IoTAlert,
+  IoTAlertRule,
+  IoTComparison,
+  IoTDevice,
+  SenMLRecord,
+  TelemetryPayload,
+} from "./traits/iot/iot.trait.ts";
 export type {
   AgentDefinition,
   AgentRunResult,

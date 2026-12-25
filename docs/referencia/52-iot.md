@@ -15,20 +15,65 @@ Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetr�
 Pieza opcional: estas rutas se montan con `features.iot: true` en `zen.config.ts`.
 :::
 
-| Operación                                                                         | Ruta                                 | Acceso  |
-| --------------------------------------------------------------------------------- | ------------------------------------ | ------- |
-| [Lista los dispositivos IoT registrados](#get-iot-devices)                        | `GET /iot/devices`                   | Master  |
-| [Registra un dispositivo IoT](#post-iot-devices)                                  | `POST /iot/devices`                  | Master  |
-| [Emite un token MQTT nuevo para un dispositivo](#post-iot-devices-deviceid-token) | `POST /iot/devices/{deviceId}/token` | Master  |
-| [Autoriza los topics MQTT de un dispositivo](#post-iot-mqtt-acl)                  | `POST /iot/mqtt/acl`                 | Pública |
-| [Autentica un dispositivo MQTT](#post-iot-mqtt-auth)                              | `POST /iot/mqtt/auth`                | Pública |
-| [Recibe telemetría](#post-iot-telemetry-deviceid)                                 | `POST /iot/telemetry/{deviceId}`     | Master  |
+| Operación                                                                               | Ruta                                 | Acceso  |
+| --------------------------------------------------------------------------------------- | ------------------------------------ | ------- |
+| [Lista las alertas de los dispositivos](#get-iot-alerts)                                | `GET /iot/alerts`                    | Master  |
+| [Lista los dispositivos IoT registrados](#get-iot-devices)                              | `GET /iot/devices`                   | Master  |
+| [Registra un dispositivo IoT](#post-iot-devices)                                        | `POST /iot/devices`                  | Master  |
+| [Emite un token MQTT nuevo para un dispositivo](#post-iot-devices-deviceid-token)       | `POST /iot/devices/{deviceId}/token` | Master  |
+| [Autoriza los topics MQTT de un dispositivo](#post-iot-mqtt-acl)                        | `POST /iot/mqtt/acl`                 | Pública |
+| [Autentica un dispositivo MQTT](#post-iot-mqtt-auth)                                    | `POST /iot/mqtt/auth`                | Pública |
+| [Recibe la telemetría que llega al broker MQTT](#post-iot-mqtt-message)                 | `POST /iot/mqtt/message`             | Pública |
+| [Lista las reglas de alerta](#get-iot-rules)                                            | `GET /iot/rules`                     | Master  |
+| [Crea una regla de alerta](#post-iot-rules)                                             | `POST /iot/rules`                    | Master  |
+| [Cambia una regla de alerta](#put-iot-rules-objectid)                                   | `PUT /iot/rules/{objectId}`          | Master  |
+| [Borra una regla de alerta y resuelve sus alertas abiertas](#delete-iot-rules-objectid) | `DELETE /iot/rules/{objectId}`       | Master  |
+| [Recibe telemetría](#post-iot-telemetry-deviceid)                                       | `POST /iot/telemetry/{deviceId}`     | Master  |
+
+## Lista las alertas de los dispositivos {#get-iot-alerts}
+
+`GET /iot/alerts`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En       | Tipo      | Requerido |
+| ---------- | -------- | --------- | --------- |
+| `deviceId` | consulta | `string`  | No        |
+| `ruleId`   | consulta | `string`  | No        |
+| `status`   | consulta | `string`  | No        |
+| `severity` | consulta | `string`  | No        |
+| `limit`    | consulta | `integer` | No        |
+| `skip`     | consulta | `integer` | No        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/iot/alerts" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
 
 ## Lista los dispositivos IoT registrados {#get-iot-devices}
 
 `GET /iot/devices`
 
 **Acceso:** master key.
+
+**Parámetros**
+
+| Nombre  | En       | Tipo      | Requerido |
+| ------- | -------- | --------- | --------- |
+| `limit` | consulta | `integer` | No        |
+| `skip`  | consulta | `integer` | No        |
 
 **Respuestas**
 
@@ -157,6 +202,171 @@ curl -X POST "http://localhost:1409/iot/mqtt/auth" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
+
+## Recibe la telemetría que llega al broker MQTT {#post-iot-mqtt-message}
+
+`POST /iot/mqtt/message`
+
+**Acceso:** pública, sin credenciales.
+
+Para una regla de EMQX con salida HTTP: `{topic, payload}`, con el topic zenith/telemetry/`{namespace}`/`{deviceId}`, que EMQX ya comprobó contra /iot/mqtt/acl. Pide la cabecera Zen-MQTT-Secret.
+
+**Cuerpo** (`application/json`)
+
+| Nombre    | Tipo     | Requerido | Descripción                           |
+| --------- | -------- | --------- | ------------------------------------- |
+| `topic`   | `string` | Sí        |                                       |
+| `payload` |          | Sí        | SenML o JSON, como valor o como texto |
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/iot/mqtt/message" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"<topic>","payload":"<payload>"}'
+```
+
+## Lista las reglas de alerta {#get-iot-rules}
+
+`GET /iot/rules`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En       | Tipo      | Requerido |
+| ---------- | -------- | --------- | --------- |
+| `deviceId` | consulta | `string`  | No        |
+| `limit`    | consulta | `integer` | No        |
+| `skip`     | consulta | `integer` | No        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/iot/rules" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Crea una regla de alerta {#post-iot-rules}
+
+`POST /iot/rules`
+
+**Acceso:** master key.
+
+Se mira con cada lectura. La alerta se abre cuando la medida cumple la regla y se resuelve cuando deja de cumplirla.
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                                         | Requerido | Descripción                      |
+| ------------- | -------------------------------------------- | --------- | -------------------------------- |
+| `name`        | `string`                                     | Sí        |                                  |
+| `deviceId`    | `string`                                     | Sí        | Un dispositivo, o `*` para todos |
+| `measurement` | `string`                                     | Sí        |                                  |
+| `comparison`  | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` | Sí        |                                  |
+| `threshold`   | `number`                                     | Sí        |                                  |
+| `severity`    | `"info" \| "warning" \| "critical"`          | No        |                                  |
+| `notify`      | `string[]`                                   | No        | Ids de usuario                   |
+| `enabled`     | `boolean`                                    | No        |                                  |
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/iot/rules" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","deviceId":"<deviceId>","measurement":"<measurement>","comparison":">","threshold":0}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cambia una regla de alerta {#put-iot-rules-objectid}
+
+`PUT /iot/rules/{objectId}`
+
+**Acceso:** master key.
+
+Sus alertas abiertas se resuelven; la siguiente lectura decide de nuevo.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `objectId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                                         | Requerido | Descripción                      |
+| ------------- | -------------------------------------------- | --------- | -------------------------------- |
+| `name`        | `string`                                     | No        |                                  |
+| `deviceId`    | `string`                                     | No        | Un dispositivo, o `*` para todos |
+| `measurement` | `string`                                     | No        |                                  |
+| `comparison`  | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` | No        |                                  |
+| `threshold`   | `number`                                     | No        |                                  |
+| `severity`    | `"info" \| "warning" \| "critical"`          | No        |                                  |
+| `notify`      | `string[]`                                   | No        | Ids de usuario                   |
+| `enabled`     | `boolean`                                    | No        |                                  |
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/iot/rules/<objectId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Borra una regla de alerta y resuelve sus alertas abiertas {#delete-iot-rules-objectid}
+
+`DELETE /iot/rules/{objectId}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `objectId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/iot/rules/<objectId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
 
 ## Recibe telemetría {#post-iot-telemetry-deviceid}
 

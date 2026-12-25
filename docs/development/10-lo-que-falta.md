@@ -186,6 +186,13 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
   Ahora cada script corre en un proceso propio que se mata al pasar su tiempo o su memoria. `/shell/exec` aplica su
   plazo y comprueba las opciones de cada comando ([Scripts y comandos](../users/35-scripts-y-comandos.md)).
 
+### Dispositivos y alertas (2026-12-25)
+
+- **`iot`** tenía reglas de alerta que ninguna ruta podía crear, y guardaba los dispositivos en la memoria del proceso:
+  tras reiniciar, o en otra réplica, su telemetría era un error. Todo está ahora en la base de datos, y
+  `/iot/mqtt/message` recibe lo que llega al broker, que antes nadie llevaba a Zenith
+  ([Dispositivos y alertas](../users/38-dispositivos-y-alertas.md)).
+
 ### Revisión del 2026-12-14
 
 - **`$select` y `$dontSelect`** en las consultas de `/classes`, con la semántica de Parse Server. El CRUD resuelve la
