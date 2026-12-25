@@ -27,7 +27,7 @@ curl -X POST http://localhost:1409/runner/execute \
   `memory limit exceeded`. La memoria de fuera del montón de V8 (un `Uint8Array`, por ejemplo) solo se vigila en Linux,
   con 128 MB de margen para el propio proceso.
 
-Un script que falla responde 500 con su `error`; una petición mal formada, 400.
+Un script que falla responde 500 con su `error` y el código 141; una petición mal formada, 400.
 
 ### En producción
 

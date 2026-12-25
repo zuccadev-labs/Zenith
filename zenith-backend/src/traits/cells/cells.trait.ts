@@ -18,22 +18,26 @@ import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../co
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
 import { type CellsApi, createCellsApi } from "./api.ts";
-import { CELL_STATUS, cellStatus, opError } from "./bindings.ts";
+import { CELL_STATUS, cellParseCode, cellStatus, opError } from "./bindings.ts";
 import type { GrantedCall } from "./grant.ts";
 import { cellDecode, cellEncode } from "./portable.ts";
 import type { JobQueueLike } from "./queue.ts";
 import { CellError } from "./types.ts";
 
+/** A failure over HTTP: Parse's number in `code`, the runtime's word (`CellError.code`) in `reason`. */
 function cellErr(e: unknown): Response {
   // An error of the runtime, also when a cell on workerd sent it (then it is not an instance).
   const { name, code, message } = (e ?? {}) as CellError;
   if (e instanceof CellError || (name === "CellError" && typeof code === "string")) {
-    return jsonRes({ code, error: message }, cellStatus(code));
+    return jsonRes({ code: cellParseCode(code), reason: code, error: message }, cellStatus(code));
   }
   // On workerd a cell's TypeError arrives as an Error with its name.
   const remote = (e as { remote?: boolean })?.remote && ["TypeError", "SyntaxError"].includes(name);
   if (e instanceof TypeError || e instanceof SyntaxError || remote) {
-    return jsonRes({ code: "bad_request", error: message }, 400);
+    return jsonRes(
+      { code: cellParseCode("bad_request"), reason: "bad_request", error: message },
+      400,
+    );
   }
   return errRes(e);
 }
@@ -191,10 +195,11 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
   describeAnswers([back], {
     "POST /zen/cells/bindings": object({ value: "any Lo que devuelve la operación" }),
   });
-  // The code of a cell's failure is a word, not Parse's number (`cellErr`).
-  const failed = object({ code: oneOf(Object.keys(CELL_STATUS)), error: "string!" }, {
-    required: ["code"],
-  });
+  const failed = object({
+    code: "integer!",
+    reason: oneOf(Object.keys(CELL_STATUS)),
+    error: "string!",
+  }, { required: ["reason"] });
   describeAnswers(routes, {
     "GET /zen/cells": {
       oneOf: [

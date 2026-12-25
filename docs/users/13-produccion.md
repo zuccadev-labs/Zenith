@@ -33,21 +33,22 @@ Las opciones de cada destino están en [El comando zen](./19-cli-zen.md#zen-depl
 El binario de `zen compile` arranca en modo producción. Fuera de él, lo activas con `--mode=production` o con
 `ZENITH_MODE=production`.
 
-| Qué                                            | En desarrollo                                          | En producción                                       |
-| ---------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| Cloud Code                                     | Se importa de `cloud/` al arrancar                     | El que `zen compile` enlazó en el binario           |
-| Plugins                                        | Se comprueban y se importan de `plugins/`              | Los del binario, comprobados al compilar            |
-| `plugins.lock.json`                            | Opcional; si existe, se respeta                        | Obligatorio si hay plugins `.ts` o `.js`            |
-| Un plugin alterado o roto                      | Detiene el arranque                                    | Detiene el arranque                                 |
-| Key de arranque (`sk_live_`)                   | Si no hay keys y hay terminal (`ZENITH_BOOTSTRAP_KEY`) | No se crea                                          |
-| RustFS sin credenciales                        | Usa `admin`/`admin`, con un aviso                      | Sin credenciales: el almacenamiento falla al usarse |
-| Límites de peticiones                          | En memoria (`rateLimit.store: "memory"`)               | En MongoDB (`"mongo"`)                              |
-| Fan-out de LiveQuery                           | Local (`liveQuery.fanout: "local"`)                    | MongoDB (`"mongo"`)                                 |
-| `trustedProxies` vacío                         | Nada                                                   | Aviso al arrancar                                   |
-| Master key por HTTP                            | Encendida, solo desde la máquina                       | Apagada salvo `ZENITH_MASTER_KEY_HTTP=on`           |
-| Una línea de log por petición                  | Sí                                                     | No, salvo `ZENITH_REQUEST_LOG=on`                   |
-| Secretos de webhooks sin `WEBHOOK_SECRETS_KEY` | En claro, con aviso                                    | Crear un endpoint o rotar su secreto falla          |
-| `ZENITH_WEBHOOKS_ALLOW_PRIVATE`                | Abre `http` y destinos privados                        | Se ignora, con aviso                                |
+| Qué                                                                    | En desarrollo                                          | En producción                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| Cloud Code                                                             | Se importa de `cloud/` al arrancar                     | El que `zen compile` enlazó en el binario           |
+| Plugins                                                                | Se comprueban y se importan de `plugins/`              | Los del binario, comprobados al compilar            |
+| `plugins.lock.json`                                                    | Opcional; si existe, se respeta                        | Obligatorio si hay plugins `.ts` o `.js`            |
+| Un plugin alterado o roto                                              | Detiene el arranque                                    | Detiene el arranque                                 |
+| Key de arranque (`sk_live_`)                                           | Si no hay keys y hay terminal (`ZENITH_BOOTSTRAP_KEY`) | No se crea                                          |
+| RustFS sin credenciales                                                | Usa `admin`/`admin`, con un aviso                      | Sin credenciales: el almacenamiento falla al usarse |
+| Límites de peticiones                                                  | En memoria (`rateLimit.store: "memory"`)               | En MongoDB (`"mongo"`)                              |
+| Fan-out de LiveQuery                                                   | Local (`liveQuery.fanout: "local"`)                    | MongoDB (`"mongo"`)                                 |
+| `trustedProxies` vacío                                                 | Nada                                                   | Aviso al arrancar                                   |
+| Master key por HTTP                                                    | Encendida, solo desde la máquina                       | Apagada salvo `ZENITH_MASTER_KEY_HTTP=on`           |
+| Una línea de log por petición                                          | Sí                                                     | No, salvo `ZENITH_REQUEST_LOG=on`                   |
+| Secretos de webhooks sin `WEBHOOK_SECRETS_KEY`                         | En claro, con aviso                                    | Crear un endpoint o rotar su secreto falla          |
+| Credenciales de buzones y calendarios sin `ZENITH_CHANNEL_SECRETS_KEY` | En claro, con aviso                                    | Guardarlas falla (503)                              |
+| `ZENITH_WEBHOOKS_ALLOW_PRIVATE`                                        | Abre `http` y destinos privados                        | Se ignora, con aviso                                |
 
 Cambiar `cloud/` o un plugin exige compilar otra vez: el binario no lee la carpeta `plugins/` que tenga al lado.
 
@@ -149,6 +150,7 @@ Para correr varias copias del servidor detrás de un balanceador, revisa esta li
   otra.
 - **`ZENITH_FILES_DIR`** en una carpeta compartida por todas las réplicas ([Archivos](./06-archivos.md)).
 - **`WEBHOOK_SECRETS_KEY`**, igual en todas, para que cada réplica lea los secretos de los webhooks.
+- **`ZENITH_CHANNEL_SECRETS_KEY`**, igual en todas, si usas [buzones o calendarios](./68-correo-y-calendario.md#las-credenciales-cifradas).
 - **`engineAuth.sessionKey`**, igual en todas, para que cualquier réplica abra las sesiones
   ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 - **`Zen-Internal-Token`**: en producción sin Vault está apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`
@@ -226,6 +228,7 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 
 | Variable                                                                                                                        | Para qué                                                                                                                                                                                                                                                                                | Sin ella                                                                                              |
 | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `ZENITH_CHANNEL_SECRETS_KEY`                                                                                                    | Cifra las credenciales de los buzones y calendarios ([Correo y calendario](./68-correo-y-calendario.md#las-credenciales-cifradas))                                                                                                                                                      | En producción, guardar un canal con credenciales falla (503); en desarrollo, en claro con aviso       |
 | `WEBHOOK_SECRETS_KEY`                                                                                                           | Cifra los secretos de los webhooks ([Webhooks](./09-webhooks-y-hooks.md))                                                                                                                                                                                                               | En producción, crear un endpoint o rotar su secreto falla; en desarrollo, secretos en claro con aviso |
 | `ZENITH_WEBHOOKS_ALLOW_PRIVATE`, `ZENITH_WEBHOOKS_VERIFY`                                                                       | Destinos privados y verificación de endpoints, para desarrollo; el primero se ignora en producción                                                                                                                                                                                      | Solo `https` público; verificación obligatoria                                                        |
 | `ZENITH_EGRESS_ALLOW_HTTP`, `ZENITH_EGRESS_ALLOW_PRIVATE`                                                                       | `http` a destinos públicos y cualquier destino privado en `Zen.Cloud.httpRequest`, para desarrollo; el segundo se ignora en producción                                                                                                                                                  | Solo `https` público                                                                                  |

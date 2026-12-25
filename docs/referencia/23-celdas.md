@@ -126,8 +126,8 @@ La cell se llama :name.
 **Respuestas**
 
 - `200`: correcto. Campos: `value`.
-- `400`: correcto. Campos: `code`, `error`.
-- `404`: correcto. Campos: `code`, `error`.
+- `400`: correcto. Campos: `code`, `reason`, `error`.
+- `404`: correcto. Campos: `code`, `reason`, `error`.
 - Errores: `401`, `403`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

@@ -28,6 +28,8 @@ import {
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
+import { channelCredentials } from "../rest/channel-credentials.ts";
+import { newObjectId } from "../fieldencryption/field-crypto.ts";
 import {
   checkOutboundUrl,
   OutboundBlockedError,
@@ -246,7 +248,7 @@ export const CHANNEL_RULES: FieldRules = {
   smtpHost: OPT_TEXT(253),
   smtpPort: PORT,
   syncInterval: { type: "number", min: 60, max: 86_400, integer: true },
-  /** The mailbox's credentials or OAuth tokens, for the adapter. Written, never returned. */
+  /** The mailbox's credentials or OAuth tokens, for the adapter. Written, never returned, encrypted at rest. */
   credentials: { type: "json", maxBytes: 16 * 1024 },
   workspaceId: OPT_TEXT(64),
   ACL: { type: "json", maxBytes: 16 * 1024 },
@@ -372,6 +374,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     // Threads and messages carry the ACL and workspace of their channel, also when a sync writes them.
     // `credentials` are written by the client and never returned. Only the owner changes or deletes a channel.
 
+    const credentials = channelCredentials(db, "EmailChannel");
+
     /** A channel as the routes return it: never its credentials. */
     const publicChannel = (c: any) => {
       if (!c || typeof c !== "object") return c;
@@ -496,16 +500,18 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         ? new Date(channel.lastSyncAt)
         : new Date(Date.now() - 7 * 86400000);
       let messages: Partial<EmailMessage>[];
+      let opened = channel;
       try {
+        opened = await credentials.open(channel);
         messages = await adapter.fetchMessages(
-          await connectableChannel(channel, ["imap"], hostResolver),
+          await connectableChannel(opened, ["imap"], hostResolver),
           since,
         );
       } catch (e) {
         // The failure stays as the channel's state: before, the end of the sync set it back to active.
         await db.update("EmailChannel", { objectId: channelId }, {
           status: "error",
-          errorMsg: (e as Error)?.message ?? String(e),
+          errorMsg: credentials.redact(opened, (e as Error)?.message ?? String(e)),
           updatedAt: now(),
         });
         // Not "0 synced": the caller would take it for an empty mailbox. The reason is in the channel's errorMsg.
@@ -598,10 +604,12 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     ) {
       const channelId = channel.objectId;
       const adapter = adapterFor(channel);
-      const ready = await connectableChannel(channel, ["smtp"], hostResolver);
+      const opened = await credentials.open(channel);
+      const ready = await connectableChannel(opened, ["smtp"], hostResolver);
       const { messageId } = await adapter.sendMessage(ready, to, subject, body, html).catch((e) => {
         if (e instanceof ZenithError) throw e;
-        console.warn(`[emailSync] ${channel.provider}: ${(e as Error)?.message ?? e}`);
+        const why = credentials.redact(opened, (e as Error)?.message ?? String(e));
+        console.warn(`[emailSync] ${channel.provider}: ${why}`);
         throw ZenithErrors.providerFailed("The mail provider did not take the message.");
       });
 
@@ -657,6 +665,10 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
 
     const api = {
+      /** Encrypts the credentials saved before there was a key. */
+      async startBackground(): Promise<void> {
+        await credentials.sealStored();
+      },
       // Adaptadores
       registerAdapter: (def: EmailAdapterDef) => {
         EMAIL_ADAPTERS.set(def.provider, def);
@@ -676,8 +688,13 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           ? (ownerId ?? (ctx?.user?.objectId ? String(ctx.user.objectId) : null))
           : a.caller.user!.objectId;
         checkWorkspace(a, workspaceId);
+        const objectId = newObjectId();
         return db.create("EmailChannel", {
           ...rest,
+          objectId,
+          ...(rest.credentials === undefined
+            ? {}
+            : { credentials: await credentials.protect(objectId, rest.credentials) }),
           // Hosts the master key wrote may be private; a user's are checked again at each connection.
           ...(a.caller.master && (rest.imapHost || rest.smtpHost) ? { hostsTrusted: true } : {}),
           status: "active",
@@ -706,6 +723,9 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           false,
         );
         const patch: Record<string, any> = { ...rest };
+        if (rest.credentials !== undefined) {
+          patch.credentials = await credentials.protect(objectId, rest.credentials);
+        }
         // Hosts are trusted (may be private) only while every host was last written by the master key.
         if (rest.imapHost !== undefined || rest.smtpHost !== undefined) {
           const untouchedUserHost = channel.hostsTrusted !== true &&

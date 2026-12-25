@@ -43501,10 +43501,6 @@
                     "output": {
                       "type": "string"
                     },
-                    "error": {
-                      "type": "string",
-                      "description": "Por qué falló o se paró"
-                    },
                     "durationMs": {
                       "type": "integer"
                     }
@@ -43574,18 +43570,24 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "output": {
-                      "type": "string"
+                    "code": {
+                      "type": "integer",
+                      "description": "141"
                     },
                     "error": {
                       "type": "string",
                       "description": "Por qué falló o se paró"
+                    },
+                    "output": {
+                      "type": "string"
                     },
                     "durationMs": {
                       "type": "integer"
                     }
                   },
                   "required": [
+                    "code",
+                    "error",
                     "output",
                     "durationMs"
                   ]
@@ -64546,6 +64548,9 @@
                   "type": "object",
                   "properties": {
                     "code": {
+                      "type": "integer"
+                    },
+                    "reason": {
                       "type": "string",
                       "enum": [
                         "not_found",
@@ -64565,8 +64570,9 @@
                     }
                   },
                   "required": [
+                    "code",
                     "error",
-                    "code"
+                    "reason"
                   ]
                 }
               }
@@ -64600,6 +64606,9 @@
                   "type": "object",
                   "properties": {
                     "code": {
+                      "type": "integer"
+                    },
+                    "reason": {
                       "type": "string",
                       "enum": [
                         "not_found",
@@ -64619,8 +64628,9 @@
                     }
                   },
                   "required": [
+                    "code",
                     "error",
-                    "code"
+                    "reason"
                   ]
                 }
               }

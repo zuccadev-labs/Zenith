@@ -184,7 +184,9 @@ Deno.test("runner: a run can be cancelled; the route checks its limits and the c
   const post = (ctx: typeof anon, body: unknown) => call(ctx, "POST", "/runner/execute", body);
   assertEquals((await post(user("u1"), { code: "1" })).status, 403);
   assertEquals((await post(master, { code: "postMessage(1)", memoryMb: 64 })).body.output, "1");
-  assertEquals((await post(master, { code: "throw new Error('x')" })).status, 500);
+  const failed = await post(master, { code: "throw new Error('x')" });
+  assertEquals([failed.status, failed.body.code], [500, 141]);
+  assertStringIncludes(failed.body.error, "x");
   for (const bad of [{}, { code: "1", memoryMb: 1e6 }, { code: "1", timeout: 0 }]) {
     assertEquals((await post(master, bad)).status, 400);
   }

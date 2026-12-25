@@ -27,9 +27,11 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { ZenithErrors } from "../../core/errors.ts";
+import { ZenithError, ZenithErrors } from "../../core/errors.ts";
 import { checkEventFields, generateICS, validEmail } from "./ics.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
+import { channelCredentials } from "../rest/channel-credentials.ts";
+import { newObjectId } from "../fieldencryption/field-crypto.ts";
 import {
   type Access,
   accessOf,
@@ -221,7 +223,7 @@ export const CHANNEL_RULES: FieldRules = {
   timezone: { type: "string", max: 64 },
   syncInterval: { type: "number", min: 60, max: 86_400, integer: true },
   calendarId: OPT_TEXT(256),
-  /** The provider's tokens, for the adapter. Written, never returned. */
+  /** The provider's tokens, for the adapter. Written, never returned, encrypted at rest. */
   credentials: { type: "json", maxBytes: 16 * 1024 },
   workspaceId: OPT_TEXT(64),
   ACL: { type: "json", maxBytes: 16 * 1024 },
@@ -384,6 +386,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     // (the provider's tokens) are written by the client and never returned. Only the owner deletes a channel.
     // Booking a slot for someone else stays with the master key.
 
+    const credentials = channelCredentials(db, "CalendarChannel");
+
     /** A channel as the routes return it: never its credentials. */
     const publicChannel = (c: any) => {
       if (!c || typeof c !== "object") return c;
@@ -423,12 +427,18 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       const from = new Date(Date.now() - fromDays * 86400000);
       const to = new Date(Date.now() + toDays * 86400000);
-      const remote = await adapter.fetchEvents(channel, from, to).catch(async (e: Error) => {
+      let opened = channel;
+      const fetchRemote = async () => {
+        opened = await credentials.open(channel);
+        return await adapter.fetchEvents(opened, from, to);
+      };
+      const remote = await fetchRemote().catch(async (e: Error) => {
         await db.update("CalendarChannel", { objectId: channelId }, {
           status: "error",
-          errorMsg: e?.message ?? String(e),
+          errorMsg: credentials.redact(opened, e?.message ?? String(e)),
           updatedAt: now(),
         });
+        if (e instanceof ZenithError) throw e;
         // Not "0 synced": the caller would take it for an empty calendar.
         throw ZenithErrors.providerFailed(
           "The calendar could not be read: see the channel's errorMsg.",
@@ -493,8 +503,9 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     }
 
     /** An event the provider refused is not changed here either: the two calendars would no longer agree. */
-    const refused = (channel: any) => (e: unknown): never => {
-      console.warn(`[calendarSync] ${channel.provider}: ${(e as Error)?.message ?? e}`);
+    const refused = (opened: any) => (e: unknown): never => {
+      const why = credentials.redact(opened, (e as Error)?.message ?? String(e));
+      console.warn(`[calendarSync] ${opened.provider}: ${why}`);
       throw ZenithErrors.providerFailed("The calendar provider did not take the change.");
     };
 
@@ -508,7 +519,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       let meetingUrl: string | undefined;
       const adapter = CALENDAR_ADAPTERS.get(channel.provider);
       if (adapter) {
-        const res = await adapter.createEvent(channel, data).catch(refused(channel));
+        const opened = await credentials.open(channel);
+        const res = await adapter.createEvent(opened, data).catch(refused(opened));
         externalId = res.externalId ?? externalId;
         meetingUrl = res.meetingUrl;
       }
@@ -539,6 +551,10 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const eventRules = (a: Access) => a.caller.master ? MASTER_EVENT_RULES : EVENT_RULES;
 
     const api = {
+      /** Encrypts the credentials saved before there was a key. */
+      async startBackground(): Promise<void> {
+        await credentials.sealStored();
+      },
       registerAdapter: (def: CalendarAdapterDef) => {
         CALENDAR_ADAPTERS.set(def.provider, def);
         return def;
@@ -562,8 +578,13 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           ? (ownerId ?? (ctx?.user?.objectId ? String(ctx.user.objectId) : null))
           : a.caller.user!.objectId;
         checkWorkspace(a, workspaceId);
+        const objectId = newObjectId();
         return db.create("CalendarChannel", {
           ...rest,
+          objectId,
+          ...(rest.credentials === undefined
+            ? {}
+            : { credentials: await credentials.protect(objectId, rest.credentials) }),
           status: "active",
           timezone: rest.timezone ?? "UTC",
           syncInterval: rest.syncInterval ?? 300,
@@ -657,8 +678,9 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (channel) {
           const adapter = CALENDAR_ADAPTERS.get(channel.provider);
           if (adapter) {
-            await adapter.updateEvent(channel, ev.externalId, { ...ev, ...data }).catch(
-              refused(channel),
+            const opened = await credentials.open(channel);
+            await adapter.updateEvent(opened, ev.externalId, { ...ev, ...data }).catch(
+              refused(opened),
             );
           }
         }
@@ -676,7 +698,10 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const channel = await db.read("CalendarChannel", ev.channelId);
         if (channel) {
           const adapter = CALENDAR_ADAPTERS.get(channel.provider);
-          if (adapter) await adapter.deleteEvent(channel, ev.externalId).catch(refused(channel));
+          if (adapter) {
+            const opened = await credentials.open(channel);
+            await adapter.deleteEvent(opened, ev.externalId).catch(refused(opened));
+          }
         }
         await db.update("CalendarEvent", { objectId }, { status: "cancelled", updatedAt: now() });
         if (events) events.emit("Calendar.eventCancelled", { objectId, channelId: ev.channelId });

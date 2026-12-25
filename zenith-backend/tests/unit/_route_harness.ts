@@ -18,7 +18,12 @@ export function memDb() {
     !!v && typeof v === "object" && !Array.isArray(v) &&
     Object.keys(v).length > 0 && Object.keys(v).every((k) => k.startsWith("$"));
   const eq = (x: unknown, v: unknown) =>
-    Array.isArray(x) && !Array.isArray(v) ? x.includes(v) : (x ?? null) === (v ?? null);
+    Array.isArray(x) && !Array.isArray(v)
+      ? x.includes(v)
+      // MongoDB compares whole documents by value, in the order of their fields.
+      : x && v && typeof x === "object" && typeof v === "object"
+      ? JSON.stringify(x) === JSON.stringify(v)
+      : (x ?? null) === (v ?? null);
   const ops = (x: any, o: Doc) =>
     Object.entries(o).every(([op, v]) => {
       switch (op) {
@@ -85,7 +90,7 @@ export function memDb() {
       const row = {
         createdAt: new Date(Date.now() + seq).toISOString(),
         ...structuredClone(data),
-        objectId: `${c[0]}${++seq}`,
+        objectId: data.objectId ?? `${c[0]}${++seq}`,
       };
       t(c).push(row);
       return structuredClone(row);
