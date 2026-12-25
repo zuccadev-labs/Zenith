@@ -222,6 +222,8 @@ export interface ZenithConfig {
      * at least 30. Events carry whole objects, personal data included; older ones are deleted.
      */
     readonly eventTtlSeconds?: number;
+    /** Limits of the channels (`Zen.Channels`), when the defaults do not fit. */
+    readonly channels?: Partial<import("../traits/realtime/channels.ts").ChannelLimits>;
   };
 
   /** Request limits (per IP and per API key). */
@@ -323,16 +325,10 @@ export interface ZenithConfig {
   >;
 
   /**
-   * The vectordb piece's embedder: any server with the OpenAI embeddings API (OpenAI, TEI, vLLM). Or
-   * ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY.
+   * The vectordb piece: where the vectors live and its embedder, any server with the OpenAI embeddings API (OpenAI,
+   * TEI, vLLM), which ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY also set.
    */
-  readonly vectordb?: {
-    readonly embedder?: {
-      readonly baseURL?: string;
-      readonly model?: string;
-      readonly dimensions?: number;
-    };
-  };
+  readonly vectordb?: import("../traits/vectordb/vectordb.trait.ts").VectorDBConfig;
 
   /** Multi-provider AI configuration: default provider and model plus per-provider credentials. */
   readonly aiConfig?: {
@@ -367,7 +363,7 @@ export interface ZenithConfig {
     readonly iot?: boolean; // Activa IoTTrait (MQTT, CoAP, device shadow)
     readonly agents?: boolean; // Activa AgentOrchestratorTrait (multi-agent workflows)
     readonly timeseries?: boolean; // Activa TimeSeriesTrait (InfluxDB, TimescaleDB, Scylla)
-    readonly workflow?: boolean; // Activa WorkflowTrait (BPMN, state machines, cron)
+    readonly workflow?: boolean; // Activa WorkflowTrait (event, cron or HTTP trigger, and steps)
     readonly multiTenant?: boolean; // Activa TenantTrait (row-level isolation, tenant routing)
     readonly compliance?: boolean; // Activa ComplianceTrait (SOC2, HIPAA, GDPR reporting)
 

@@ -223,6 +223,7 @@ Los SDK de Parse para Android e iOS no se han probado contra este servidor.
 
 ## Relacionado
 
+- [Canales y presencia](./36-canales-y-presencia.md): mensajes entre clientes que no se guardan, por este mismo socket.
 - [Seguridad](./05-seguridad.md): ACL y CLP.
 - [Cloud Code](./07-cloud-code.md): los triggers.
 - [Medios en tiempo real](./12-medios-en-tiempo-real.md): la sala de vídeo, sobre el mismo tipo de socket.

@@ -6,7 +6,7 @@
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999 ENGINE_AUTH_BIN=… ZUTOOL_LIB_DIR=…
  */
 import { assert, assertEquals } from "@std/assert";
-import { createZenithApp } from "../../src/mod.ts";
+import { createZenithApp, Zen } from "../../src/mod.ts";
 import { AUD, BIN, EngineAuth, LIB_DIR } from "./_engine_auth_lab.ts";
 import { serve, wsClient } from "./_ws.ts";
 
@@ -242,6 +242,38 @@ Deno.test({
       });
       assertEquals(hidden.status, 201, JSON.stringify(hidden.body));
       assert(await ws.silent(1000), "the ACL is checked on the receiving replica");
+
+      // Channels, with a rule of Cloud Code: a client on each replica, and the server.
+      Zen.Channels.define(`e2e-${appId}:*`, {
+        join: ({ user, match }) => match === user?.objectId,
+      });
+      const channel = `e2e-${appId}:${signup.body.objectId}`;
+      const srvA = serve((req, info) => {
+        (req as any).__socketAddr = info.remoteAddr;
+        return a.handler!(req);
+      });
+      const other = await wsClient(srvA.url(`/livequery?appId=${appId}`));
+      other.send({ op: "connect", applicationId: appId, sessionToken: token });
+      await other.nextOf("connected");
+      other.send({ op: "channel_join", requestId: 5, channel: `e2e-${appId}:someone` });
+      assertEquals((await other.nextOf("error")).code, 119);
+      for (const c of [ws, other]) {
+        c.send({ op: "channel_join", requestId: 6, channel });
+        await c.nextOf("channel_joined", 5000);
+      }
+      ws.send({ op: "channel_broadcast", channel, event: "chat", payload: "desde B" });
+      assertEquals((await other.nextOf("channel_message", 5000)).payload, "desde B");
+      const body = { channel, event: "aviso", payload: 1 };
+      assertEquals((await callA("POST", "/zen/channels/broadcast", { token, body })).status, 403);
+      const sent = await callA("POST", "/zen/channels/broadcast", { master: true, body });
+      assertEquals(sent.status, 200, JSON.stringify(sent.body));
+      assertEquals((await ws.nextOf("channel_message", 5000)).event, "aviso");
+      const members = await callA("GET", `/zen/channels/members?channel=${channel}`, {
+        master: true,
+      });
+      assertEquals(members.body.results.length, 2);
+      await other.close();
+      await srvA.server.shutdown();
       await ws.close();
     } finally {
       await (a.engine as any).liveQuery.close();

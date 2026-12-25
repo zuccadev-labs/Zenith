@@ -15,11 +15,33 @@
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
   start and finish.
 - **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
+- **`Zen.VectorDB`** (`vectordb` piece): `embed`, `createCollection`, `upsert`, `search` and `delete` from Cloud Code. A
+  search runs as the request's user: only the vectors of its customer whose ACL lets it read.
+- **`vectordb.store`:** the vectors in Qdrant or SurrealDB 3 instead of the project's MongoDB. New routes list and delete
+  collections and delete a vector; `upsert` also takes a `text` to embed, an `ACL` and a `tenantId`.
+- **`workflow`: an HTTP trigger that works** (`POST /workflow-hooks/:path`, with the workflow's own token and
+  `Idempotency-Key`), conditions per step (`when`), `continueOnError`, and routes to list, change, delete and read the
+  history of the workflows.
+- **Feature flags** (`/zen/flags`), stored per app and changed at runtime: on or off, a percentage that is stable per
+  user, and targeting by user, role, segment or beta channel. `GET /flags` (public) and `ZenithFlags` in the SDK answer
+  the caller's, never the rules; `Zen.Flags` reads them in Cloud Code. The fixed list of the `featureflags` piece
+  (`FEATURE_FLAGS`, `isEnabled`, `setOverride`) stays exported and is deprecated.
+- **Channels and presence over the LiveQuery socket:** messages between connected clients, and who is there, the same on
+  every replica. Closed until `Zen.Channels.define(pattern, { join, broadcast, presence })` says who may use them; the
+  server sends with `Zen.Channels.broadcast` or `POST /zen/channels/broadcast`. In the SDK, `LiveQueryClient.channel()`.
+- **Alert rules for devices:** `/iot/rules` and `GET /iot/alerts`. An alert opens with the first reading that meets a
+  rule and resolves with the first that does not, once across replicas. It notifies the users in `notify` and emits
+  `iot.alert` and `iot.alert.resolved`, which automations can listen to.
+- **`POST /iot/mqtt/message`** takes telemetry from an MQTT broker's HTTP action. With the `timeseries` piece on, each
+  measurement is also a point of a series.
 
 ### Changed
 
 - **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
   refuses a step longer than its field (`*/90`): use `every: "90m"`.
+- **`workflow`: a failed step stops the run,** which is retried from that step up to `retry.maxAttempts` (5); before, the
+  rest ran as if nothing had happened. A non-2xx answer is a failure. `defineWorkflow`, `enable` and `disable` are
+  asynchronous now, and Cloud Code functions run with the server's access, as jobs do.
 
 ### Fixed
 
@@ -29,6 +51,19 @@
   ended the server, and a busy loop kept running after its deadline. A compiled server needs `runner.deno` and
   `--allow-run`, and answers 501 without them.
 - **`POST /shell/exec` applies its `timeout`** (10 seconds by default) and cuts the output at 1 MiB.
+- **`vectordb` keeps its vectors in the database** (exact search, 20,000 vectors at most per search). They lived in the
+  memory of one process, and the Qdrant adapter was never used. Results carry the vector only with `withVector`, and an
+  unknown filter operator is an error instead of being ignored.
+- **The Qdrant adapter** takes ids that are not UUIDs, waits for its writes and no longer reads an outage as "it does not
+  exist".
+- **CRM: a lead's insight holds a real embedding,** one per lead. Without an embedder nothing is stored; before, every
+  save added a made-up vector.
+- **Erasing a customer (`eraseData`) also deletes its vectors.**
+- **`workflow` reads cron expressions:** `*/5 * * * *` ran every 5 seconds and any other every minute. Definitions and
+  runs are stored, so a restart loses nothing and each time runs once across replicas; `send-webhook` was ignored.
+- **`iot` keeps its devices in the database.** After a restart, or on another replica, `GET /iot/devices` was empty and
+  telemetry failed. A repeated `deviceId` is now a 409 (137), an unknown one a 404, and malformed telemetry a 400.
+  In code, `iot.listDevices` and `iot.addAlertRule` are now asynchronous.
 
 ### Security
 

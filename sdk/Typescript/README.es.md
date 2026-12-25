@@ -102,6 +102,8 @@ Guarda la clave en el almacén de secretos del dispositivo, nunca en una web.
 
 ```ts
 await ZenithAppConfig.get(); // GET /config: los parámetros de la app (Parse Config)
+await ZenithFlags.isEnabled("nuevo-pago"); // GET /flags: un interruptor de función, para este usuario
+await ZenithFlags.all(); // {"nuevo-pago": true, …}
 await ZenithTenantInvitations.list(); // las invitaciones a tu correo verificado
 await ZenithTenantInvitations.accept(invitationId);
 await ZenithTenantInvitations.decline(invitationId);
@@ -217,8 +219,10 @@ Una consulta que filtra, ordena o recoge con `select` un campo que el CLP (`prot
   app; la respuesta trae una URL firmada que se abre sin cabeceras durante una hora. Quien lo subió la renueva
   (`GET /zen/files/:filename/url`) y lo comparte cambiando su ACL (`PUT /zen/files/:filename/acl`); los usuarios a
   los que da lectura renuevan su propia URL.
-- **LiveQuery y la sala de medios:** abiertas a usuarios con sesión. `LiveQueryClient.subscribe()` recibe los
-  eventos de una consulta filtrados por el CLP de la clase y el ACL de cada objeto; `ZenithMediaRoom` pide sesión
+- **LiveQuery, los canales y la sala de medios:** abiertos a usuarios con sesión. `LiveQueryClient.subscribe()` recibe los
+  eventos de una consulta filtrados por el CLP de la clase y el ACL de cada objeto; `LiveQueryClient.channel("sala:1")` manda
+  mensajes a los demás clientes de un canal y dice quién está (`ZenithChannel`), si la regla del servidor para ese
+  canal deja entrar; `ZenithMediaRoom` pide sesión
   para entrar en una sala.
 - **Módulos de negocio:** abiertos a usuarios con sesión donde el servidor sabe de quién es cada dato: el CRM
   (`ZenithCRM`: contactos, leads y deals tuyos o compartidos con tu workspace), el ERP para leer tus órdenes y

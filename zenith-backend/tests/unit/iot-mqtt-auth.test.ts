@@ -100,7 +100,7 @@ Deno.test("EMQX auth route: allow with the device token, deny otherwise, ignore 
   assertEquals(created.deviceTokenHash, undefined);
   assertEquals(typeof db.rows["_IoTDevice"][0].deviceTokenHash, "string");
   assert(db.rows["_IoTDevice"][0].deviceTokenHash !== created.deviceToken);
-  assertEquals(iot.listDevices()[0].deviceTokenHash, undefined);
+  assertEquals((await iot.listDevices()).devices[0].deviceTokenHash, undefined);
 
   const auth = route("POST", "/iot/mqtt/auth");
   assertEquals(auth.access, "public");
