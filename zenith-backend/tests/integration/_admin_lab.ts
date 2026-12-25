@@ -19,7 +19,7 @@ export async function adminLab(prefix: string, config: Record<string, unknown>) 
   const client = await new MongoClient(MONGO!).connect();
   const appId = `${prefix}${Date.now()}`;
   const master = crypto.randomUUID() + crypto.randomUUID();
-  const { handler, engine } = await createZenithApp({
+  const options = {
     appId,
     masterKey: master,
     serverURL: "http://localhost:1/parse",
@@ -34,8 +34,11 @@ export async function adminLab(prefix: string, config: Record<string, unknown>) 
       libDir: LIB_DIR,
       sessionKey: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
     },
-  } as any);
-  const call = async (
+  } as any;
+  const { handler, engine } = await createZenithApp(options);
+  /** `on` is the handler of another replica. */
+  const callOn = (on: typeof handler) =>
+  async (
     method: string,
     path: string,
     o: { body?: unknown; token?: string; master?: boolean; headers?: Record<string, string> } = {},
@@ -53,7 +56,7 @@ export async function adminLab(prefix: string, config: Record<string, unknown>) 
       body: o.body === undefined ? undefined : JSON.stringify(o.body),
     });
     (req as any).__socketAddr = { hostname: o.master ? "127.0.0.1" : "198.51.100.42" };
-    const r = await handler!(req);
+    const r = await on!(req);
     const text = await r.text();
     let body: any = null;
     try {
@@ -61,6 +64,7 @@ export async function adminLab(prefix: string, config: Record<string, unknown>) 
     } catch { /* A file. */ }
     return { status: r.status, body, text, headers: r.headers };
   };
+  const call = callOn(handler);
   const asMaster = async (method: string, path: string, body?: unknown) => {
     const r = await call(method, path, { master: true, body });
     assert(r.status < 300, `${method} ${path}: ${r.text}`);
@@ -94,6 +98,11 @@ export async function adminLab(prefix: string, config: Record<string, unknown>) 
     signin,
     role,
     engine: engine as Record<string, any>,
+    /** Another engine of the same app on the same database. */
+    replica: async () => {
+      const other = await createZenithApp(options);
+      return { call: callOn(other.handler), engine: other.engine as Record<string, any> };
+    },
     db: client.db(appId),
     close: async () => {
       await client.db(appId).dropDatabase();

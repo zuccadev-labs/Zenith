@@ -196,6 +196,8 @@ export function createStripeClient(opts: StripeClientOptions) {
         params: { customer: string; items: { price: string }[]; trial_period_days?: number },
         options?: { idempotencyKey?: string },
       ) => request("POST", "/v1/subscriptions", params as unknown as FormObject, options),
+      list: (params: { customer: string; limit?: number }) =>
+        request<StripeList<StripeObject>>("GET", "/v1/subscriptions", params),
       update: (id: string, params: { cancel_at_period_end: boolean }) =>
         request("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, params),
     },
@@ -336,6 +338,10 @@ export function createStripeAdapter(
         currentPeriodEnd: typeof end === "number" ? new Date(end * 1000) : null,
       };
     },
+
+    // Without `status`, Stripe leaves out the canceled ones.
+    listSubscriptions: async (customerId) =>
+      (await client.subscriptions.list({ customer: customerId, limit: 100 })).data,
 
     listPrices: async (): Promise<BillingPrice[]> => {
       const list = await client.prices.list({

@@ -78,8 +78,17 @@ una persona**, no de un cliente, y no cambia sus licencias por sí sola.
 
 - **Nueva suscripción**: eliges a la persona y uno de los precios recurrentes de tu cuenta de Stripe. Se cobra en la
   tarjeta que tenga allí; si no tiene ninguna, Stripe lo rechaza salvo que empiece con días gratis.
+  Si dos personas del equipo lo hacen a la vez, solo entra una; la otra recibe un aviso. Antes de cobrar, Zenith mira
+  también en Stripe si esa persona ya la tiene.
 - **Cancelar**: sigue hasta el final de lo pagado y no se renueva. No devuelve dinero.
 - **Facturas**: las 24 últimas de esa persona, con el enlace a la de Stripe.
+
+Si el servidor se apaga a mitad de una suscripción nueva, esa persona no se puede suscribir durante cinco minutos como
+mucho. Al volver a intentarlo, Zenith encuentra la que Stripe hubiera creado y no cobra otra vez. Si se apagó justo al
+crear el cliente en Stripe, puede quedar allí uno repetido, sin suscripción ni cobros: bórralo desde Stripe.
+
+Esto protege lo que se hace desde el panel. `POST /billing/subscriptions`, con la master key, crea lo que le pidas aunque
+se repita.
 
 Sin la clave, la pantalla lo dice y solo enseña lo que ya había. La lista se pone al día con el
 [webhook](./14-facturacion.md#el-webhook): sin él, una baja hecha en Stripe no se ve aquí.

@@ -79,6 +79,12 @@ export interface BillingAdapter {
     subscriptionId: string,
   ): Promise<{ status: string; currentPeriodEnd: Date | null }>;
 
+  /**
+   * The customer's subscriptions that have not ended, as the provider's own objects. Without it, one whose answer never
+   * arrived (the process died) is known only by the webhook.
+   */
+  listSubscriptions?(customerId: string): Promise<Record<string, unknown>[]>;
+
   /** The recurring prices on offer, at most 100. */
   listPrices?(): Promise<BillingPrice[]>;
 

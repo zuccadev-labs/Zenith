@@ -60,7 +60,8 @@ key. Aquí se habla de personas (`userId`) y no de clientes de Stripe: si la per
 | `POST /admin/billing/subscriptions/<id>/cancel`  | `licenses:manage` | Al final del periodo pagado, sin devolver dinero         |
 
 Las pantallas: [Clientes y dinero](./64-clientes-y-dinero.md#suscripciones). Un adaptador de pagos propio puede no tener
-`listPrices` o `cancelSubscription`: la lista de precios sale vacía y cancelar responde 501.
+`listPrices`, `listSubscriptions` o `cancelSubscription`: la lista de precios sale vacía, una suscripción a medias solo se
+conoce por el webhook y cancelar responde 501.
 
 ### Errores de Stripe
 
