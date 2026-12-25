@@ -147,8 +147,9 @@ zen GET /zen/tags/$ETIQUETA/records
 
 ## Límites
 
-- El aviso al momento sale del proceso que lo crea. Con varias réplicas, quien esté conectado a otra no lo recibe hasta
-  que pide la lista. Para algo que no puede esperar, usa [LiveQuery](./08-livequery.md).
+- Con varias réplicas, el aviso al momento llega también a quien esté conectado a otra si
+  [`liveQuery.fanout`](./08-livequery.md#varias-réplicas) es `mongo`, lo normal en producción. Con `local`, lo ve al pedir
+  la lista.
 - Cinco conexiones de avisos por usuario en cada réplica; la siguiente responde 429.
 - 50 menciones por comentario y 100 filtros por vista.
 

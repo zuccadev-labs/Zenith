@@ -76,6 +76,12 @@ export interface JobQueueOptions {
   readonly random?: () => number;
 }
 
+/** Quién hace un trabajo: sus datos, su id (el mismo en cada intento) y el número de intento. */
+type Worker = (
+  data: any,
+  job: { jobId: string; attempt: number },
+) => unknown | Promise<unknown>;
+
 /** Espera antes del intento `attempt + 1` tras fallar el número `attempt` (1-based). */
 export function backoffMs(attempt: number, random: () => number = Math.random): number {
   const base = Math.min(1000 * 2 ** attempt, MAX_BACKOFF_MS);
@@ -101,7 +107,7 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
       const random = options.random ?? Math.random;
       const leaseMs = options.leaseMs ?? 300_000;
       const concurrency = options.concurrency ?? 5;
-      const workers = new Map<string, (data: any) => unknown | Promise<unknown>>();
+      const workers = new Map<string, Worker>();
       const metrics = deps.traits["metric-registry"];
       const count = (job: Job, result: string, ms: number) => {
         metrics?.increment("zenith_jobs_total", { type: job.type, result });
@@ -122,7 +128,7 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
         const worker = workers.get(job.type)!;
         const started = clock();
         try {
-          const result = await worker(job.data);
+          const result = await worker(job.data, { jobId: job.jobId, attempt: attempts });
           count(job, "completed", clock() - started);
           return view(
             await finish(job, {
@@ -187,7 +193,7 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
       };
 
       const traitApi = {
-        registerWorker: (jobType: string, handler: (data: any) => unknown | Promise<unknown>) => {
+        registerWorker: (jobType: string, handler: Worker) => {
           if (typeof jobType !== "string" || !jobType || typeof handler !== "function") {
             throw new TypeError("registerWorker(type, handler)");
           }

@@ -23,7 +23,7 @@ Zen.Channels.define("recepcion", { join: "user" });
 Zen.Channels.define("sala:*", {
   join: async ({ match, user }) =>
     !!user &&
-    !!(await Zen.DB.findOne("Sala", { objectId: match, miembros: user.objectId }, { useMasterKey: true })),
+    !!(await Zen.DB.findOne("Sala", { where: { objectId: match, miembros: user.objectId } }, { useMasterKey: true })),
 });
 
 // Todos escuchan, solo el servidor habla, y nadie ve a los demás.

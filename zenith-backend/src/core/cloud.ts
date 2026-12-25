@@ -39,6 +39,13 @@ import type {
   ZenithPluginsRegistry,
   ZenithPrincipal,
 } from "./types.ts";
+import {
+  createZenWorkers,
+  registerInPiece,
+  type ZenCalendarAPI,
+  type ZenEmailAPI,
+  type ZenQueueAPI,
+} from "./cloud-registrations.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
 import {
   applySchema,
@@ -2860,6 +2867,26 @@ const enginePiece = <T>(api: string, name: string, feature: string): T => {
   return piece;
 };
 
+const zenWorkers = createZenWorkers({
+  current: () => ZENITH_ENGINE.current,
+  piece: enginePiece,
+});
+
+/**
+ * `Zen.Queue` (queue piece): work for later, with retries, that survives a restart and is shared by the replicas.
+ *
+ * @example
+ * Zen.Queue.registerWorker("report", async ({ customer }, { jobId }) => await buildReport(customer, jobId));
+ * await Zen.Queue.enqueue("report", { customer: "acme" }, { idempotencyKey: "report-acme-2027-01" });
+ */
+export const ZenQueue: ZenQueueAPI = zenWorkers.queue;
+
+/** `Zen.Email` (emailSync piece): the adapter of a mail provider, and reading a channel from a scheduled job. */
+export const ZenEmail: ZenEmailAPI = zenWorkers.email;
+
+/** `Zen.Calendar` (calendarSync piece): the adapter of a calendar provider, and reading a channel from a job. */
+export const ZenCalendar: ZenCalendarAPI = zenWorkers.calendar;
+
 /** What a request of the micro-app sees (`request.license`): plan, status and effective limits. */
 export interface ZenEffectiveLicense {
   /** The micro-app the license is for. */
@@ -3068,7 +3095,7 @@ export interface ZenChannelsAPI {
    * Zen.Channels.define("lobby", { join: "user" });
    * Zen.Channels.define("room:*", {
    *   join: async ({ match, user }) =>
-   *     !!user && !!(await Zen.DB.findOne("Room", { objectId: match, members: user.objectId }, { useMasterKey: true })),
+   *     !!user && !!(await Zen.DB.findOne("Room", { where: { objectId: match, members: user.objectId } }, { useMasterKey: true })),
    * });
    */
   define(pattern: string, rule: ChannelRule): void;
@@ -3204,7 +3231,7 @@ const conversation = (messages: string | AiMessage[]): AiMessage[] =>
  *     name: "my_tasks",
  *     description: "The user's pending tasks",
  *     parameters: { type: "object", properties: {} },
- *     run: () => Zen.DB.find("Task", { status: "todo" }), // as the request's user
+ *     run: () => Zen.DB.find("Task", { where: { status: "todo" } }), // as the request's user
  *   }],
  * });
  */
@@ -3310,8 +3337,22 @@ export const ZenAgents: {
     options?: { sessionId?: string; useMasterKey?: boolean },
   ): Promise<ZenAgentResult>;
 } = {
-  registerAgent: (agent) => void agentsPiece().registerAgent(agent),
-  registerTool: (tool) => void agentsPiece().registerTool(tool),
+  registerAgent: (agent) =>
+    registerInPiece(
+      ZENITH_ENGINE.current,
+      `Zen.Agents.registerAgent("${agent?.id}")`,
+      "adkAgents",
+      "agents",
+      (piece: AgentsPiece) => void piece.registerAgent(agent),
+    ),
+  registerTool: (tool) =>
+    registerInPiece(
+      ZENITH_ENGINE.current,
+      `Zen.Agents.registerTool("${tool?.name}")`,
+      "adkAgents",
+      "agents",
+      (piece: AgentsPiece) => void piece.registerTool(tool),
+    ),
   run: async (agentId, input, { sessionId, useMasterKey } = {}) => {
     const store = zenithContext.getStore();
     const master = useMasterKey === true;
@@ -4005,6 +4046,12 @@ export const Zen = {
   CDN: ZenCDN,
   /** Text messages, limited per number and per country (sms piece). */
   SMS: ZenSMS,
+  /** Work for later, with retries (queue piece). */
+  Queue: ZenQueue,
+  /** Mailboxes: the adapter of a provider (emailSync piece). */
+  Email: ZenEmail,
+  /** Calendars: the adapter of a provider (calendarSync piece). */
+  Calendar: ZenCalendar,
   /** Realtime channels: who may use each one, and messages from the server (realtime piece). */
   Channels: ZenChannels,
   /** Language models: chat, streaming, tools, RAG (ai piece). */

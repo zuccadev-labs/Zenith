@@ -85,6 +85,8 @@ export interface CalendarChannel {
   lastSyncAt?: string;
   /** Id of the calendar on the provider side. */
   calendarId?: string;
+  /** What the user wrote to enter its account (a password, OAuth tokens), in clear. Only an adapter gets it. */
+  credentials?: any;
 }
 
 /** A calendar event synced from (or pushed to) a provider, optionally linked to a CRM record. */
@@ -159,7 +161,7 @@ const CALENDAR_ADAPTERS = new Map<string, CalendarAdapterDef>();
 /**
  * Contract a calendar provider integration implements (Google, Outlook, CalDAV...).
  * Registered at runtime with `calendarSync.registerAdapter()`; channels whose `provider`
- * has no adapter are only marked as synced.
+ * has no adapter answer 501 to a sync and keep their events only here.
  */
 export interface CalendarAdapterDef {
   /** Provider name this adapter handles; matched against {@link CalendarChannel.provider}. */

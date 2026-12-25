@@ -10,6 +10,9 @@
 
 ### Added
 
+- **`Zen.Queue`, `Zen.Email` and `Zen.Calendar`** in Cloud Code: register the workers of the queue and the adapters of mail
+  and calendar, enqueue a job and read a channel from a scheduled one, with `zen dev` and in the binary of `zen compile`. A
+  worker also gets `{ jobId, attempt }`.
 - **The operator's CRM and ERP by permission.** With the `admin` piece on, `/admin/crm/*` (`crm:read`, `crm:manage`)
   and `/admin/erp/*` (`erp:read`, `erp:manage`) open the records of every owner to the operator's team, without the
   master key: contacts, companies, leads, deals and activities; products, stock, suppliers, orders and invoices.
@@ -121,6 +124,10 @@
 
 ### Fixed
 
+- **Live notifications with several replicas** reach the user connected to another one, with the same fan-out as LiveQuery
+  (`liveQuery.fanout: "mongo"`).
+- **`Zen.Agents.registerAgent` and `registerTool` at load** stopped a binary of `zen compile` from starting: Cloud Code runs
+  there before the engine.
 - **`wonAt` and `lostAt` of a deal** are written when it enters `won` or `lost`, and removed when it goes back. Nobody wrote them.
 - **Errors without a code:** the 404 of `/cache/:key` is a 101, and a script that fails in `/runner/execute`, a 141.
   `/cache/:key` decodes the key: one with `/`, `:` or spaces could not be read or deleted.

@@ -67,6 +67,7 @@ const LEFT_OUT = new Map<string, string>([
     ...["_WorkflowExecution", "_ServerLog", "_AuditLog", "_UsageWindow", "_BillingEvent"],
     ...["_RateLimit", "_InboundDelivery", "_IdempotencyRequest", "_SFrameRoom", "_SmsUsage"],
     ...["_AutomationSignal", "_Channel", "_ChannelEvent", "_ChannelPresence", "_LiveQueryEvent"],
+    "_NotificationEvent",
     ...["_MediaRoom", "_MediaSignal"],
   ),
   ...because("uploads that did not finish", "_FileUpload"),
