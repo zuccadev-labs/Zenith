@@ -39,8 +39,7 @@
  * signed-in user manages them under `/account/passkeys` (account-identities.ts).
  */
 
-import type { Feature } from "@zuccadev-labs/syncbin-ffi";
-import { openPinnedFeature } from "../../core/native-feature.ts";
+import { type Feature, openFeature } from "@zuccadev-labs/syncbin-ffi";
 import {
   fromBase64Url as unb64u,
   randomBytes,
@@ -633,7 +632,7 @@ export interface LoadedVerifier {
  */
 export function openVerifier(
   libDir?: string,
-  open: (id: string, o: { dir?: string }) => Feature = openPinnedFeature,
+  open: (id: string, o: { dir?: string }) => Feature = openFeature,
 ): LoadedVerifier {
   const skipped: { id: string; reason: string }[] = [];
   for (const id of VERIFIER_FEATURES) {

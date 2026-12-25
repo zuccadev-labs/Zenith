@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+### Changed
+
+- **syncbin-ffi 0.3.2** keeps the engines' libraries mapped until the process ends, so Zenith's own workaround for the
+  crash at exit is gone.
+
 ## [0.9.0] — 2026-12-25
 
 ### Added
