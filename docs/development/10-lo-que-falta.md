@@ -23,7 +23,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
   | `agents`                                  | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
   | `ai`                                      | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
-  | `vectordb`                                | Los vectores viven en la memoria del proceso y se pierden al reiniciar. El adaptador de Qdrant no se usa                        |
   | `workflow`                                | Las definiciones se pierden al reiniciar y el cron se interpreta mal                                                            |
   | `timeseries`                              | Las consultas leen solo lo que escribió ese proceso                                                                             |
   | `events`                                  | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
@@ -181,6 +180,13 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 - **`realtime`** tenía canales y presencia que ningún cliente podía usar: no había ruta ni mensaje que llegara a ellos.
   Ahora van por el WebSocket de LiveQuery, cerrados hasta que una regla los abre, y son los mismos en todas las
   réplicas ([Canales y presencia](../users/36-canales-y-presencia.md)).
+
+### Las piezas que no hacían lo que anunciaban (2026-12-25)
+
+- **`runner`:** un script cualquiera cerraba el servidor (los permisos de un worker piden una opción de Deno que nadie
+  pasaba), `memoryMb` no se miraba y un bucle seguía corriendo tras su plazo, porque Deno no para un worker ocupado.
+  Ahora cada script corre en un proceso propio que se mata al pasar su tiempo o su memoria. `/shell/exec` aplica su
+  plazo y comprueba las opciones de cada comando ([Scripts y comandos](../users/35-scripts-y-comandos.md)).
 
 ### Revisión del 2026-12-14
 
