@@ -221,8 +221,8 @@ export class Zenith {
     return (await this.call<{ objectId: string }>("/users", { method: "POST", body: user })).objectId;
   }
 
-  createClass(className: string): Promise<Schema> {
-    return this.call(`/schemas/${className}`, { method: "POST", body: { fields: {} } });
+  createClass(className: string, fields: Record<string, Field> = {}): Promise<Schema> {
+    return this.call(`/schemas/${className}`, { method: "POST", body: { fields } });
   }
 
   deleteClass(className: string): Promise<unknown> {

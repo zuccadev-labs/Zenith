@@ -12,7 +12,7 @@ import {
 } from "@core/parse/filters";
 import type { Field } from "@core/parse/types";
 import { texts } from "../../i18n";
-import { columnsAtom, filterEditorAtom, schemaAtom, viewAtom } from "../../state";
+import { appAtom, columnsAtom, filterEditorAtom, schemaAtom, viewAtom } from "../../state";
 import { useSetView } from "../../ui/navigation";
 import { constraintLabel } from "./filter-text";
 import { localInput } from "./editors/dates";
@@ -27,14 +27,17 @@ const draft = (f: Filter): Draft => ({ ...f, id: nextId++ });
 /** Writes the filters. Nothing is asked to Zenith until they are applied. */
 export function FilterEditor() {
   const t = texts.useText();
-  const { fields } = useAtomValue(schemaAtom)!;
+  const { className, fields } = useAtomValue(schemaAtom)!;
   const columns = useAtomValue(columnsAtom);
   const view = useAtomValue(viewAtom);
   const close = useSetAtom(filterEditorAtom);
   const setView = useSetView();
-  const names = columns.map((c) => c.name).filter((n) => constraintsFor(fields[n]!.type).length);
+  // The columns the team filters by most go first (`columnPreference[].filterSortToTop`).
+  const top = new Set(useAtomValue(appAtom)?.columnPreference[className]?.filter((c) => c.filterSortToTop).map((c) => c.name));
+  const names = columns.map((c) => c.name).filter((n) => constraintsFor(fields[n]!.type).length)
+    .sort((a, b) => Number(top.has(b)) - Number(top.has(a)));
   const blank = (): Draft => {
-    const field = names.find((n) => fields[n]!.type === "String" && n !== "objectId") ?? names[0]!;
+    const field = names.find((n) => top.has(n)) ?? names.find((n) => fields[n]!.type === "String" && n !== "objectId") ?? names[0]!;
     return draft({ field, constraint: constraintsFor(fields[field]!.type)[0]! });
   };
   const [rows, setRows] = useState<Draft[]>(() => view.filters.length ? view.filters.map(draft) : [blank()]);

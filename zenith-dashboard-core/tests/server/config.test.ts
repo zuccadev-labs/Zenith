@@ -100,6 +100,12 @@ Deno.test("config: the browser's view of an app has no credential", () => {
   for (const secret of ["master", "ro-secret", "pem-secret"]) assertEquals(seen.includes(secret), false, secret);
 });
 
+Deno.test("config: the data agent is off unless its app turns it on, and read-only users do not have it", () => {
+  const { apps } = parseConfig({ apps: [app, { ...app, appName: "other", agent: true }], agent: { models: [] } });
+  assertEquals(apps.map((a) => publicApp(a, false).agent), [false, true]);
+  assertEquals(publicApp(apps[1], true).agent, false);
+});
+
 Deno.test("passwords: scrypt, bcrypt and argon2id hashes verify, and only the right password", async () => {
   const own = await hashPassword("correct horse");
   assertEquals([await verifyPassword("correct horse", own), await verifyPassword("nope", own)], [true, false]);
