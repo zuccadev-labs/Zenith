@@ -132,6 +132,24 @@ export function fromStoredDoc(doc: Doc | null): Doc | null {
   return out;
 }
 
+/**
+ * A row of an aggregation. Its `_id` may be what `$group` grouped by, given as Parse Server gives it: the id of a
+ * pointer, and any other value as it is.
+ */
+export function fromAggregate(row: Doc): Doc {
+  const out = fromStoredDoc(row)!;
+  if (!("_id" in row)) return out;
+  const id = row._id;
+  out.objectId = id instanceof ObjectId
+    ? id.toString()
+    : isPointerValue(id)
+    ? id.objectId
+    : id === undefined
+    ? null
+    : fromStored(id);
+  return out;
+}
+
 /** An objectId as the `_id` it is stored under: 24 hex characters are an ObjectId, anything else a string. */
 export const toId = (id: unknown): unknown =>
   typeof id === "string" && /^[0-9a-f]{24}$/i.test(id) ? new ObjectId(id) : id;

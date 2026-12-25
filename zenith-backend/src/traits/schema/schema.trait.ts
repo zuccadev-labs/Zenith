@@ -1068,7 +1068,9 @@ export const SchemaManagementTrait = createTraitDescriptor({
         handler: async (req: Request, ctx: any) => {
           const className = writtenClass(req, ctx);
           const body = await bodyOf(req);
-          if (await db.findOne("_SCHEMA", { className })) {
+          if (
+            traitApi.systemClasses.includes(className) || await db.findOne("_SCHEMA", { className })
+          ) {
             throw schemaError(
               ZenithErrorCode.INVALID_CLASS_NAME,
               `Class ${className} already exists.`,
