@@ -1059,8 +1059,11 @@ describe("views, scripts and the assistant", () => {
     await page.getByRole("option", { name: "Supplier", exact: true }).click();
     await dialog().getByRole("button", { name: "Save" }).click();
     await page.getByRole("heading", { level: 1, name: "Shared view" }).waitFor();
+    // The page shows it before Zenith has it.
+    await expect.poll(async () => (await zenith("/classes/DashboardConfig")).results).toMatchObject([
+      { object: { name: "Shared view", className: "Supplier" } },
+    ]);
     const { results } = await zenith("/classes/DashboardConfig");
-    expect(results).toMatchObject([{ object: { name: "Shared view", className: "Supplier" } }]);
     // Without the master key nobody reads it nor adds one.
     const app = { "x-parse-application-id": results[0].appId, "content-type": "application/json" };
     const direct = (init: RequestInit) => fetch(`${inject("witness")}/classes/DashboardConfig`, { headers: app, ...init });
