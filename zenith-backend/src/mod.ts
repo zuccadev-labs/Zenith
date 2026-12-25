@@ -89,6 +89,7 @@ import {
   ZenAppRegistry,
   zenEventsEngine,
   ZENITH_ENGINE,
+  ZenShell,
 } from "./core/cloud.ts";
 import { EVENT_JOB_TYPE } from "./core/cloud-events.ts";
 import {
@@ -588,16 +589,14 @@ export async function createZenithApp(
     );
 
     const allowedCommands = config.allowedShellCommands || ["git", "vault", "kubectl", "lux-db"];
-    if (engine.Plugins && (engine as unknown as Record<string, unknown>).Shell) {
-      optionalCall(
-        (engine as unknown as Record<string, unknown>).Shell,
-        "setAllowedCommands",
-        allowedCommands,
-      );
-      console.log(
-        `[ZenithBoot] 🛡️ Zen.Shell allowlist configured: [${allowedCommands.join(", ")}]`,
-      );
-    }
+    ZenShell.allowCommands(allowedCommands);
+    console.log(`[ZenithBoot] 🛡️ Zen.Shell allowlist configured: [${allowedCommands.join(", ")}]`);
+    (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["runner"]
+      ?.configure?.(config.runner ?? {});
+    // POST /shell/exec: a root that is not a directory stops the boot.
+    await (engine as unknown as Record<string, { configure?: (c: unknown) => Promise<void> }>)[
+      "shell"
+    ]?.configure?.(config.shell ?? {});
 
     // Sensitive fields (fieldEncryption): engine-vault's features open now, so a missing library stops the boot
     // before anything is stored; the database adapter is decorated before it is injected.

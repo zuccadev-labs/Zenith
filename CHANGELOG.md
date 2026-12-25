@@ -10,6 +10,11 @@
 
 ### Fixed
 
+- **`runner`: a script runs in a process of its own,** with its `memoryMb` and `timeout` enforced. Before, any script
+  ended the server, and a busy loop kept running after its deadline. A compiled server needs `runner.deno` and
+  `--allow-run`, and answers 501 without them.
+- **`POST /shell/exec` applies its `timeout`** (10 seconds by default) and cuts the output at 1 MiB.
+
 - **`GET /schemas` lists every stored class.** After a restart, or on another replica, a class made through the API was
   missing until something used it, and a dropped one could remain.
 - **`POST /schemas/<Class>` no longer replaces a class that exists:** it answers 103, as Parse does. Changing a field's
@@ -18,6 +23,11 @@
   them back.
 
 ### Security
+
+- **`POST /shell/exec` checks the options of each command, not only its name,** and no longer runs `env`. Commands that
+  read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
+- **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default
+  is `git`, `vault`, `kubectl` and `lux-db`: **list any other one your Cloud Code uses.** An empty list is none.
 
 - **`_GlobalConfig` is no longer readable through `/classes` and `/aggregate`,** not even with master access. The app's
   parameters are in `/config`.
