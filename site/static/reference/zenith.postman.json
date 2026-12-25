@@ -6557,6 +6557,34 @@
           "response": []
         },
         {
+          "name": "Lista los índices que una clase tiene en la base de datos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/schemas/:className/indexes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                ":className",
+                "indexes"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Revierte las últimas migraciones aplicadas",
           "request": {
             "method": "POST",

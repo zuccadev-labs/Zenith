@@ -304,3 +304,27 @@ Salen los `.ts` y `.js` de la carpeta de `cloudCodePath`, sin `node_modules`, ar
 `path` tiene que ser uno de la lista; cualquier otro responde 404, y uno de más de 1 MiB, 400. Sin código que leer, las
 dos responden 403 con el código 119. El acceso de solo lectura no las admite, porque en el código puede haber un secreto
 escrito a mano.
+
+## Índices y vaciar una clase
+
+`GET /schemas/:className/indexes` lista los índices que la clase tiene de verdad en la base de datos. Los de
+`GET /schemas/:className` son solo los que declara el esquema.
+
+```json title="GET /schemas/Task/indexes"
+{
+  "results": [
+    { "name": "_id_", "fields": { "objectId": 1 }, "unique": true, "declared": false },
+    { "name": "owner_1", "fields": { "owner": 1, "createdAt": -1 }, "unique": false, "declared": true }
+  ],
+  "missing": []
+}
+```
+
+- Un índice puede llevar además `sparse`, `partialFilterExpression` y `expireAfterSeconds`.
+- `declared: false` es uno que creó el motor o alguien a mano. `missing` trae los nombres que están en el esquema y no en
+  la base de datos.
+- Se crean y se borran con `PUT /schemas/:className` y `indexes`, como en Parse.
+- Una clase que no existe responde 404 con el código 103, y una base de datos que no los lista, 501 con el 108.
+
+`DELETE /purge/:className` borra todos los objetos de una clase y deja la clase, su esquema y sus índices. Responde
+`{}`. No corre triggers, no admite las clases del servidor y no lo admite el acceso de solo lectura.

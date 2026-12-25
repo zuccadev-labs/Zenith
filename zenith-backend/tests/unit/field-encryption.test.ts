@@ -152,6 +152,8 @@ function memoryAdapter() {
       indexes.push({ c, spec });
       return "ix";
     },
+    listIndexes: async (c: string) =>
+      indexes.filter((i) => i.c === c).map((i) => ({ name: "ix", fields: i.spec, unique: false })),
   };
 }
 
@@ -433,6 +435,8 @@ Deno.test("an index on a searchable field goes to its blind index; on another se
   const { raw, adapter } = await setup();
   await (adapter() as any).createIndex("Patient", { ssn: 1 }, { unique: true });
   assertEquals(raw.indexes.at(-1), { c: "Patient", spec: { _bi_ssn: 1 } });
+  // Listed under the field's own name.
+  assertEquals((await (adapter() as any).listIndexes("Patient")).at(-1).fields, { ssn: 1 });
   await assertRejects(() => (adapter() as any).createIndex("Patient", { notes: 1 }), ZenithError);
 });
 
