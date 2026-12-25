@@ -448,6 +448,17 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       };
     };
 
+    /**
+     * When a deal was won or lost, from the stage it enters: the moment for `won` or `lost`, nothing for the other
+     * and for any stage it goes back to. A save that does not change the stage leaves them; the master key may write
+     * its own.
+     */
+    const closing = (data: Record<string, any>, before?: string): Record<string, any> => {
+      if (data.stage === undefined || data.stage === before) return {};
+      const at = (stage: string) => data.stage === stage ? new Date().toISOString() : null;
+      return { wonAt: data.wonAt ?? at("won"), lostAt: data.lostAt ?? at("lost") };
+    };
+
     /** The changes of an update to `existing`; sharing fields only from its owner. */
     const changes = (data: Record<string, any>, existing: any, a: Access) => {
       const { ACL: requested, workspaceId, ownerId, ...rest } = data;
@@ -509,6 +520,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       const object: Record<string, any> = { ...rest, ...set };
       const named = await link(object, a, ctx);
       if (cls === "Lead") object.stage ??= "new";
+      if (cls === "Deal") Object.assign(object, closing(object));
       if (cls === "Activity") {
         object.date ??= new Date().toISOString();
         // Whoever sees what it is about reads it too.
@@ -544,6 +556,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         throw ZenithErrors.validationFailed("contactId is required.");
       }
       const patch = changes(data, existing, a);
+      if (cls === "Deal") Object.assign(patch, closing(patch, existing.stage));
       await link(patch, a, ctx);
       await cloud?.runBeforeSave?.(cls, {
         object: { ...existing, ...patch },
@@ -608,11 +621,13 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       if (lead.stage === "won" || lead.stage === "lost") {
         throw ZenithErrors.invalidRequest(`Lead ${leadId} is already '${lead.stage}'.`);
       }
+      const stage = p.stage ?? "proposal";
       const deal = await createDoc("Deal", {
         title: p.dealTitle ?? `Deal de Lead ${leadId}`,
         owner: lead.owner,
         pipeline: p.pipeline ?? "default",
-        stage: p.stage ?? "proposal",
+        stage,
+        ...closing({ stage }),
         amount: p.amount ?? lead.value,
         currency: lead.currency ?? "USD",
         closeDate: p.closeDate ?? lead.closeDate,

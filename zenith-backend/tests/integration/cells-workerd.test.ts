@@ -265,7 +265,7 @@ Deno.test({
       assertEquals(await increment(), [200, { value: 5 }]);
       await node.close();
       const [status, body] = await increment();
-      assertEquals([status, body.code], [502, "remote"]);
+      assertEquals([status, body.code, body.reason], [502, 100, "remote"]);
       assert(!JSON.stringify(body).includes(token));
     } finally {
       await node.close();

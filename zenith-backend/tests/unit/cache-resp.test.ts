@@ -15,6 +15,7 @@ import {
   RespError,
 } from "../../src/adapters/cache/resp-client.ts";
 import type { CacheBackend } from "../../src/adapters/cache/resp-cache.adapter.ts";
+import { master, routerFor } from "./_route_harness.ts";
 import { CacheTrait, connectCache } from "../../src/traits/cache/cache.trait.ts";
 
 const enc = new TextEncoder();
@@ -289,4 +290,20 @@ Deno.test("cache: with an external backend, reads and writes go to it and fail o
   } finally {
     console.warn = warn;
   }
+});
+
+Deno.test("cache routes: the key is decoded, and a missing one is Parse's 101", async () => {
+  // deno-lint-ignore no-explicit-any
+  const trait = (CacheTrait as any).create({ traits: {} });
+  const call = routerFor(trait["cache-routes"]);
+  await trait.cache.set("user:1/profile é", { a: 1 });
+  const path = `/cache/${encodeURIComponent("user:1/profile é")}`;
+  assertEquals((await call(master, "GET", path)).body, {
+    key: "user:1/profile é",
+    value: { a: 1 },
+  });
+  assertEquals((await call(master, "DELETE", path)).status, 204);
+  const gone = await call(master, "GET", path);
+  assertEquals([gone.status, gone.body], [404, { code: 101, error: "not found" }]);
+  assertEquals((await call(master, "GET", "/cache/%E0%A4%A")).status, 400);
 });
