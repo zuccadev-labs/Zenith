@@ -52,6 +52,12 @@ export interface Crud {
   dropIndex?(collection: string, name: string): Promise<void>;
   dropClass?(collection: string): Promise<void>;
   unsetField?(collection: string, field: string): Promise<void>;
+  /** Sets an object's `createdAt` and `updatedAt`, which `update` never takes from its caller. */
+  setDates?(
+    collection: string,
+    objectId: string,
+    dates: { createdAt?: string; updatedAt?: string },
+  ): Promise<void>;
   distinct?(collection: string, field: string, where?: Where): Promise<unknown[]>;
   aggregate?(collection: string, pipeline: Doc[]): Promise<Doc[]>;
   normalizeStoredValues?(): Promise<{ collections: number }>;
@@ -189,6 +195,15 @@ export function createDb(crud: () => Crud) {
       const x = c();
       if (!x.unsetField) throw unsupported("unsetField");
       return x.unsetField(cls, field);
+    },
+    setDates: (
+      cls: string,
+      objectId: string,
+      dates: { createdAt?: string; updatedAt?: string },
+    ) => {
+      const x = c();
+      if (!x.setDates) throw unsupported("setDates");
+      return x.setDates(cls, objectId, dates);
     },
     distinct: (cls: string, field: string, where: Where = {}) => {
       const x = c();

@@ -11224,6 +11224,62 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Exporta una clase entera",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/export/:className",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "export",
+                ":className"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Importa objetos conservando su objectId y sus fechas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/import/:className",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "import",
+                ":className"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },
