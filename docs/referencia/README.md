@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 486 rutas con todas las piezas: 313 se montan con las piezas por defecto y 173 son de piezas opcionales, marcadas en su página.
+Documenta 487 rutas con todas las piezas: 314 se montan con las piezas por defecto y 173 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 204 son master, 208 son de usuario y 74 son públicas.
+De ellas, 205 son master, 208 son de usuario y 74 son públicas.
 
 ## Errores
 
@@ -58,7 +58,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Notificaciones](./14-notificaciones.md)                   | 6     | Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.                                 |
 | [Salas de medios](./15-salas-de-medios.md)                 | 1     | Señalización de salas de medios por WebSocket.                                                                     |
 | [Especificación](./16-especificacion.md)                   | 2     | La especificación OpenAPI del servidor y su vista Swagger.                                                         |
-| [Salud, métricas y logs](./17-salud-metricas-y-logs.md)    | 6     | Sondas de salud y disponibilidad, versión, métricas de Prometheus y el log del motor.                              |
+| [Salud, métricas y logs](./17-salud-metricas-y-logs.md)    | 7     | Sondas de salud y disponibilidad, versión, métricas de Prometheus y el log del motor.                              |
 | [Piezas en caliente](./18-piezas-en-caliente.md)           | 2     | Las piezas cargadas y su estado; encenderlas o apagarlas sin reiniciar.                                            |
 | [Límite de peticiones](./19-limite-de-peticiones.md)       | 2     | Consultar y reiniciar el contador de peticiones de una clave.                                                      |
 | [CDN](./20-cdn.md)                                         | 3     | Archivos públicos detrás de la CDN del cliente y su purga (pieza cdn).                                             |

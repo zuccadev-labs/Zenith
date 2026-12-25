@@ -68,7 +68,7 @@ Deno.test("GET /zen/logs: master only, returns what the logger wrote", async () 
   assertEquals(body.results[0].args, [{ id: 1 }]);
   let err: unknown;
   try {
-    r.handler(new Request("http://x/zen/logs?level=loud"));
+    await r.handler(new Request("http://x/zen/logs?level=loud"));
   } catch (e) {
     err = e;
   }

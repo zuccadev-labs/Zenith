@@ -23,7 +23,7 @@ máquina. Un error es siempre `{"code": <número>, "error": "<mensaje>"}` con un
     "globalConfig": { "create": true, "read": true, "update": true, "delete": true },
     "hooks": { "create": true, "read": true, "update": true, "delete": true },
     "cloudCode": { "jobs": true },
-    "logs": { "level": false, "size": false, "order": false, "until": false, "from": false },
+    "logs": { "level": true, "size": true, "order": true, "until": true, "from": true },
     "push": {
       "immediatePush": false,
       "scheduledPush": false,
@@ -156,3 +156,54 @@ El `Content-Type` dice cómo viene el cuerpo:
 - Si algo falla a medias la conexión se corta: una descarga que termina bien está entera.
 - Con acceso de solo lectura, los secretos y los campos `sensitive` salen como `[redacted]`: no uses esa copia para
   restaurar.
+
+## Leer el log
+
+`GET /scriptlog` responde como Parse Server: un array con lo que escriben Cloud Code (`console.*` y `Zen.Logger`) y el
+motor.
+
+| Parámetro       | Valores                                        | Qué hace                                                                    |
+| --------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `level`         | `info` (por defecto), `debug`, `warn`, `error` | El nivel mínimo: `warn` trae también los `error`                            |
+| `from`, `until` | Fecha ISO 8601                                 | Entre esas dos fechas, incluidas                                            |
+| `size` (o `n`)  | De 1 a 1000 (100 por defecto)                  | Cuántas entradas                                                            |
+| `order`         | `desc` (por defecto) o `asc`                   | De la más nueva a la más antigua, o al revés                                |
+| `search`        | Hasta 200 caracteres                           | Solo las que contienen ese texto, sin distinguir mayúsculas. No es de Parse |
+
+```json title="GET /scriptlog?level=warn&size=1"
+[
+  {
+    "level": "error",
+    "message": "No se pudo cobrar {\"orderId\":\"A-1\",\"token\":\"[redacted]\"}",
+    "timestamp": "2026-01-01T10:00:00.000Z",
+    "host": "3f2a91bc"
+  }
+]
+```
+
+Un parámetro que no vale responde 400 con el código 102. `service` sale si la escribió un logger hijo, y `host`, un
+identificador de cada arranque de una réplica, si el log se guarda en la base de datos.
+
+Sin configurar nada, el servidor tiene en memoria las últimas 1000 entradas de su proceso. Para que sobrevivan a un
+reinicio y cubran todas las réplicas, guárdalas en MongoDB:
+
+```ts title="zen.config.ts"
+export default {
+  // …
+  logs: { store: true, ttlDays: 7, level: "info" },
+};
+```
+
+- `ttlDays` (de 1 a 365, 7 por defecto) es lo que dura cada entrada, y `level`, el nivel mínimo que se guarda.
+- Se escriben por lotes cada segundo. Si la base de datos no responde, esperan hasta 5000; de ahí en adelante se pierden
+  las más antiguas y una entrada dice cuántas.
+- `captureConsole: false` deja fuera lo que se escribe con `console.*` y `Zen.Logger`.
+- Antes de guardarse, cada entrada pierde los valores con nombre de secreto, los secretos del propio servidor (la master
+  key y las variables de entorno con nombre de secreto) y los textos con forma de credencial: tokens de sesión, JWT,
+  `Bearer …`, contraseñas dentro de una URL. Un secreto suelto en una frase no se reconoce: no lo escribas.
+- El acceso master de solo lectura no lo admite: lo que escribe tu código es texto libre y puede llevar datos `sensitive`.
+- Las líneas de auditoría del acceso master solo salen por la consola.
+- Con varias apps en un servidor, una línea escrita fuera de una petición, un trigger o un job no sale en ninguna.
+
+`GET /zen/logs` admite los mismos filtros con otros nombres (`since`, `until`, `search`, `limit`, `service`) y responde
+`{"results": [...], "count": n}` con `args` aparte, de la más antigua a la más nueva.

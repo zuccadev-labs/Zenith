@@ -71,6 +71,7 @@ export function serverInfo(o: {
   readOnly: boolean;
 }) {
   const on = (id: string) => o.pieces.some((p) => p.id === id && p.enabled);
+  const logs = on("observability");
   const crud = (enabled: boolean) => ({
     create: enabled,
     read: enabled,
@@ -85,7 +86,7 @@ export function serverInfo(o: {
       globalConfig: crud(true),
       hooks: crud(on("cloudHooks")),
       cloudCode: { jobs: true },
-      logs: { level: false, size: false, order: false, until: false, from: false },
+      logs: { level: logs, size: logs, order: logs, until: logs, from: logs },
       push: {
         immediatePush: on("push"),
         scheduledPush: on("push"),

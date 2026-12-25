@@ -416,7 +416,7 @@ la master key; si es igual o está vacía, el servidor no arranca. `signInternal
 - **Texto libre y copias:** `GET /queue/jobs` le llega sin `data`, `result` ni `lastError`; los intentos de un webhook,
   sin `response`; las ejecuciones de un job, sin `message`; el historial de una regla, sin `error`; las ejecuciones de un
   workflow, sin `input`, `error` ni lo que respondió cada paso; y los agentes, sin
-  `systemPrompt`. `GET /zen/logs` y `GET /events/replay` no lo aceptan.
+  `systemPrompt`. `GET /scriptlog`, `/zen/logs` y `/events/replay` no lo aceptan.
 - **Tus triggers sí pueden escribir.** `beforeFind` y `afterFind` corren también en sus lecturas, con `master: true` y
   `readOnly: true`, y su código no tiene límites: si un trigger guarda algo, mira antes `req.readOnly`.
 - **Una respuesta que no es JSON** (una página, un CSV, un stream) solo le llega si su ruta declara `"as-is"`.
