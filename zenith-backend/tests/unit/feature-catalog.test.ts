@@ -116,6 +116,7 @@ Deno.test("feature catalog: selectTraits keeps the boot order and defaults it ha
     "ZenithWebhookManager",
     "ZenithCloudHooks",
     "ZenithCSV",
+    "ZenithBackup",
     "ZenithEmailSync",
     "ZenithCalendarSync",
     "ZenithAutomation",

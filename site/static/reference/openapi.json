@@ -42,6 +42,9 @@
       "description": "Reglas IF-THEN, sus acciones, sus pruebas y su historial."
     },
     {
+      "name": "Backup"
+    },
+    {
       "name": "Billing",
       "description": "Clientes, suscripciones y el webhook de Stripe."
     },
@@ -35427,6 +35430,148 @@
         "x-zenith-no-body": true
       }
     },
+    "/zen/backup": {
+      "get": {
+        "operationId": "get_zen_backup",
+        "summary": "Lo que entra en una copia de la app y lo que no",
+        "description": "Clases y relaciones con su número de filas, los esquemas guardados los campos sensibles (que salen descifrados) y, en `excluded`, lo que se queda fuera con su motivo.",
+        "tags": [
+          "Backup"
+        ],
+        "responses": {
+          "200": {
+            "description": "El inventario",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "type": "integer"
+                    },
+                    "zenith": {
+                      "type": "string"
+                    },
+                    "classes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "sensitive": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "excluded": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/backup/files/{objectId}": {
+      "get": {
+        "operationId": "get_zen_backup_files_By_objectId",
+        "summary": "El contenido de un archivo, por el objectId de su _File",
+        "tags": [
+          "Backup"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El contenido",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/backup/rows/{className}": {
+      "get": {
+        "operationId": "get_zen_backup_rows_By_className",
+        "summary": "Filas de una clase o relación, tal como están guardadas",
+        "description": "NDJSON por partes. La última línea es `{\"$end\": {rows, next}}`: con `next`, la parte siguiente se pide con `?after=<next>`. Sin esa línea, la respuesta se cortó.",
+        "tags": [
+          "Backup"
+        ],
+        "parameters": [
+          {
+            "name": "className",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Una clase, o `_Join:<campo>:<clase>` para una relación"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Empieza después de este objectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las filas",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
     "/zen/blog/posts": {
       "get": {
         "operationId": "get_zen_blog_posts",
@@ -54961,7 +55106,59 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "__type": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "Firmada; no está si no puedes leerlo"
+                          },
+                          "originalName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "contentType": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ACL": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "__type",
+                          "name"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
                 }
               }
             }
@@ -55067,8 +55264,17 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "description": "Vacío"
+                }
+              }
+            }
           },
           "400": {
             "description": "Bad Request - parámetros inválidos",
@@ -62588,6 +62794,153 @@
         "x-zenith-no-body": true
       }
     },
+    "/zen/restore/files/{objectId}": {
+      "put": {
+        "operationId": "put_zen_restore_files_By_objectId",
+        "summary": "Guarda un archivo de una copia: su registro y su contenido",
+        "description": "La primera línea del cuerpo es `{file, sha256, bytes}` en JSON (`file`, la fila de `_File`); detrás va el contenido. Responde 400 si no coincide con su SHA-256.",
+        "tags": [
+          "Backup"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`created`, `same` (ya estaba) o `different` (hay otro con ese id, y se deja)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "created",
+                        "same",
+                        "different"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/restore/rows/{className}": {
+      "post": {
+        "operationId": "post_zen_restore_rows_By_className",
+        "summary": "Guarda filas de una copia, con sus ids y sus fechas",
+        "description": "Hasta 1000 filas en NDJSON, como las da `/zen/backup/rows`. No corren triggers ni validaciones. Una fila que ya está y es igual se deja; una distinta solo cambia con `mode=overwrite`; `mode=check` compara sin escribir.",
+        "tags": [
+          "Backup"
+        ],
+        "parameters": [
+          {
+            "name": "className",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Una clase, o `_Join:<campo>:<clase>` para una relación"
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "insert",
+                "overwrite",
+                "check"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-ndjson": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Qué pasó con las filas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "created": {
+                      "type": "integer"
+                    },
+                    "same": {
+                      "type": "integer"
+                    },
+                    "replaced": {
+                      "type": "integer"
+                    },
+                    "missing": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "different": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "failed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
     "/zen/search": {
       "get": {
         "operationId": "get_zen_search",
@@ -65610,14 +65963,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithObject"
-                }
-              }
-            }
+            "description": "Created"
           },
           "400": {
             "description": "Bad Request - parámetros inválidos",
@@ -65680,7 +66026,8 @@
             }
           }
         },
-        "security": []
+        "security": [],
+        "x-zenith-no-body": true
       }
     },
     "/zen/uploads/{uploadId}": {
@@ -65711,6 +66058,9 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "OK"
+          },
           "400": {
             "description": "Bad Request - parámetros inválidos",
             "content": {
@@ -65808,16 +66158,20 @@
             }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "Updated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithObject"
-                }
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/offset+octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request - parámetros inválidos",
@@ -66009,16 +66363,23 @@
             }
           }
         ],
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithObject"
-                }
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/offset+octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request - parámetros inválidos",

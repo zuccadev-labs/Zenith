@@ -108,7 +108,7 @@ con lo que hay detrás en el código:
 
 ## Respuestas sin describir en la OpenAPI
 
-De las 495 operaciones, 158 no describen lo que responden: la especificación lo dice con `2XX` sin esquema. Son las de
+De las 507 operaciones, 158 no describen lo que responden: la especificación lo dice con `2XX` sin esquema. Son las de
 estas piezas: `cache`, cifrado y claves (`crypto`, `field-encryption`, `e2ee`, `sframe`), `billing`, `metering`, salud y
 logs, cola, células, `runner` y `shell`, cumplimiento y RGPD, eventos, metadatos, segmentos, series temporales, IoT, CDN,
 MCP, GraphQL, vectores, IA y agentes, automatización, flujos, búsqueda, CSV y las propias de `admin`. Las demás sí, con
@@ -180,7 +180,7 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 ### Las respuestas en la OpenAPI (2026-12-25)
 
 Ninguna ruta decía qué responde: el generador ponía una por método (`201` con un objeto para todo POST, `204` para todo
-DELETE), y en muchas no era verdad. Ahora 337 operaciones describen su respuesta y las 158 que faltan dicen que no se
+DELETE), y en muchas no era verdad. Ahora 349 operaciones describen su respuesta y las 158 que faltan dicen que no se
 sabe. Comprobé las descripciones con 1066 respuestas reales de 209 operaciones, grabadas mientras corrían las pruebas; las
 demás salen de leer el código.
 
@@ -189,6 +189,12 @@ demás salen de leer el código.
 De las 235 operaciones POST, PUT o PATCH, 193 no decían qué cuerpo leen: 183 callaban y 10 decían solo `object`. Ahora lo
 dicen todas (35 no leen ninguno, y también lo dicen), y las que comprueban su cuerpo con `pickFields` toman el
 esquema de esas mismas reglas.
+
+### Copias de una app entera (2026-12-25)
+
+Solo se podía exportar clase a clase, sin archivos, esquemas ni usuarios. `zen backup` y `zen restore` copian y restauran la app
+entera ([Copias y restauración](../users/48-copias-y-restauracion.md)). Siguen fuera, a propósito, las cuentas de
+engine-auth y la vuelta a un instante concreto: para eso están las copias de cada base.
 
 ### Canales y presencia (2026-12-25)
 

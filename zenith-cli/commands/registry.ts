@@ -117,6 +117,18 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
     async () => ({ run: (await import("./logs.ts")).runMigrate }),
   ),
   command(
+    "backup",
+    "Operaciones",
+    "Copia la app entera en una carpeta  [carpeta] [--resume] [--key -] [--allow-plain]",
+    () => import("./backup.ts"),
+  ),
+  command(
+    "restore",
+    "Operaciones",
+    "Restaura una copia en una app  <carpeta> [--dry-run] [--merge] [--overwrite] [--key -]",
+    () => import("./restore.ts"),
+  ),
+  command(
     "generate",
     "Operaciones",
     "Genera documentación y especificaciones  docs | openapi | schema | sdk",

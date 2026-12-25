@@ -11,7 +11,7 @@ import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import type { FileImages } from "../images/images.trait.ts";
-import { createResumableUploads, UPLOAD_CLASS } from "./resumable.ts";
+import { createResumableUploads, UPLOAD_CLASS, UPLOADS_PATH } from "./resumable.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { PRIVATE_NO_STORE, serveFile } from "./serve-file.ts";
 import {
@@ -32,7 +32,14 @@ import {
   TooLargeError,
   uploadPolicy,
 } from "./upload-policy.ts";
-import { content, describeAnswers, object } from "../../core/openapi-body.ts";
+import {
+  content,
+  describeAnswers,
+  describeBodies,
+  empty,
+  object,
+  results,
+} from "../../core/openapi-body.ts";
 
 export type { FileUploadConfig } from "./upload-policy.ts";
 
@@ -1054,7 +1061,35 @@ export const FileStorageTrait = createTraitDescriptor({
     ];
 
     const binary = content("application/octet-stream", { type: "string", format: "binary" });
+    const chunk = {
+      required: true,
+      content: {
+        "application/offset+octet-stream": { schema: { type: "string", format: "binary" } },
+      },
+    } as const;
+    describeBodies(storage_routes, {
+      [`POST ${UPLOADS_PATH}`]: null,
+      [`PATCH ${UPLOADS_PATH}/:uploadId`]: chunk,
+      [`POST ${UPLOADS_PATH}/:uploadId`]: { ...chunk, required: false }, // only when it stands for a PATCH
+    });
+    // What the tus protocol answers travels in headers.
     describeAnswers(storage_routes, {
+      [`POST ${UPLOADS_PATH}`]: { 201: null },
+      [`HEAD ${UPLOADS_PATH}/:uploadId`]: { 200: null },
+      [`PATCH ${UPLOADS_PATH}/:uploadId`]: null,
+      [`DELETE ${UPLOADS_PATH}/:uploadId`]: null,
+      [`POST ${UPLOADS_PATH}/:uploadId`]: { 200: null, 204: null },
+      "GET /zen/files": results(object({
+        __type: "string!",
+        name: "string!",
+        url: "string Firmada; no está si no puedes leerlo",
+        originalName: "string?",
+        contentType: "string?",
+        size: "integer?",
+        createdAt: "date",
+        ACL: "object",
+      })),
+      "DELETE /zen/files/:filename": empty,
       "POST /files/:filename": { 201: object({ name: "string!", url: "string!" }) },
       "GET /files/:filename": binary,
       "GET /files/:objectId/:filename": binary,

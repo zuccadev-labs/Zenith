@@ -78,6 +78,8 @@ import {
   installationAllows,
   installationWrite,
 } from "./installations.ts";
+import { idPages } from "./id-pages.ts";
+import { createJoinIndexes } from "./join-indexes.ts";
 import {
   isOwnProfile,
   ownProfileWrite,
@@ -181,9 +183,6 @@ export interface ImportOptions {
 
 /** Server classes an import may write; the others hold the server's state or belong to engine-auth (`_User`). */
 const IMPORTABLE_SERVER_CLASSES = new Set(["_Role", "_Installation", "_Product"]);
-
-/** A 24-character hexadecimal id, which MongoDB stores apart from the other ids and sorts after them. */
-const HEX_ID = /^[0-9a-f]{24}$/i;
 
 const isPlainObject = (v: unknown): v is Doc => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -556,11 +555,8 @@ export const RestCrudTrait = createTraitDescriptor({
     /** Join collections whose indexes this process has already ensured: one row per pair, and by member. */
     const indexedJoins = new Set<string>();
     const indexJoin = async (join: string) => {
-      if (indexedJoins.has(join) || typeof db.createIndex !== "function") return;
-      if (typeof db.supports !== "function" || db.supports("createIndex")) {
-        await db.createIndex(join, { owningId: 1, relatedId: 1 }, { unique: true });
-        await db.createIndex(join, { relatedId: 1 });
-      }
+      if (indexedJoins.has(join)) return;
+      await createJoinIndexes(db, join);
       indexedJoins.add(join);
     };
 
@@ -1544,28 +1540,10 @@ export const RestCrudTrait = createTraitDescriptor({
           await whereFor(className, query.where ?? {}, caller),
           caller,
         );
-        const after = (last: string) =>
-          db.find(className, { $and: [where, { objectId: { $gt: last } }] }, {
-            limit: pageSize,
-            order: "objectId",
-          }) as Promise<Doc[]>;
         const hide = await hiddenOf(className, caller);
         const out = (rows: Doc[]) =>
           rows.map((r) => forClient(project(shown(className, def, caller, r, hide), keys)));
-        // MongoDB compares ids of one kind only: first the strings, then the hexadecimal ones (ObjectIds). A database
-        // whose ids are all strings answers both in the first round, and the second finds nothing new.
-        let sawHex = false;
-        for (const start of ["", "0".repeat(24)]) {
-          if (start && sawHex) return;
-          for (let last = start;;) {
-            const rows = await after(last);
-            if (start && rows.some((r) => !HEX_ID.test(String(r.objectId)))) return;
-            sawHex ||= rows.some((r) => HEX_ID.test(String(r.objectId)));
-            if (rows.length) yield out(rows);
-            if (rows.length < pageSize) break;
-            last = String(rows[rows.length - 1].objectId);
-          }
-        }
+        for await (const rows of idPages(db, className, where, pageSize)) yield out(rows);
       },
 
       cloudDelete: (className: string, objectId: string, caller: Caller, run: CloudRun = {}) =>

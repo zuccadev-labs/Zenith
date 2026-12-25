@@ -24,6 +24,11 @@
   server: site, action, score and single use across replicas. `onUnavailable` says what happens when the provider does
   not respond. A refusal is the new code 450 (`CAPTCHA_FAILED`). In the SDK, `captchaToken` on `signUp`, `logIn`,
   `logInWith`, `requestPasswordReset`, `requestEmailVerification` and `ZenithCloud.run`.
+- **`zen backup` and `zen restore`:** a whole app (schemas with CLP and indexes, rows, relations, roles, parameters and
+  files) in one folder, with a SHA-256 of every part and optional AES-256-GCM (`ZENITH_BACKUP_KEY`). A restore refuses an app
+  with data unless `--merge`, compares every row and file at the end, and both go on after a cut. Sessions, keys and secrets
+  stay out, and the command says so. New piece `backup` (master key only, on by default), and `@zuccadev-labs/zenith/backup`
+  with `openBlocks` to read an encrypted backup.
 - **`push`: scheduled and expiring pushes** (`push_time`, `expiration_time`, `expiration_interval`), kept in
   `_PushStatus` with their counts and reasons, sent once across replicas and resumed after a restart; `badge` and
   languages (`alert-es`) as Parse; `/push_audiences` as Parse; and `/push_statuses` to list, read and cancel them.
@@ -132,8 +137,8 @@
   read; now each one describes its fields, taken from the rules that check it where there are such rules, or says it
   reads none (`x-zenith-no-body`). A test refuses a new route that does neither. The reference shows inner fields and
   curl examples with what each route requires.
-- **OpenAPI: what the routes answer.** No route said it, and the document gave each method an invented answer. Now 337 of
-  the 495 operations describe theirs, with the status they really use; the other 158 say `2XX` with no schema. A test
+- **OpenAPI: what the routes answer.** No route said it, and the document gave each method an invented answer. Now 349 of
+  the 507 operations describe theirs, with the status they really use; the other 158 say `2XX` with no schema. A test
   refuses a new route that does not say what it answers.
 
 ### Changed
