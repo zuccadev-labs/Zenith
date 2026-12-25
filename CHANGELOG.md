@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.10.0] — 2026-12-25
+
 **Before you upgrade:** passwords older versions kept in `_User` are deleted at boot (accounts live in engine-auth and are
 not touched). `Zen.Shell` and `/shell/exec` only run the listed commands, and commands that read files need `shell.roots`.
 A node with `grpc` in its topology opens port 50051 and needs certificates in production. `/ai/chat` has one answer

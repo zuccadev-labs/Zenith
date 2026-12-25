@@ -478,14 +478,14 @@ Hay colecciones que solo toca el motor. Ni la master key las lee o las cambia co
 código 119 en `/classes`, `/purge`, `/batch`, `/aggregate`, GraphQL, LiveQuery y las exportaciones, y tampoco escriben en
 ellas los workflows ni las reglas de automatización. En `/schemas` no se crean ni se cambian.
 
-| Colección                                                                                                                                          | Qué guarda                                             |
-| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `_GlobalConfig`, `_AuditKey`, `_TenantKey`, `_TenantKeyShred`, la de las API keys                                                                  | Claves. Los parámetros de tu app están en `/config`    |
-| `_FieldEncryptionState`, `_FieldEncryptionSettings`                                                                                                | Cómo se cifran los campos                              |
-| `_SessionHandoff`, `_DeviceAuthorization`                                                                                                          | Códigos de un solo uso para iniciar sesión             |
-| `_SCHEMA`                                                                                                                                          | Las clases: se leen y se cambian en `/schemas`         |
-| `_AgentDefinition`                                                                                                                                 | Los agentes: se leen y se cambian en `/agents`         |
-| `_FileUpload`, `_FileVariant`                                                                                                                      | Las subidas por partes y las variantes de las imágenes |
+| Colección                                                                                                                                                       | Qué guarda                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `_GlobalConfig`, `_AuditKey`, `_TenantKey`, `_TenantKeyShred`, la de las API keys                                                                               | Claves. Los parámetros de tu app están en `/config`    |
+| `_FieldEncryptionState`, `_FieldEncryptionSettings`                                                                                                             | Cómo se cifran los campos                              |
+| `_SessionHandoff`, `_DeviceAuthorization`                                                                                                                       | Códigos de un solo uso para iniciar sesión             |
+| `_SCHEMA`                                                                                                                                                       | Las clases: se leen y se cambian en `/schemas`         |
+| `_AgentDefinition`                                                                                                                                              | Los agentes: se leen y se cambian en `/agents`         |
+| `_FileUpload`, `_FileVariant`                                                                                                                                   | Las subidas por partes y las variantes de las imágenes |
 | `_Migration`, `_ZenithFeature`, `_InboundDelivery`, `_IdempotencyRequest`, `_RateLimit`, `_SmsUsage`, `_SearchIndex`, `_SearchDoc`, `_AuthPurgeSync`, `_Join:*` | Estado del motor                                       |
 
 ### Detrás de un proxy
