@@ -59,6 +59,10 @@
   `/batch`, GraphQL, export, search, LiveQuery and `Zen.DB` as the user. Before, these keys were stored and ignored, so an
   operation closed to everyone else was closed to them too. A list that names a field that cannot hold users is a 107. An
   operation with `requiresAuthentication` and pointer fields now needs both, where it let in anyone signed in.
+- **Whole classes in and out** (piece `csv`, master access): `POST /zen/import/:className` takes up to 1000 rows as JSON,
+  NDJSON or CSV, keeps their `objectId`, `createdAt` and `updatedAt`, and answers one result per row; `mode=overwrite`,
+  `dryRun` and `triggers` are options. `GET /zen/export/:className` streams a class of any size as NDJSON, CSV or JSON,
+  with `where` and `keys`, one page in memory at a time.
 
 ### Changed
 
@@ -117,6 +121,7 @@
 - **`GET /zen/erp/products` and `/zen/erp/employees`** take `where` and `order` with the rules of `/classes`: `$where`,
   `$expr`, `$not` and other operators a client query does not have are refused, to the full master key too, and paging
   is done by the database. `limit=0` answers an empty list in CRM and ERP.
+- **CSV import reads line breaks inside a quoted cell.** `POST /zen/csv/import/:className` cut such a row in two.
 
 ### Security
 

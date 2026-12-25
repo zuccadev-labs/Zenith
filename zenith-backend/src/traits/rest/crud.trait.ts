@@ -143,8 +143,45 @@ export interface CloudRun {
 interface CloudWrite {
   triggers: boolean;
   createdAt?: string | Date;
+  /** Only an import keeps it; any other write is dated by the database. */
+  updatedAt?: string;
   /** The objectId the server's Cloud Code chose (useMasterKey): kept, so a second insert is a 137. */
   objectId?: string;
+  /** An import: no events and nothing to LiveQuery, unless it asked for its triggers. */
+  silent?: boolean;
+}
+
+/** How `importObject` writes a row. */
+export interface ImportOptions {
+  /** Whether a row whose objectId exists changes that object; otherwise it is a 137. */
+  overwrite?: boolean;
+  /** Runs beforeSave and afterSave, emits the events and tells LiveQuery, as any other write. */
+  triggers?: boolean;
+  /** Checks the row and writes nothing. */
+  dryRun?: boolean;
+}
+
+/** Server classes an import may write; the others hold the server's state or belong to engine-auth (`_User`). */
+const IMPORTABLE_SERVER_CLASSES = new Set(["_Role", "_Installation", "_Product"]);
+
+/** A 24-character hexadecimal id, which MongoDB stores apart from the other ids and sorts after them. */
+const HEX_ID = /^[0-9a-f]{24}$/i;
+
+const isPlainObject = (v: unknown): v is Doc => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** An imported `createdAt` or `updatedAt`, as an ISO string: from one, a Parse Date or a Date. */
+function importedDate(name: string, v: unknown): string | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  const raw = v instanceof Date ? v : isPlainObject(v) && v.__type === "Date" ? v.iso : v;
+  const d = raw instanceof Date ? raw : typeof raw === "string" ? new Date(raw) : null;
+  if (!d || Number.isNaN(d.getTime())) {
+    throw new ZenithError(
+      ZenithErrorCode.INCORRECT_TYPE,
+      `${name} must be an ISO 8601 date or a Parse Date.`,
+      400,
+    );
+  }
+  return d.toISOString();
 }
 
 /** An objectId Cloud Code may choose: what Parse's ids and Mongo's ObjectIds look like. */
@@ -179,6 +216,9 @@ export const MAX_AGGREGATE_STAGES = 20;
 
 /** The operations of a CLP that read-only master access never runs. */
 const CRUD_WRITES = new Set<ClpOp>(["create", "update", "delete", "addField"]);
+
+/** Objects an export reads per round. */
+const EXPORT_PAGE = 500;
 
 /** Objects `DELETE /purge/:className` reads per round. */
 const PURGE_PAGE = 500;
@@ -908,6 +948,7 @@ export const RestCrudTrait = createTraitDescriptor({
       for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
       // Cloud Code may date what it imports (Zen.DB.insert kept a createdAt it was given); a client never.
       if (cw?.createdAt !== undefined) data.createdAt = cw.createdAt;
+      if (cw?.updatedAt !== undefined) data.updatedAt = cw.updatedAt;
       // The server's Cloud Code may choose the id (Parse's allowCustomObjectId, as Zen.DB did before 0.3.17).
       if (cw?.objectId !== undefined) data.objectId = cw.objectId;
       validate(className, data);
@@ -917,8 +958,10 @@ export const RestCrudTrait = createTraitDescriptor({
       if (relations.length) await applyRelations(className, created.objectId, relations);
       rolesChanged(className);
       if (triggers) await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
-      deps.traits["events"]?.emit?.(`${className}.created`, created);
-      liveQuery("create", className, created);
+      if (!cw?.silent) {
+        deps.traits["events"]?.emit?.(`${className}.created`, created);
+        liveQuery("create", className, created);
+      }
       return created;
     };
 
@@ -1112,8 +1155,10 @@ export const RestCrudTrait = createTraitDescriptor({
           ...hooks(caller),
         });
       }
-      deps.traits["events"]?.emit?.(`${className}.updated`, updated);
-      liveQuery("update", className, updated, original);
+      if (!cw?.silent) {
+        deps.traits["events"]?.emit?.(`${className}.updated`, updated);
+        liveQuery("update", className, updated, original);
+      }
       if (className === USER && !caller.master) return publicProfile(updated);
       // The answer to a write does not carry what the caller could not read back.
       return shown(className, await clpFor(className, caller, def), caller, updated);
@@ -1316,6 +1361,147 @@ export const RestCrudTrait = createTraitDescriptor({
         caller: Caller,
         run: CloudRun = {},
       ) => update(className, objectId, body, cloudCtx(run), caller, cloudWrite(caller, run)),
+      /**
+       * Whether an import may write `className`: the master key only, a class with a schema, and of the server's own
+       * the ones in IMPORTABLE_SERVER_CLASSES. Throws otherwise.
+       */
+      importable: async (className: string, ctx: any) => {
+        if (!callerOf(ctx).master) throw forbidden("Importing needs the master key.");
+        if (ctx?.readOnly) throw readOnlyRefusal("import");
+        clientClassName(className);
+        if (isServerClass(className) && !IMPORTABLE_SERVER_CLASSES.has(className)) {
+          throw forbidden(
+            className === USER
+              ? "_User cannot be imported: accounts live in engine-auth (zen parse import brings them)."
+              : `${className} is a server class and cannot be imported.`,
+          );
+        }
+        if (!await schema.resolve(className) && !isServerClass(className)) {
+          throw new ZenithError(
+            ZenithErrorCode.INVALID_CLASS_NAME,
+            `Class ${className} does not exist; create its schema before importing.`,
+            400,
+          );
+        }
+      },
+
+      /**
+       * Writes one imported row (data-transfer.ts), as Parse's import: its `objectId`, `createdAt` and `updatedAt` are
+       * kept, and it passes the same checks of names, types, ACL and required fields as any write. The caller has
+       * passed `importable`.
+       */
+      importObject: async (
+        className: string,
+        row: unknown,
+        ctx: any,
+        o: ImportOptions = {},
+      ): Promise<{ objectId?: string; created: boolean }> => {
+        if (!isPlainObject(row)) {
+          throw new ZenithError(ZenithErrorCode.INVALID_JSON, "A row must be a JSON object.", 400);
+        }
+        const caller: Caller = { master: true, user: null };
+        const { __type: _type, className: _class, objectId, createdAt, updatedAt, ...fields } = row;
+        const { objectId: id } = chosenObjectId(objectId === "" ? undefined : objectId, caller);
+        const dates = {
+          createdAt: importedDate("createdAt", createdAt),
+          updatedAt: importedDate("updatedAt", updatedAt),
+        };
+        const exists = !!id && !!await db.read(className, id);
+        if (exists && !o.overwrite) {
+          throw new ZenithError(
+            ZenithErrorCode.DUPLICATE_VALUE,
+            `An object with the objectId ${id} already exists.`,
+            400,
+          );
+        }
+        if (o.dryRun) {
+          const def = await schema.resolve(className);
+          const given = clientFields(fields, cloudAcl);
+          checkTypes(className, given);
+          const { data } = relationOps(given, (k) => relationClassOf(null, def, k));
+          if (!exists) {
+            const made = opsOnCreate(data);
+            schema?.applyDefaults?.(className, made);
+            validate(className, made);
+          }
+          return { ...(id ? { objectId: id } : {}), created: !exists };
+        }
+        const cw: CloudWrite = { triggers: o.triggers === true, silent: o.triggers !== true };
+        if (!exists) {
+          try {
+            const made = await create(className, fields, ctx, caller, {
+              ...cw,
+              ...(dates.createdAt ? { createdAt: dates.createdAt } : {}),
+              ...(dates.updatedAt ? { updatedAt: dates.updatedAt } : {}),
+              ...(id ? { objectId: id } : {}),
+            });
+            if (id && made.objectId !== id) {
+              // An adapter that names its own objects would turn every pointer to this one into a dead one.
+              await db.delete(className, made.objectId);
+              throw new ZenithError(
+                ZenithErrorCode.COMMAND_UNAVAILABLE,
+                "This database adapter does not keep the objectId of a new object.",
+                501,
+              );
+            }
+            return { objectId: made.objectId, created: true };
+          } catch (e) {
+            // Another row of the same import, or another client, made it meanwhile.
+            const taken = (e as ZenithError)?.code === ZenithErrorCode.DUPLICATE_VALUE;
+            if (!taken || !o.overwrite || !id || !await db.read(className, id)) throw e;
+          }
+        }
+        await update(className, id!, fields, ctx, caller, cw);
+        if ((dates.createdAt || dates.updatedAt) && db.supports?.("setDates")) {
+          await db.setDates(className, id!, dates);
+        }
+        return { objectId: id, created: false };
+      },
+
+      /**
+       * Every object of `className` that matches `query.where`, page by page in the order of their ids, for an export:
+       * the master key only (read-only access gets its redacted view). No triggers run. Pages follow the last id
+       * instead of skipping, so a class of any size costs the memory of one page.
+       */
+      exportPages: async function* (
+        className: string,
+        query: { where?: unknown; keys?: string },
+        ctx: any,
+        pageSize = EXPORT_PAGE,
+      ): AsyncGenerator<Doc[]> {
+        const caller = callerOf(ctx);
+        if (!caller.master) throw forbidden("Exporting a whole class needs the master key.");
+        const def = await classFor(className, "find", caller);
+        const keys = fieldList(query.keys);
+        const where = await resolveSubqueries(
+          className,
+          await whereFor(className, query.where ?? {}, caller),
+          caller,
+        );
+        const after = (last: string) =>
+          db.find(className, { $and: [where, { objectId: { $gt: last } }] }, {
+            limit: pageSize,
+            order: "objectId",
+          }) as Promise<Doc[]>;
+        const hide = await hiddenOf(className, caller);
+        const out = (rows: Doc[]) =>
+          rows.map((r) => forClient(project(shown(className, def, caller, r, hide), keys)));
+        // MongoDB compares ids of one kind only: first the strings, then the hexadecimal ones (ObjectIds). A database
+        // whose ids are all strings answers both in the first round, and the second finds nothing new.
+        let sawHex = false;
+        for (const start of ["", "0".repeat(24)]) {
+          if (start && sawHex) return;
+          for (let last = start;;) {
+            const rows = await after(last);
+            if (start && rows.some((r) => !HEX_ID.test(String(r.objectId)))) return;
+            sawHex ||= rows.some((r) => HEX_ID.test(String(r.objectId)));
+            if (rows.length) yield out(rows);
+            if (rows.length < pageSize) break;
+            last = String(rows[rows.length - 1].objectId);
+          }
+        }
+      },
+
       cloudDelete: (className: string, objectId: string, caller: Caller, run: CloudRun = {}) =>
         remove(className, objectId, cloudCtx(run), caller, cloudWrite(caller, run)),
       /**

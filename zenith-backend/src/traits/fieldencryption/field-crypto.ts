@@ -237,6 +237,11 @@ export interface CrudAdapter {
   createIndex?(collection: string, spec: Doc, options?: Doc): Promise<string>;
   dropClass?(collection: string): Promise<void>;
   unsetField?(collection: string, field: string): Promise<void>;
+  setDates?(
+    collection: string,
+    objectId: string,
+    dates: { createdAt?: string; updatedAt?: string },
+  ): Promise<void>;
   [other: string]: unknown;
 }
 
@@ -1229,6 +1234,12 @@ export class FieldCrypto {
       wrapped.unsetField = async (c: string, field: string) => {
         if (hidden(c)) throw reserved(c);
         await inner.unsetField!(c, field);
+      };
+    }
+    if (inner.setDates) {
+      wrapped.setDates = async (c, id, dates) => {
+        if (hidden(c)) throw reserved(c);
+        await inner.setDates!(c, id, dates);
       };
     }
     return wrapped as T;

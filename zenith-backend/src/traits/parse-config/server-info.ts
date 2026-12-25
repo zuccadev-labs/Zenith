@@ -99,7 +99,7 @@ export function serverInfo(o: {
         addClass: true,
         removeClass: true,
         clearAllDataFromClass: true,
-        exportClass: false,
+        exportClass: on("csv"),
         editClassLevelPermissions: true,
         editPointerPermissions: true,
       },

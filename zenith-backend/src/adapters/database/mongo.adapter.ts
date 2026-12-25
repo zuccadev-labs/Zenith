@@ -47,6 +47,12 @@ export interface MongoExtras {
   dropClass(collection: string): Promise<void>;
   /** Removes `field` from every object of `collection`. */
   unsetField(collection: string, field: string): Promise<void>;
+  /** Sets an object's own dates, which `update` never takes from its caller (an import that keeps them). */
+  setDates(
+    collection: string,
+    objectId: string,
+    dates: { createdAt?: string; updatedAt?: string },
+  ): Promise<void>;
   distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
   aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
   /** Migration 002, on the collections `only` accepts (all by default): see normalizeStoredValues. */
@@ -398,6 +404,15 @@ export function createMongoAdapter(
       });
     },
 
+    setDates: async (collection, objectId, dates) => {
+      const $set = Object.fromEntries(
+        (["createdAt", "updatedAt"] as const).filter((k) => dates[k] !== undefined)
+          .map((k) => [k, storedField(k, dates[k])]),
+      );
+      if (!Object.keys($set).length) return;
+      await db.collection(collection).updateOne(filterOf({ objectId }), { $set });
+    },
+
     distinct: async (collection, field, where = {}) => {
       const filter = filterOf(where);
       const values = await timed(() =>
@@ -584,6 +599,8 @@ export const DatabaseMongoTrait = createTraitDescriptor({
         dropIndex: (col: string, name: string) => adapter!.dropIndex!(col, name),
         dropClass: (col: string) => adapter!.dropClass!(col),
         unsetField: (col: string, field: string) => adapter!.unsetField!(col, field),
+        setDates: (col: string, id: string, dates: { createdAt?: string; updatedAt?: string }) =>
+          adapter!.setDates!(col, id, dates),
         distinct: (col: string, field: string, where?: Record<string, unknown>) =>
           adapter!.distinct!(col, field, where),
         aggregate: (col: string, pipeline: Record<string, unknown>[]) =>
