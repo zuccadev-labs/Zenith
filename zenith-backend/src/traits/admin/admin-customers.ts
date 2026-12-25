@@ -13,10 +13,13 @@ import { describeAnswers, describeBodies, listOf, mapOf, object } from "../../co
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { StripeError } from "../../adapters/billing/stripe.adapter.ts";
 import { TENANT_CLASS } from "../tenant/tenant.trait.ts";
+import { textSearch } from "../rest/crud.guard.ts";
 import type { BusinessDeps } from "./admin-business.ts";
 
 const invalid = (msg: string) => new ZenithError(ZenithErrorCode.VALIDATION_ERROR, msg, 400);
 const MAX_TRIAL_DAYS = 730;
+/** People one search answers. */
+const PEOPLE = 20;
 
 export function customerRoutes(
   { traits, piece, guarded }: Pick<BusinessDeps, "traits" | "piece" | "guarded">,
@@ -91,6 +94,29 @@ export function customerRoutes(
       async () => ({ results: await provider(() => billing().prices()) }),
       200,
       "Los recurrentes y activos de Stripe, 100 como mucho.",
+    ),
+    guarded(
+      "GET",
+      "/admin/billing/people",
+      "Busca a quién suscribir, por su nombre o su email",
+      "licenses:manage",
+      async (req) => {
+        billing();
+        const where = textSearch(new URL(req.url).searchParams.get("q"), ["username", "email"]);
+        const found: Record<string, unknown>[] = await traits()["db"].find("_User", where, {
+          limit: PEOPLE,
+          order: "username",
+        });
+        return {
+          results: found.map((u) => ({
+            objectId: u.objectId,
+            username: u.username ?? null,
+            email: u.email ?? null,
+          })),
+        };
+      },
+      200,
+      `Los ${PEOPLE} primeros: solo su identificador, su nombre y su email.`,
     ),
     guarded(
       "POST",
@@ -181,6 +207,9 @@ export function customerRoutes(
       intervalCount: "integer!",
       metered: "boolean! Se cobra por lo que se usa",
     })),
+    "GET /admin/billing/people": list(
+      object({ objectId: "string!", username: "string?!", email: "string?!" }),
+    ),
     "POST /admin/billing/subscriptions": {
       201: object({
         subscriptionId: "string!",

@@ -53,6 +53,7 @@ import {
 } from "../../security/permissions.ts";
 import { permissionsFor } from "../rbac/rbac.trait.ts";
 import { RUNTIME_FEATURES_CAPABILITY, type RuntimeFeatures } from "../../core/runtime-features.ts";
+import { textSearch } from "../rest/crud.guard.ts";
 import { businessRoutes } from "./admin-business.ts";
 import { customerRoutes } from "./admin-customers.ts";
 import { grantsUnlimited } from "../licenses/licenses.trait.ts";
@@ -202,7 +203,7 @@ export const ADMIN_ROUTES: Array<
   {
     method: "GET",
     path: "/admin/users",
-    summary: "Lista y busca usuarios",
+    summary: "Lista los usuarios, y con q los busca por su nombre o su email",
     target: {
       capability: "crud-routes",
       method: "GET",
@@ -254,6 +255,34 @@ const HIDDEN_USER_FIELDS = ["sessionToken", "authData", "_hashed_password"];
 const ROLE_NAME = /^[a-z][a-z0-9_-]{1,63}$/;
 
 const deny = (status: number, code: number, msg: string) => new ZenithError(code, msg, status);
+
+const USER_ORDERS = ["username", "email", "createdAt", "updatedAt"];
+/**
+ * What of a request for users reaches the master's query: a text to look for, the page and the order. A `where`, an
+ * `include` or a list of `keys` would let whoever reads users ask about fields and classes they may not read.
+ */
+function usersRequest(req: Request): Request {
+  const url = new URL(req.url);
+  const asked = url.searchParams;
+  for (const name of ["where", "include", "keys", "excludeKeys"]) {
+    if (asked.has(name)) {
+      throw deny(400, ZenithErrorCode.VALIDATION_ERROR, `${name} is not taken here: use q.`);
+    }
+  }
+  const order = asked.get("order") ?? undefined;
+  if (order !== undefined && !USER_ORDERS.includes(order.replace(/^-/, ""))) {
+    throw deny(400, ZenithErrorCode.VALIDATION_ERROR, `order: ${USER_ORDERS.join(", ")}.`);
+  }
+  const query = new URLSearchParams();
+  for (const name of ["limit", "skip", "count", "order"]) {
+    const value = asked.get(name);
+    if (value !== null) query.set(name, value);
+  }
+  const found = textSearch(asked.get("q"), ["username", "email"]);
+  if (Object.keys(found).length) query.set("where", JSON.stringify(found));
+  url.search = query.toString();
+  return new Request(url, { method: "GET", headers: req.headers });
+}
 
 /** The permission a republished route needs. */
 export function permissionOf(r: (typeof ADMIN_ROUTES)[number]): string {
@@ -408,7 +437,8 @@ export const AdminTrait = createTraitDescriptor({
         if (!target) {
           throw deny(404, ZenithErrorCode.SCRIPT_FAILED, `The piece behind ${r.path} is off.`);
         }
-        const res: Response = await target.handler(req, {
+        const asked = r.target.capability === "crud-routes" ? usersRequest(req) : req;
+        const res: Response = await target.handler(asked, {
           ...ctx,
           masterKey: true,
           adminUserId: userId,

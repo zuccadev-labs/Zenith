@@ -107,6 +107,28 @@ Deno.test({
       }
       assertEquals((await call("GET", at, { token: carla.token })).status, 403);
 
+      // ── Whom to add: by name or email, and nothing else is asked about them ──
+      await lab.role("people", ["users:read"], otto.id);
+      const who = (query: string) => call("GET", `/admin/users?${query}`, { token: otto.token });
+      const found = await who("q=CARL&count=1&limit=5&order=username");
+      assertEquals([found.body.count, found.body.results.map((u: any) => u.username)], [1, [
+        "carla",
+      ]], found.text);
+      assertEquals((await who("q=.*&count=1")).body.count, 0);
+      for (
+        const query of [
+          `where=${encodeURIComponent('{"authData":{"$exists":true}}')}`,
+          `where=${
+            encodeURIComponent(
+              '{"objectId":{"$select":{"key":"tenantId","query":{"className":"_Tenant","where":{}}}}}',
+            )
+          }`,
+          "include=roles",
+          "keys=sessionToken",
+          "order=authData",
+        ]
+      ) assertEquals((await who(query)).status, 400, query);
+
       // ── Usage ────────────────────────────────────────────────────────────────
       for (const [person, tenant, times] of [[carla, "acme", 3], [otto, "acme", 1]] as const) {
         for (let i = 0; i < times; i++) {
@@ -263,6 +285,14 @@ Deno.test({
       ]);
 
       // Who may.
+      const people = await call("GET", "/admin/billing/people?q=carl", { token });
+      assertEquals(people.body.results, [
+        { objectId: carla.id, username: "carla", email: "carla@example.test" },
+      ]);
+      assertEquals(
+        (await call("GET", "/admin/billing/people?q=carl", { token: vera.token })).status,
+        403,
+      );
       for (const person of [vera, carla]) {
         const r = await call("POST", base, { token: person.token, body: asked });
         assertEquals(r.status, 403, r.text);
