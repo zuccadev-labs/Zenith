@@ -21,13 +21,16 @@
  *   Each republished call runs the original route's handler with master rights, so the rules stay in one place.
  * - **Roles.** Base roles and custom ones, each a list of permissions. Nobody creates, edits or hands out a role
  *   with permissions they lack, and `superadmin` (and `admin.role`) is never managed here: only the master key
- *   names those.
+ *   names those. What a role takes from the ones it is listed in counts too, and the last person who can manage
+ *   roles stays (admin-people.ts).
  * - **Catalogue and computers.** With the apps and devices pieces on, `/admin/apps…` (`apps:read`/`apps:publish`)
  *   and `/admin/devices…` (`devices:read`/`devices:manage`) run those pieces' own Cloud Code functions with master
  *   rights and the caller as the user; a piece that is off answers 404.
+ * - **Customers and subscriptions.** Erasing a customer and the billing piece's subscriptions (admin-customers.ts).
  * - **CRM and ERP.** `/admin/crm…` (`crm:read`/`crm:manage`) and `/admin/erp…` (`erp:read`/`erp:manage`, and
  *   `employees:read`/`employees:manage` for payroll) are the operator's own business (admin-business.ts).
- * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome.
+ * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome. With
+ *   the compliance piece, the changes also stay in `_AuditLog`, signed, and `/admin/audit` (`audit:read`) reads them.
  *
  * Each target piece must be on: a route whose piece is off answers 404.
  */
@@ -35,6 +38,7 @@ import {
   describeAnswers,
   describeBodies,
   listOf,
+  mapOf,
   object,
   oneOf,
   results,
@@ -52,7 +56,19 @@ import {
 } from "../../security/permissions.ts";
 import { permissionsFor } from "../rbac/rbac.trait.ts";
 import { RUNTIME_FEATURES_CAPABILITY, type RuntimeFeatures } from "../../core/runtime-features.ts";
+import { textSearch } from "../rest/crud.guard.ts";
 import { businessRoutes } from "./admin-business.ts";
+import { customerRoutes } from "./admin-customers.ts";
+import {
+  everythingNames,
+  type Outcome,
+  peopleIn,
+  type RoleGraph,
+  roleGraph,
+  someoneManages,
+  teamTrace,
+  trail,
+} from "./admin-people.ts";
 import { grantsUnlimited } from "../licenses/licenses.trait.ts";
 
 export interface AdminConfig {
@@ -116,6 +132,34 @@ export const ADMIN_ROUTES: Array<
     },
   },
   {
+    method: "PUT",
+    path: "/admin/tenants/:tenantId/members/:userId",
+    summary: "Cambia el rol de un usuario en un cliente",
+    target: { capability: "tenant-routes", method: "PUT", path: "/t/:tenantId/members/:userId" },
+  },
+  {
+    method: "GET",
+    path: "/admin/tenants/:tenantId/invitations",
+    summary: "Lista las invitaciones pendientes de un cliente",
+    target: { capability: "tenant-routes", method: "GET", path: "/t/:tenantId/invitations" },
+  },
+  {
+    method: "POST",
+    path: "/admin/tenants/:tenantId/invitations",
+    summary: "Invita a alguien a un cliente por su email",
+    target: { capability: "tenant-routes", method: "POST", path: "/t/:tenantId/members" },
+  },
+  {
+    method: "DELETE",
+    path: "/admin/tenants/:tenantId/invitations/:invitationId",
+    summary: "Revoca una invitación de un cliente",
+    target: {
+      capability: "tenant-routes",
+      method: "DELETE",
+      path: "/t/:tenantId/invitations/:invitationId",
+    },
+  },
+  {
     method: "GET",
     path: "/admin/licenses/apps",
     summary: "Lista las micro-apps y sus planes",
@@ -172,7 +216,7 @@ export const ADMIN_ROUTES: Array<
   {
     method: "GET",
     path: "/admin/users",
-    summary: "Lista y busca usuarios",
+    summary: "Lista los usuarios, y con q los busca por su nombre o su email",
     target: {
       capability: "crud-routes",
       method: "GET",
@@ -225,6 +269,34 @@ const ROLE_NAME = /^[a-z][a-z0-9_-]{1,63}$/;
 
 const deny = (status: number, code: number, msg: string) => new ZenithError(code, msg, status);
 
+const USER_ORDERS = ["username", "email", "createdAt", "updatedAt"];
+/**
+ * What of a request for users reaches the master's query: a text to look for, the page and the order. A `where`, an
+ * `include` or a list of `keys` would let whoever reads users ask about fields and classes they may not read.
+ */
+function usersRequest(req: Request): Request {
+  const url = new URL(req.url);
+  const asked = url.searchParams;
+  for (const name of ["where", "include", "keys", "excludeKeys"]) {
+    if (asked.has(name)) {
+      throw deny(400, ZenithErrorCode.VALIDATION_ERROR, `${name} is not taken here: use q.`);
+    }
+  }
+  const order = asked.get("order") ?? undefined;
+  if (order !== undefined && !USER_ORDERS.includes(order.replace(/^-/, ""))) {
+    throw deny(400, ZenithErrorCode.VALIDATION_ERROR, `order: ${USER_ORDERS.join(", ")}.`);
+  }
+  const query = new URLSearchParams();
+  for (const name of ["limit", "skip", "count", "order"]) {
+    const value = asked.get(name);
+    if (value !== null) query.set(name, value);
+  }
+  const found = textSearch(asked.get("q"), ["username", "email"]);
+  if (Object.keys(found).length) query.set("where", JSON.stringify(found));
+  url.search = query.toString();
+  return new Request(url, { method: "GET", headers: req.headers });
+}
+
 /** The permission a republished route needs. */
 export function permissionOf(r: (typeof ADMIN_ROUTES)[number]): string {
   const read = r.method === "GET";
@@ -256,6 +328,7 @@ export const AdminTrait = createTraitDescriptor({
     "uses:devices",
     "uses:crm",
     "uses:erp",
+    "uses:billing",
   ],
   summary:
     "Administración de clientes, licencias, consumo, usuarios y roles con permisos (RBAC, ADR-023)",
@@ -292,6 +365,32 @@ export const AdminTrait = createTraitDescriptor({
         ...fields,
       }));
 
+    /** Leaves what somebody of the team changed, or tried to, in the audit trail, if its piece is on. */
+    const trace = async (
+      ctx: any,
+      method: string,
+      path: string,
+      outcome: Outcome,
+      status: number,
+      made?: unknown,
+    ) => {
+      if (method === "GET" || !isOn("compliance")) return;
+      // Somebody without any permission is not of the team: their attempts are in the log, not in the database.
+      if (
+        outcome === "denied" && (ctx?.apiKey || !ctx?.auth?.userId || !(await heldBy(ctx)).length)
+      ) {
+        return;
+      }
+      await teamTrace(deps.traits.compliance, { ctx, method, path, outcome, status, made });
+    };
+    const statusOf = (e: unknown): number => e instanceof ZenithError ? e.httpStatus : 500;
+    /** A 403 is also what a role above one's own, or a limit, answers. */
+    const refusal = (status: number): Outcome => status === 403 ? "denied" : "failure";
+    const heldBy = async (ctx: any): Promise<string[]> => {
+      const roles: string[] = (ctx?.auth?.roles ?? []).map(String);
+      return roles.includes(role) ? ["*"] : await permissionsFor(deps.traits ?? {}, roles);
+    };
+
     /** A user session (never an API key) from an allowed address that holds `wanted`; its permissions. */
     const check = async (ctx: any, wanted: string): Promise<{ userId: string; held: string[] }> => {
       const userId: string | undefined = ctx?.auth?.userId;
@@ -305,8 +404,7 @@ export const AdminTrait = createTraitDescriptor({
           "Administration is not allowed from this address.",
         );
       }
-      const roles: string[] = (ctx.auth.roles ?? []).map(String);
-      const held = roles.includes(role) ? ["*"] : await permissionsFor(deps.traits ?? {}, roles);
+      const held = await heldBy(ctx);
       if (!can(held, wanted)) {
         throw deny(
           403,
@@ -368,6 +466,7 @@ export const AdminTrait = createTraitDescriptor({
             "user.id": ctx?.auth?.userId ?? null,
             ...auditBase(ctx, req, r.method),
           });
+          await trace(ctx, r.method, r.path, "denied", statusOf(e));
           throw e;
         }
         const list = isOn(r.target.capability) ? deps.traits[r.target.capability] : undefined;
@@ -377,12 +476,27 @@ export const AdminTrait = createTraitDescriptor({
         if (!target) {
           throw deny(404, ZenithErrorCode.SCRIPT_FAILED, `The piece behind ${r.path} is off.`);
         }
-        const res: Response = await target.handler(req, {
-          ...ctx,
-          masterKey: true,
-          adminUserId: userId,
-          params: { ...(ctx?.params ?? {}), ...(r.target.params ?? {}) },
-        });
+        const asked = r.target.capability === "crud-routes" ? usersRequest(req) : req;
+        let res: Response;
+        try {
+          res = await target.handler(asked, {
+            ...ctx,
+            masterKey: true,
+            adminUserId: userId,
+            params: { ...(ctx?.params ?? {}), ...(r.target.params ?? {}) },
+          });
+        } catch (e) {
+          await trace(ctx, r.method, r.path, refusal(statusOf(e)), statusOf(e));
+          throw e;
+        }
+        await trace(
+          ctx,
+          r.method,
+          r.path,
+          res.ok ? "success" : refusal(res.status),
+          res.status,
+          r.method === "POST" && res.ok ? await res.clone().json().catch(() => null) : null,
+        );
         audit({
           "event.action": `admin.${r.method.toLowerCase()}`,
           "event.outcome": res.status < 400 ? "success" : "failure",
@@ -433,26 +547,25 @@ export const AdminTrait = createTraitDescriptor({
     const roleDoc = async (ctx: any, name: string) =>
       (await crud(ctx, "GET", "/classes/:className", { className: "_Role" }, q({ name }))).results
         ?.[0] ?? null;
+    const person = (u: any) => ({
+      objectId: u.objectId,
+      username: u.username ?? null,
+      email: u.email ?? null,
+    });
+    const inRole = (r: any) => ({
+      $relatedTo: {
+        object: { __type: "Pointer", className: "_Role", objectId: r.objectId },
+        key: "users",
+      },
+    });
     const membersOf = async (ctx: any, roleId: string) =>
       ((await crud(
         ctx,
         "GET",
         "/classes/:className",
         { className: "_User" },
-        q(
-          {
-            $relatedTo: {
-              object: { __type: "Pointer", className: "_Role", objectId: roleId },
-              key: "users",
-            },
-          },
-          "&limit=1000",
-        ),
-      )).results ?? []).map((u: any) => ({
-        objectId: u.objectId,
-        username: u.username ?? null,
-        email: u.email ?? null,
-      }));
+        q(inRole({ objectId: roleId }), "&limit=1000"),
+      )).results ?? []).map(person);
     const invalid = (msg: string) => deny(400, ZenithErrorCode.VALIDATION_ERROR, msg);
     const notSuper = (name: string) => {
       if (name === SUPERADMIN || name === role) {
@@ -463,13 +576,29 @@ export const AdminTrait = createTraitDescriptor({
         );
       }
     };
-    /** An existing role the caller may act on: not superadmin, and with no permission the caller lacks. */
+    const graph = (): Promise<RoleGraph> => roleGraph(deps.traits["db"], everythingNames(role));
+    /** Refuses to leave nobody who manages roles; `undo` puts back what was already written. */
+    const keepSomeone = async (r: any, undo?: () => Promise<unknown>, without?: string) => {
+      // One that does not give it leaves nobody out.
+      if (!can((await graph()).permissionsOf(r), "roles:manage")) return;
+      if (await someoneManages(deps.traits["db"], everythingNames(role), without)) return;
+      await undo?.();
+      throw deny(
+        409,
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        "Nobody would be left to manage the roles: give that permission to somebody else first.",
+      );
+    };
+    /**
+     * An existing role the caller may act on: not superadmin, and with no permission the caller lacks, the ones it takes
+     * from other roles included.
+     */
     const manageable = async (ctx: any, held: string[], name: unknown) => {
       const n = typeof name === "string" ? name : "";
       notSuper(n);
       const r = await roleDoc(ctx, n);
       if (!r) throw deny(404, ZenithErrorCode.OBJECT_NOT_FOUND, `Role "${n}" not found.`);
-      if (!covers(held, r.permissions ?? [])) {
+      if (!covers(held, (await graph()).permissionsOf(r))) {
         throw deny(
           403,
           ZenithErrorCode.OPERATION_FORBIDDEN,
@@ -499,11 +628,24 @@ export const AdminTrait = createTraitDescriptor({
       className: "_User",
       objectId: userId,
     });
-    const view = async (ctx: any, r: any) => ({
+    const told = (r: any) => ({
       name: r.name,
       description: r.description ?? "",
       permissions: r.permissions ?? [],
       base: r.base === true,
+    });
+    /** A role, all it gives, and whether the caller may change it. */
+    const brief = (r: any, g: RoleGraph, held: string[]) => {
+      const effective = g.permissionsOf(r);
+      return {
+        ...told(r),
+        effective,
+        manageable: can(held, "roles:manage") && !everythingNames(role).includes(r.name) &&
+          covers(held, effective),
+      };
+    };
+    const view = async (ctx: any, r: any) => ({
+      ...told(r),
       users: await membersOf(ctx, r.objectId),
     });
     const guarded = (
@@ -535,6 +677,7 @@ export const AdminTrait = createTraitDescriptor({
             "user.id": ctx?.auth?.userId ?? null,
             ...auditBase(ctx, req, method),
           });
+          await trace(ctx, method, path, "denied", statusOf(e));
           throw e;
         }
         const action = `admin.${method.toLowerCase()}`;
@@ -550,6 +693,7 @@ export const AdminTrait = createTraitDescriptor({
               ? { "zenith.object.id": (out as any).objectId }
               : {}),
           });
+          await trace(ctx, method, path, "success", status, out);
           return jsonRes(out, status);
         } catch (e) {
           audit({
@@ -558,6 +702,7 @@ export const AdminTrait = createTraitDescriptor({
             "user.id": who.userId,
             ...auditBase(ctx, req, method),
           });
+          await trace(ctx, method, path, refusal(statusOf(e)), statusOf(e));
           throw e;
         }
       },
@@ -587,9 +732,7 @@ export const AdminTrait = createTraitDescriptor({
           );
         }
         const roles: string[] = (ctx.auth.roles ?? []).map(String);
-        const permissions = roles.includes(role)
-          ? ["*"]
-          : await permissionsFor(deps.traits ?? {}, roles);
+        const permissions = await heldBy(ctx);
         const user = await crud(ctx, "GET", "/classes/:className/:objectId", {
           className: "_User",
           objectId: userId,
@@ -612,18 +755,78 @@ export const AdminTrait = createTraitDescriptor({
         "/admin/roles",
         "Lista los roles, sus permisos y sus usuarios",
         "roles:read",
-        async (_req, ctx) => {
-          const all =
-            (await crud(ctx, "GET", "/classes/:className", { className: "_Role" }, "?limit=1000"))
-              .results ?? [];
+        async (req, ctx, held) => {
+          const g = await graph();
+          const all = g.roles.sort((a, b) => String(a.name).localeCompare(String(b.name)));
           const roles = [];
-          for (
-            const r of all.sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)))
-          ) {
-            roles.push(await view(ctx, r));
+          for (const r of all) {
+            roles.push(
+              query(req).get("users") === "0"
+                ? { ...brief(r, g, held), people: await peopleIn(deps.traits["db"], r) }
+                : await view(ctx, r),
+            );
           }
           return { roles, permissions: permissionCatalogue() };
         },
+        200,
+        "superadmin nunca se gestiona. Con users=0, cuánta gente tiene cada rol (people), qué da en total (effective) y si puedes cambiarlo (manageable), en lugar de su gente.",
+      ),
+      guarded(
+        "GET",
+        "/admin/roles/:role/users",
+        "Quién tiene un rol, por páginas",
+        "roles:read",
+        async (req, ctx) => {
+          const r = await roleDoc(ctx, String(ctx?.params?.role));
+          if (!r) throw deny(404, ZenithErrorCode.OBJECT_NOT_FOUND, "Role not found.");
+          const s = query(req);
+          const asked = new URLSearchParams({
+            where: JSON.stringify({
+              ...textSearch(s.get("q"), ["username", "email"]),
+              ...inRole(r),
+            }),
+            limit: String(intOf(s.get("limit"), 25, 1, 100)),
+            skip: String(intOf(s.get("skip"), 0, 0, 1_000_000)),
+            order: "username",
+            ...(s.get("count") === "1" ? { count: "1" } : {}),
+          });
+          const found = await crud(
+            ctx,
+            "GET",
+            "/classes/:className",
+            { className: "_User" },
+            `?${asked}`,
+          );
+          return { ...found, results: found.results.map(person) };
+        },
+        200,
+        "q (nombre o email), limit (100 como mucho), skip y count=1. Solo quien lo tiene directamente, no por otro rol.",
+      ),
+      guarded(
+        "GET",
+        "/admin/users/:userId/roles",
+        "Los roles de una persona y lo que puede hacer con ellos",
+        "roles:read",
+        async (_req, ctx, held) => {
+          const userId = String(ctx?.params?.userId);
+          const g = await graph();
+          const direct = new Set<string>(
+            (await deps.traits["db"].find("_Join:users:_Role", { relatedId: userId }, {
+              limit: 1000,
+            }))
+              .map((j: any) => String(j.owningId)),
+          );
+          const own = g.roles.filter((r) =>
+            direct.has(r.objectId) ||
+            (Array.isArray(r.users) && r.users.some((u: any) => u?.objectId === userId))
+          );
+          return {
+            results: own.map((r) => brief(r, g, held)),
+            permissions: [...new Set(own.flatMap(g.permissionsOf))].sort(),
+          };
+        },
+        200,
+        "permissions: todo lo que le dan, también por los roles de los que hereda.",
       ),
       guarded(
         "POST",
@@ -674,6 +877,17 @@ export const AdminTrait = createTraitDescriptor({
             "",
             patch,
           );
+          if (patch.permissions) {
+            await keepSomeone(r, () =>
+              crud(
+                ctx,
+                "PUT",
+                "/classes/:className/:objectId",
+                { className: "_Role", objectId: r.objectId },
+                "",
+                { permissions: r.permissions ?? [] },
+              ));
+          }
           return await view(ctx, await roleDoc(ctx, r.name));
         },
       ),
@@ -685,6 +899,9 @@ export const AdminTrait = createTraitDescriptor({
         async (_req, ctx, held) => {
           const r = await manageable(ctx, held, ctx?.params?.role);
           if (r.base === true) throw invalid("Base roles cannot be deleted.");
+          // shortcut: asked before and not after, since a deleted role is not put back; two that delete the last two
+          // roles of administrators in the same instant would pass. The master key gives superadmin again.
+          await keepSomeone(r, undefined, r.objectId);
           await crud(ctx, "DELETE", "/classes/:className/:objectId", {
             className: "_Role",
             objectId: r.objectId,
@@ -740,6 +957,15 @@ export const AdminTrait = createTraitDescriptor({
               users: { __op: "RemoveRelation", objects: [userRef(String(ctx.params.userId))] },
             },
           );
+          await keepSomeone(r, () =>
+            crud(
+              ctx,
+              "PUT",
+              "/classes/:className/:objectId",
+              { className: "_Role", objectId: r.objectId },
+              "",
+              { users: { __op: "AddRelation", objects: [userRef(String(ctx.params.userId))] } },
+            ));
           return { ok: true, role: r.name, userId: ctx.params.userId };
         },
       ),
@@ -917,6 +1143,37 @@ export const AdminTrait = createTraitDescriptor({
       ),
     ];
 
+    const auditRoutes = [
+      guarded(
+        "GET",
+        "/admin/audit",
+        "Qué ha hecho el equipo por /admin, con la comprobación de cada firma",
+        "audit:read",
+        async (req) => {
+          if (!isOn("compliance")) {
+            throw deny(404, ZenithErrorCode.SCRIPT_FAILED, "The compliance piece is off.");
+          }
+          const s = query(req);
+          const filter: Record<string, unknown> = {
+            limit: intOf(s.get("limit"), 25, 1, 100),
+            skip: intOf(s.get("skip"), 0, 0, 1_000_000),
+          };
+          for (const name of ["actor", "resource", "outcome", "from", "to"]) {
+            if (s.get(name)) filter[name] = s.get(name);
+          }
+          return await trail(
+            deps.traits["db"],
+            deps.traits["compliance"],
+            filter,
+            s.get("count") === "1",
+          );
+        },
+        200,
+        "actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). La firma no detecta una entrada borrada.",
+      ),
+    ];
+
+    const customers = customerRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
     const business = businessRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
 
     const channel = oneOf(["stable", "beta"]);
@@ -973,6 +1230,14 @@ export const AdminTrait = createTraitDescriptor({
       base: "boolean! No se borra",
       users: listOf(object({ objectId: "string!", username: "string?!", email: "string?!" })),
     }, { required: ["users"] });
+    const briefView = {
+      name: "string!",
+      description: "string!",
+      permissions: "string[]!",
+      base: "boolean! No se borra",
+      effective: "string[]! Lo que da en total, con lo que hereda",
+      manageable: "boolean! Si quien pregunta puede cambiarlo y darlo",
+    };
     const done = object({ ok: "boolean!", role: "string!", userId: "string" });
     const appView = {
       objectId: "string!",
@@ -1032,7 +1297,29 @@ export const AdminTrait = createTraitDescriptor({
       installedVersion: "string Con appId: la que tiene",
       channel,
     }, { required: ["apps", "owner"] });
-    describeAnswers([meRoute, ...roleRoutes, ...appRoutes, ...deviceRoutes], {
+    describeAnswers([meRoute, ...roleRoutes, ...auditRoutes, ...appRoutes, ...deviceRoutes], {
+      "GET /admin/roles/:role/users": results(
+        object({ objectId: "string!", username: "string?!", email: "string?!" }),
+        { count: "integer" },
+      ),
+      "GET /admin/users/:userId/roles": results(object(briefView), { permissions: "string[]!" }),
+      "GET /admin/audit": results(
+        object({
+          objectId: "string!",
+          actor: "string! El userId",
+          action: "string! El método y la ruta",
+          resource: "string!",
+          resourceId: "string!",
+          timestamp: "date!",
+          ipAddress: "string",
+          metadata: "object",
+          check: oneOf(["valid", "altered", "unknown"]),
+        }, { required: ["check"] }),
+        {
+          count: "integer",
+          names: mapOf({ type: ["string", "null"] }, "El nombre de cada persona que sale"),
+        },
+      ),
       "GET /admin/me": object({
         userId: "string!",
         username: "string?!",
@@ -1041,7 +1328,9 @@ export const AdminTrait = createTraitDescriptor({
         permissions: "string[]!",
       }),
       "GET /admin/roles": object({
-        roles: listOf(roleView),
+        roles: listOf({
+          anyOf: [roleView, object({ ...briefView, people: "integer! Con users=0" })],
+        }),
         permissions: listOf(
           object({ name: "string!", description: "string!" }),
           "Todos los que un rol puede tener",
@@ -1108,8 +1397,10 @@ export const AdminTrait = createTraitDescriptor({
         ...routes,
         meRoute,
         ...roleRoutes,
+        ...auditRoutes,
         ...appRoutes,
         ...deviceRoutes,
+        ...customers,
         ...business,
       ],
     };

@@ -1061,8 +1061,25 @@ export const TenantTrait = createTraitDescriptor({
         ...extra,
       }));
 
+    const checkName = (name: unknown) => {
+      if (typeof name !== "string" || !name.trim() || name.length > 200) {
+        throw Object.assign(new Error("name: a text of 1 to 200 characters."), { code: 142 });
+      }
+    };
+
     const traitApi = {
       getTenant,
+      /** What each of these customers is called: `{ acme: "Aceros" }`, without the ones that no longer exist. */
+      names: async (ids: readonly string[]): Promise<Record<string, string>> => {
+        const wanted = [...new Set(ids)];
+        const out: Record<string, string> = {};
+        for (let i = 0; i < wanted.length; i += 500) {
+          const some = wanted.slice(i, i + 500);
+          const rows = await db.find(TENANT_CLASS, { tenantId: { $in: some } }, { limit: 500 });
+          for (const r of rows) out[r.tenantId] = r.name ?? r.tenantId;
+        }
+        return out;
+      },
       isMember: async (tenantId: string, userId: string) => !!(await membership(tenantId, userId)),
       /** The user's role in a customer (`member` by default), or null if not a member. */
       memberRole: async (tenantId: string, userId: string) => {
@@ -1107,6 +1124,7 @@ export const TenantTrait = createTraitDescriptor({
             code: 142,
           });
         }
+        checkName(t.name);
         if (await db.findOne(TENANT_CLASS, { tenantId: t.tenantId })) {
           throw Object.assign(new Error("A tenant with this id exists."), { code: 137 });
         }
@@ -1132,6 +1150,7 @@ export const TenantTrait = createTraitDescriptor({
       },
       updateTenant: async (tenantId: string, patch: Partial<Omit<Tenant, "tenantId">>) => {
         const allowed: Record<string, unknown> = {};
+        if (patch.name !== undefined) checkName(patch.name);
         for (const k of ["name", "status", "oauth", "metadata"] as const) {
           if (patch[k] !== undefined) allowed[k] = patch[k];
         }
@@ -1224,6 +1243,8 @@ export const TenantTrait = createTraitDescriptor({
           if (!rows.length) break;
           for (const r of rows) if (r.objectId) await db.delete(INVITATION_CLASS, r.objectId);
         }
+        // What they had been given ends too: an id that nobody has must not keep an active license.
+        await deps.traits["licenses"]?.endTenant?.(tenantId, by.actor ?? "master");
         // Their calls end, and their media server goes with their keys: a credential, whatever is kept of their data.
         await deps.traits["media-sfu"]?.eraseTenant?.(tenantId);
         // Again: another replica may have let a write through until it saw the customer suspended.
@@ -1275,8 +1296,11 @@ export const TenantTrait = createTraitDescriptor({
         memberLeft(tenantId, userId, row?.objectId);
       },
       /** A customer's members, with the username and email of each `_User` that still exists. */
-      listMembers: async (tenantId: string) => {
-        const rows = await db.find(MEMBER_CLASS, { tenantId }, { limit: 1000 });
+      listMembers: async (tenantId: string, page: { limit?: number; skip?: number } = {}) => {
+        const { limit = 1000, skip = 0 } = page;
+        const rows = limit
+          ? await db.find(MEMBER_CLASS, { tenantId }, { limit, skip, order: "userId" })
+          : [];
         return await Promise.all(rows.map(async (m: any) => {
           const u = await db.read("_User", m.userId).catch(() => null);
           return {
@@ -1337,7 +1361,11 @@ export const TenantTrait = createTraitDescriptor({
       schema: { type: "string" },
     };
     const actorOf = (ctx: any) =>
-      ctx.apiKey ? `key:${ctx.apiKey.id}` : isMaster(ctx) ? "master" : "unknown";
+      ctx.apiKey ? `key:${ctx.apiKey.id}` : ctx.adminUserId // Of the operator's team (traits/admin).
+        ? `user:${ctx.adminUserId}`
+        : isMaster(ctx)
+        ? "master"
+        : "unknown";
 
     /**
      * `/t/:tenantId/members` and `/t/:tenantId/invitations`: a customer's admin (its key with scope `tenant:admin`,
@@ -1666,7 +1694,11 @@ export const TenantTrait = createTraitDescriptor({
           if (b.status !== undefined && !["active", "suspended"].includes(b.status)) {
             return refuse(400, 142, "status: active or suspended.");
           }
-          return json(await traitApi.updateTenant(ctx.params.tenantId, b));
+          try {
+            return json(await traitApi.updateTenant(ctx.params.tenantId, b));
+          } catch (e) {
+            return fail(e);
+          }
         },
       },
       {
@@ -1714,12 +1746,20 @@ export const TenantTrait = createTraitDescriptor({
           tag: "Tenant",
           summary: "Lista los usuarios de un cliente",
           description:
-            "userId, role y, si el usuario existe, username y email (missing: true si ya no existe). Hasta 1000.",
-          parameters: [tidParam],
+            "userId, role y, si el usuario existe, username y email (missing: true si ya no existe).",
+          parameters: [tidParam, ...PAGE_PARAMS],
         },
-        handler: async (_req: Request, ctx: any) => {
-          if (!(await getTenant(ctx.params.tenantId))) return refuse(404, 101, "Tenant not found.");
-          return json({ results: await traitApi.listMembers(ctx.params.tenantId) });
+        handler: async (req: Request, ctx: any) => {
+          const { tenantId } = ctx.params;
+          if (!(await getTenant(tenantId))) return refuse(404, 101, "Tenant not found.");
+          const q = new URL(req.url).searchParams;
+          const page = clientPaging(q.get("limit") ?? 1000, q.get("skip") ?? 0);
+          return json({
+            results: await traitApi.listMembers(tenantId, page),
+            ...(q.get("count") === "1"
+              ? { count: await db.count(MEMBER_CLASS, { tenantId }) }
+              : {}),
+          });
         },
       },
       {

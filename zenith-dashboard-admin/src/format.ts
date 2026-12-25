@@ -26,6 +26,11 @@ export function useFormat() {
         const [y, m] = ym.split("-").map(Number);
         return new Intl.DateTimeFormat(locale, { month: "long" }).format(new Date(y!, m! - 1, 1));
       },
+      /** "December 2026" of "2026-12". */
+      monthYear: (ym: string): string => {
+        const [y, m] = ym.split("-").map(Number);
+        return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(new Date(y!, m! - 1, 1));
+      },
     };
   }, [locale]);
 }

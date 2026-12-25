@@ -35,12 +35,6 @@ export const customersAtom = figure("tenants:read", async (zenith, signal): Prom
   return { total: all.count, suspended: off.count };
 });
 
-/** What each customer is called, to say it instead of its id. */
-export const customerNamesAtom = figure("tenants:read", async (zenith, signal) => {
-  const { results } = await zenith.call<Counted<{ tenantId: string; name?: string }>>("/admin/tenants", { signal });
-  return Object.fromEntries(results.map((r) => [r.tenantId, r.name || r.tenantId]));
-});
-
 export const licencesAtom = figure(
   "licenses:read",
   async (zenith, signal) =>
@@ -56,14 +50,18 @@ export interface Usage {
   month: string;
   /** Requests answered to each customer. What belongs to none (the team's own work, this dashboard) is not here. */
   byCustomer: { id: string; requests: number }[];
+  /** What each customer is called. */
+  names: Record<string, string>;
 }
 export const usageAtom = figure("usage:read", async (zenith, signal): Promise<Usage> => {
   const u = await zenith.call<{
     month: string;
     byTenant?: Record<string, { ok: number; error: number }>;
-  }>("/admin/usage", { signal });
+    names?: Record<string, string>;
+  }>("/admin/usage", { query: { by: "tenantId" }, signal });
   return {
     month: u.month,
+    names: u.names ?? {},
     byCustomer: Object.entries(u.byTenant ?? {})
       .map(([id, n]) => ({ id, requests: n.ok + n.error }))
       .filter((r) => r.id !== "-" && r.requests > 0)

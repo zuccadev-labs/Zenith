@@ -8,6 +8,8 @@ export interface Client {
   ip: string;
   local: boolean;
   https: boolean;
+  /** What its browser says it is: Zenith names the session by it. */
+  agent: string;
 }
 
 export const fail = (status: number, error: string, extra: Record<string, unknown> = {}, headers?: HeadersInit) =>
@@ -47,7 +49,12 @@ export function clientOf(req: Request, address: string, trustProxy: boolean): Cl
     ip = req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || address;
     https ||= req.headers.get("x-forwarded-proto")?.split(",").at(-1)?.trim() === "https";
   }
-  return { ip, https, local: !relayed && /^(127\.|::1$|::ffff:127\.)/.test(address) };
+  return {
+    ip,
+    https,
+    agent: req.headers.get("user-agent")?.slice(0, 512) ?? "",
+    local: !relayed && /^(127\.|::1$|::ffff:127\.)/.test(address),
+  };
 }
 
 /** Whether the request comes from a page of this dashboard, or from no page at all. */

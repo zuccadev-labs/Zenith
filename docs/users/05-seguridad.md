@@ -347,7 +347,12 @@ administración (`/admin/roles`) eligiendo permisos.
   Nunca se pisan los permisos que hayas editado, salvo los de `superadmin`, que siempre es `*`. Los roles base no se
   borran; los personalizados sí.
 - **Sin escalada.** Quien gestiona roles (`roles:manage`) solo crea, edita o da roles con permisos que él mismo
-  tiene. `superadmin` no se gestiona nunca desde la red.
+  tiene, contando los que ese rol toma de aquellos en cuya lista `roles` está. `superadmin` no se gestiona nunca desde la
+  red.
+- **Siempre queda alguien.** Un cambio que dejaría el proyecto sin ninguna cuenta con `roles:manage` es un 409.
+- **Registro.** Con la pieza `compliance`, lo que el equipo cambia por `/admin` queda firmado en `_AuditLog`, y
+  `GET /admin/audit` lo lee con `audit:read`. Ningún patrón da ese permiso, salvo `audit:*` y `*`
+  ([Personas y permisos](./71-personas-y-permisos.md#el-registro-de-actividad)).
 - **Panel.** Las rutas `/admin/…` piden estos mismos permisos: `developer` ve y publica el catálogo de apps,
   `support` ve los equipos de todos y les manda actualizaciones, `viewer` lee ambos.
 - **CRM y ERP.** `crm:*` y `erp:*` abren al equipo los registros de todos por `/admin/crm` y `/admin/erp`. Un rol con

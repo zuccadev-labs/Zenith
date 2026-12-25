@@ -664,6 +664,460 @@ describe("sales and operations", () => {
   }
 });
 
+describe("customers and money", () => {
+  const visit = async (path: string, title: string) => {
+    await page.goto(`${url}/apps/lumen/${path}`);
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+  };
+  const rowOf = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const dialog = () => page.getByRole("dialog");
+  const confirm = (name: string) => page.getByRole("alertdialog").getByRole("button", { name, exact: true }).click();
+  const act = async (button: string, item: string) => {
+    await page.getByRole("button", { name: button }).click();
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+  const pick = async (label: string, text: string, option = text) => {
+    await dialog().getByRole("combobox", { name: label }).fill(text);
+    await page.getByRole("option", { name: option }).first().click();
+  };
+
+  it("a customer comes in with its people, is suspended, and its data goes only by writing its name", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Customers", exact: true }).click();
+    await rowOf("Taller Ribera").getByText("Suspended").waitFor();
+    await shot("customers-1440-light");
+    await page.locator("search input").first().fill("norte");
+    await rowOf("Lumen Works").waitFor({ state: "detached" });
+    expect(await page.getByRole("row").count()).toBe(2);
+    await page.getByRole("button", { name: "New customer" }).click();
+    await dialog().getByRole("button", { name: "Create the customer" }).click();
+    await dialog().getByText("Fill in this field.").first().waitFor();
+    expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).name)).toBe("name");
+    await dialog().locator("input[name=name]").fill("Bodegas Peñón");
+    expect(await dialog().locator("input[name=address]").inputValue()).toBe("bodegas-penon");
+    // One that is taken is told in plain words.
+    await dialog().locator("input[name=address]").fill("acme");
+    await dialog().getByRole("button", { name: "Create the customer" }).click();
+    await dialog().getByRole("alert").getByText("already used").waitFor();
+    await dialog().locator("input[name=address]").fill("bodegas-penon");
+    await dialog().getByRole("button", { name: "Create the customer" }).click();
+    await page.getByRole("heading", { level: 1, name: "Bodegas Peñón" }).waitFor();
+
+    await page.getByRole("button", { name: "Add someone with an account" }).click();
+    await pick("Person", "nadia");
+    await dialog().getByRole("button", { name: "Add", exact: true }).click();
+    await rowOf("nadia@example.test").getByText("Member").waitFor();
+    await act("Actions for nadia", "Change the role");
+    await dialog().getByRole("combobox").fill("Administrator");
+    await page.getByRole("option", { name: "Administrator" }).click();
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await rowOf("nadia@example.test").getByText("Administrator").waitFor();
+    await page.getByRole("button", { name: "Invite" }).click();
+    await dialog().locator("input[name=email]").fill("not an email");
+    await dialog().getByRole("button", { name: "Invite" }).click();
+    await dialog().getByText("Write a full email address.").waitFor();
+    await dialog().locator("input[name=email]").fill("lucia@bodegas.test");
+    await dialog().getByRole("button", { name: "Invite" }).click();
+    await page.getByRole("group", { name: "Invitations waiting" }).or(page.getByLabel("Invitations waiting")).getByText("lucia@bodegas.test").waitFor();
+    await shot("customer-one-1440-light");
+    await page.getByRole("button", { name: "Withdraw the invitation of lucia@bodegas.test" }).click();
+    await page.getByText("lucia@bodegas.test").first().waitFor({ state: "detached" });
+    await act("Actions for nadia", "Remove from the customer");
+    await confirm("Remove from the customer");
+    await page.getByText("Nobody belongs to this customer yet.").waitFor();
+
+    // Zenith refuses to erase one that still works, whoever asks.
+    const erase = (name: string) => direct("POST", "/admin/tenants/bodegas-penon/erase", { name });
+    expect((await erase("Bodegas Peñón")).status).toBe(409);
+    await page.getByRole("button", { name: "Suspend", exact: true }).click();
+    await confirm("Suspend");
+    await page.getByRole("button", { name: "Reactivate" }).waitFor();
+    expect((await erase("Bodegas")).status).toBe(400);
+    await page.getByRole("button", { name: "Delete its data" }).click();
+    await dialog().locator("input[name=confirm]").fill("Bodegas");
+    await dialog().getByRole("button", { name: "Delete for good" }).click();
+    await dialog().getByText("It is not the same").waitFor();
+    await shot("customer-erase-1440");
+    await dialog().locator("input[name=confirm]").fill("Bodegas Peñón");
+    await dialog().getByRole("button", { name: "Delete for good" }).click();
+    await page.getByRole("heading", { level: 1, name: "Customers" }).waitFor();
+    await page.goto(`${url}/apps/lumen/customers/bodegas-penon`);
+    await page.getByText("This customer is not here").waitFor();
+  });
+
+  it("a licence is given, gets a limit of its own and is withdrawn, and a plan changes for all", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Licences", exact: true }).click();
+    await rowOf("Aceros del Norte").getByText("team").waitFor();
+    await page.getByRole("button", { name: "New licence" }).click();
+    await pick("Customer", "norte", "Aceros del Norte");
+    await dialog().getByRole("button", { name: "Give the licence" }).click();
+    await dialog().getByRole("alert").getByText("already has a licence of Shop").waitFor();
+    await pick("Customer", "ribera", "Taller Ribera");
+    await dialog().locator("select[name=plan]").selectOption("solo");
+    await dialog().locator("input[name=until]").fill("2030-06-30");
+    await dialog().locator("select[name=requestsPerMonth]").selectOption("own");
+    await dialog().getByRole("button", { name: "Give the licence" }).click();
+    await dialog().getByText("Write an amount.").waitFor();
+    await dialog().getByLabel("Amount of requests per month").fill("5000");
+    await shot("licence-form-1440");
+    await dialog().getByRole("button", { name: "Give the licence" }).click();
+    const row = rowOf("Taller Ribera");
+    await row.getByText("Own limits").waitFor();
+    await row.getByText("Jun 30, 2030").waitFor();
+    await shot("licences-1440-light");
+    const { results } = JSON.parse((await direct("GET", "/admin/licenses?tenantId=ribera")).text);
+    expect(results).toMatchObject([{ plan: "solo", limits: { requestsPerMonth: 5000 }, status: "active" }]);
+    await act("Actions for Licence of Shop for Taller Ribera", "Suspend");
+    await confirm("Suspend");
+    await row.getByText("Suspended").waitFor();
+    await act("Actions for Licence of Shop for Taller Ribera", "Withdraw");
+    await confirm("Withdraw");
+    await row.getByText("Withdrawn").waitFor();
+
+    await page.getByRole("link", { name: "Plans", exact: true }).click();
+    await page.getByRole("button", { name: "Change the limits, solo" }).click();
+    await dialog().getByText("It reaches the 1 customer on this plan").waitFor();
+    await dialog().locator("select[name=requestsPerDay]").selectOption("own");
+    await dialog().getByLabel("Amount of requests per day").fill("250");
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await rowOf("solo").getByText("250").waitFor();
+    await rowOf("solo").getByText("Changed here").waitFor();
+    await shot("plans-1440-light");
+    await page.getByRole("button", { name: "Back to the app’s own, solo" }).click();
+    await dialog().getByRole("button", { name: "Back to the app’s own" }).click();
+    await rowOf("solo").getByText("100", { exact: true }).waitFor();
+  });
+
+  it("the usage of a month is told by customer, and goes out to a file", async () => {
+    await open();
+    await enter("berta");
+    await page.getByRole("link", { name: "Usage", exact: true }).click();
+    await rowOf("Aceros del Norte").waitFor();
+    await shot("usage-1440-light");
+    const saved = async () => {
+      const wait = page.waitForEvent("download");
+      await page.getByRole("link", { name: "Download for billing" }).click();
+      const file = await wait;
+      return { name: file.suggestedFilename(), text: await (await import("node:fs/promises")).readFile((await file.path())!, "utf8") };
+    };
+    const all = await saved();
+    expect(all.name).toMatch(/^usage-\d{4}-\d{2}\.csv$/);
+    expect(all.text).toContain(",acme,");
+    await page.getByRole("link", { name: "Aceros del Norte" }).click();
+    await page.getByRole("figure", { name: "Per day" }).or(page.getByText("Per day")).first().waitFor();
+    const one = await saved();
+    expect(one.name).toMatch(/^usage-acme-/);
+    expect(one.text.trim().split("\n").slice(1).every((l) => l.split(",")[1] === "acme")).toBe(true);
+    // She bills; the customers themselves are not hers to change.
+    expect(await page.getByRole("button", { name: "Suspend", exact: true }).count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Invite" }).count()).toBe(0);
+    await page.getByRole("button", { name: "New licence" }).waitFor();
+  });
+
+  it("a person is subscribed to a price, and it is cancelled at the end of what is paid", async () => {
+    await open();
+    await enter("berta");
+    await visit("billing", "Subscriptions");
+    await page.getByRole("button", { name: "New subscription" }).first().click();
+    await dialog().getByRole("button", { name: "Subscribe" }).click();
+    await dialog().getByText("Fill in this field.").waitFor();
+    await pick("Person", "carla");
+    expect(await dialog().locator("select[name=price]").innerText()).toBe("Team, €29.00 a month");
+    await shot("subscription-form-1440");
+    await dialog().getByRole("button", { name: "Subscribe" }).click();
+    const row = rowOf("carla");
+    await row.getByText("Team, €29.00 a month").waitFor();
+    await row.getByText(/^Renews/).waitFor();
+    await page.getByRole("button", { name: "New subscription" }).click();
+    await pick("Person", "carla");
+    await dialog().getByRole("button", { name: "Subscribe" }).click();
+    await dialog().getByRole("alert").getByText("already has a subscription").waitFor();
+    await dialog().getByRole("button", { name: "Go back" }).click();
+    await act("Actions for carla", "Bills");
+    await dialog().getByText("€29.00").waitFor();
+    await page.keyboard.press("Escape");
+    await act("Actions for carla", "Cancel the subscription");
+    await confirm("Cancel the subscription");
+    await row.getByText(/^Ends/).waitFor();
+    await shot("billing-1440-light");
+  });
+
+  it("each role does what Zenith gives it, also by calling the server directly", async () => {
+    await open();
+    const writes: [string, string, unknown?][] = [
+      ["POST", "/admin/tenants", { tenantId: "mine", name: "Mine" }],
+      ["PUT", "/admin/tenants/globex", { status: "suspended" }],
+      ["POST", "/admin/tenants/ribera/erase", { name: "Taller Ribera" }],
+      ["POST", "/admin/tenants/globex/members", { userId: "x", role: "admin" }],
+      ["POST", "/admin/tenants/globex/invitations", { email: "a@example.test" }],
+    ];
+    const money: [string, string, unknown?][] = [
+      ["POST", "/admin/licenses", { tenantId: "globex", app: "store", plan: "team" }],
+      ["GET", "/admin/billing/people?q=a"],
+      ["POST", "/admin/billing/subscriptions", { userId: "x", priceId: "price_team" }],
+    ];
+    const plan: [string, string, unknown?] = ["PUT", "/admin/plans/store/solo", { limits: { requestsPerDay: null } }];
+    const reads = ["/admin/tenants", "/admin/tenants/globex", "/admin/tenants/globex/members", "/admin/licenses", "/admin/usage", "/admin/usage.csv", "/admin/billing/subscriptions"];
+    const refused = async (who: string, calls: [string, string, unknown?][]) => {
+      for (const [method, path, body] of calls) {
+        const answer = await direct(method, path, body);
+        expect([who, method, path, answer.status]).toEqual([who, method, path, 403]);
+        expect(answer.text).not.toMatch(/Lumen Works/);
+      }
+    };
+    // Reads everything and changes nothing.
+    await enter("vera");
+    await refused("vera", [...writes, ...money, plan]);
+    await visit("customers", "Customers");
+    expect(await page.getByRole("button", { name: "New customer" }).count()).toBe(0);
+    await signOut("vera");
+    await enter("berta");
+    await refused("berta", [...writes, plan]);
+    await signOut("berta");
+    // An administrator runs the customers, but a plan, or a licence without limits, is another permission.
+    await enter("andres");
+    const { results: [own] } = JSON.parse((await direct("GET", "/admin/licenses?tenantId=globex")).text);
+    await refused("andres", [plan, ["PUT", `/admin/licenses/${own.objectId}`, { unlimited: true }]]);
+    await visit("plans", "Plans");
+    await rowOf("solo").waitFor();
+    expect(await page.getByRole("button", { name: "Change the limits, solo" }).count()).toBe(0);
+    await signOut("andres");
+    // Carla administers a customer: that opens neither hers nor another here.
+    for (const who of ["nadia", "carla"]) {
+      await enter(who);
+      await refused(who, [...reads.map((p): [string, string] => ["GET", p]), ...writes, ...money, plan]);
+      const across = await direct("GET", "/admin/tenants/globex", undefined, { "Zen-Tenant-Id": "acme" });
+      expect(across.status).toBe(403);
+      await signOut(who);
+    }
+  });
+
+  for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
+    it(`fits ${width} px, ${scheme}, ${locale}`, async () => {
+      await open({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: scheme, locale });
+      await page.goto(`${url}/apps/lumen/`);
+      await page.locator("input[name=username]").fill("sofia");
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await page.locator("button[type=submit]").click();
+      await ledger().waitFor();
+      for (const path of ["customers", "customers/acme", "customers/ribera", "licences", "plans", "usage", "billing"]) {
+        await page.goto(`${url}/apps/lumen/${path}`);
+        await page.locator(".screen h1").waitFor();
+        await page.waitForLoadState("networkidle");
+        await shot(`${path.replace("/", "-")}-${width}-${scheme}`);
+        const cut = await page.evaluate(() =>
+          document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll(".screen")].some((s) => s.scrollWidth > s.clientWidth)
+        );
+        expect([path, cut]).toEqual([path, false]);
+        expect(await page.locator("main").innerText()).not.toMatch(/tenantId|objectId|requestsPer|undefined|price_/);
+      }
+    });
+  }
+});
+
+describe("people and security", () => {
+  const visit = async (path: string, title: string) => {
+    await page.goto(`${url}/apps/lumen/${path}`);
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+  };
+  const rowOf = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const dialog = () => page.getByRole("dialog");
+  const confirm = (name: string) => page.getByRole("alertdialog").getByRole("button", { name, exact: true }).click();
+  /** Its name also has the line under it. */
+  const box = (name: string) => page.getByRole("checkbox", { name });
+  const area = (name: string) => page.getByRole("group", { name, exact: true });
+  const told = (text: string) => page.getByText(text).first().waitFor();
+  const idOf = async (name: string): Promise<string> =>
+    JSON.parse((await direct("GET", `/admin/users?q=${name}`)).text).results[0].objectId;
+
+  it("a role is made with boxes, given to somebody, taken away and deleted", async () => {
+    await open();
+    await enter("andres");
+    await page.getByRole("link", { name: "Roles", exact: true }).click();
+    await rowOf("Only whoever runs the server gives it").getByText("1 person").waitFor();
+    await shot("roles-1440-light");
+    await page.getByRole("button", { name: "New role" }).click();
+    await dialog().locator("input[name=name]").fill("Front desk");
+    await dialog().getByRole("button", { name: "Create the role" }).click();
+    await dialog().getByText("Use 2 to 64 small letters").waitFor();
+    await dialog().locator("input[name=name]").fill("front-desk");
+    await dialog().locator("input[name=about]").fill("Looks after who walks in");
+    await dialog().getByRole("button", { name: "Create the role" }).click();
+    await page.getByRole("heading", { level: 1, name: "front-desk" }).waitFor();
+
+    // An administrator does not change plans, so cannot let anybody else: the box says why, and Zenith refuses it.
+    await area("Plans").getByText("You cannot do this, so you cannot give it").waitFor();
+    expect(await box("Change what each plan allows, and give more than the plan does").isDisabled()).toBe(true);
+    expect(await box("See everything").isDisabled()).toBe(true);
+    await box("See the customers and their people").click();
+    await area("Sales").getByRole("checkbox", { name: "Everything in this area" }).click();
+    expect(await box("See opportunities, contacts, companies and activity").isChecked()).toBe(true);
+    await page.getByRole("button", { name: "Save the changes" }).click();
+    await told("Role saved");
+    await shot("role-1440-light");
+    const { roles } = JSON.parse((await direct("GET", "/admin/roles?users=0")).text);
+    expect(roles.find((r: { name: string }) => r.name === "front-desk").permissions).toEqual(["tenants:read", "crm:*"]);
+
+    await page.getByRole("button", { name: "Give it to somebody" }).click();
+    await dialog().getByRole("combobox", { name: "Person" }).fill("nadia");
+    await page.getByRole("option", { name: "nadia" }).click();
+    await dialog().getByRole("button", { name: "Give a role" }).click();
+    await told("nadia now has the role front-desk");
+    await page.getByRole("link", { name: "nadia" }).click();
+    await page.getByRole("heading", { level: 1, name: "nadia" }).waitFor();
+    await page.getByText("Looks after who walks in").first().waitFor();
+    await shot("person-1440-light");
+    await signOut("andres");
+    await enter("nadia");
+    await page.getByRole("link", { name: "Opportunities", exact: true }).waitFor();
+    expect(await page.getByRole("link", { name: "Roles", exact: true }).count()).toBe(0);
+    await signOut("nadia");
+
+    await enter("andres");
+    await visit("roles/front-desk", "front-desk");
+    await page.getByRole("button", { name: "Take the role front-desk away from nadia" }).click();
+    await shot("role-take-1440");
+    await confirm("Take the role away");
+    await page.getByText("Nobody has this role yet.").waitFor();
+    await page.getByRole("button", { name: "Delete the role" }).click();
+    await confirm("Delete the role");
+    await page.getByRole("heading", { level: 1, name: "Roles" }).waitFor();
+    await rowOf("front-desk").waitFor({ state: "detached" });
+    // The ones above him are seen, not touched.
+    await visit("roles/superadmin", "Full access");
+    await page.getByText("It is only given by whoever runs the server.").waitFor();
+    expect(await page.getByRole("button", { name: "Give it to somebody" }).count()).toBe(0);
+  });
+
+  it("nobody gives or takes what they may not, by calling the server directly", async () => {
+    await open();
+    await enter("andres");
+    const [andres, sofia, nadia] = [await idOf("andres"), await idOf("sofia"), await idOf("nadia")];
+    const more: [string, string, unknown?][] = [
+      ["POST", "/admin/roles", { name: "mine", permissions: ["*"] }],
+      ["POST", "/admin/roles", { name: "mine", permissions: ["plans:manage"] }],
+      ["PUT", "/admin/roles/admin", { permissions: ["*"] }],
+      ["PUT", "/admin/roles/superadmin", { permissions: [] }],
+      ["POST", "/admin/roles/superadmin/users", { userId: andres }],
+      ["DELETE", `/admin/roles/superadmin/users/${sofia}`],
+    ];
+    const team: [string, string, unknown?][] = [
+      ["POST", "/admin/roles", { name: "mine", permissions: [] }],
+      ["POST", "/admin/roles/viewer/users", { userId: nadia }],
+      ["DELETE", `/admin/roles/admin/users/${andres}`],
+      ["DELETE", "/admin/roles/writer"],
+      ["POST", `/admin/users/${andres}/sessions/revoke`],
+    ];
+    const reads: [string, string][] = [
+      ["GET", "/admin/roles"],
+      ["GET", "/admin/roles/admin/users"],
+      ["GET", `/admin/users/${andres}/roles`],
+      ["GET", `/admin/users/${andres}/sessions`],
+      ["GET", "/admin/users"],
+      ["GET", "/admin/audit"],
+    ];
+    const refused = async (who: string, calls: [string, string, unknown?][]) => {
+      for (const [method, path, body] of calls) {
+        const answer = await direct(method, path, body);
+        expect([who, method, path, answer.status]).toEqual([who, method, path, 403]);
+        expect(answer.text).not.toMatch(/example.test/);
+      }
+    };
+    await refused("andres", more);
+    // Neither the class nor the master route is within the panel's reach.
+    for (const path of ["/classes/_Role", "/classes/_AuditLog", "/compliance/audit", `/account/users/${andres}/sessions`]) {
+      expect([path, (await direct("GET", path)).status]).toEqual([path, 403]);
+    }
+    await signOut("andres");
+    await enter("vera");
+    await refused("vera", [...team, ["GET", "/admin/audit"]]);
+    await visit("people", "People");
+    expect(await page.getByRole("link", { name: "Activity log" }).count()).toBe(0);
+    await signOut("vera");
+    for (const who of ["nadia", "carla"]) {
+      await enter(who);
+      await refused(who, [...team, ...reads]);
+      await signOut(who);
+    }
+  });
+
+  it("another person's sessions are seen with their device, and closing them puts them out", async () => {
+    await open();
+    await enter("vera");
+    const theirs = { context, page };
+    await open({ viewport: { width: 1440, height: 900 } });
+    await enter("sofia");
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    await page.locator("search input").first().fill("vera");
+    await rowOf("andres").waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "vera", exact: true }).click();
+    await page.getByText(/^(Chrome on )?Linux$/).first().waitFor();
+    await shot("person-sessions-1440-light");
+    await page.getByRole("button", { name: "Close them all" }).click();
+    await confirm("Close them all");
+    await page.getByText("The account is not open anywhere.").waitFor();
+    const own = page;
+    page = theirs.page;
+    await page.goto(`${url}/apps/lumen/customers`);
+    await page.getByText("Your session has ended").waitFor();
+    await theirs.context.close();
+    page = own;
+  });
+
+  it("the activity log says who did what, is filtered, and shows a line that was changed", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Activity log" }).click();
+    const row = rowOf("Close all of somebody’s sessions").first();
+    await row.getByText("vera").waitFor();
+    await row.getByText("Checked").waitFor();
+    await shot("log-1440-light");
+    await page.locator("select[name=outcome]").selectOption("denied");
+    await rowOf("Create a role").first().waitFor();
+    await rowOf("Close all of somebody’s sessions").getByText("Done").waitFor({ state: "detached" });
+    // Nadia has no role: what she tried is in the server's log, not here.
+    expect(await page.getByRole("cell", { name: "nadia", exact: true }).count()).toBe(0);
+    await page.locator("select[name=resource]").selectOption("roles");
+    await rowOf("Close all of somebody’s sessions").first().waitFor({ state: "detached" });
+    await rowOf("Create a role").first().waitFor();
+    await page.getByRole("button", { name: "Remove the filters" }).last().click();
+    await page.locator("input[name=to]").fill("2020-01-01");
+    await page.getByText("Nothing matches your search").waitFor();
+    await page.getByRole("button", { name: "Remove the filters" }).last().click();
+    await page.getByRole("combobox", { name: "Who" }).fill("andres");
+    await page.getByRole("option", { name: "andres" }).click();
+    await rowOf("Delete a role").first().waitFor();
+    const { results } = JSON.parse((await direct("GET", "/admin/audit?limit=100&count=1")).text);
+    expect(results.length).toBeGreaterThan(20);
+    expect(new Set(results.map((e: { check: string }) => e.check))).toEqual(new Set(["valid"]));
+  });
+
+  for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
+    it(`fits ${width} px, ${scheme}, ${locale}`, async () => {
+      await open({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: scheme, locale });
+      await page.goto(`${url}/apps/lumen/`);
+      await page.locator("input[name=username]").fill("sofia");
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await page.locator("button[type=submit]").click();
+      await ledger().waitFor();
+      for (const path of ["people", `people/${await idOf("sofia")}`, "roles", "roles/admin", "activity-log"]) {
+        await page.goto(`${url}/apps/lumen/${path}`);
+        await page.locator(".screen h1").waitFor();
+        await page.waitForLoadState("networkidle");
+        await shot(`team-${path.replace(/people\/.*/, "person").replace("/", "-")}-${width}-${scheme}`);
+        const cut = await page.evaluate(() =>
+          document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll(".screen")].some((s) => s.scrollWidth > s.clientWidth)
+        );
+        expect([path, cut]).toEqual([path, false]);
+        expect(await page.locator("main").innerText()).not.toMatch(/objectId|undefined|:read|:manage|\/admin\/|[a-z]_[a-z]/);
+      }
+    });
+  }
+});
+
 describe("my account", () => {
   const account = async () => {
     await page.goto(`${url}/apps/lumen/account`);
@@ -729,7 +1183,7 @@ describe("my account", () => {
     await signOut("pilar");
     await page.getByRole("button", { name: "Sign in with a passkey" }).click();
     await page.getByRole("heading", { level: 1, name: "My account" }).waitFor();
-    await page.getByText("Signed in with a passkey").first().waitFor();
+    await page.getByText("With a passkey").first().waitFor();
     await page.getByRole("button", { name: /^Delete / }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
     await page.getByText("You have none yet.").waitFor();

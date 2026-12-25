@@ -10,10 +10,13 @@
  * address, and drops its database when it ends.
  */
 import { createZenithApp } from "../../zenith-backend/src/mod.ts";
+import { createStripeAdapter } from "../../zenith-backend/src/adapters/billing/stripe.adapter.ts";
+import { stripe } from "../../zenith-backend/tests/integration/_stripe_double.ts";
 import { AUD, EngineAuth, LIB_DIR, PASSWORD } from "../../zenith-backend/tests/integration/_engine_auth_lab.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO") ?? "mongodb://127.0.0.1:27017";
 const origin = Deno.args[0] ?? "http://localhost:4041";
+Deno.env.set("AUDIT_SIGNING_KEY", crypto.randomUUID());
 const appId = `admin${Date.now()}`;
 const masterKey = crypto.randomUUID() + crypto.randomUUID();
 
@@ -39,7 +42,7 @@ const captcha = {
   routes: ["login"],
 };
 
-const { handler } = await createZenithApp({
+const { handler, engine } = await createZenithApp({
   appId,
   masterKey,
   serverURL: "http://127.0.0.1:1409",
@@ -51,7 +54,7 @@ const { handler } = await createZenithApp({
   captcha,
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"segmentation":true,"featureFlags":true,"captcha":true}',
+      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"segmentation":true,"featureFlags":true,"captcha":true,"saas":true}',
   ),
   // Without them the engine does not let anyone change their password: it has to tell them by mail.
   email: { from: "Lumen <no-reply@example.test>", adapter: nowhere },
@@ -69,6 +72,10 @@ const { handler } = await createZenithApp({
   },
   // deno-lint-ignore no-explicit-any
 } as any);
+
+// The real adapter, against a Stripe of our own: nothing leaves this computer.
+// deno-lint-ignore no-explicit-any
+(engine as any).billing.useAdapter(createStripeAdapter("sk_test_not_a_key", { fetch: stripe().fetch }));
 
 const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, (req, info) => {
   // deno-lint-ignore no-explicit-any

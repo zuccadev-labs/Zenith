@@ -1,0 +1,251 @@
+/** The customers of the business and what each one has: people, licences, usage and subscriptions. */
+import { atom, type Getter } from "jotai";
+import { ApiError } from "@core/api/client";
+import type { Zenith } from "@core/api/zenith";
+import { resourceAtom } from "@core/state/resource";
+import type { When } from "../format";
+import { can } from "../permissions";
+import { meAtom, ownerOf, pathAtom, permissionsAtom, zenithAtom } from "../state";
+import { type Page, pageQuery, viewAtom } from "../ui/list";
+
+export interface Customer {
+  tenantId: string;
+  name: string;
+  status: "active" | "suspended";
+  createdAt?: When;
+  /** The customer's own sign-in provider, when its people come in through it. */
+  oauth?: { issuer: string };
+}
+export interface Member {
+  userId: string;
+  role: string;
+  username?: string | null;
+  email?: string | null;
+  /** The account no longer exists. */
+  missing?: boolean;
+  createdAt?: When;
+}
+export interface Invitation {
+  invitationId: string;
+  email: string;
+  role: string;
+  expiresAt: When;
+}
+
+export const allowsAtom = atom((get) => {
+  const has = get(permissionsAtom);
+  const pieces = get(meAtom)?.pieces;
+  const on = (piece: string) => !pieces || pieces.includes(piece);
+  return {
+    customers: can(has, "tenants:manage"),
+    readCustomers: can(has, "tenants:read") && on("multiTenant"),
+    users: can(has, "users:read"),
+    licences: can(has, "licenses:manage"),
+    readLicences: can(has, "licenses:read") && on("licenses"),
+    plans: can(has, "plans:manage"),
+    usage: can(has, "usage:read") && on("metering"),
+  };
+});
+
+export const CUSTOMERS = "/admin/tenants";
+export const LICENCES = "/admin/licenses";
+export const SUBSCRIPTIONS = "/admin/billing/subscriptions";
+export const customerPath = (id: string, step = ""): string => `${CUSTOMERS}/${encodeURIComponent(id)}${step}`;
+export const planPath = (app: string, plan: string): string =>
+  `/admin/plans/${encodeURIComponent(app)}/${encodeURIComponent(plan)}`;
+
+/** The end of a customer's address, from its name. */
+export const addressOf = (name: string): string =>
+  name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64)
+    .replace(/-+$/, "");
+export const goodAddress = (text: string): boolean => /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(text);
+/** A role inside a customer is a word of the app's own. */
+export const goodRole = goodAddress;
+
+export const customersViewAtom = viewAtom({ q: "", status: "" });
+export const customersAtom = resourceAtom<Page<Customer>>((get, signal) => {
+  const { q, status, page } = get(customersViewAtom);
+  return get(zenithAtom)?.call(CUSTOMERS, {
+    query: { q: q.trim() || undefined, status: status || undefined, ...pageQuery(page) },
+    signal,
+  });
+}, ownerOf);
+
+/** The customer on screen, by the address. */
+export const customerIdAtom = atom((get) => {
+  const [, , , area, id] = get(pathAtom)?.split("/") ?? [];
+  return area === "customers" && id ? decodeURIComponent(id) : null;
+});
+const keyOf = (get: Getter): string => `${ownerOf(get)}\0${get(customerIdAtom)}`;
+/** Something of the customer on screen; null when it is not for this person. */
+const part = <T>(
+  load: (zenith: Zenith, id: string, signal: AbortSignal, get: Getter) => Promise<T>,
+  allowed: (get: Getter) => boolean = () => true,
+) =>
+  resourceAtom<T | null>((get, signal) => {
+    const zenith = get(zenithAtom), id = get(customerIdAtom);
+    if (!zenith || !id) return undefined;
+    return allowed(get) ? load(zenith, id, signal, get) : Promise.resolve(null);
+  }, keyOf);
+
+export const customerAtom = part<Customer>((zenith, id, signal) => zenith.call(customerPath(id), { signal }));
+export const goneAtom = atom((get) => {
+  const { status, error } = get(customerAtom);
+  return status === "error" && error instanceof ApiError && error.status === 404;
+});
+
+/** The page of the members, which starts again with each customer. */
+const membersPage = atom({ id: "", page: 1 });
+export const membersPageAtom = atom(
+  (get) => {
+    const now = get(membersPage);
+    return now.id === get(customerIdAtom) ? now.page : 1;
+  },
+  (get, set, page: number) => set(membersPage, { id: get(customerIdAtom) ?? "", page }),
+);
+export const membersAtom = part<Page<Member>>((zenith, id, signal, get) =>
+  zenith.call(customerPath(id, "/members"), { query: pageQuery(get(membersPageAtom)), signal }));
+export const invitationsAtom = part<Invitation[]>((zenith, id, signal) =>
+  zenith.call<{ results: Invitation[] }>(customerPath(id, "/invitations"), { signal }).then((r) => r.results));
+
+// ── Licences and plans ──
+export type Limits = Record<string, unknown>;
+export interface LimitSpec {
+  type?: "integer" | "number";
+  label: string;
+  description?: string;
+  unit?: string;
+  min?: number;
+}
+export interface MicroApp {
+  id: string;
+  name?: string;
+  limitsSchema: Record<string, LimitSpec>;
+  /** What each plan gives now, and what the app gave it before anyone changed it. */
+  plans: Record<string, Limits>;
+  declaredPlans: Record<string, Limits>;
+  overrides: Record<string, Record<string, number | null>>;
+}
+export interface Licence {
+  objectId: string;
+  tenantId: string;
+  app: string;
+  plan: string;
+  status: "active" | "suspended" | "revoked";
+  limits?: Limits;
+  unlimited?: boolean;
+  startsAt?: When;
+  expiresAt?: When;
+}
+export interface LicencesPage extends Page<Licence> {
+  names: Record<string, string>;
+}
+
+export const appsAtom = resourceAtom<MicroApp[]>((get, signal) =>
+  get(zenithAtom)?.call<{ results: MicroApp[] }>(`${LICENCES}/apps`, { signal }).then((r) => r.results), ownerOf);
+export const nameOfApp = (apps: readonly MicroApp[] | undefined, id: string): string =>
+  apps?.find((a) => a.id === id)?.name ?? id;
+
+export const licencesViewAtom = viewAtom({ app: "", status: "" });
+export const licencesAtom = resourceAtom<LicencesPage>((get, signal) => {
+  const { app, status, page } = get(licencesViewAtom);
+  return get(zenithAtom)?.call(LICENCES, { query: { app: app || undefined, status: status || undefined, ...pageQuery(page) }, signal });
+}, ownerOf);
+export const customerLicencesAtom = part<Licence[]>(
+  (zenith, id, signal) =>
+    zenith.call<{ results: Licence[] }>(LICENCES, { query: { tenantId: id, limit: 100 }, signal }).then((r) => r.results),
+  (get) => get(allowsAtom).readLicences,
+);
+
+/** Where a licence stands today: its dates count as much as what somebody set. */
+export function standing(l: Licence, now = Date.now()): "active" | "suspended" | "revoked" | "expired" | "waiting" {
+  if (l.status !== "active") return l.status;
+  const at = (when: When) => Date.parse(typeof when === "object" ? when?.iso ?? "" : when ?? "");
+  if (at(l.expiresAt) <= now) return "expired";
+  return at(l.startsAt) > now ? "waiting" : "active";
+}
+
+// ── Usage ──
+export interface Counts {
+  ok: number;
+  error: number;
+  denied: number;
+}
+export interface Usage {
+  month: string;
+  totals: Counts & { billable: number };
+  byTenant?: Record<string, Counts>;
+  byMicroApp?: Record<string, Counts>;
+  byDay?: Record<string, Counts>;
+  names?: Record<string, string>;
+}
+/** The month on screen; until one is chosen, the one Zenith is counting. */
+export const monthAtom = atom<string | null>(null);
+const usageOf = (zenith: Zenith, month: string | null, query: Record<string, string>, signal: AbortSignal): Promise<Usage> =>
+  zenith.call("/admin/usage", { query: { month: month ?? undefined, ...query }, signal });
+export const usageAtom = resourceAtom<Usage>((get, signal) => {
+  const zenith = get(zenithAtom);
+  return zenith ? usageOf(zenith, get(monthAtom), { by: "tenantId" }, signal) : undefined;
+}, (get) => `${ownerOf(get)}\0${get(monthAtom)}`);
+export const customerUsageAtom = part<Usage>(
+  (zenith, id, signal, get) => usageOf(zenith, get(monthAtom), { tenantId: id, by: "day,microApp" }, signal),
+  (get) => get(allowsAtom).usage,
+);
+
+/** Every day of the month, also those without a request: a gap would read as no days at all. */
+export function daysOf(usage: Usage): { day: string; requests: number }[] {
+  const [y, m] = usage.month.split("-").map(Number);
+  return Array.from({ length: new Date(Date.UTC(y!, m!, 0)).getUTCDate() }, (_, i) => {
+    const day = `${usage.month}-${String(i + 1).padStart(2, "0")}`;
+    const n = usage.byDay?.[day];
+    return { day, requests: n ? n.ok + n.error : 0 };
+  });
+}
+
+// ── Subscriptions ──
+export interface Subscription {
+  subscriptionId: string;
+  userId: string | null;
+  status: string;
+  priceIds: string[];
+  currentPeriodEnd: When;
+  cancelAtPeriodEnd: boolean;
+}
+export interface SubscriptionsPage extends Page<Subscription> {
+  names: Record<string, string>;
+  /** Whether Zenith has the key of the payments provider. */
+  configured: boolean;
+}
+export interface Price {
+  id: string;
+  name: string;
+  amount: number | null;
+  currency: string;
+  interval: string;
+  intervalCount: number;
+  metered: boolean;
+}
+export interface Bill {
+  id: string;
+  status: string | null;
+  currency: string;
+  amountDue: number;
+  created: number;
+  hostedInvoiceUrl: string | null;
+}
+export const subscriptionsViewAtom = viewAtom({ status: "" });
+export const subscriptionsAtom = resourceAtom<SubscriptionsPage>((get, signal) => {
+  const { status, page } = get(subscriptionsViewAtom);
+  return get(zenithAtom)?.call(SUBSCRIPTIONS, { query: { status: status || undefined, ...pageQuery(page) }, signal });
+}, ownerOf);
+/** What people can be subscribed to. Only asked for when there is a provider to ask. */
+export const pricesAtom = resourceAtom<Price[]>((get, signal) =>
+  get(subscriptionsAtom).data?.configured
+    ? get(zenithAtom)?.call<{ results: Price[] }>("/admin/billing/prices", { signal }).then((r) => r.results)
+    : undefined, ownerOf);
+
+/** A sum in the smallest unit of its currency, as payment providers write it: not every currency has two decimals. */
+export function minorMoney(amount: number, currency: string, locale: string): string {
+  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
+  return format.format(amount / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
+}
