@@ -8,7 +8,23 @@
 
 ## Unreleased
 
+### Added
+
+- **`Zen.VectorDB`** (`vectordb` piece): `embed`, `createCollection`, `upsert`, `search` and `delete` from Cloud Code. A
+  search runs as the request's user: only the vectors of its customer whose ACL lets it read.
+- **`vectordb.store`:** the vectors in Qdrant or SurrealDB 3 instead of the project's MongoDB. New routes list and delete
+  collections and delete a vector; `upsert` also takes a `text` to embed, an `ACL` and a `tenantId`.
+
 ### Fixed
+
+- **`vectordb` keeps its vectors in the database** (exact search, 20,000 vectors at most per search). They lived in the
+  memory of one process, and the Qdrant adapter was never used. Results carry the vector only with `withVector`, and an
+  unknown filter operator is an error instead of being ignored.
+- **The Qdrant adapter** takes ids that are not UUIDs, waits for its writes and no longer reads an outage as "it does not
+  exist".
+- **CRM: a lead's insight holds a real embedding,** one per lead. Without an embedder nothing is stored; before, every
+  save added a made-up vector.
+- **Erasing a customer (`eraseData`) also deletes its vectors.**
 
 - **`GET /schemas` lists every stored class.** After a restart, or on another replica, a class made through the API was
   missing until something used it, and a dropped one could remain.

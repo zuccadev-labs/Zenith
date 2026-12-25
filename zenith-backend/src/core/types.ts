@@ -316,16 +316,10 @@ export interface ZenithConfig {
   >;
 
   /**
-   * The vectordb piece's embedder: any server with the OpenAI embeddings API (OpenAI, TEI, vLLM). Or
-   * ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY.
+   * The vectordb piece: where the vectors live and its embedder, any server with the OpenAI embeddings API (OpenAI,
+   * TEI, vLLM), which ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY also set.
    */
-  readonly vectordb?: {
-    readonly embedder?: {
-      readonly baseURL?: string;
-      readonly model?: string;
-      readonly dimensions?: number;
-    };
-  };
+  readonly vectordb?: import("../traits/vectordb/vectordb.trait.ts").VectorDBConfig;
 
   /** Multi-provider AI configuration: default provider and model plus per-provider credentials. */
   readonly aiConfig?: {

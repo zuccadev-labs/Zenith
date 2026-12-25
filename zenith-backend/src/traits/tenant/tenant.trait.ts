@@ -280,6 +280,8 @@ export const TenantTrait = createTraitDescriptor({
       if (cms) erased["_CmsEntry"] = (erased["_CmsEntry"] ?? 0) + cms;
       const files = await deps.traits["storage"]?.eraseTenant?.(tenantId);
       if (files) erased["_File"] = (erased["_File"] ?? 0) + files;
+      const vectors = await deps.traits["vectordb"]?.eraseTenant?.(tenantId);
+      if (vectors) erased["_VectorPoint"] = (erased["_VectorPoint"] ?? 0) + vectors;
       for (const cls of scopedClasses()) {
         for (;;) {
           const rows: Array<{ objectId: string }> = await db.find(cls, { tenantId }, {

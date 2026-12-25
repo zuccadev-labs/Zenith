@@ -47,7 +47,6 @@ export { shutdownOnSignal } from "./core/lifecycle.ts";
 export type { Drainable } from "./core/lifecycle.ts";
 import type { DatabaseLayer } from "./core/database-layer.ts";
 import { assertDatabasesPiece } from "./traits/databases/databases.trait.ts";
-import { embedderFromConfig } from "./traits/vectordb/vectordb.trait.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
 import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
@@ -129,7 +128,20 @@ export {
   createOpenAIEmbedProvider,
   embedderFromConfig,
 } from "./traits/vectordb/vectordb.trait.ts";
-export type { EmbedFn, OpenAICompatibleEmbedConfig } from "./traits/vectordb/vectordb.trait.ts";
+export type {
+  EmbedFn,
+  OpenAICompatibleEmbedConfig,
+  VectorCollection,
+  VectorDBApi,
+  VectorDBConfig,
+  VectorDistance,
+  VectorHit,
+  VectorOwnership,
+  VectorQueryOptions,
+} from "./traits/vectordb/vectordb.trait.ts";
+export { createMongoVectorAdapter } from "./adapters/vectordb/mongo.adapter.ts";
+export { createSurrealVectorAdapter } from "./adapters/vectordb/surreal.adapter.ts";
+export type { SurrealVectorConfig } from "./adapters/vectordb/surreal.adapter.ts";
 export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
 export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
 // The rule that decides whether a license change lifts a cap (plans:manage), for engines that write licenses
@@ -1119,11 +1131,9 @@ export async function createZenithApp(
       const names = await stores.configure(config.stores ?? {});
       if (names.length) console.log(`[ZenithBoot] External stores: ${names.join(", ")}`);
     }
-    const vectordb = engineCaps["vectordb"] as { setEmbedder?: (e: unknown) => void } | undefined;
-    if (vectordb?.setEmbedder) {
-      const embedder = embedderFromConfig(config.vectordb?.embedder);
-      if (embedder) vectordb.setEmbedder(embedder);
-    }
+    (engineCaps["vectordb"] as
+      | { configure?: (o: unknown, app: { appId: string }) => void }
+      | undefined)?.configure?.(config.vectordb, { appId: config.appId });
 
     // Durable events (Zen.Events.emit with durable: true) are jobs of the durable queue; this replica runs them.
     (engineCaps["queue"] as
