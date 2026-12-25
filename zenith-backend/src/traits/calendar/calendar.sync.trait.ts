@@ -743,6 +743,14 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const channel = await db.read("CalendarChannel", slot.channelId);
         if (!channel) throw ZenithErrors.notFound("CalendarChannel", slot.channelId);
 
+        // Taken first and in one step: of two bookings at once, only one gets the slot.
+        const taken = await db.updateIf("CalendarSlot", objectId, { isBooked: false }, {
+          isBooked: true,
+          bookedBy: bookerEmail,
+          updatedAt: now(),
+        });
+        if (!taken) throw ZenithErrors.validationFailed("Este slot ya fue reservado.");
+
         // Crear evento de calendario confirmado
         const event = await insertEvent(channel, {
           title: slot.title,
@@ -751,14 +759,12 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           isAllDay: false,
           status: "confirmed",
           attendees: [{ email: bookerEmail, name: bookerName, status: "accepted" }],
-        }, null);
-
-        await db.update("CalendarSlot", { objectId }, {
-          isBooked: true,
-          bookedBy: bookerEmail,
-          eventId: event.objectId,
-          updatedAt: now(),
+        }, null).catch(async (e) => {
+          await db.update("CalendarSlot", { objectId }, { isBooked: false, bookedBy: null });
+          throw e;
         });
+
+        await db.update("CalendarSlot", { objectId }, { eventId: event.objectId });
 
         if (events) {
           events.emit("Calendar.slotBooked", {

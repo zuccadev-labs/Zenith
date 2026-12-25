@@ -123,6 +123,7 @@
   type of its field, the fields and required ones are those of the class, an unknown column is a 142, and the owner has
   the record.
 - **Mail synchronization does not file the same message twice** (by its `messageId`).
+- **Two bookings of one calendar slot at once:** only one gets it, and one the provider refuses leaves the slot free.
 - **ScyllaDB adapter, on a real node.** Every plain write failed there (`page.rows is not iterable`). Creating a row with a
   repeated id overwrote the one there, and updating one that does not exist created it half empty: now 11000 and nothing.
   A filter it cannot do (`null`, `$exists`, `$ne`, `$or`…) answers 102, where searching for `null` found nothing without
