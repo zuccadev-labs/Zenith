@@ -8,7 +8,7 @@
 # - cli:         typecheck and tests of zenith-cli with its lock frozen; JSR dry-run; docs coverage.
 # - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client.
 # - dashboard:   format, lint, typecheck and tests of the dashboards, the build, a real browser against a real Zenith, and
-#                the Docker build of the developer's one.
+#                the Docker build of both. The business one's browser tests need engine-auth: they run in that job.
 # - image:       Docker build, Trivy scan (CRITICAL/HIGH with a fix available fail the build) and SBOM.
 # - chart:       Helm lint/render, kubeconform, promtool on the alert rules, and the rules copy in sync.
 # - terraform:   fmt -check and validate of the AWS (envs/prod) and DigitalOcean (envs/do-test) modules, no credentials.
