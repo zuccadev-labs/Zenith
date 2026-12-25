@@ -1,0 +1,113 @@
+---
+description: "Ver quién tiene cuenta, decidir con casillas qué puede hacer cada rol, cerrar las sesiones de otra persona y consultar qué ha hecho el equipo, con su firma comprobada."
+tipo: guia
+---
+
+# ¿Cómo decido quién puede hacer qué, y veo qué ha hecho cada uno?
+
+En el [panel del negocio](./60-panel-del-negocio.md), en **Personas y seguridad**: Personas, Roles y Registro de
+actividad.
+
+## Qué hace falta
+
+| Pantalla              | Pieza que hay que encender | Para verla   | Para cambiar algo                   |
+| --------------------- | -------------------------- | ------------ | ----------------------------------- |
+| Personas              | Ninguna                    | `users:read` | `users:manage` (cerrar sesiones)    |
+| Roles                 | Ninguna                    | `roles:read` | `roles:manage`                      |
+| Registro de actividad | `compliance`               | `audit:read` | No se cambia ni se borra desde aquí |
+
+`superadmin` y `admin` los tienen todos. `viewer` ve personas y roles, y no el registro: enseña desde qué dirección
+trabaja cada uno, así que `audit:read` se da por su nombre y `*:read` no lo incluye. Si tu rol `admin` es de una versión
+anterior, añádeselo.
+
+Para el registro, pon además una clave fija en el servidor, la misma en todas las réplicas:
+
+```bash title=".env"
+AUDIT_SIGNING_KEY=…   # openssl rand -hex 32
+```
+
+## Dar acceso a alguien
+
+1. La persona se registra en tu app. El panel no crea cuentas.
+2. En **Personas**, búscala por su nombre o su correo y abre su ficha.
+3. Pulsa «Dar un rol». Vale desde lo siguiente que haga.
+
+Para quitárselo, «Quitar el rol» en el mismo sitio. Su cuenta y sus datos se quedan.
+
+## Hacer un rol a medida
+
+En **Roles**, «Nuevo rol». Empieza sin permisos; marca lo que permite y guarda. Afecta a todos los que ya lo tienen.
+
+- **Todo en esta área** incluye lo que se le añada después. Al marcarla ocupa el lugar de las casillas de debajo.
+- **Verlo todo** da la lectura de todas las áreas, menos los empleados con sus salarios y el registro.
+- Una casilla que no puedes marcar es algo que tú no puedes hacer.
+- Un rol que declara tu Cloud Code sale con la descripción que le diste
+  ([Permisos propios](./05-seguridad.md#roles-y-permisos)).
+
+Los roles que vienen con Zenith se cambian, y no se borran. El de acceso total (`superadmin`) no se toca desde aquí: lo
+da quien lleva el servidor, con la master key.
+
+### Lo que Zenith no deja hacer
+
+Lo comprueba el servidor en cada petición, venga o no del panel:
+
+- **Dar lo que no tienes**, a otro o a ti. Cuenta también lo que un rol toma de otros: si el rol A está en la lista
+  `roles` del rol B, la gente de A tiene lo de B, y hace falta tener las dos cosas para gestionar A.
+- **Quedarse sin nadie que gestione los roles.** Quitar el rol a la última persona, desmarcar ese permiso o borrar el rol
+  es un 409. Una cuenta que ya no existe no cuenta.
+
+Un rol puede no tener permisos de Zenith y abrir datos por las ACL de tu app (`role:nombre`). Eso Zenith no lo compara:
+quien tiene `roles:manage` puede darlo.
+
+## Cerrar las sesiones de otra persona
+
+Su ficha dice dónde tiene abierta la cuenta: el navegador y el sistema, cómo entró y cuándo estuvo activa. Puedes cerrar
+una o todas. Úsalo si perdió el móvil o crees que hay alguien más en su cuenta.
+
+Zenith solo guarda esas dos palabras del dispositivo, y las dice el propio navegador: sirven para reconocerlo, no como
+prueba.
+
+## El registro de actividad
+
+Apunta **lo que el equipo cambia por `/admin`** (clientes, licencias, planes, suscripciones, ventas, gestión, roles y
+sesiones) y lo que se le deniega: quién, qué, sobre qué, cuándo, desde qué dirección y cómo acabó. Se filtra por persona,
+por área, por resultado y por fechas.
+
+No apunta:
+
+- lo que se mira ni los valores que cambian (los del ERP, sí, en `ERP_Audit`);
+- el contenido (`/zen/cms`), que tiene sus versiones;
+- lo hecho con la master key o desde el panel de desarrollo;
+- los intentos de quien no tiene ningún rol, que quedan solo en el log del servidor.
+
+Cada línea lleva una firma, que se comprueba al leerla:
+
+| Firma                 | Qué quiere decir                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| Comprobada            | Está como se escribió                                                                           |
+| No coincide           | Alguien la cambió en la base de datos, o `AUDIT_SIGNING_KEY` es otra                            |
+| No se puede comprobar | El servidor no tiene `AUDIT_SIGNING_KEY` y la firmó otro proceso, o el mismo antes de reiniciar |
+
+La firma **no detecta una línea borrada**. Quien puede escribir en tu base de datos puede quitarlas; si eso te preocupa,
+manda también el log del servidor (`event.dataset: zenith.admin`) a otro sitio.
+
+## Lo que no hace todavía
+
+- Crear cuentas, bloquearlas o borrarlas, y cambiar la contraseña de otra persona.
+- Descargar el registro o borrar lo antiguo: crece sin límite.
+- Cambiar de qué otros roles toma permisos un rol: se hace en el panel de desarrollo.
+
+## Lo que no he comprobado
+
+- El registro con millones de líneas. Tiene índices por fecha, por persona y por área.
+- El registro en ScyllaDB o SurrealDB: se ha probado con MongoDB.
+- Dos personas que borran, en el mismo instante, los dos últimos roles que gestionan los roles. Si pasara, la master key
+  vuelve a dar `superadmin`.
+
+## Relacionado
+
+- [Panel del negocio](./60-panel-del-negocio.md).
+- [Seguridad](./05-seguridad.md#roles-y-permisos): permisos y roles en la API.
+- [Usuarios y sesiones](./04-usuarios-y-sesiones.md).
+- [El registro de auditoría desde tu código](./70-cola-y-cache.md#el-registro-de-auditoría).
+- Código: `zenith-dashboard-admin/src/team/` y `zenith-backend/src/traits/admin/admin-people.ts`.

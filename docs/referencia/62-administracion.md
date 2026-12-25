@@ -23,6 +23,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Crea una release](#post-admin-apps-releases)                                                                   | `POST /admin/apps/releases`                                   | Usuario |
 | [Publica una release y cambia su despliegue, versión mínima o notas](#put-admin-apps-releases-releaseid)        | `PUT /admin/apps/releases/{releaseId}`                        | Usuario |
 | [Retira una release](#delete-admin-apps-releases-releaseid)                                                     | `DELETE /admin/apps/releases/{releaseId}`                     | Usuario |
+| [Qué ha hecho el equipo por /admin, con la comprobación de cada firma](#get-admin-audit)                        | `GET /admin/audit`                                            | Usuario |
 | [Busca a quién suscribir, por su nombre o su email](#get-admin-billing-people)                                  | `GET /admin/billing/people`                                   | Usuario |
 | [Lista los precios a los que se puede suscribir a alguien](#get-admin-billing-prices)                           | `GET /admin/billing/prices`                                   | Usuario |
 | [Lista las suscripciones, con el nombre de cada persona](#get-admin-billing-subscriptions)                      | `GET /admin/billing/subscriptions`                            | Usuario |
@@ -104,6 +105,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Crea un rol personalizado](#post-admin-roles)                                                                  | `POST /admin/roles`                                           | Usuario |
 | [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)                                         | `PUT /admin/roles/{role}`                                     | Usuario |
 | [Borra un rol personalizado](#delete-admin-roles-role)                                                          | `DELETE /admin/roles/{role}`                                  | Usuario |
+| [Quién tiene un rol, por páginas](#get-admin-roles-role-users)                                                  | `GET /admin/roles/{role}/users`                               | Usuario |
 | [Da un rol a un usuario](#post-admin-roles-role-users)                                                          | `POST /admin/roles/{role}/users`                              | Usuario |
 | [Quita un rol a un usuario](#delete-admin-roles-role-users-userid)                                              | `DELETE /admin/roles/{role}/users/{userId}`                   | Usuario |
 | [Lista los clientes](#get-admin-tenants)                                                                        | `GET /admin/tenants`                                          | Usuario |
@@ -125,6 +127,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Sesiones abiertas de un usuario](#get-admin-users-objectid-sessions)                                           | `GET /admin/users/{objectId}/sessions`                        | Usuario |
 | [Cierra una sesión de un usuario](#delete-admin-users-objectid-sessions-sid)                                    | `DELETE /admin/users/{objectId}/sessions/{sid}`               | Usuario |
 | [Cierra todas las sesiones de un usuario](#post-admin-users-objectid-sessions-revoke)                           | `POST /admin/users/{objectId}/sessions/revoke`                | Usuario |
+| [Los roles de una persona y lo que puede hacer con ellos](#get-admin-users-userid-roles)                        | `GET /admin/users/{userId}/roles`                             | Usuario |
 
 ## Lista las apps del catálogo con sus releases {#get-admin-apps}
 
@@ -313,6 +316,25 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 ```bash
 curl -X DELETE "http://localhost:1409/admin/apps/releases/<releaseId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Qué ha hecho el equipo por /admin, con la comprobación de cada firma {#get-admin-audit}
+
+`GET /admin/audit`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso audit:read (RBAC). actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). La firma no detecta una entrada borrada.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].actor`, `results[].action`, `results[].resource`, `results[].resourceId`, `results[].timestamp`, `results[].ipAddress`, `results[].metadata`, `results[].check`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/audit" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -2598,11 +2620,11 @@ curl -X DELETE "http://localhost:1409/admin/plans/<app>/<plan>" \
 
 **Acceso:** usuario con sesión.
 
-Con el permiso roles:read (RBAC). superadmin nunca.
+Con el permiso roles:read (RBAC). superadmin nunca se gestiona. Con users=0, cuánta gente tiene cada rol (people), qué da en total (effective) y si puedes cambiarlo (manageable), en lugar de su gente.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `roles`, `roles[].name`, `roles[].description`, `roles[].permissions`, `roles[].base`, `roles[].users`, `roles[].users[].objectId`, `roles[].users[].username`, `roles[].users[].email`, `permissions`, `permissions[].name`, `permissions[].description`.
+- `200`: correcto. Campos: `roles`, `permissions`, `permissions[].name`, `permissions[].description`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2695,6 +2717,31 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 ```bash
 curl -X DELETE "http://localhost:1409/admin/roles/<role>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Quién tiene un rol, por páginas {#get-admin-roles-role-users}
+
+`GET /admin/roles/{role}/users`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso roles:read (RBAC). q (nombre o email), limit (100 como mucho), skip y count=1. Solo quien lo tiene directamente, no por otro rol.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `role` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].username`, `results[].email`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/roles/<role>/users" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -3276,6 +3323,31 @@ No lee cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/admin/users/xWMyZ4YYGX/sessions/revoke" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Los roles de una persona y lo que puede hacer con ellos {#get-admin-users-userid-roles}
+
+`GET /admin/users/{userId}/roles`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso roles:read (RBAC). permissions: todo lo que le dan, también por los roles de los que hereda.
+
+**Parámetros**
+
+| Nombre   | En   | Tipo     | Requerido | Descripción            |
+| -------- | ---- | -------- | --------- | ---------------------- |
+| `userId` | ruta | `string` | Sí        | Ejemplo: `uWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].name`, `results[].description`, `results[].permissions`, `results[].base`, `results[].effective`, `results[].manageable`, `permissions`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/users/uWMyZ4YYGX/roles" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

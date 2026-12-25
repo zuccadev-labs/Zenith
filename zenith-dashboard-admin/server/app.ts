@@ -122,7 +122,7 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
   ) =>
     callZenith(app, path, credential, {
       method: "POST",
-      headers: new Headers({ "content-type": "application/json", ...headers }),
+      headers: new Headers({ "content-type": "application/json", "user-agent": client.agent, ...headers }),
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
       clientIp: client.ip,

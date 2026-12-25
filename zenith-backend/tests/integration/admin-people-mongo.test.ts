@@ -193,14 +193,26 @@ Deno.test({
           ["POST /admin/tenants", "tenants", "acme", andres.id, "valid", {
             outcome: "success",
             status: 201,
+            params: { tenantId: "acme" },
           }],
         );
         assertEquals(first.ipAddress, "198.51.100.42");
-        assertEquals(names, { [andres.id]: "andres" });
+        assertEquals(names[andres.id], "andres");
+        const [got] = (await trail("&outcome=success&resource=roles&limit=1")).results;
+        assertEquals([got.resourceId, got.metadata.params], ["readers", {
+          role: "readers",
+          userId: andres.id,
+        }]);
         // `nadia` is of the team since she got a role: what she was refused before that is not there.
-        assertEquals((await trail("&outcome=denied")).count, 0);
+        assertEquals(
+          (await trail(`&outcome=denied&actor=${nadia.id}`)).results.map((e: any) => e.action),
+          [
+            "POST /admin/roles/:role/users",
+          ],
+        );
         assertEquals((await outsider("POST", "/admin/tenants", { name: "x" })).status, 403);
-        assert((await trail("&outcome=failure&resource=roles")).count >= 10);
+        assert((await trail("&outcome=denied&resource=roles")).count >= 10);
+        assert((await trail("&outcome=failure&resource=roles")).count >= 4);
         const [no] = (await trail("&outcome=denied")).results;
         assertEquals([no.action, no.actor, no.metadata.status], [
           "POST /admin/tenants",

@@ -24,7 +24,7 @@ Sin `admin`, el panel deja entrar pero no enseña el negocio, y lo dice. Sin `tr
 equipo entra desde la misma dirección y los intentos fallidos de uno acaban frenando a los demás.
 
 Lo demás aparece según lo que tengas encendido: `multiTenant` (clientes), `licenses` (licencias y planes), `metering`
-(consumo), `saas` (suscripciones de Stripe), `crm`, `erp`, `cms` (contenido), `collaboration` (tareas) y `notifications`.
+(consumo), `saas` (suscripciones de Stripe), `compliance` (registro de actividad), `crm`, `erp`, `cms` (contenido), `collaboration` (tareas) y `notifications`.
 
 Cambiar la contraseña desde el panel necesita además los correos de cuenta
 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)), porque Zenith avisa a la persona por correo.
@@ -89,8 +89,9 @@ passkeys y el segundo factor no lo piden.
 
 ## Dar acceso a alguien
 
-Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde el panel de desarrollo o con las rutas de
-[Roles y permisos](./05-seguridad.md):
+Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde
+[Personas y seguridad](./71-personas-y-permisos.md) o con las rutas de [Roles y permisos](./05-seguridad.md). El primer
+`superadmin` lo da quien lleva el servidor:
 
 | Rol          | Clientes y dinero                                   | Ventas, gestión y contenido                        |
 | ------------ | --------------------------------------------------- | -------------------------------------------------- |
@@ -101,7 +102,7 @@ Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde el panel de
 | `viewer`     | Lo ve todo, sin cambiarlo                           | Lo ve todo menos los empleados, sin cambiarlo      |
 | Ninguno      | Nada del negocio; solo sus avisos y cuenta          | Nada                                               |
 
-Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*` y `cms:*`.
+Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*`, `cms:*` y `audit:read`.
 
 Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se notan al abrir la siguiente pantalla.
 
@@ -117,6 +118,8 @@ Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se no
   [¿Cómo llevo las ventas y la gestión?](./61-ventas-y-gestion.md).
 - **Contenido**: escribir, publicar y programar entradas, la biblioteca de archivos y los tipos. Tiene la suya:
   [¿Cómo escribo y publico contenido?](./62-contenidos.md).
+- **Personas y seguridad**: quién tiene cuenta, qué permite cada rol, las sesiones de otra persona y lo que ha hecho el
+  equipo. Tiene la suya: [¿Cómo decido quién puede hacer qué?](./71-personas-y-permisos.md).
 - **Avisos**: los tuyos; marcarlos como leídos y borrarlos.
 - **Mi cuenta**: contraseña, segundo factor con sus códigos de recuperación, llaves de acceso (passkeys) y sesiones
   abiertas, que puedes cerrar.
@@ -156,9 +159,8 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 
 ## Lo que no hace todavía
 
-- Gestionar las cuentas de las personas y sus roles: se hace en el panel de desarrollo o con las rutas de `/admin`.
+- Crear, bloquear o borrar cuentas.
 - Las tareas de Inicio son las de cada persona, no las de todo el equipo.
-- El panel no sabe desde qué dispositivo se abrió cada sesión, porque Zenith no lo guarda.
 
 ## Lo que no he comprobado
 
@@ -169,6 +171,7 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 
 ## Relacionado
 
+- [Personas y permisos en el panel](./71-personas-y-permisos.md).
 - [Clientes y dinero en el panel](./64-clientes-y-dinero.md).
 - [Ventas y gestión en el panel](./61-ventas-y-gestion.md).
 - [Contenidos en el panel](./62-contenidos.md).

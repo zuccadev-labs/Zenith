@@ -5315,6 +5315,167 @@
         "x-zenith-feature": "admin"
       }
     },
+    "/admin/audit": {
+      "get": {
+        "operationId": "get_admin_audit",
+        "summary": "Qué ha hecho el equipo por /admin, con la comprobación de cada firma",
+        "description": "Con el permiso audit:read (RBAC). actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). La firma no detecta una entrada borrada.",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "string",
+                            "description": "El userId"
+                          },
+                          "action": {
+                            "type": "string",
+                            "description": "El método y la ruta"
+                          },
+                          "resource": {
+                            "type": "string"
+                          },
+                          "resourceId": {
+                            "type": "string"
+                          },
+                          "timestamp": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ipAddress": {
+                            "type": "string"
+                          },
+                          "metadata": {
+                            "type": "object"
+                          },
+                          "check": {
+                            "type": "string",
+                            "enum": [
+                              "valid",
+                              "altered",
+                              "unknown"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "objectId",
+                          "actor",
+                          "action",
+                          "resource",
+                          "resourceId",
+                          "timestamp",
+                          "check"
+                        ]
+                      }
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "names": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "description": "El nombre de cada persona que sale"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
     "/admin/billing/people": {
       "get": {
         "operationId": "get_admin_billing_people",
@@ -21181,7 +21342,7 @@
       "get": {
         "operationId": "get_admin_roles",
         "summary": "Lista los roles, sus permisos y sus usuarios",
-        "description": "Con el permiso roles:read (RBAC). superadmin nunca.",
+        "description": "Con el permiso roles:read (RBAC). superadmin nunca se gestiona. Con users=0, cuánta gente tiene cada rol (people), qué da en total (effective) y si puedes cambiarlo (manageable), en lugar de su gente.",
         "tags": [
           "Admin"
         ],
@@ -21196,59 +21357,108 @@
                     "roles": {
                       "type": "array",
                       "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string"
-                          },
-                          "description": {
-                            "type": "string"
-                          },
-                          "permissions": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
-                          },
-                          "base": {
-                            "type": "boolean",
-                            "description": "No se borra"
-                          },
-                          "users": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "objectId": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "permissions": {
+                                "type": "array",
+                                "items": {
                                   "type": "string"
-                                },
-                                "username": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
-                                },
-                                "email": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
                                 }
                               },
-                              "required": [
-                                "objectId",
-                                "username",
-                                "email"
-                              ]
-                            }
+                              "base": {
+                                "type": "boolean",
+                                "description": "No se borra"
+                              },
+                              "users": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "objectId": {
+                                      "type": "string"
+                                    },
+                                    "username": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "email": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "objectId",
+                                    "username",
+                                    "email"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "description",
+                              "permissions",
+                              "base",
+                              "users"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "permissions": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "base": {
+                                "type": "boolean",
+                                "description": "No se borra"
+                              },
+                              "effective": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Lo que da en total, con lo que hereda"
+                              },
+                              "manageable": {
+                                "type": "boolean",
+                                "description": "Si quien pregunta puede cambiarlo y darlo"
+                              },
+                              "people": {
+                                "type": "integer",
+                                "description": "Con users=0"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "description",
+                              "permissions",
+                              "base",
+                              "effective",
+                              "manageable",
+                              "people"
+                            ]
                           }
-                        },
-                        "required": [
-                          "name",
-                          "description",
-                          "permissions",
-                          "base",
-                          "users"
                         ]
                       }
                     },
@@ -21812,6 +22022,142 @@
       }
     },
     "/admin/roles/{role}/users": {
+      "get": {
+        "operationId": "get_admin_roles_By_role_users",
+        "summary": "Quién tiene un rol, por páginas",
+        "description": "Con el permiso roles:read (RBAC). q (nombre o email), limit (100 como mucho), skip y count=1. Solo quien lo tiene directamente, no por otro rol.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "role"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "email": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "objectId",
+                          "username",
+                          "email"
+                        ]
+                      }
+                    },
+                    "count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      },
       "post": {
         "operationId": "post_admin_roles_By_role_users",
         "summary": "Da un rol a un usuario",
@@ -24898,6 +25244,163 @@
                   },
                   "required": [
                     "revoked"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/users/{userId}/roles": {
+      "get": {
+        "operationId": "get_admin_users_By_userId_roles",
+        "summary": "Los roles de una persona y lo que puede hacer con ellos",
+        "description": "Con el permiso roles:read (RBAC). permissions: todo lo que le dan, también por los roles de los que hereda.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "uWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "permissions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "base": {
+                            "type": "boolean",
+                            "description": "No se borra"
+                          },
+                          "effective": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Lo que da en total, con lo que hereda"
+                          },
+                          "manageable": {
+                            "type": "boolean",
+                            "description": "Si quien pregunta puede cambiarlo y darlo"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "description",
+                          "permissions",
+                          "base",
+                          "effective",
+                          "manageable"
+                        ]
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "permissions",
+                    "results"
                   ]
                 }
               }

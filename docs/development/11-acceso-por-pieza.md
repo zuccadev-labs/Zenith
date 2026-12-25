@@ -176,6 +176,21 @@ Los traits de CRM y ERP aplican además sus propias definiciones al crear (conta
 órdenes, facturas, empleados, auditoría): los valores por defecto se rellenan y un requerido que falta es un 142. Al
 actualizar no se validan.
 
+## Los roles y el rastro del operador
+
+`src/traits/admin/admin-people.ts` y sus rutas en `admin.trait.ts`:
+
+- **Lo que da un rol** son sus permisos y los de los roles en cuya lista `roles` está, a cualquier nivel. Crear, cambiar,
+  dar, quitar y borrar un rol se mide contra ese total: antes se miraba solo lo escrito en él, y un rol que heredaba de
+  otro mayor se podía repartir.
+- **La última persona con `roles:manage` se queda** (409). Se comprueba después de escribir, y si no queda nadie se
+  deshace, para que dos réplicas a la vez no lo consigan; al borrar un rol se comprueba antes.
+- **El rastro.** Cada escritura por `/admin`, y cada una denegada a alguien con algún permiso, es una entrada firmada de
+  `_AuditLog`: actor, ruta, a quién afecta, dirección y resultado, nunca los valores. Si no se puede guardar, el cambio
+  queda hecho y el log lo dice.
+
+Pruebas: `tests/integration/admin-people-mongo.test.ts`.
+
 ## Los clientes y el dinero del operador
 
 Con la pieza `admin`, las rutas master de clientes, licencias, planes y consumo se abren por permiso, y se añaden estas

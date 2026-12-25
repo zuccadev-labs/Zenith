@@ -661,6 +661,8 @@ Un usuario con sesión que tiene el permiso de cada ruta llama a `/admin/…` co
 | `GET /admin/users/<id>/sessions`                                         | Sus sesiones abiertas en engine-auth ([Sesiones](./04-usuarios-y-sesiones.md#ver-y-cerrar-las-propias-sesiones)) |
 | `DELETE /admin/users/<id>/sessions/<sid>`, `POST …/sessions/revoke`      | Cierra una de sus sesiones, o todas                                                                              |
 | `GET /admin/me`                                                          | Mis roles, permisos efectivos y las piezas encendidas                                                            |
+| `GET /admin/audit`                                                       | Lo que ha hecho el equipo, con cada firma comprobada (pieza `compliance`)                                        |
+| `GET /admin/roles/<rol>/users`, `GET /admin/users/<id>/roles`            | Quién tiene un rol, por páginas, y los roles de una persona con lo que le dan                                    |
 | `GET`, `POST /admin/roles`, `PUT`, `DELETE /admin/roles/<rol>`           | Roles con sus permisos: ver, crear, editar y borrar                                                              |
 | `POST`, `DELETE /admin/roles/<rol>/users[/<userId>]`                     | Dar o quitar un rol a un usuario                                                                                 |
 | `GET`, `POST`, `PUT /admin/apps`, `/admin/apps/releases[/<id>]`          | [Catálogo de apps](./21-catalogo-y-equipos.md#desde-el-panel-de-administración)                                  |
@@ -679,7 +681,7 @@ configuración siguen siendo solo de la master key.
 
 Cada ruta pide un permiso ([Roles y permisos](./05-seguridad.md#roles-y-permisos)): `tenants:read` o
 `tenants:manage`, `licenses:read` o `licenses:manage`, `plans:manage`, `usage:read`, `users:read` (y `users:manage`
-para cerrar sesiones), `roles:read` o `roles:manage`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`, `crm:…`, `erp:…` y `employees:…`. Desde
+para cerrar sesiones), `roles:read` o `roles:manage`, `audit:read`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`, `crm:…`, `erp:…` y `employees:…`. Desde
 `/admin/roles` se crean roles propios y se dan a los usuarios, solo con permisos que uno tiene. `superadmin` nunca: lo
 da la master key.
 

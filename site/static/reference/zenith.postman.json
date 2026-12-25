@@ -1923,6 +1923,33 @@
           "response": []
         },
         {
+          "name": "Qué ha hecho el equipo por /admin, con la comprobación de cada firma",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/audit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "audit"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Busca a quién suscribir, por su nombre o su email",
           "request": {
             "method": "GET",
@@ -4695,6 +4722,35 @@
           "response": []
         },
         {
+          "name": "Quién tiene un rol, por páginas",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/roles/:role/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "roles",
+                ":role",
+                "users"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Da un rol a un usuario",
           "request": {
             "method": "POST",
@@ -5382,6 +5438,35 @@
                 ":objectId",
                 "sessions",
                 ":sid"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Los roles de una persona y lo que puede hacer con ellos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/:userId/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                ":userId",
+                "roles"
               ]
             }
           },

@@ -384,6 +384,8 @@ export const AdminTrait = createTraitDescriptor({
       await teamTrace(deps.traits.compliance, { ctx, method, path, outcome, status, made });
     };
     const statusOf = (e: unknown): number => e instanceof ZenithError ? e.httpStatus : 500;
+    /** A 403 is also what a role above one's own, or a limit, answers. */
+    const refusal = (status: number): Outcome => status === 403 ? "denied" : "failure";
     const heldBy = async (ctx: any): Promise<string[]> => {
       const roles: string[] = (ctx?.auth?.roles ?? []).map(String);
       return roles.includes(role) ? ["*"] : await permissionsFor(deps.traits ?? {}, roles);
@@ -484,14 +486,14 @@ export const AdminTrait = createTraitDescriptor({
             params: { ...(ctx?.params ?? {}), ...(r.target.params ?? {}) },
           });
         } catch (e) {
-          await trace(ctx, r.method, r.path, "failure", statusOf(e));
+          await trace(ctx, r.method, r.path, refusal(statusOf(e)), statusOf(e));
           throw e;
         }
         await trace(
           ctx,
           r.method,
           r.path,
-          res.ok ? "success" : "failure",
+          res.ok ? "success" : refusal(res.status),
           res.status,
           r.method === "POST" && res.ok ? await res.clone().json().catch(() => null) : null,
         );
@@ -700,7 +702,7 @@ export const AdminTrait = createTraitDescriptor({
             "user.id": who.userId,
             ...auditBase(ctx, req, method),
           });
-          await trace(ctx, method, path, "failure", statusOf(e));
+          await trace(ctx, method, path, refusal(statusOf(e)), statusOf(e));
           throw e;
         }
       },
@@ -1313,7 +1315,10 @@ export const AdminTrait = createTraitDescriptor({
           metadata: "object",
           check: oneOf(["valid", "altered", "unknown"]),
         }, { required: ["check"] }),
-        { count: "integer", names: mapOf({ type: ["string", "null"] }, "El nombre de cada actor") },
+        {
+          count: "integer",
+          names: mapOf({ type: ["string", "null"] }, "El nombre de cada persona que sale"),
+        },
       ),
       "GET /admin/me": object({
         userId: "string!",

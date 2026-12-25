@@ -10,7 +10,7 @@ import { appAtom, appsAtom, moduleAtom, modulesAtom, sessionAtom, signOutAtom, u
 import type { GroupId, Module } from "../modules";
 import { useLinks } from "./links";
 
-const GROUPS: readonly GroupId[] = ["customersGroup", "sales", "operations", "contentGroup"];
+const GROUPS: readonly GroupId[] = ["customersGroup", "sales", "operations", "contentGroup", "team"];
 
 /** Whose dashboard this is: the app's name, and the way to another one. */
 function AppName() {

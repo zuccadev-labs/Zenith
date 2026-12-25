@@ -106,6 +106,10 @@ export async function teamTrace(
   for (const [, name] of path.matchAll(/:(\w+)/g)) params[name] = String(ctx?.params?.[name] ?? "");
   const id = Object.values(params)[0] ?? made?.objectId ?? made?.tenantId ?? made?.name ??
     made?.app?.appId ?? "";
+  // Who got the role, or whose license it is: only the answer says it.
+  for (const name of ["userId", "tenantId"]) {
+    if (typeof made?.[name] === "string") params[name] ??= made[name];
+  }
   try {
     await compliance.recordAudit({
       actor: ctx.auth.userId,
@@ -120,7 +124,7 @@ export async function teamTrace(
   }
 }
 
-/** The page of the trail with what each signature says and the names of who acted. */
+/** The page of the trail with what each signature says and the names of the people in it. */
 export async function trail(db: any, compliance: any, filter: Doc, count: boolean) {
   const entries: AuditEntry[] = await compliance.queryAudit(filter);
   const results = [];
@@ -139,7 +143,13 @@ export async function trail(db: any, compliance: any, filter: Doc, count: boolea
       check,
     });
   }
-  const who = [...new Set(entries.map((e) => String(e.actor)))];
+  const who = [
+    ...new Set(entries.flatMap((e) => [
+      String(e.actor),
+      ...(e.resource === "users" ? [String(e.resourceId)] : []),
+      ...(e.metadata?.params?.userId ? [String(e.metadata.params.userId)] : []),
+    ])),
+  ];
   const people: Doc[] = who.length
     ? await db.find("_User", { objectId: { $in: who } }, { limit: who.length })
     : [];

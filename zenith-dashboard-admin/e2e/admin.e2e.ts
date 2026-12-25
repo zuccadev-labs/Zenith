@@ -918,6 +918,205 @@ describe("customers and money", () => {
   }
 });
 
+describe("people and security", () => {
+  const visit = async (path: string, title: string) => {
+    await page.goto(`${url}/apps/lumen/${path}`);
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+  };
+  const rowOf = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const dialog = () => page.getByRole("dialog");
+  const confirm = (name: string) => page.getByRole("alertdialog").getByRole("button", { name, exact: true }).click();
+  /** Its name also has the line under it. */
+  const box = (name: string) => page.getByRole("checkbox", { name });
+  const area = (name: string) => page.getByRole("group", { name, exact: true });
+  const told = (text: string) => page.getByText(text).first().waitFor();
+  const idOf = async (name: string): Promise<string> =>
+    JSON.parse((await direct("GET", `/admin/users?q=${name}`)).text).results[0].objectId;
+
+  it("a role is made with boxes, given to somebody, taken away and deleted", async () => {
+    await open();
+    await enter("andres");
+    await page.getByRole("link", { name: "Roles", exact: true }).click();
+    await rowOf("Only whoever runs the server gives it").getByText("1 person").waitFor();
+    await shot("roles-1440-light");
+    await page.getByRole("button", { name: "New role" }).click();
+    await dialog().locator("input[name=name]").fill("Front desk");
+    await dialog().getByRole("button", { name: "Create the role" }).click();
+    await dialog().getByText("Use 2 to 64 small letters").waitFor();
+    await dialog().locator("input[name=name]").fill("front-desk");
+    await dialog().locator("input[name=about]").fill("Looks after who walks in");
+    await dialog().getByRole("button", { name: "Create the role" }).click();
+    await page.getByRole("heading", { level: 1, name: "front-desk" }).waitFor();
+
+    // An administrator does not change plans, so cannot let anybody else: the box says why, and Zenith refuses it.
+    await area("Plans").getByText("You cannot do this, so you cannot give it").waitFor();
+    expect(await box("Change what each plan allows, and give more than the plan does").isDisabled()).toBe(true);
+    expect(await box("See everything").isDisabled()).toBe(true);
+    await box("See the customers and their people").click();
+    await area("Sales").getByRole("checkbox", { name: "Everything in this area" }).click();
+    expect(await box("See opportunities, contacts, companies and activity").isChecked()).toBe(true);
+    await page.getByRole("button", { name: "Save the changes" }).click();
+    await told("Role saved");
+    await shot("role-1440-light");
+    const { roles } = JSON.parse((await direct("GET", "/admin/roles?users=0")).text);
+    expect(roles.find((r: { name: string }) => r.name === "front-desk").permissions).toEqual(["tenants:read", "crm:*"]);
+
+    await page.getByRole("button", { name: "Give it to somebody" }).click();
+    await dialog().getByRole("combobox", { name: "Person" }).fill("nadia");
+    await page.getByRole("option", { name: "nadia" }).click();
+    await dialog().getByRole("button", { name: "Give a role" }).click();
+    await told("nadia now has the role front-desk");
+    await page.getByRole("link", { name: "nadia" }).click();
+    await page.getByRole("heading", { level: 1, name: "nadia" }).waitFor();
+    await page.getByText("Looks after who walks in").first().waitFor();
+    await shot("person-1440-light");
+    await signOut("andres");
+    await enter("nadia");
+    await page.getByRole("link", { name: "Opportunities", exact: true }).waitFor();
+    expect(await page.getByRole("link", { name: "Roles", exact: true }).count()).toBe(0);
+    await signOut("nadia");
+
+    await enter("andres");
+    await visit("roles/front-desk", "front-desk");
+    await page.getByRole("button", { name: "Take the role front-desk away from nadia" }).click();
+    await shot("role-take-1440");
+    await confirm("Take the role away");
+    await page.getByText("Nobody has this role yet.").waitFor();
+    await page.getByRole("button", { name: "Delete the role" }).click();
+    await confirm("Delete the role");
+    await page.getByRole("heading", { level: 1, name: "Roles" }).waitFor();
+    await rowOf("front-desk").waitFor({ state: "detached" });
+    // The ones above him are seen, not touched.
+    await visit("roles/superadmin", "Full access");
+    await page.getByText("It is only given by whoever runs the server.").waitFor();
+    expect(await page.getByRole("button", { name: "Give it to somebody" }).count()).toBe(0);
+  });
+
+  it("nobody gives or takes what they may not, by calling the server directly", async () => {
+    await open();
+    await enter("andres");
+    const [andres, sofia, nadia] = [await idOf("andres"), await idOf("sofia"), await idOf("nadia")];
+    const more: [string, string, unknown?][] = [
+      ["POST", "/admin/roles", { name: "mine", permissions: ["*"] }],
+      ["POST", "/admin/roles", { name: "mine", permissions: ["plans:manage"] }],
+      ["PUT", "/admin/roles/admin", { permissions: ["*"] }],
+      ["PUT", "/admin/roles/superadmin", { permissions: [] }],
+      ["POST", "/admin/roles/superadmin/users", { userId: andres }],
+      ["DELETE", `/admin/roles/superadmin/users/${sofia}`],
+    ];
+    const team: [string, string, unknown?][] = [
+      ["POST", "/admin/roles", { name: "mine", permissions: [] }],
+      ["POST", "/admin/roles/viewer/users", { userId: nadia }],
+      ["DELETE", `/admin/roles/admin/users/${andres}`],
+      ["DELETE", "/admin/roles/writer"],
+      ["POST", `/admin/users/${andres}/sessions/revoke`],
+    ];
+    const reads: [string, string][] = [
+      ["GET", "/admin/roles"],
+      ["GET", "/admin/roles/admin/users"],
+      ["GET", `/admin/users/${andres}/roles`],
+      ["GET", `/admin/users/${andres}/sessions`],
+      ["GET", "/admin/users"],
+      ["GET", "/admin/audit"],
+    ];
+    const refused = async (who: string, calls: [string, string, unknown?][]) => {
+      for (const [method, path, body] of calls) {
+        const answer = await direct(method, path, body);
+        expect([who, method, path, answer.status]).toEqual([who, method, path, 403]);
+        expect(answer.text).not.toMatch(/example.test/);
+      }
+    };
+    await refused("andres", more);
+    // Neither the class nor the master route is within the panel's reach.
+    for (const path of ["/classes/_Role", "/classes/_AuditLog", "/compliance/audit", `/account/users/${andres}/sessions`]) {
+      expect([path, (await direct("GET", path)).status]).toEqual([path, 403]);
+    }
+    await signOut("andres");
+    await enter("vera");
+    await refused("vera", [...team, ["GET", "/admin/audit"]]);
+    await visit("people", "People");
+    expect(await page.getByRole("link", { name: "Activity log" }).count()).toBe(0);
+    await signOut("vera");
+    for (const who of ["nadia", "carla"]) {
+      await enter(who);
+      await refused(who, [...team, ...reads]);
+      await signOut(who);
+    }
+  });
+
+  it("another person's sessions are seen with their device, and closing them puts them out", async () => {
+    await open();
+    await enter("vera");
+    const theirs = { context, page };
+    await open({ viewport: { width: 1440, height: 900 } });
+    await enter("sofia");
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    await page.locator("search input").first().fill("vera");
+    await rowOf("andres").waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "vera", exact: true }).click();
+    await page.getByText(/^(Chrome on )?Linux$/).first().waitFor();
+    await shot("person-sessions-1440-light");
+    await page.getByRole("button", { name: "Close them all" }).click();
+    await confirm("Close them all");
+    await page.getByText("The account is not open anywhere.").waitFor();
+    const own = page;
+    page = theirs.page;
+    await page.goto(`${url}/apps/lumen/customers`);
+    await page.getByText("Your session has ended").waitFor();
+    await theirs.context.close();
+    page = own;
+  });
+
+  it("the activity log says who did what, is filtered, and shows a line that was changed", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Activity log" }).click();
+    const row = rowOf("Close all of somebody’s sessions").first();
+    await row.getByText("vera").waitFor();
+    await row.getByText("Checked").waitFor();
+    await shot("log-1440-light");
+    await page.locator("select[name=outcome]").selectOption("denied");
+    await rowOf("Create a role").first().waitFor();
+    await rowOf("Close all of somebody’s sessions").getByText("Done").waitFor({ state: "detached" });
+    // Nadia has no role: what she tried is in the server's log, not here.
+    expect(await page.getByRole("cell", { name: "nadia", exact: true }).count()).toBe(0);
+    await page.locator("select[name=resource]").selectOption("erp/series");
+    await page.getByText("Nothing matches your search").waitFor();
+    await page.getByRole("button", { name: "Remove the filters" }).last().click();
+    await page.locator("input[name=to]").fill("2020-01-01");
+    await page.getByText("Nothing matches your search").waitFor();
+    await page.getByRole("button", { name: "Remove the filters" }).last().click();
+    await page.getByRole("combobox", { name: "Who" }).fill("andres");
+    await page.getByRole("option", { name: "andres" }).click();
+    await rowOf("Delete a role").first().waitFor();
+    const { results } = JSON.parse((await direct("GET", "/admin/audit?limit=100&count=1")).text);
+    expect(results.length).toBeGreaterThan(20);
+    expect(new Set(results.map((e: { check: string }) => e.check))).toEqual(new Set(["valid"]));
+  });
+
+  for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
+    it(`fits ${width} px, ${scheme}, ${locale}`, async () => {
+      await open({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: scheme, locale });
+      await page.goto(`${url}/apps/lumen/`);
+      await page.locator("input[name=username]").fill("sofia");
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await page.locator("button[type=submit]").click();
+      await ledger().waitFor();
+      for (const path of ["people", `people/${await idOf("sofia")}`, "roles", "roles/admin", "activity-log"]) {
+        await page.goto(`${url}/apps/lumen/${path}`);
+        await page.locator(".screen h1").waitFor();
+        await page.waitForLoadState("networkidle");
+        await shot(`team-${path.replace(/people\/.*/, "person").replace("/", "-")}-${width}-${scheme}`);
+        const cut = await page.evaluate(() =>
+          document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll(".screen")].some((s) => s.scrollWidth > s.clientWidth)
+        );
+        expect([path, cut]).toEqual([path, false]);
+        expect(await page.locator("main").innerText()).not.toMatch(/objectId|undefined|:read|:manage|\/admin\/|[a-z]_[a-z]/);
+      }
+    });
+  }
+});
+
 describe("my account", () => {
   const account = async () => {
     await page.goto(`${url}/apps/lumen/account`);
@@ -983,7 +1182,7 @@ describe("my account", () => {
     await signOut("pilar");
     await page.getByRole("button", { name: "Sign in with a passkey" }).click();
     await page.getByRole("heading", { level: 1, name: "My account" }).waitFor();
-    await page.getByText("Signed in with a passkey").first().waitFor();
+    await page.getByText("With a passkey").first().waitFor();
     await page.getByRole("button", { name: /^Delete / }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
     await page.getByText("You have none yet.").waitFor();

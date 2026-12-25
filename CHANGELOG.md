@@ -12,6 +12,14 @@
 
 - **Business dashboard: customers and money.** Customers with their people, invitations and licences; plans; usage by
   month with its CSV, for all or for one customer; and Stripe subscriptions. By the permissions that already existed.
+- **Business dashboard: people and security.** Who has an account and where it is open, by browser and system, and closing
+  it; roles made with boxes; and what the team has done, with filters and each signature checked.
+- **`GET /admin/audit`** (new permission `audit:read`, in the base role `admin`; a pattern such as `*:read` does not give
+  it). With the `compliance` piece, what is changed through `/admin`, and what is refused to somebody of the team, is a
+  signed entry of `_AuditLog`: until now nothing was written there unless Cloud Code did it.
+  `compliance.verifyAudit(entry)` says whether an entry is as it was signed.
+- **`GET /admin/roles/:role/users`**, by pages, **`GET /admin/users/:userId/roles`**, and `GET /admin/roles?users=0`: how
+  many people each role has, all it gives, and whether the caller may change it.
 - **`/admin` for the operator's team:** the role of a customer's member and its invitations
   (`/admin/tenants/:id/members/:userId`, `/admin/tenants/:id/invitations`); **erasing a customer**
   (`POST /admin/tenants/:id/erase`), only once it is suspended and with its name in the body; and subscriptions
@@ -150,12 +158,19 @@
   server's reason; it used to resolve when the socket opened. A socket closed because the session ended, the person was
   taken out or joined from another tab no longer reconnects by itself.
 - **`GET /metering/usage.csv` has a last column, `units`.**
+- **Signature of the audit trail:** over the fields in a fixed order, so that a database that changes it does not spoil
+  them. The entries signed before are still valid.
+- **Dashboards:** Zenith knows a session opened from a dashboard by the person's browser.
 - **Deleting a customer revokes its licences**, and a customer needs a name of 1 to 200 characters (400 otherwise).
 - **`GET /admin/users` takes `q`**, a text looked for in the name and the email, and an order by one of its four fields.
   A `where`, `include` or `keys` is now a 400.
 
 ### Security
 
+- **A role could be handed out by somebody with fewer permissions** when it took them from another role (its place in the
+  `roles` of that one). What it inherits now counts, in `/admin/roles`.
+- **The last person who manages the roles stays.** Taking the role away from them, unticking `roles:manage` or deleting
+  the role is a 409.
 - **`users:read` could ask about what it does not show.** The `where` of `GET /admin/users` ran with the authority of
   the master key, so a filter told whether a hidden field, or a record of another class, matched.
 - **Cells ran as somebody else.** On the `local` provider, calls that reached a cell together all ran as the user of the

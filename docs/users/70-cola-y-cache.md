@@ -107,11 +107,11 @@ El estado es de cada proceso, y sale en las métricas como `zenith_circuit_break
 
 `compliance.recordAudit` guarda la entrada en `_AuditLog` con una firma HMAC, y falla si no pudo guardarla. Pon
 `AUDIT_SIGNING_KEY` en el entorno: sin ella firma con una clave que se pierde al reiniciar (el arranque no se queja, solo
-lo dice el log). **Solo apunta lo que tú le digas**: no registra las lecturas ni los cambios de
-tus clases.
+lo dice el log). **Apunta lo que tú le digas** y, con la pieza `admin`, lo que el equipo cambia
+por `/admin`. No registra las lecturas ni los cambios de tus clases.
 
 `GET /compliance/audit` filtra por `actor`, `resource`, `from` y `to`, y da 100 entradas (1000 como mucho). No comprueba
-las firmas al leer. La firma detecta que alguien cambie una entrada, no que la borre.
+las firmas al leer: lo hacen `compliance.verifyAudit(entrada)` y `GET /admin/audit`. La firma detecta que alguien cambie una entrada, no que la borre.
 
 ## Lo que no he comprobado
 

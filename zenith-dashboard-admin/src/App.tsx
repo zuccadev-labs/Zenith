@@ -28,6 +28,11 @@ const Licences = lazy(() => import("./customers/LicencesPage"));
 const Plans = lazy(() => import("./customers/PlansPage"));
 const Usage = lazy(() => import("./customers/UsagePage"));
 const Subscriptions = lazy(() => import("./customers/SubscriptionsPage"));
+const People = lazy(() => import("./team/PeoplePage"));
+const Person = lazy(() => import("./team/PersonPage"));
+const Roles = lazy(() => import("./team/RolesPage"));
+const Role = lazy(() => import("./team/RolePage"));
+const Audit = lazy(() => import("./team/AuditPage"));
 const Account = lazy(() => import("./screens/account/Account"));
 const SetUp = lazy(() => import("./screens/account/SetUp"));
 
@@ -94,6 +99,15 @@ function InApp() {
           <Route path="plans" element={<Plans />} />
           <Route path="usage" element={<Usage />} />
           <Route path="billing" element={<Subscriptions />} />
+          <Route path="people">
+            <Route index element={<People />} />
+            <Route path=":id" element={<Person />} />
+          </Route>
+          <Route path="roles">
+            <Route index element={<Roles />} />
+            <Route path=":name" element={<Role />} />
+          </Route>
+          <Route path="activity-log" element={<Audit />} />
           <Route path="account" element={<Account />} />
           <Route
             path="*"

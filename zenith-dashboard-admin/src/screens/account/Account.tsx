@@ -8,7 +8,6 @@ import {
   DescriptionList,
   Field,
   PasswordInput,
-  RelativeTime,
   SettingRow,
   SettingsSection,
   useToast,
@@ -20,10 +19,11 @@ import { canUsePasskeys, createKey, forgetKey } from "../../passkeys";
 import type { KeyOptions } from "../../api";
 import { meAtom, zenithAtom } from "../../state";
 import { Loaded } from "../../ui/Loaded";
+import { type OpenSession, SessionRow, useDevice } from "../../ui/sessions";
 import { Screen } from "../../ui/Screen";
 import { useQuickTask, useTask } from "../../ui/use-task";
 import { CodesSection } from "./Codes";
-import { openSessionsAtom, type OpenSession, type Passkey, passkeysAtom, profileAtom } from "./data";
+import { openSessionsAtom, type Passkey, passkeysAtom, profileAtom } from "./data";
 
 function Profile() {
   const t = texts.useText();
@@ -180,7 +180,7 @@ function Passkeys() {
 
 function Sessions() {
   const t = texts.useText();
-  const f = useFormat();
+  const device = useDevice();
   const { toast } = useToast();
   const zenith = useAtomValue(zenithAtom)!;
   const state = useAtomValue(openSessionsAtom);
@@ -194,16 +194,6 @@ function Sessions() {
   });
   if (state.data === null) return null;
   const others = (state.data?.results.length ?? 0) > 1;
-  const how = (amr: string[] = []) =>
-    t(
-      amr.some((m) => /webauthn|passkey|hwk|swk/.test(m)) && !amr.includes("pwd")
-        ? "sessionPasskey"
-        : amr.some((m) => /otp|mfa|recovery/.test(m))
-        ? "sessionCode"
-        : amr.includes("pwd")
-        ? "sessionPassword"
-        : "sessionOther",
-    );
   return (
     <SettingsSection
       id="sessions"
@@ -213,24 +203,15 @@ function Sessions() {
     >
       <Loaded of={state} reload={reload}>
         {(data) =>
-          data!.results.map((s) => {
-            const seen = dateOf(s.lastSeenAt);
-            return (
-              <SettingRow
-                key={s.sid}
-                label={how(s.amr)}
-                description={
-                  <>
-                    {t("sessionDates", { opened: f.day(s.createdAt) })}{" "}
-                    {seen ? <RelativeTime value={seen} locale={f.locale} /> : null}
-                  </>
-                }
-                control={s.current
-                  ? <Badge tone="success">{t("thisSession")}</Badge>
-                  : <Button onClick={() => setClosing(s)}>{t("close")}</Button>}
-              />
-            );
-          })}
+          data!.results.map((s) => (
+            <SessionRow
+              key={s.sid}
+              session={s}
+              control={s.current
+                ? <Badge tone="success">{t("thisSession")}</Badge>
+                : <Button aria-label={t("closeOn", { device: device(s) })} onClick={() => setClosing(s)}>{t("close")}</Button>}
+            />
+          ))}
       </Loaded>
       <ConfirmDialog
         open={!!closing}

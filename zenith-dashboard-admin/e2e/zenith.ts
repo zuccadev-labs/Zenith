@@ -16,6 +16,7 @@ import { AUD, EngineAuth, LIB_DIR, PASSWORD } from "../../zenith-backend/tests/i
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO") ?? "mongodb://127.0.0.1:27017";
 const origin = Deno.args[0] ?? "http://localhost:4041";
+Deno.env.set("AUDIT_SIGNING_KEY", crypto.randomUUID());
 const appId = `admin${Date.now()}`;
 const masterKey = crypto.randomUUID() + crypto.randomUUID();
 

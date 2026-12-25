@@ -6,9 +6,9 @@ import type { IconName } from "@zuccadev-labs/zuix/zicon/core";
 
 import { type BookId, BOOKS } from "./books/definitions";
 
-export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | BookId;
+export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | "users" | "roles-area" | "audit" | BookId;
 /** What the areas of the menu have in common. */
-export type GroupId = "sales" | "operations" | "contentGroup" | "customersGroup";
+export type GroupId = "sales" | "operations" | "contentGroup" | "customersGroup" | "team";
 
 export interface Module {
   id: ModuleId;
@@ -45,4 +45,7 @@ export const MODULES: readonly Module[] = [
   { id: "content", path: "content", icon: "newspaper", needs: "cms:read", piece: "cms", group: "contentGroup" },
   { id: "media", path: "media", icon: "photo", needs: "cms:read", piece: "cms", group: "contentGroup" },
   { id: "content-types", path: "content-types", icon: "rectangle-stack", needs: "cms:types", piece: "cms", group: "contentGroup" },
+  { id: "users", path: "people", icon: "users", needs: "users:read", group: "team" },
+  { id: "roles-area", path: "roles", icon: "shield-check", needs: "roles:read", group: "team" },
+  { id: "audit", path: "activity-log", icon: "clipboard", needs: "audit:read", piece: "compliance", group: "team" },
 ];

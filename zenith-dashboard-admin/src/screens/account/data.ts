@@ -2,6 +2,7 @@ import { isMissing } from "@core/api/zenith";
 import { ApiError } from "@core/api/client";
 import { resourceAtom } from "@core/state/resource";
 import type { When } from "../../format";
+import type { OpenSession } from "../../ui/sessions";
 import { ownerOf, zenithAtom } from "../../state";
 
 /** Something of the account; null when this Zenith does not offer it. */
@@ -30,11 +31,4 @@ export interface Passkey {
 }
 export const passkeysAtom = part<{ results: Passkey[] }>("/account/passkeys");
 
-export interface OpenSession {
-  sid: string;
-  current: boolean;
-  amr?: string[];
-  createdAt: When;
-  lastSeenAt: When;
-}
 export const openSessionsAtom = part<{ results: OpenSession[] }>("/account/sessions");
