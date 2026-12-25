@@ -80,10 +80,10 @@ The full walkthrough, with what the server requires first (classes, users, keys)
   the default features, 120 of the 311 routes are `master`; which ones are open to users, and why, is in
   [Acceso y API keys](docs/users/05-seguridad.md).
 - Users live in engine-auth: without `engineAuth` configured, the user routes respond 503.
-- LiveQuery (`/livequery`) reaches the clients of every replica only with `liveQuery.fanout: "mongo"`, the default
-  in production ([LiveQuery](docs/users/08-livequery.md)). The client SDK's media room (`/media/:roomId`) lives in
-  one process: with several replicas, two participants only meet if they are connected to the same one. What is
-  missing is in [Lo que falta](docs/development/10-lo-que-falta.md).
+- LiveQuery (`/livequery`) and the client SDK's media rooms (`/media/:roomId`) work across replicas only with
+  `liveQuery.fanout: "mongo"`, the default in production ([LiveQuery](docs/users/08-livequery.md),
+  [media rooms](docs/users/12-medios-en-tiempo-real.md)). What is missing is in
+  [Lo que falta](docs/development/10-lo-que-falta.md).
 
 ## Repository
 
