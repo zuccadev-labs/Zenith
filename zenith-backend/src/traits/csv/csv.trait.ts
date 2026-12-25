@@ -18,6 +18,8 @@
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { parseCsvObjects } from "./csv-parse.ts";
+import { dataTransferRoutes } from "./data-transfer.ts";
 import { clientClassName, fieldList, MAX_LIMIT } from "../rest/crud.guard.ts";
 import {
   applyFilter,
@@ -130,40 +132,6 @@ const REQUIRED_FIELDS: Record<string, string[]> = {
   Invoice: ["currency"],
 };
 
-/** Parsea un CSV (text) en array de objetos. Soporta comillas y comas en valores. */
-function parseCSV(text: string): Record<string, string>[] {
-  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").filter((l) =>
-    l.trim()
-  );
-  if (lines.length < 2) return [];
-
-  // Parsear una línea CSV respetando comillas
-  const parseLine = (line: string): string[] => {
-    const fields: string[] = [];
-    let current = "", inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          current += '"';
-          i++;
-        } else inQuotes = !inQuotes;
-      } else if (ch === "," && !inQuotes) {
-        fields.push(current.trim());
-        current = "";
-      } else current += ch;
-    }
-    fields.push(current.trim());
-    return fields;
-  };
-
-  const headers = parseLine(lines[0]);
-  return lines.slice(1).map((line) => {
-    const values = parseLine(line);
-    return Object.fromEntries(headers.map((h, i) => [h.trim(), values[i]?.trim() ?? ""]));
-  });
-}
-
 /** Most rows one export writes. */
 export const MAX_EXPORT_ROWS = 10_000;
 /** Fields every export may carry. */
@@ -229,7 +197,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
             `Clase '${className}' no soportada para importación.`,
           );
         }
-        const rows = parseCSV(csvText);
+        const rows = parseCsvObjects(csvText);
         if (!rows.length) throw ZenithErrors.validationFailed("El CSV no contiene datos válidos.");
 
         const required = REQUIRED_FIELDS[className] ?? [];
@@ -418,6 +386,8 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         scope: "per-operation" as const,
         method: "GET" as const,
         path: "/zen/csv/export/:className",
+        // The rows come redacted from the CRUD.
+        readOnly: "as-is" as const,
         _openapi: {
           summary: "Exporta a CSV",
           description: "Descarga los registros que quien llama puede leer.",
@@ -475,11 +445,15 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/csv/schema",
+        readOnly: true,
         _openapi: { summary: "Clases y campos que admite el CSV", tags: ["CSV"] },
         handler: async (_req: Request, _ctx: any) => jsonRes(api.schema()),
       },
     ];
 
-    return { csv_routes, csvManager: api };
+    return {
+      csv_routes: [...csv_routes, ...dataTransferRoutes(crud, schema)],
+      csvManager: api,
+    };
   },
 });

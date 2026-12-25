@@ -194,6 +194,7 @@ export const AgentOrchestratorTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/agents",
+        readOnly: true,
         _openapi: { summary: "Lista los agentes registrados" },
         handler: async () =>
           new Response(JSON.stringify({ agents: Array.from(traitApi.agents.keys()) }), {

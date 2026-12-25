@@ -50,11 +50,30 @@ export interface Crud {
     },
   ): Promise<string>;
   dropIndex?(collection: string, name: string): Promise<void>;
+  /** The indexes the collection really has, in the database. */
+  listIndexes?(collection: string): Promise<StoredIndex[]>;
   dropClass?(collection: string): Promise<void>;
   unsetField?(collection: string, field: string): Promise<void>;
+  /** Sets an object's `createdAt` and `updatedAt`, which `update` never takes from its caller. */
+  setDates?(
+    collection: string,
+    objectId: string,
+    dates: { createdAt?: string; updatedAt?: string },
+  ): Promise<void>;
   distinct?(collection: string, field: string, where?: Where): Promise<unknown[]>;
   aggregate?(collection: string, pipeline: Doc[]): Promise<Doc[]>;
   normalizeStoredValues?(): Promise<{ collections: number }>;
+}
+
+/** An index as the database holds it: `fields` in order, with 1, -1, "text" or "2dsphere". */
+export interface StoredIndex {
+  name: string;
+  fields: Record<string, unknown>;
+  unique: boolean;
+  sparse?: boolean;
+  partialFilterExpression?: Record<string, unknown>;
+  /** A TTL index: objects go this many seconds after the date in the field. */
+  expireAfterSeconds?: number;
 }
 
 /** The adapter does not do `what`: callers that can live without it check `db.supports(what)` first. */
@@ -180,6 +199,11 @@ export function createDb(crud: () => Crud) {
       if (!x.dropIndex) throw unsupported("dropIndex");
       return x.dropIndex(cls, name);
     },
+    listIndexes: (cls: string) => {
+      const x = c();
+      if (!x.listIndexes) throw unsupported("listIndexes");
+      return x.listIndexes(cls);
+    },
     dropClass: (cls: string) => {
       const x = c();
       if (!x.dropClass) throw unsupported("dropClass");
@@ -189,6 +213,15 @@ export function createDb(crud: () => Crud) {
       const x = c();
       if (!x.unsetField) throw unsupported("unsetField");
       return x.unsetField(cls, field);
+    },
+    setDates: (
+      cls: string,
+      objectId: string,
+      dates: { createdAt?: string; updatedAt?: string },
+    ) => {
+      const x = c();
+      if (!x.setDates) throw unsupported("setDates");
+      return x.setDates(cls, objectId, dates);
     },
     distinct: (cls: string, field: string, where: Where = {}) => {
       const x = c();

@@ -433,6 +433,7 @@ export const FieldEncryptionTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/field-encryption/status",
+        readOnly: true,
         _openapi: {
           summary: "Estado del cifrado de campos",
           description:
@@ -505,6 +506,7 @@ export const FieldEncryptionTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/field-encryption/settings",
+        readOnly: true,
         _openapi: {
           summary: "Ajustes del cifrado de campos",
           description:

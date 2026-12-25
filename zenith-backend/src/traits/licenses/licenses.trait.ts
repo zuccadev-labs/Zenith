@@ -739,6 +739,7 @@ export const LicensesTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/licenses/apps",
+        readOnly: true,
         _openapi: {
           tag: "Licenses",
           summary: "Lista las micro-apps declaradas y sus planes",
@@ -750,6 +751,7 @@ export const LicensesTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/plans/:app/:plan",
+        readOnly: true,
         _openapi: {
           tag: "Licenses",
           summary: "Lee un plan: declarado, cambio del operador, efectivo y clientes afectados",
@@ -800,6 +802,7 @@ export const LicensesTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/licenses",
+        readOnly: true,
         _openapi: {
           tag: "Licenses",
           summary: "Lista las licencias",
@@ -905,6 +908,7 @@ export const LicensesTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/t/:tenantId/licenses",
+        readOnly: false,
         access: "public" as const,
         _openapi: {
           tag: "Licenses",

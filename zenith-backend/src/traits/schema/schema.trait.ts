@@ -1,6 +1,9 @@
 /**
  * Parse Server-compatible schema management: add/update/delete columns, set CLP (class-level permissions), validate objects against schema, system class protection.
  */
+import { isSecretField, redactSecrets } from "../../security/read-only.ts";
+import { REDACTED } from "../../security/sanitize.ts";
+import type { StoredIndex } from "../db/db.trait.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -13,8 +16,8 @@ import {
 } from "../../core/cloud-schema.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { sensitiveOptionError } from "../fieldencryption/field-crypto.ts";
-import { isImplicitDefaultClp } from "../rest/crud.guard.ts";
-import { validateProtectedFields } from "../rest/protected-fields.ts";
+import { clientClassName, isImplicitDefaultClp } from "../rest/crud.guard.ts";
+import { validateClpFields } from "../rest/protected-fields.ts";
 
 /** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
 const CLOSED_CLP = {
@@ -356,6 +359,26 @@ export function parseSchema(schema: any): any {
   return { ...schema, classLevelPermissions: schema.clp ?? {} };
 }
 
+/** A schema as `ctx` may see it: read-only master access does not learn the default value of a secret. */
+function shownSchema(schema: any, ctx: any): any {
+  const out = parseSchema(schema);
+  if (!ctx?.readOnly) return out;
+  return {
+    ...out,
+    fields: Object.fromEntries(
+      Object.entries<any>(out.fields ?? {}).map(([name, def]) => [
+        name,
+        def?.defaultValue === undefined ? def : {
+          ...def,
+          defaultValue: def.sensitive === true || isSecretField(name)
+            ? REDACTED
+            : redactSecrets(def.defaultValue),
+        },
+      ]),
+    ),
+  };
+}
+
 /** A class an engine trait defines with `defineTraitSchema`: its fields, options and owner. */
 interface TraitClass {
   trait: string;
@@ -555,7 +578,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
-        validateProtectedFields(options.clp?.protectedFields, schemaRecord.fields);
+        validateClpFields(options.clp, schemaRecord.fields);
         const specs = indexSpecs(options.indexes);
         schemaRecord.indexes = Object.fromEntries(
           specs.filter((s) => s.spec).map((s) => [s.name, s.spec]),
@@ -781,7 +804,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         return out;
       },
 
-      /** `adding`: fields the same request adds, which `protectedFields` may already name. */
+      /** `adding`: fields the same request adds, which the CLP may already name. */
       setCLP: async (className: string, clp: any, adding: Record<string, any> = {}) => {
         const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
@@ -791,8 +814,8 @@ export const SchemaManagementTrait = createTraitDescriptor({
             f && typeof f === "object" && f.__op !== "Delete"
           ),
         );
-        validateProtectedFields(
-          clp?.protectedFields,
+        validateClpFields(
+          clp,
           className.startsWith("_") ? null : { ...(schema.fields ?? {}), ...added },
         );
         // The implicit default (every operation `{"*": true}`) means "any signed-in user" and never opens writes to
@@ -998,6 +1021,8 @@ export const SchemaManagementTrait = createTraitDescriptor({
       }
       return name;
     };
+    /** The class a request defines or changes: not one that the engine reserves. */
+    const writtenClass = (req: Request, ctx: any): string => clientClassName(classOf(req, ctx));
     const bodyOf = async (req: Request): Promise<Record<string, any>> => {
       try {
         const b = await req.json();
@@ -1041,7 +1066,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           requestBody: schemaBody,
         },
         handler: async (req: Request, ctx: any) => {
-          const className = classOf(req, ctx);
+          const className = writtenClass(req, ctx);
           const body = await bodyOf(req);
           if (await db.findOne("_SCHEMA", { className })) {
             throw schemaError(
@@ -1059,6 +1084,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/schemas/:className",
+        readOnly: "as-is" as const,
         _openapi: { summary: "Lee el esquema de una clase", parameters: classParam },
         handler: async (req: Request, ctx: any) => {
           const className = classOf(req, ctx);
@@ -1069,14 +1095,56 @@ export const SchemaManagementTrait = createTraitDescriptor({
               error: `Class ${className} does not exist.`,
             }, 404);
           }
-          return json(parseSchema(schema));
+          return json(shownSchema(schema, ctx));
+        },
+      },
+      {
+        method: "GET" as const,
+        path: "/schemas/:className/indexes",
+        readOnly: true,
+        _openapi: {
+          summary: "Lista los índices que una clase tiene en la base de datos",
+          description:
+            "Los de verdad, también los que crea el motor o alguien a mano. `declared` dice si está en el esquema.",
+          parameters: classParam,
+        },
+        handler: async (req: Request, ctx: any) => {
+          const className = classOf(req, ctx);
+          const schema = await traitApi.resolve(className);
+          if (!schema) {
+            throw schemaError(
+              ZenithErrorCode.INVALID_CLASS_NAME,
+              `Class ${className} does not exist.`,
+              404,
+            );
+          }
+          if (typeof db.supports === "function" && !db.supports("listIndexes")) {
+            throw schemaError(
+              ZenithErrorCode.COMMAND_UNAVAILABLE,
+              "This database has no list of indexes.",
+              501,
+            );
+          }
+          const stored: StoredIndex[] = await db.listIndexes(className);
+          const has = (name: string) => stored.some((i) => i.name === name);
+          return json({
+            results: stored.map((i) => ({
+              ...i,
+              declared: Object.hasOwn(schema.indexes ?? {}, i.name),
+            })),
+            // In the schema and not in the database: it could not be created, or someone dropped it.
+            missing: Object.keys(schema.indexes ?? {}).filter((name) => !has(name)),
+          });
         },
       },
       {
         method: "GET" as const,
         path: "/schemas",
+        // Names of fields; the only values, the default ones, are redacted by shownSchema.
+        readOnly: "as-is" as const,
         _openapi: { summary: "Lista los esquemas" },
-        handler: async () => json({ results: (await traitApi.loadSchemas()).map(parseSchema) }),
+        handler: async (_req: Request, ctx: any) =>
+          json({ results: (await traitApi.loadSchemas()).map((s: any) => shownSchema(s, ctx)) }),
       },
       {
         method: "PUT" as const,
@@ -1089,7 +1157,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           requestBody: schemaBody,
         },
         handler: async (req: Request, ctx: any) => {
-          const className = classOf(req, ctx);
+          const className = writtenClass(req, ctx);
           const body = await bodyOf(req);
           await traitApi.resolve(className);
           if (!traitApi.own(className)) {

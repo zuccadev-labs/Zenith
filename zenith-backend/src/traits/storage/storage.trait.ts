@@ -529,6 +529,8 @@ export const FileStorageTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/files/:filename",
+        // Nothing in a file can be redacted: opening one needs full access.
+        readOnly: false,
         _openapi: {
           summary: "Descarga un archivo por su nombre",
           parameters: [{
@@ -551,6 +553,7 @@ export const FileStorageTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/files/:objectId/:filename",
+        readOnly: false,
         access: "public" as const,
         _openapi: {
           summary: "Descarga un archivo con una URL firmada",
@@ -587,6 +590,8 @@ export const FileStorageTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/files/:filename/url",
+        // It hands out a download that outlives the read-only access that asked for it.
+        readOnly: false,
         access: "user" as const,
         scope: "files:read" as const,
         _openapi: {

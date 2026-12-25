@@ -175,6 +175,46 @@ Zenith llama al campo `clp`, pero también acepta y devuelve `classLevelPermissi
 las herramientas de Parse cambian los permisos igual.
 :::
 
+### Permisos por puntero
+
+Una operación puede quedar abierta solo a quien nombra un campo del objeto: su dueño, los de su equipo. Es lo mismo
+que en Parse. El campo es un puntero a `_User` o un array con punteros a `_User`:
+
+```json
+"clp": {
+  "find": { "pointerFields": ["owner", "team"] },
+  "get": { "pointerFields": ["owner", "team"] },
+  "count": {},
+  "create": { "requiresAuthentication": true },
+  "update": {},
+  "delete": {},
+  "addField": {},
+  "writeUserFields": ["owner"]
+}
+```
+
+| Clave                       | A qué se aplica                                          |
+| --------------------------- | -------------------------------------------------------- |
+| `<operación>.pointerFields` | A esa operación                                          |
+| `readUserFields`            | A `find`, `get` y `count`, además de sus `pointerFields` |
+| `writeUserFields`           | A `update`, `delete` y `addField`, además de los suyos   |
+
+En el ejemplo, quien está en `team` lee el objeto y solo `owner` lo cambia o lo borra.
+
+- **Basta con que un campo nombre al usuario.** Lo que no lo nombra no sale en `find` ni cuenta en `count`, y pedirlo,
+  cambiarlo o borrarlo responde 101, como si no existiera. Sin usuario (anónimo o una API key) no se ve nada.
+- **El ACL sigue mandando.** El permiso por puntero no abre un objeto que el ACL cierra, y en Zenith un objeto sin ACL
+  es solo de su creador: para compartirlo con el equipo, su ACL también tiene que dejarles.
+- **Un permiso directo gana:** si la operación concede `*`, el usuario o uno de sus roles, los punteros no limitan.
+  `requiresAuthentication` no los quita: con los dos, hace falta sesión y que el puntero nombre al usuario.
+- **Una operación que no aparece sigue abierta,** aunque haya `readUserFields` o `writeUserFields`. Ponla a `{}`.
+- **`create` no admite punteros:** el objeto aún no existe. Tampoco un campo nuevo (`addField`) al crear.
+- Se aplica en `/classes`, `include`, las subconsultas, las relaciones, `/batch`, GraphQL, la exportación, la
+  búsqueda, LiveQuery (con la regla de `find`) y `Zen.DB` como usuario, también al leer. `/aggregate` es solo de la
+  master key.
+- Un campo que no existe o que no puede guardar usuarios responde 107 al guardar el esquema. Para quitar una lista,
+  mándala vacía (`"readUserFields": []`): lo que no mandas se queda como estaba.
+
 ### Campos protegidos
 
 `protectedFields` dentro del CLP oculta campos a quien no es la master key, como en Parse. Cada clave dice a quién
@@ -217,8 +257,8 @@ no se ven `email`, `phone` ni `salary`; con sesión, solo `email` y `salary`; un
 - `objectId`, `createdAt`, `updatedAt` y `ACL` no se pueden proteger. `/schemas` rechaza con el código 107 una
   clave que no es de la tabla, una lista que no es un array, un campo que la clase no tiene o un `userField:` que
   no es un puntero a `_User` ni un array. Un campo que añades en el mismo `PUT` ya se puede proteger.
-- El Cloud Code (`Zen.DB`) lee como el servidor: ve los campos protegidos, igual que no le aplica el CLP. Parse sí
-  los aplica a las consultas de Cloud Code hechas con la sesión de un usuario.
+- El Cloud Code (`Zen.DB`) ve los campos protegidos: de un CLP, sus lecturas solo aplican los permisos por puntero.
+  Parse sí los oculta en las consultas de Cloud Code hechas con la sesión de un usuario.
 
 ### Lecturas sin sesión
 
@@ -333,6 +373,57 @@ La master key se salta todos los permisos: ACL, CLP y el acceso de cada ruta. La
 
 Para acceso de administración desde otra máquina, usa un [Zen-Internal-Token](#acceso-master-por-red).
 
+### Acceso master de solo lectura
+
+Ve lo mismo que la master key (todas las clases, los esquemas, los agregados, el estado del servidor) y no puede
+cambiar nada. Es el que conviene a un panel de consulta. Hay dos formas de darlo:
+
+```ts title="Un token corto, desde otra máquina"
+const token = engine.mintInternalToken!({ sub: "panel", ttlSec: 60, readonly: true });
+```
+
+```ts title="zen.config.ts: la readOnlyMasterKey de Parse"
+export default {
+  // …
+  readOnlyMasterKey: Deno.env.get("ZENITH_READ_ONLY_MASTER_KEY"),
+};
+```
+
+La `readOnlyMasterKey` va en la misma cabecera que la master key y sigue sus mismas reglas: solo desde la máquina del
+servidor, sin cabeceras de proxy, y apagada en producción salvo `ZENITH_MASTER_KEY_HTTP=on`. Tiene que ser distinta de
+la master key; si es igual o está vacía, el servidor no arranca. `signInternalToken` acepta también `readonly: true`.
+
+- **Lo que escribe responde 403 con el código 119**, también dentro de `/batch` y de `/graphql`. Quedan fuera las
+  funciones, los jobs, el inicio de sesión, LiveQuery y cualquier ruta que no esté marcada como de lectura. Entre las
+  cerradas están las rutas propias de blog, foro, calendario, correo, colaboración, vistas y CMS: sus clases se leen por
+  `/classes`.
+- **No ve secretos.** Sale como `"[redacted]"` un campo con nombre de secreto (`sessionToken`, `password`, `apiKey`,
+  `token`, `authData`, `pin`, un `code` de texto…), un campo que su clase declara `sensitive: true`, el
+  `installationId` de un dispositivo y todo lo que hay dentro de `headers`. De una URL se tapan el usuario, la
+  contraseña y los parámetros con nombre de secreto; de las de webhooks y hooks solo se ve el origen.
+- **Tampoco puede preguntar por ellos** en `where`, `order`, `$select`, `distinct` o un `pipeline`, ni en las listas de
+  CRM y ERP: responde 119.
+- **Lo que no cubre:** un secreto escrito en un campo de texto con otro nombre, como `notes`, se lee y se puede buscar.
+  Declara ese campo `sensitive: true` para cerrarlo.
+- **Clases:** las tuyas que tienen esquema y las de negocio de las piezas (`Contact`, `Invoice`, `Note`…). De las del
+  servidor, `_User`, `_Role`, `_Session`, `_Installation`, `_Product`, `_Audience`, `_JobStatus`, `_JobSchedule` y
+  `_PushStatus`. Las que guardan credenciales del motor, como `ZenithWebhook`, responden 119 por cualquier ruta.
+- **`/aggregate`** acepta un conjunto cerrado de etapas y operadores. Un campo que puede ser un objeto (declarado
+  `Object` o `Array`, o sin declarar en el esquema) sale entero y censurado, pero no se puede comparar, ordenar,
+  agrupar ni convertir en texto: responde 119. Lo mismo en `order` y `distinct`. Declara el tipo del campo para usarlo.
+- **Archivos:** ve su nombre, sin una URL firmada, y no los descarga. Un panel enseña el nombre y avisa de que abrir el
+  archivo pide una sesión con acceso completo.
+- **Texto libre y copias:** `GET /queue/jobs` le llega sin `data`, `result` ni `lastError`; los intentos de un webhook,
+  sin `response`; las ejecuciones de un job, sin `message`; el historial de una regla, sin `error`; las ejecuciones de un
+  workflow, sin `input`, `error` ni lo que respondió cada paso; y los agentes, sin
+  `systemPrompt`. `GET /scriptlog`, `/zen/logs` y `/events/replay` no lo aceptan.
+- **Tus triggers sí pueden escribir.** `beforeFind` y `afterFind` corren también en sus lecturas, con `master: true` y
+  `readOnly: true`, y su código no tiene límites: si un trigger guarda algo, mira antes `req.readOnly`.
+- **Una respuesta que no es JSON** (una página, un CSV, un stream) solo le llega si su ruta declara `"as-is"`.
+- **`GET /config`** dice qué parámetros son `masterKeyOnly`, sin su valor.
+- **Tus rutas** (`Zen.API.defineRoute`) no lo aceptan hasta que declaras
+  [`readOnly: true`](./07-cloud-code.md#rutas-http-propias).
+
 ### Comprobar quién usó el acceso master
 
 Cada petición de red que entra como master deja una línea JSON (ECS) con `event.dataset: "zenith.master"`. Las
@@ -345,6 +436,8 @@ llamadas internas (Cloud Code con master, jobs) no pasan por la API HTTP y no de
 | `api_key.used`                  | Una API key con scope `*` dio acceso master                   | `key.id` (la parte pública), `key.env`                               |
 | `master_key.refused`            | Llegó una master key y se rechazó                             | `reason`: `http_off`, `not_loopback`, `proxy_headers`, `wrong_value` |
 | `master_key.refused_suppressed` | Se descartaron rechazos por el límite en un minuto ya cerrado | `zenith.suppressed`: cuántos, por motivo                             |
+
+Con acceso de solo lectura, las tres primeras llevan además `zenith.read_only: true`.
 
 Todas salvo `master_key.refused_suppressed` llevan `http.request.method`, `url.path` (la ruta sin la query, cortada
 a 256 caracteres), `client.ip` (cortada a 256), `zenith.client_ip_source` y `zenith.app_id`. Nunca llevan la master
@@ -378,6 +471,20 @@ journalctl -u zenith --since "2026-12-12 10:00" --until "2026-12-12 10:30" | gre
 Cada `master_key.used` debería corresponder a algo que hiciste tú (por ejemplo, `zen api-keys create`), y un
 `wrong_value` o un `http_off` es alguien en la propia máquina probando la master key. Con Docker,
 `docker logs <contenedor> 2>&1 | grep zenith.master`.
+
+### Colecciones internas
+
+Hay colecciones que solo toca el motor. Ni la master key las lee o las cambia como una clase: responden 403 con el
+código 119 en `/classes`, `/purge`, `/batch`, `/aggregate`, GraphQL, LiveQuery y las exportaciones, y tampoco escriben en
+ellas los workflows ni las reglas de automatización. En `/schemas` no se crean ni se cambian.
+
+| Colección                                                                                                            | Qué guarda                                          |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `_GlobalConfig`, `_AuditKey`, `_TenantKey`, `_TenantKeyShred`, la de las API keys                                    | Claves. Los parámetros de tu app están en `/config` |
+| `_FieldEncryptionState`, `_FieldEncryptionSettings`                                                                  | Cómo se cifran los campos                           |
+| `_SessionHandoff`, `_DeviceAuthorization`                                                                            | Códigos de un solo uso para iniciar sesión          |
+| `_SCHEMA`                                                                                                            | Las clases: se leen y se cambian en `/schemas`      |
+| `_Migration`, `_ZenithFeature`, `_InboundDelivery`, `_IdempotencyRequest`, `_RateLimit`, `_AuthPurgeSync`, `_Join:*` | Estado del motor                                    |
 
 ### Detrás de un proxy
 

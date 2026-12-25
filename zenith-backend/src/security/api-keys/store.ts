@@ -10,6 +10,7 @@
  * La interfaz `ApiKeyStore` está en ./manager.ts para evitar import cycles.
  */
 
+import { reserveClass } from "../../traits/rest/crud.guard.ts";
 import type { ApiKeyRecord } from "./types.ts";
 import type { ApiKeyStore as IApiKeyStore } from "./manager.ts";
 
@@ -217,6 +218,7 @@ export class MongoDBStore implements IApiKeyStore {
     await this.client.connect();
     const db = this.client.db(this.cfg.dbName);
     this.collection = db.collection(this.cfg.collectionName);
+    reserveClass(this.cfg.collectionName, "API keys are managed in /zen/api-keys");
 
     // Crear índices (idempotente)
     await this.collection.createIndex({ id: 1 }, { unique: true, name: INDEX_NAME_ID });

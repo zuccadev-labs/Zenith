@@ -558,6 +558,8 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
       method,
       path,
       access: "master" as const,
+      // An error of the provider may name the URL of a device.
+      readOnly: method === "GET" ? "mask-urls" as const : false,
       _openapi: { summary, description, tags: ["Push"] },
       handler: async (req: Request, ctx: any) => {
         try {

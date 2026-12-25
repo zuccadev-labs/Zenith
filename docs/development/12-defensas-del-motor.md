@@ -103,6 +103,27 @@ primeros caracteres del SHA-256 en base64url de la clave pública), y el servido
 una rotación, `previousPublicKey`. `ZENITH_INTERNAL_TOKEN_ONE_TIME=on` guarda cada `jti` hasta que caduca, con un
 máximo de 10 000: con la caché llena rechaza tokens nuevos en lugar de olvidar uno que podría repetirse.
 
+## Acceso master de solo lectura
+
+`readonly: true` en el token, o `readOnlyMasterKey`, deja `ctx.masterKey` y además `ctx.readOnly`. Lo aplican tres
+capas de `src/security/read-only.ts`:
+
+1. **El router**, cerrado por defecto: una ruta solo responde si declara `readOnly`, sea cual sea su método y su
+   `access`. Una prueba falla si un `GET` del motor no lo declara. Los valores son `true`, `false`, `"mask-urls"`
+   (además deja solo el origen de las URL) y `"as-is"` (sin censurar: un CSV, métricas o nombres de campos).
+2. **La respuesta** JSON se censura por el nombre del campo, y todo lo que hay en `headers` y las credenciales de una
+   URL. La que no es JSON se
+   rechaza, salvo en una ruta `"as-is"`.
+3. **El CRUD** rechaza las escrituras, las clases del motor y las preguntas sobre secretos y campos `sensitive`, que
+   también censura. Las listas de CRM y ERP usan las mismas comprobaciones (`listQuery`). Así cubre `/batch`,
+   `/graphql`, las exportaciones, subconsultas e `include`. Una clase nueva de una pieza queda cerrada hasta que se
+   añade a `READABLE_PIECE_CLASSES`.
+4. **Los agregados** pasan por una lista de etapas y expresiones permitidas que sigue, de etapa en etapa, qué campos son
+   de tipo simple. Un valor que puede ser un objeto solo se devuelve entero, para que la censura encuentre sus nombres.
+   Un operador nuevo se añade a la lista solo si no puede sacar un secreto de debajo de su nombre.
+
+Si se combina con una sesión o con una API key `*`, gana lo más restrictivo.
+
 ## Cabeceras y red
 
 Cada respuesta lleva `nosniff`, `no-referrer`, `X-Frame-Options: DENY`, una CSP con `sandbox` y HSTS por `https:`

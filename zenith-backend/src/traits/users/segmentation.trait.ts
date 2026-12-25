@@ -334,6 +334,7 @@ export const SegmentationTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/segments/:name/evaluate",
+        readOnly: true,
         _openapi: {
           summary: "Evalúa un segmento",
           description: "Devuelve los ids de los usuarios que cumplen.",
@@ -351,6 +352,8 @@ export const SegmentationTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/gdpr/export/:userId",
+        // Everything about a person: only with full master access.
+        readOnly: false,
         _openapi: {
           summary: "Exporta todos los datos de un usuario (DSAR)",
           parameters: [{ name: "userId", in: "path", required: true, schema: { type: "string" } }],

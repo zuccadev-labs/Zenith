@@ -296,6 +296,8 @@ export const AdminTrait = createTraitDescriptor({
     const routes = ADMIN_ROUTES.map((r) => ({
       method: r.method,
       path: r.path,
+      // Administration goes by the permissions of a signed-in user.
+      readOnly: false,
       access: "user" as const,
       _openapi: {
         tag: "Admin",
@@ -480,6 +482,7 @@ export const AdminTrait = createTraitDescriptor({
     ) => ({
       method,
       path,
+      readOnly: false,
       access: "user" as const,
       _openapi: {
         tag: "Admin",
@@ -526,6 +529,7 @@ export const AdminTrait = createTraitDescriptor({
     const meRoute = {
       method: "GET" as const,
       path: "/admin/me",
+      readOnly: false,
       access: "user" as const,
       _openapi: {
         tag: "Admin",

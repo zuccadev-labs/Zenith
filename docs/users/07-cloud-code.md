@@ -262,7 +262,8 @@ por `[redacted]`, a cualquier profundidad. La función recibe los suyos intactos
 
 - **Siempre**: cualquier clave que contenga `password`, `passwd`, `secret`,
   `token`, `apiKey`, `authorization`, `cookie`, `privateKey`, `privKey`,
-  `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString`, `accessKey`, `authData`, `otp` o `mfa`;
+  `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString`,
+  `accessKey`, `authData` o `mfa`, o que tenga `otp` o `totp` como palabra (`otpCode`, `user_otp`, no `footprint`);
   las que se llamen exactamente `codeVerifier`, `pwd`, `pass`, `auth`, `dsn`,
   `seed`, `pin`, `cvv`, `cvc`, `cardNumber`, `iban` o `ssn`; y `code` cuando su
   valor es texto (un código de OAuth), no cuando es un número (un código de
@@ -713,15 +714,16 @@ Zen.API.defineRoute({
 });
 ```
 
-| Campo                    | Qué hace                                                                      |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| `access`                 | `public`, `user` o `master` (por defecto)                                     |
-| `scope`                  | El scope que necesita una API key                                             |
-| `security.requireRoles`  | Además, uno de esos roles: 401 sin sesión, 403 sin el rol                     |
-| `security.requireApiKey` | Además, tiene que venir con una API key                                       |
-| `maxBodyBytes`           | El cuerpo más grande que lee, en bytes (1 MiB por defecto; 50 MiB como mucho) |
-| `app`, `tenantFrom`      | Ruta entrante de una micro-app (webhooks): ver abajo                          |
-| `_openapi`               | `summary` y `description` para `/openapi.json`                                |
+| Campo                    | Qué hace                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `access`                 | `public`, `user` o `master` (por defecto)                                                |
+| `scope`                  | El scope que necesita una API key                                                        |
+| `security.requireRoles`  | Además, uno de esos roles: 401 sin sesión, 403 sin el rol                                |
+| `security.requireApiKey` | Además, tiene que venir con una API key                                                  |
+| `readOnly`               | `true` si no escribe nada ni devuelve secretos: la abre al acceso master de solo lectura |
+| `maxBodyBytes`           | El cuerpo más grande que lee, en bytes (1 MiB por defecto; 50 MiB como mucho)            |
+| `app`, `tenantFrom`      | Ruta entrante de una micro-app (webhooks): ver abajo                                     |
+| `_openapi`               | `summary` y `description` para `/openapi.json`                                           |
 
 - El `handler` recibe la `Request` y el contexto: `ctx.params`, `ctx.user` (con
   `roles`) y `ctx.master`.
@@ -948,8 +950,10 @@ origen no lleva tus cabeceras.
 
 ## Leer y escribir desde Cloud Code: `Zen.DB`
 
-`Zen.DB` lee y escribe como el usuario de la petición, con su ACL y el CLP de la
-clase. `{ useMasterKey: true }` escribe como el servidor y se salta los dos.
+`Zen.DB` lee y escribe como el usuario de la petición. Las escrituras comprueban
+el ACL y el CLP de la clase; las lecturas, el ACL y los
+[permisos por puntero](./05-seguridad.md#permisos-por-puntero), no el resto del
+CLP. `{ useMasterKey: true }` entra como el servidor y se salta todo.
 
 ```ts
 const mine = await Zen.DB.find("Todo", { where: { done: false } }); // solo lo que el usuario puede leer

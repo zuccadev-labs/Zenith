@@ -29,13 +29,17 @@ import {
   aclAllows,
   applyOps,
   type Caller,
+  checkPipeline,
   clientClassName,
   clientFields,
   clientOrder,
   clientPaging,
   clientWhere,
   clpAllows,
+  clpAllowsClass,
   type ClpOp,
+  clpPointerFields,
+  clpRowAllows,
   defaultAcl,
   type Doc,
   fieldList,
@@ -54,6 +58,7 @@ import {
   tenantRowAllows,
   triggerChanges,
   undeclaredFields,
+  withPointerClp,
 } from "./crud.guard.ts";
 import {
   INSTALLATION,
@@ -63,6 +68,16 @@ import {
 } from "./installations.ts";
 import { isOwnProfile, ownProfileWrite, publicProfile, USER } from "./users-self.ts";
 import { checkProtectedQuery, hideProtectedFields } from "./protected-fields.ts";
+import {
+  checkReadOnlyClass,
+  checkReadOnlyComparison,
+  checkReadOnlyFields,
+  checkReadOnlyPipeline,
+  hiddenFields,
+  queryKeys,
+  readOnlyRefusal,
+  redactSecrets,
+} from "../../security/read-only.ts";
 import { invalidateRoleCaches } from "../../security/roles.ts";
 import {
   deleteInTenant,
@@ -96,6 +111,7 @@ export function callerOf(ctx: any): Caller {
   const requestTenant = tenantOfRequest(ctx);
   return {
     master,
+    ...(master && ctx?.readOnly ? { readOnly: true as const } : {}),
     user,
     ...(anonymous ? { anonymous: true } : {}),
     ...(tenantId ? { tenantId } : {}),
@@ -127,8 +143,45 @@ export interface CloudRun {
 interface CloudWrite {
   triggers: boolean;
   createdAt?: string | Date;
+  /** Only an import keeps it; any other write is dated by the database. */
+  updatedAt?: string;
   /** The objectId the server's Cloud Code chose (useMasterKey): kept, so a second insert is a 137. */
   objectId?: string;
+  /** An import: no events and nothing to LiveQuery, unless it asked for its triggers. */
+  silent?: boolean;
+}
+
+/** How `importObject` writes a row. */
+export interface ImportOptions {
+  /** Whether a row whose objectId exists changes that object; otherwise it is a 137. */
+  overwrite?: boolean;
+  /** Runs beforeSave and afterSave, emits the events and tells LiveQuery, as any other write. */
+  triggers?: boolean;
+  /** Checks the row and writes nothing. */
+  dryRun?: boolean;
+}
+
+/** Server classes an import may write; the others hold the server's state or belong to engine-auth (`_User`). */
+const IMPORTABLE_SERVER_CLASSES = new Set(["_Role", "_Installation", "_Product"]);
+
+/** A 24-character hexadecimal id, which MongoDB stores apart from the other ids and sorts after them. */
+const HEX_ID = /^[0-9a-f]{24}$/i;
+
+const isPlainObject = (v: unknown): v is Doc => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** An imported `createdAt` or `updatedAt`, as an ISO string: from one, a Parse Date or a Date. */
+function importedDate(name: string, v: unknown): string | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  const raw = v instanceof Date ? v : isPlainObject(v) && v.__type === "Date" ? v.iso : v;
+  const d = raw instanceof Date ? raw : typeof raw === "string" ? new Date(raw) : null;
+  if (!d || Number.isNaN(d.getTime())) {
+    throw new ZenithError(
+      ZenithErrorCode.INCORRECT_TYPE,
+      `${name} must be an ISO 8601 date or a Parse Date.`,
+      400,
+    );
+  }
+  return d.toISOString();
 }
 
 /** An objectId Cloud Code may choose: what Parse's ids and Mongo's ObjectIds look like. */
@@ -160,6 +213,12 @@ export const MAX_RELATED = 10_000;
 export const MAX_INCLUDED_OBJECTS = 2000;
 /** Stages of one `/aggregate` pipeline. */
 export const MAX_AGGREGATE_STAGES = 20;
+
+/** The operations of a CLP that read-only master access never runs. */
+const CRUD_WRITES = new Set<ClpOp>(["create", "update", "delete", "addField"]);
+
+/** Objects an export reads per round. */
+const EXPORT_PAGE = 500;
 
 /** Objects `DELETE /purge/:className` reads per round. */
 const PURGE_PAGE = 500;
@@ -237,7 +296,11 @@ export const RestCrudTrait = createTraitDescriptor({
     const cloud = deps.traits["cloud"];
     let allowClientClassCreation = false;
 
-    const hooks = (caller: Caller) => ({ user: caller.user ?? undefined, master: caller.master });
+    const hooks = (caller: Caller) => ({
+      user: caller.user ?? undefined,
+      master: caller.master,
+      ...(caller.readOnly ? { readOnly: true } : {}),
+    });
 
     /** Tells LiveQuery (realtime trait) about a write. It filters per subscriber; a failure never fails the write. */
     const liveQuery = (
@@ -253,11 +316,24 @@ export const RestCrudTrait = createTraitDescriptor({
       );
     };
 
-    /** A write that brings fields the schema does not declare needs the CLP's `addField` (crud.guard.ts). */
-    const mayAddFields = (className: string, def: Doc | null, keys: string[], caller: Caller) => {
+    /**
+     * A write that brings fields the schema does not declare needs the CLP's `addField` (crud.guard.ts). `row`: the
+     * object an update changes, whose pointers may grant it; a new object has none that can.
+     */
+    const mayAddFields = (
+      className: string,
+      def: Doc | null,
+      keys: string[],
+      caller: Caller,
+      row?: Doc,
+    ) => {
       if (!def || caller.master) return;
       const added = undeclaredFields(def, keys);
-      if (added.length && !clpAllows(def.clp, "addField", caller)) {
+      const allowed = () =>
+        row
+          ? clpRowAllows(def.clp, "addField", caller, row)
+          : clpAllowsClass(def.clp, "addField", caller);
+      if (added.length && !allowed()) {
         throw forbidden(
           `Permission denied for action addField on class ${className}: ${
             added.slice(0, 5).join(", ")
@@ -269,6 +345,16 @@ export const RestCrudTrait = createTraitDescriptor({
     /** Checks that `caller` may run `op` on `className`; returns its schema (or null for the master key). */
     const classFor = async (className: string, op: ClpOp, caller: Caller, creating = false) => {
       clientClassName(className);
+      if (caller.readOnly) {
+        if (CRUD_WRITES.has(op)) throw readOnlyRefusal(op);
+        checkReadOnlyClass(className);
+        // A collection nobody declared as a class is a piece's own state.
+        if (!isServerClass(className) && !await schema.resolve(className)) {
+          throw forbidden(
+            `Class ${className} has no schema: read-only master access cannot read it.`,
+          );
+        }
+      }
       if (caller.master) return null;
       // A device registers, reads and updates its own installation (installations.ts); the rest is master.
       if (className === INSTALLATION && (op === "create" || op === "get" || op === "update")) {
@@ -303,9 +389,50 @@ export const RestCrudTrait = createTraitDescriptor({
       return ((def ?? await schema.resolve?.(className))?.clp ?? null) as Doc | null;
     };
 
-    /** `row` as `caller` may see it: without the fields the class's `protectedFields` hide from it. */
-    const shown = (className: string, clp: Doc | null, caller: Caller, row: Doc) =>
-      clp ? hideProtectedFields(className, clp, caller, row) : row;
+    /**
+     * `row` as `caller` may see it: without the fields the class's `protectedFields` hide from it, and without
+     * secrets for read-only master access.
+     */
+    const shown = (
+      className: string,
+      clp: Doc | null,
+      caller: Caller,
+      row: Doc,
+      hide?: ReadonlySet<string>,
+    ) =>
+      caller.readOnly
+        ? redactSecrets(row, { hide }) as Doc
+        : clp
+        ? hideProtectedFields(className, clp, caller, row)
+        : row;
+
+    /** The declared fields of a class, by name. */
+    const fieldsOf = async (className: string): Promise<Doc> =>
+      (await schema.resolve(className))?.fields ?? {};
+
+    /** The `sensitive` fields of a class, which read-only master access does not see; none for any other caller. */
+    const hiddenOf = async (className: string, caller: Caller) =>
+      caller.readOnly ? hiddenFields(className, await fieldsOf(className)) : undefined;
+
+    /** The `where` of a query as `caller` may send it: only the master key with full access skips the checks. */
+    const whereFor = async (
+      className: string,
+      where: unknown,
+      caller: Caller,
+      order?: string,
+      extra: string[] = [],
+    ): Promise<Doc> => {
+      if (caller.master && !caller.readOnly) return (where ?? {}) as Doc;
+      const checked = clientWhere(where);
+      if (caller.readOnly) {
+        checkReadOnlyFields(className, [
+          ...queryKeys(checked),
+          ...(order ? order.split(",") : []),
+          ...extra,
+        ], await fieldsOf(className));
+      }
+      return checked;
+    };
 
     /**
      * Expands the `include`d pointers of `objs` that the caller may read; the others stay pointers. `includes` comes
@@ -346,8 +473,10 @@ export const RestCrudTrait = createTraitDescriptor({
         const found = new Map<string, Doc>();
         for (const [className, ids] of wanted) {
           let clp: Doc | null;
+          let def: Doc | null;
           try {
-            clp = await clpFor(className, caller, await classFor(className, "get", caller));
+            def = await classFor(className, "get", caller);
+            clp = await clpFor(className, caller, def);
           } catch (_e) {
             continue; // not readable: its pointers stay
           }
@@ -357,16 +486,17 @@ export const RestCrudTrait = createTraitDescriptor({
             className,
             self
               ? { objectId: { $in: [...ids] } }
-              : readFilter(className, { objectId: { $in: [...ids] } }, caller),
+              : readFilter(className, { objectId: { $in: [...ids] } }, caller, def, "get"),
             { limit: ids.size },
           );
+          const hide = await hiddenOf(className, caller);
           for (const r of rows) {
             const readable = self
               ? isOwnProfile(r, "r", caller)
-              : rowReadable(className, r, caller);
+              : rowReadable(className, r, caller, def, "get");
             if (readable) {
               found.set(`${className}$${r.objectId}`, {
-                ...shown(className, clp, caller, self ? publicProfile(r) : r),
+                ...shown(className, clp, caller, self ? publicProfile(r) : r, hide),
                 __type: "Object",
                 className,
               });
@@ -391,8 +521,8 @@ export const RestCrudTrait = createTraitDescriptor({
       key: string,
       caller: Caller,
     ): Promise<string[]> => {
-      await classFor(owner.className, "get", caller);
-      await readFor(owner.className, owner.objectId, "r", caller);
+      const def = await classFor(owner.className, "get", caller);
+      await readFor(owner.className, owner.objectId, "get", caller, def);
       const rows: Doc[] = await db.find(joinClass(key, owner.className), {
         owningId: owner.objectId,
       }, { limit: MAX_RELATED + 1 });
@@ -455,14 +585,16 @@ export const RestCrudTrait = createTraitDescriptor({
           else if (target === USER) {
             if (caller.user && some.has(caller.user.objectId)) ids.push(caller.user.objectId);
           } else {
-            await classFor(target, "get", caller);
+            const def = await classFor(target, "get", caller);
             const rows: Doc[] = await db.find(
               target,
-              readFilter(target, { objectId: { $in: [...some] } }, caller),
+              readFilter(target, { objectId: { $in: [...some] } }, caller, def, "get"),
               { limit: some.size },
             );
             ids.push(
-              ...rows.filter((r) => rowReadable(target, r, caller)).map((r) => String(r.objectId)),
+              ...rows.filter((r) => rowReadable(target, r, caller, def, "get")).map((r) =>
+                String(r.objectId)
+              ),
             );
           }
         }
@@ -494,16 +626,18 @@ export const RestCrudTrait = createTraitDescriptor({
       for (const r of relations) {
         if (!r.add.length) continue;
         clientClassName(r.className);
-        await classFor(r.className, "get", caller);
+        const def = await classFor(r.className, "get", caller);
         if (r.className === USER && !caller.master) continue;
         const ids = [...new Set(r.add)];
         const rows: Doc[] = await db.find(
           r.className,
-          readFilter(r.className, { objectId: { $in: ids } }, caller),
+          readFilter(r.className, { objectId: { $in: ids } }, caller, def, "get"),
           { limit: ids.length },
         );
         const readable = new Set(
-          rows.filter((x) => rowReadable(r.className, x, caller)).map((x) => String(x.objectId)),
+          rows.filter((x) => rowReadable(r.className, x, caller, def, "get")).map((x) =>
+            String(x.objectId)
+          ),
         );
         const missing = ids.find((id) => !readable.has(id));
         if (missing) throw ZenithErrors.notFound(r.className, missing);
@@ -564,7 +698,6 @@ export const RestCrudTrait = createTraitDescriptor({
       }
     };
 
-    /** Reads `objectId` if the caller may: otherwise 101, whether it exists or not. */
     /** The db trait as security/tenant-acl.ts's scoped writes call an adapter. */
     const rowWriter = () => ({
       ...(db.supports?.("deleteIf") && db.supports?.("updateIf")
@@ -578,13 +711,19 @@ export const RestCrudTrait = createTraitDescriptor({
       delete: (c: string, id: string) => db.delete(c, id),
     });
 
+    /**
+     * Reads `objectId` if the caller may run `op` on it (ACL, pointer permissions, customer): otherwise 101, whether
+     * it exists or not. `def`: the schema `classFor` resolved for that `op` (null where no CLP applies).
+     */
     const readFor = async (
       className: string,
       objectId: string,
-      perm: "r" | "w",
+      op: "get" | "update" | "delete",
       caller: Caller,
+      def: Doc | null,
       ctx?: any,
     ) => {
+      const perm = op === "get" ? "r" : "w";
       const obj = typeof objectId === "string" && objectId
         ? await db.read(className, objectId)
         : null;
@@ -594,6 +733,7 @@ export const RestCrudTrait = createTraitDescriptor({
           : className === USER && !caller.master
           ? isOwnProfile(obj, perm, caller)
           : aclAllows(obj.ACL, perm, caller)) &&
+        (def === null || clpRowAllows(def.clp, op, caller, obj)) &&
         tenantRowAllows(className, obj, caller);
       if (!allowed) {
         throw ZenithErrors.notFound(className, objectId);
@@ -680,7 +820,13 @@ export const RestCrudTrait = createTraitDescriptor({
       }
       const className = sub.className;
       const def = await classFor(className, "find", caller);
-      const inner = caller.master ? (sub.where ?? {}) : clientWhere(sub.where);
+      const inner = await whereFor(
+        className,
+        sub.where,
+        caller,
+        undefined,
+        selectKey ? [selectKey] : [],
+      );
       // A subquery may not match on, or collect, a field the class protects from the caller.
       checkProtectedQuery(
         className,
@@ -694,6 +840,8 @@ export const RestCrudTrait = createTraitDescriptor({
         className,
         await resolveSubqueries(className, inner, caller, budget),
         caller,
+        def,
+        "find",
       );
       const rows: Doc[] = await db.find(className, filter, { limit: MAX_SUBQUERY_RESULTS + 1 });
       if (rows.length > MAX_SUBQUERY_RESULTS) {
@@ -701,7 +849,7 @@ export const RestCrudTrait = createTraitDescriptor({
           `A subquery on ${className} matches more than ${MAX_SUBQUERY_RESULTS} objects; narrow its where.`,
         );
       }
-      return rows.filter((r) => rowReadable(className, r, caller));
+      return rows.filter((r) => rowReadable(className, r, caller, def, "find"));
     };
 
     const subqueryIds = async (op: string, sub: Doc, caller: Caller, budget: { left: number }) =>
@@ -746,6 +894,8 @@ export const RestCrudTrait = createTraitDescriptor({
      * caller may read. `ctx.fileUrlBase` is set by the routes from the request; other callers get publicServerURL.
      */
     const signFiles = async (objects: Doc[], caller: Caller, ctx: any) => {
+      // A signed link opens the file by itself: read-only access gets the name, not the content.
+      if (caller.readOnly) return;
       const storage = deps.traits["storage"];
       if (typeof storage?.signFileFields !== "function" || objects.length === 0) return;
       await storage.signFileFields(objects, caller, { base: ctx?.fileUrlBase, appId: ctx?.appId });
@@ -758,6 +908,7 @@ export const RestCrudTrait = createTraitDescriptor({
 
     /** API keys only do what their scopes cover; batch operations go through here too. */
     const keyMayDo = (ctx: any, op: DataOperation, className: string) => {
+      if (ctx?.readOnly && op !== "read") throw readOnlyRefusal(op);
       const why = missingKeyScope(ctx ?? {}, dataScope(op, className));
       if (why) throw new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, why, 403);
     };
@@ -797,6 +948,7 @@ export const RestCrudTrait = createTraitDescriptor({
       for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
       // Cloud Code may date what it imports (Zen.DB.insert kept a createdAt it was given); a client never.
       if (cw?.createdAt !== undefined) data.createdAt = cw.createdAt;
+      if (cw?.updatedAt !== undefined) data.updatedAt = cw.updatedAt;
       // The server's Cloud Code may choose the id (Parse's allowCustomObjectId, as Zen.DB did before 0.3.17).
       if (cw?.objectId !== undefined) data.objectId = cw.objectId;
       validate(className, data);
@@ -806,8 +958,10 @@ export const RestCrudTrait = createTraitDescriptor({
       if (relations.length) await applyRelations(className, created.objectId, relations);
       rolesChanged(className);
       if (triggers) await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
-      deps.traits["events"]?.emit?.(`${className}.created`, created);
-      liveQuery("create", className, created);
+      if (!cw?.silent) {
+        deps.traits["events"]?.emit?.(`${className}.created`, created);
+        liveQuery("create", className, created);
+      }
       return created;
     };
 
@@ -909,9 +1063,9 @@ export const RestCrudTrait = createTraitDescriptor({
       const def = checked ?? await schema.resolve?.(className);
       const scoped = isTenantScoped(className) && !caller.master;
       if (scoped) requireRequestTenant(caller.requestTenant, false);
-      const existing = await readFor(className, objectId, "w", caller, ctx);
+      const existing = await readFor(className, objectId, "update", caller, checked, ctx);
       const sent = cw ? clientFields(body, cloudAcl) : clientFields(body);
-      mayAddFields(className, checked, Object.keys(sent), caller);
+      mayAddFields(className, checked, Object.keys(sent), caller, existing);
       if (isTenantScoped(className)) {
         stampTenant(sent, {
           create: false,
@@ -1001,8 +1155,10 @@ export const RestCrudTrait = createTraitDescriptor({
           ...hooks(caller),
         });
       }
-      deps.traits["events"]?.emit?.(`${className}.updated`, updated);
-      liveQuery("update", className, updated, original);
+      if (!cw?.silent) {
+        deps.traits["events"]?.emit?.(`${className}.updated`, updated);
+        liveQuery("update", className, updated, original);
+      }
       if (className === USER && !caller.master) return publicProfile(updated);
       // The answer to a write does not carry what the caller could not read back.
       return shown(className, await clpFor(className, caller, def), caller, updated);
@@ -1018,10 +1174,10 @@ export const RestCrudTrait = createTraitDescriptor({
     ) => {
       keyMayDo(ctx, "delete", className);
       const triggers = cw?.triggers !== false;
-      await classFor(className, "delete", caller);
+      const def = await classFor(className, "delete", caller);
       const scoped = isTenantScoped(className) && !caller.master;
       if (scoped) requireRequestTenant(caller.requestTenant, false);
-      const existing = forClient(await readFor(className, objectId, "w", caller));
+      const existing = forClient(await readFor(className, objectId, "delete", caller, def));
       if (triggers) await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
       if (scoped) {
         if (!await deleteInTenant(rowWriter(), className, objectId, caller.requestTenant!)) {
@@ -1047,10 +1203,14 @@ export const RestCrudTrait = createTraitDescriptor({
         keyMayDo(ctx, "read", className);
         const caller = callerOf(ctx);
         const wantCount = query.count === "1" || query.count === 1 || query.count === true;
-        const clp = await clpFor(className, caller, await classFor(className, "find", caller));
+        const def = await classFor(className, "find", caller);
+        const clp = await clpFor(className, caller, def);
         if (wantCount) await classFor(className, "count", caller);
-        const where = caller.master ? (query.where ?? {}) : clientWhere(query.where);
         const order = clientOrder(query.order);
+        const where = await whereFor(className, query.where, caller, order);
+        if (caller.readOnly && order) {
+          checkReadOnlyComparison(className, order.split(","), await fieldsOf(className));
+        }
         checkProtectedQuery(className, clp, caller, where, order);
         const { limit, skip } = clientPaging(query.limit, query.skip);
         const includes = includeList(query.include);
@@ -1060,29 +1220,31 @@ export const RestCrudTrait = createTraitDescriptor({
           ...hooks(caller),
         });
 
-        const filter = readFilter(
-          className,
-          await resolveSubqueries(className, where, caller),
-          caller,
-        );
+        const resolved = await resolveSubqueries(className, where, caller);
+        const filter = readFilter(className, resolved, caller, def, "find");
         let results: Doc[] = limit === 0
           ? []
           : await db.find(className, filter, { limit, skip, order });
-        results = results.filter((r) => rowReadable(className, r, caller)); // defence in depth
+        // Defence in depth: the filter already asked the database for all of it.
+        results = results.filter((r) => rowReadable(className, r, caller, def, "find"));
         await expandAll(results, includes, caller);
         // Hidden before `keys` projects: a `userField:` needs its pointer even when `keys` leaves it out.
-        results = results.map((r) => forClient(project(shown(className, clp, caller, r), keys)));
+        const hide = await hiddenOf(className, caller);
+        results = results.map((r) =>
+          forClient(project(shown(className, clp, caller, r, hide), keys))
+        );
         await signFiles(results, caller, ctx);
 
         const response: Doc = { results };
         if (wantCount) {
           // Counted by the database with the same read-ACL filter; without a count in the adapter, by reading.
+          // The objects `count` lets the caller see, as in Parse: its pointers may differ from the ones of `find`.
+          const counted = readFilter(className, resolved, caller, def, "count");
           response.count = typeof db.count === "function"
-            ? await db.count(className, filter)
-            : (await db.find(className, filter)).filter((r: Doc) =>
-              rowReadable(className, r, caller)
-            )
-              .length;
+            ? await db.count(className, counted)
+            : (await db.find(className, counted)).filter((r: Doc) =>
+              rowReadable(className, r, caller, def, "count")
+            ).length;
         }
         await cloud.runAfterFind(className, { results, ...hooks(caller) });
         return response;
@@ -1096,11 +1258,14 @@ export const RestCrudTrait = createTraitDescriptor({
       ) => {
         keyMayDo(ctx, "read", className);
         const caller = callerOf(ctx);
-        const clp = await clpFor(className, caller, await classFor(className, "get", caller));
+        const def = await classFor(className, "get", caller);
+        const clp = await clpFor(className, caller, def);
         await cloud.runBeforeFind(className, { objectId, query, ...hooks(caller) });
-        const read = await readFor(className, objectId, "r", caller, ctx);
+        const read = await readFor(className, objectId, "get", caller, def, ctx);
         await expandAll([read], includeList(query.include), caller);
-        const obj = forClient(shown(className, clp, caller, read));
+        const obj = forClient(
+          shown(className, clp, caller, read, await hiddenOf(className, caller)),
+        );
         await cloud.runAfterFind(className, { object: obj, ...hooks(caller) });
         const visible = className === USER && !caller.master ? publicProfile(obj) : obj;
         const out = project(visible, fieldList(query.keys ?? query.fields));
@@ -1196,14 +1361,182 @@ export const RestCrudTrait = createTraitDescriptor({
         caller: Caller,
         run: CloudRun = {},
       ) => update(className, objectId, body, cloudCtx(run), caller, cloudWrite(caller, run)),
+      /**
+       * Whether an import may write `className`: the master key only, a class with a schema, and of the server's own
+       * the ones in IMPORTABLE_SERVER_CLASSES. Throws otherwise.
+       */
+      importable: async (className: string, ctx: any) => {
+        if (!callerOf(ctx).master) throw forbidden("Importing needs the master key.");
+        if (ctx?.readOnly) throw readOnlyRefusal("import");
+        clientClassName(className);
+        if (isServerClass(className) && !IMPORTABLE_SERVER_CLASSES.has(className)) {
+          throw forbidden(
+            className === USER
+              ? "_User cannot be imported: accounts live in engine-auth (zen parse import brings them)."
+              : `${className} is a server class and cannot be imported.`,
+          );
+        }
+        if (!await schema.resolve(className) && !isServerClass(className)) {
+          throw new ZenithError(
+            ZenithErrorCode.INVALID_CLASS_NAME,
+            `Class ${className} does not exist; create its schema before importing.`,
+            400,
+          );
+        }
+      },
+
+      /**
+       * Writes one imported row (data-transfer.ts), as Parse's import: its `objectId`, `createdAt` and `updatedAt` are
+       * kept, and it passes the same checks of names, types, ACL and required fields as any write. The caller has
+       * passed `importable`.
+       */
+      importObject: async (
+        className: string,
+        row: unknown,
+        ctx: any,
+        o: ImportOptions = {},
+      ): Promise<{ objectId?: string; created: boolean }> => {
+        if (!isPlainObject(row)) {
+          throw new ZenithError(ZenithErrorCode.INVALID_JSON, "A row must be a JSON object.", 400);
+        }
+        const caller: Caller = { master: true, user: null };
+        const { __type: _type, className: _class, objectId, createdAt, updatedAt, ...fields } = row;
+        const { objectId: id } = chosenObjectId(objectId === "" ? undefined : objectId, caller);
+        const dates = {
+          createdAt: importedDate("createdAt", createdAt),
+          updatedAt: importedDate("updatedAt", updatedAt),
+        };
+        const exists = !!id && !!await db.read(className, id);
+        if (exists && !o.overwrite) {
+          throw new ZenithError(
+            ZenithErrorCode.DUPLICATE_VALUE,
+            `An object with the objectId ${id} already exists.`,
+            400,
+          );
+        }
+        if (o.dryRun) {
+          const def = await schema.resolve(className);
+          const given = clientFields(fields, cloudAcl);
+          checkTypes(className, given);
+          const { data } = relationOps(given, (k) => relationClassOf(null, def, k));
+          if (!exists) {
+            const made = opsOnCreate(data);
+            schema?.applyDefaults?.(className, made);
+            validate(className, made);
+          }
+          return { ...(id ? { objectId: id } : {}), created: !exists };
+        }
+        const cw: CloudWrite = { triggers: o.triggers === true, silent: o.triggers !== true };
+        if (!exists) {
+          try {
+            const made = await create(className, fields, ctx, caller, {
+              ...cw,
+              ...(dates.createdAt ? { createdAt: dates.createdAt } : {}),
+              ...(dates.updatedAt ? { updatedAt: dates.updatedAt } : {}),
+              ...(id ? { objectId: id } : {}),
+            });
+            if (id && made.objectId !== id) {
+              // An adapter that names its own objects would turn every pointer to this one into a dead one.
+              await db.delete(className, made.objectId);
+              throw new ZenithError(
+                ZenithErrorCode.COMMAND_UNAVAILABLE,
+                "This database adapter does not keep the objectId of a new object.",
+                501,
+              );
+            }
+            return { objectId: made.objectId, created: true };
+          } catch (e) {
+            // Another row of the same import, or another client, made it meanwhile.
+            const taken = (e as ZenithError)?.code === ZenithErrorCode.DUPLICATE_VALUE;
+            if (!taken || !o.overwrite || !id || !await db.read(className, id)) throw e;
+          }
+        }
+        await update(className, id!, fields, ctx, caller, cw);
+        if ((dates.createdAt || dates.updatedAt) && db.supports?.("setDates")) {
+          await db.setDates(className, id!, dates);
+        }
+        return { objectId: id, created: false };
+      },
+
+      /**
+       * Every object of `className` that matches `query.where`, page by page in the order of their ids, for an export:
+       * the master key only (read-only access gets its redacted view). No triggers run. Pages follow the last id
+       * instead of skipping, so a class of any size costs the memory of one page.
+       */
+      exportPages: async function* (
+        className: string,
+        query: { where?: unknown; keys?: string },
+        ctx: any,
+        pageSize = EXPORT_PAGE,
+      ): AsyncGenerator<Doc[]> {
+        const caller = callerOf(ctx);
+        if (!caller.master) throw forbidden("Exporting a whole class needs the master key.");
+        const def = await classFor(className, "find", caller);
+        const keys = fieldList(query.keys);
+        const where = await resolveSubqueries(
+          className,
+          await whereFor(className, query.where ?? {}, caller),
+          caller,
+        );
+        const after = (last: string) =>
+          db.find(className, { $and: [where, { objectId: { $gt: last } }] }, {
+            limit: pageSize,
+            order: "objectId",
+          }) as Promise<Doc[]>;
+        const hide = await hiddenOf(className, caller);
+        const out = (rows: Doc[]) =>
+          rows.map((r) => forClient(project(shown(className, def, caller, r, hide), keys)));
+        // MongoDB compares ids of one kind only: first the strings, then the hexadecimal ones (ObjectIds). A database
+        // whose ids are all strings answers both in the first round, and the second finds nothing new.
+        let sawHex = false;
+        for (const start of ["", "0".repeat(24)]) {
+          if (start && sawHex) return;
+          for (let last = start;;) {
+            const rows = await after(last);
+            if (start && rows.some((r) => !HEX_ID.test(String(r.objectId)))) return;
+            sawHex ||= rows.some((r) => HEX_ID.test(String(r.objectId)));
+            if (rows.length) yield out(rows);
+            if (rows.length < pageSize) break;
+            last = String(rows[rows.length - 1].objectId);
+          }
+        }
+      },
+
       cloudDelete: (className: string, objectId: string, caller: Caller, run: CloudRun = {}) =>
         remove(className, objectId, cloudCtx(run), caller, cloudWrite(caller, run)),
-      /** Whether `caller` may run `op` on `className` (class and CLP), for `Zen.DB.updateIf`; 403 otherwise. */
-      cloudMayWrite: async (className: string, op: "update" | "delete", caller: Caller) => {
+      /**
+       * Whether `caller` may run `op` on `className/objectId`, for `Zen.DB.updateIf` and `increment`: 119 if the class
+       * or its CLP refuse it, 101 if its pointer permissions do. The ACL is Zen.DB's own check.
+       */
+      cloudMayWrite: async (
+        className: string,
+        op: "update" | "delete",
+        caller: Caller,
+        objectId: string,
+      ) => {
         if (!caller.master && (className === INSTALLATION || className === USER)) {
           throw forbidden(`Cloud Code writes ${className} with useMasterKey only.`);
         }
-        await classFor(className, op, caller);
+        const def = await classFor(className, op, caller);
+        if (!def || !clpPointerFields(def.clp, op, caller).length) return;
+        const row = await db.read(className, objectId);
+        if (!row || !clpRowAllows(def.clp, op, caller, row)) {
+          throw ZenithErrors.notFound(className, objectId);
+        }
+      },
+      /**
+       * `where` narrowed to what the pointer permissions of `op` let `caller` read, for `Zen.DB`'s reads. The rest of
+       * the CLP does not limit them, as before pointer permissions existed.
+       */
+      cloudReadFilter: async (
+        className: string,
+        op: "find" | "count",
+        where: Doc,
+        caller: Caller,
+      ): Promise<Doc> => {
+        if (caller.master) return where;
+        const def = await schema.resolve?.(className);
+        return def ? withPointerClp(where, caller, def, op) : where;
       },
       /**
        * Parse `DELETE /purge/:className`, master key only: deletes every object of the class and keeps the class,
@@ -1212,6 +1545,7 @@ export const RestCrudTrait = createTraitDescriptor({
        */
       purge: async (className: string, ctx: any) => {
         if (!callerOf(ctx).master) throw forbidden("purge needs the master key.");
+        if (ctx?.readOnly) throw readOnlyRefusal("purge");
         clientClassName(className);
         if (isServerClass(className)) {
           throw forbidden(`${className} is a server class and cannot be purged.`);
@@ -1232,11 +1566,12 @@ export const RestCrudTrait = createTraitDescriptor({
       /**
        * Parse `GET /aggregate/:className`, master key only (as in Parse Server): `distinct=<field>` with an optional
        * `where`, or `pipeline` (a JSON array of stages; `$match` takes a Parse where, `$group` names its key
-       * `objectId`). Stages that write (`$out`, `$merge`) are refused. The database stops it after its time limit.
+       * `objectId`). Only the stages that read classes (checkPipeline). The database stops it after its time limit.
        */
       aggregate: async (className: string, query: Record<string, any>, ctx: any) => {
-        if (!callerOf(ctx).master) throw forbidden("aggregate needs the master key.");
-        clientClassName(className);
+        const caller = callerOf(ctx);
+        if (!caller.master) throw forbidden("aggregate needs the master key.");
+        await classFor(className, "find", caller);
         const parse = (v: unknown, what: string) => {
           if (typeof v !== "string") return v;
           try {
@@ -1248,7 +1583,16 @@ export const RestCrudTrait = createTraitDescriptor({
         if (query.distinct !== undefined) {
           const field = fieldList(query.distinct);
           if (field.length !== 1) throw ZenithErrors.invalidQuery("distinct takes one field.");
-          const where = parse(query.where, "where") ?? {};
+          const where = await whereFor(
+            className,
+            parse(query.where, "where") ?? {},
+            caller,
+            undefined,
+            field,
+          );
+          if (caller.readOnly) {
+            checkReadOnlyComparison(className, field, await fieldsOf(className));
+          }
           return { results: await db.distinct(className, field[0], where) };
         }
         const raw = parse(query.pipeline, "pipeline");
@@ -1269,12 +1613,18 @@ export const RestCrudTrait = createTraitDescriptor({
           }
           const [k, v] = entries[0];
           const op = k.startsWith("$") ? k : `$${k}`;
-          if (op === "$out" || op === "$merge") {
-            throw ZenithErrors.invalidQuery(`${op} is not allowed: aggregate only reads.`);
-          }
           return { [op]: v };
         });
-        return { results: forClient({ r: await db.aggregate(className, pipeline) }).r };
+        if (caller.readOnly) {
+          checkReadOnlyPipeline(className, pipeline, await fieldsOf(className));
+          for (const s of pipeline) {
+            if (s.$match !== undefined) await whereFor(className, s.$match, caller);
+          }
+        }
+        checkPipeline(pipeline);
+        const rows = forClient({ r: await db.aggregate(className, pipeline) }).r;
+        const hide = await hiddenOf(className, caller);
+        return { results: caller.readOnly ? redactSecrets(rows, { hide }) : rows };
       },
 
       increment: async (
@@ -1393,6 +1743,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: `/classes/${INSTALLATION}/:objectId`,
+        readOnly: true,
         access: "public",
         _openapi: { summary: "Lee la instalación de este dispositivo", parameters: [idParam] },
         handler: async (req: Request, ctx: any) =>
@@ -1415,6 +1766,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/classes/:className",
+        readOnly: true,
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
@@ -1434,6 +1786,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/classes/:className/:objectId",
+        readOnly: true,
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
@@ -1517,6 +1870,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/aggregate/:className",
+        readOnly: true,
         // Master key only, as in Parse Server (no `access`).
         _openapi: {
           summary: "Agrega los objetos de una clase",
@@ -1550,6 +1904,8 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/batch",
+        // Each operation runs through the CRUD, which refuses the writes of read-only master access.
+        readOnly: true,
         access: "public",
         scope: "per-operation" as const,
         _openapi: {

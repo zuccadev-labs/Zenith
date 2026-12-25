@@ -4,6 +4,7 @@
  * They live in a MongoDB time-series collection of the app's database, or in ScyllaDB when `timeseries.uri` names one
  * (store.ts). Nothing is kept in the process: every replica reads the same points.
  */
+import { checkReadOnlyFields } from "../../security/read-only.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { Db } from "mongodb";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -254,9 +255,10 @@ export const TimeSeriesTrait = createTraitDescriptor({
     };
 
     const handler =
-      (run: (body: Record<string, any>) => Promise<Response>) => async (req: Request) => {
+      (run: (body: Record<string, any>, ctx: any) => Promise<Response>) =>
+      async (req: Request, ctx: any) => {
         try {
-          return await run(await jsonObject(req));
+          return await run(await jsonObject(req), ctx);
         } catch (e) {
           return errRes(e);
         }
@@ -305,6 +307,7 @@ export const TimeSeriesTrait = createTraitDescriptor({
         {
           method: "POST" as const,
           path: "/timeseries/query",
+          readOnly: true,
           access: "master" as const,
           _openapi: {
             summary: "Consulta series temporales",
@@ -320,11 +323,16 @@ export const TimeSeriesTrait = createTraitDescriptor({
               limit: { type: "integer", maximum: MAX_RESULTS, default: DEFAULT_LIMIT },
             }, ["metric"]),
           },
-          handler: handler(async (body) => jsonRes(await api.query(body.metric, body))),
+          handler: handler(async (body, ctx) => {
+            // A tag that is not shown cannot be guessed by asking for its value either.
+            if (ctx?.readOnly) checkReadOnlyFields("_TimeSeries", Object.keys(body.tags ?? {}), {});
+            return jsonRes(await api.query(body.metric, body));
+          }),
         },
         {
           method: "GET" as const,
           path: "/timeseries/metrics",
+          readOnly: true,
           access: "master" as const,
           _openapi: { summary: "Lista las métricas que tienen puntos" },
           handler: async () => {
@@ -338,6 +346,7 @@ export const TimeSeriesTrait = createTraitDescriptor({
         {
           method: "POST" as const,
           path: "/timeseries/grafana",
+          readOnly: true,
           access: "master" as const,
           _openapi: {
             summary: "Fuente de datos para Grafana",

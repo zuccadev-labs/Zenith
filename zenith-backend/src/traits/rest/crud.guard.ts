@@ -28,6 +28,8 @@ export type Acl = Record<string, { r?: true; w?: true }>;
 /** The caller as the CRUD sees it. `null` user: an API key without a user session, or nobody. */
 export interface Caller {
   master: boolean;
+  /** Master access that only reads, and never secrets (security/read-only.ts). */
+  readOnly?: true;
   user: { objectId: string; roles: string[] } | null;
   /**
    * No session, no API key, no master key: a request that only names the app (Parse's public reads). It reads
@@ -67,22 +69,97 @@ const MAX_REGEX = 256;
 const MAX_IN = 1000;
 const MAX_DEPTH = 6;
 
-/** A class name a client may use: a Parse identifier that is not a server class. */
+/**
+ * The collections only their piece touches: not even the master key reads or writes them as a class. They hold keys and
+ * one-use codes, or what a write by hand would switch off: the checks of `/schemas`, a migration that runs once, the
+ * replay guard, the rate limits. The engine's own code goes through `db`, which does not ask.
+ */
+const RESERVED_CLASSES = new Map([
+  // It can hold the private key that signs Zen-Internal-Token (security/app-keys.ts).
+  ["_GlobalConfig", "the app's parameters are in /config"],
+  ["_SCHEMA", "classes are defined in /schemas"],
+  ...[
+    ...["_AuditKey", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
+    ...["_FieldEncryptionSettings", "_SessionHandoff", "_DeviceAuthorization", "_AuthPurgeSync"],
+    ...["_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest", "_RateLimit"],
+  ].map((name) => [name, "only the engine uses it"] as const),
+]);
+
+/** Reserves the collection of a piece whose name the configuration chooses, as the API keys'. */
+export function reserveClass(name: string, why = "only the engine uses it"): void {
+  RESERVED_CLASSES.set(name, why);
+}
+
+/** A class name a client may use, the master key included: a Parse identifier that the engine does not reserve. */
 export function clientClassName(name: unknown): string {
   if (typeof name !== "string" || !CLASS_NAME.test(name)) {
     throw fail(ZenithErrorCode.INVALID_CLASS_NAME, `Invalid class name: ${JSON.stringify(name)}.`);
   }
-  // It can hold the private key that signs Zen-Internal-Token (security/app-keys.ts).
-  if (name === "_GlobalConfig") {
-    throw fail(
-      ZenithErrorCode.OPERATION_FORBIDDEN,
-      "_GlobalConfig is internal: the app's parameters are in /config.",
-    );
-  }
+  const why = RESERVED_CLASSES.get(name);
+  if (why) throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, `${name} is internal: ${why}.`, 403);
   return name;
 }
 
 export const isServerClass = (name: string) => name.startsWith("_");
+
+// ─── Aggregations ────────────────────────────────────────────────────────────
+
+/** The stages `/aggregate` runs: they read classes, and nothing of the server. */
+const STAGES = new Set([
+  ...["$match", "$project", "$addFields", "$set", "$unset", "$replaceRoot", "$replaceWith"],
+  ...["$group", "$bucket", "$bucketAuto", "$sortByCount", "$count", "$facet", "$setWindowFields"],
+  ...["$sort", "$limit", "$skip", "$sample", "$unwind", "$redact", "$densify", "$fill", "$geoNear"],
+  ...["$lookup", "$graphLookup", "$unionWith", "$search", "$searchMeta", "$vectorSearch"],
+]);
+/** Operators that run JavaScript in the database. */
+const SCRIPTS = new Set(["$function", "$accumulator", "$where"]);
+/** Nested pipelines, one inside another. */
+const MAX_PIPELINE_DEPTH = 5;
+
+const isObject = (v: unknown): v is Doc => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Refuses the operators that run code, wherever they are. */
+function refuseScripts(v: unknown): void {
+  if (Array.isArray(v)) return v.forEach(refuseScripts);
+  if (!isObject(v)) return;
+  for (const [k, sub] of Object.entries(v)) {
+    if (SCRIPTS.has(k)) throw fail(ZenithErrorCode.INVALID_QUERY, `${k} is not allowed.`);
+    refuseScripts(sub);
+  }
+}
+
+/**
+ * Checks an aggregation of the master key, nested pipelines included: only the stages above, no code, and every class
+ * it names passes {@link clientClassName}, as the class of the route does.
+ */
+export function checkPipeline(pipeline: unknown, depth = 0): void {
+  const bad = (msg: string) => fail(ZenithErrorCode.INVALID_QUERY, msg);
+  if (!Array.isArray(pipeline)) throw bad("A pipeline is a list of stages.");
+  if (depth > MAX_PIPELINE_DEPTH) throw bad("Pipelines nested too deeply.");
+  if (!depth) refuseScripts(pipeline);
+  for (const stage of pipeline) {
+    const entries = isObject(stage) ? Object.entries(stage) : [];
+    if (entries.length !== 1) throw bad("Each pipeline stage has exactly one operator.");
+    const [op, arg] = entries[0];
+    if (!STAGES.has(op)) {
+      throw bad(`The stage ${op} is not allowed: aggregate only reads the app's classes.`);
+    }
+    if (op === "$facet") {
+      if (!isObject(arg)) throw bad("$facet takes an object of pipelines.");
+      for (const sub of Object.values(arg)) checkPipeline(sub, depth + 1);
+    } else if (op === "$lookup" || op === "$graphLookup") {
+      // A `from` that is not a name could point at another database.
+      clientClassName(isObject(arg) ? arg.from : undefined);
+      if (arg.pipeline !== undefined) checkPipeline(arg.pipeline, depth + 1);
+    } else if (op === "$unionWith") {
+      if (isObject(arg) && Object.keys(arg).some((k) => k !== "coll" && k !== "pipeline")) {
+        throw bad("$unionWith takes a class, or { coll, pipeline }.");
+      }
+      clientClassName(isObject(arg) ? arg.coll : arg);
+      if (isObject(arg) && arg.pipeline !== undefined) checkPipeline(arg.pipeline, depth + 1);
+    }
+  }
+}
 
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
@@ -485,6 +562,7 @@ export function withReadAcl(where: Doc, caller: Caller): Doc {
 
 export type ClpOp = "find" | "count" | "get" | "create" | "update" | "delete" | "addField";
 
+const USER_CLASS = "_User";
 const CLP_WRITES = new Set<ClpOp>(["create", "update", "delete", "addField"]);
 
 /** Fields every object has, never "new" to its schema. */
@@ -508,7 +586,10 @@ const DEFAULT_CLP_OPS = ["find", "count", "get", "create", "update", "delete", "
  */
 export function isImplicitDefaultClp(clp: Doc | undefined): boolean {
   if (!clp || typeof clp !== "object") return false;
-  const keys = Object.keys(clp).filter((k) => k !== "protectedFields");
+  // The pointer lists cannot matter in a CLP that grants everything to `*`, so they do not make it explicit.
+  const keys = Object.keys(clp).filter((k) =>
+    k !== "protectedFields" && k !== "readUserFields" && k !== "writeUserFields"
+  );
   if (keys.length !== DEFAULT_CLP_OPS.length || !DEFAULT_CLP_OPS.every((op) => keys.includes(op))) {
     return false;
   }
@@ -520,11 +601,13 @@ export function isImplicitDefaultClp(clp: Doc | undefined): boolean {
 }
 
 /**
- * Parse CLP semantics: a missing operation is public; otherwise `*`, the user, a role, or `requiresAuthentication`.
+ * What the CLP alone grants, whatever the object: a missing operation is public; otherwise `*`, the user, a role, or
+ * `requiresAuthentication`. Pointer permissions are apart: see {@link clpAllows}.
+ *
  * An anonymous caller (no session, no API key) writes only where the operation grants `*` explicitly, and never
  * under the implicit default (isImplicitDefaultClp): for it, a missing rule is a refusal.
  */
-export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): boolean {
+export function clpAllowsClass(clp: Doc | undefined, op: ClpOp, caller: Caller): boolean {
   if (caller.master) return true;
   if (caller.anonymous && CLP_WRITES.has(op)) {
     return clp?.[op]?.["*"] === true && !isImplicitDefaultClp(clp);
@@ -538,6 +621,79 @@ export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): bool
   }
   if (rule.requiresAuthentication === true) return true;
   return callerPrincipals(caller).some((p) => p !== "*" && rule[p] === true);
+}
+
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+/**
+ * Parse's pointer permissions: the fields of which one has to name the caller for it to run `op` on an object. They
+ * are the operation's `pointerFields` and the class's `readUserFields` (find, get, count) or `writeUserFields`
+ * (update, delete, addField). Empty when no object needs one: the operation names no fields, has no rule, or grants
+ * the caller by itself (`*`, its id, a role). `requiresAuthentication` does not lift them, and `create` has none:
+ * there is no object yet.
+ */
+export function clpPointerFields(
+  clp: Doc | null | undefined,
+  op: ClpOp,
+  caller: Caller,
+): string[] {
+  const rule = clp?.[op];
+  if (caller.master || op === "create" || !rule) return [];
+  if (callerPrincipals(caller).some((p) => rule[p] === true)) return [];
+  const group = CLP_WRITES.has(op) ? clp.writeUserFields : clp.readUserFields;
+  return [...new Set([...strings(rule.pointerFields), ...strings(group)])];
+}
+
+/**
+ * Whether `caller` may try `op` on the class, as Parse's `validatePermission`: the CLP grants it (clpAllowsClass), or
+ * a pointer in each object decides. **`true` is not enough to touch an object:** the pointers are checked in the
+ * query (readFilter) and on the row (clpRowAllows). A caller without a user may try a read and finds nothing.
+ */
+export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): boolean {
+  if (clpAllowsClass(clp, op, caller)) return true;
+  if (!clpPointerFields(clp, op, caller).length) return false;
+  return !!caller.user || (!CLP_WRITES.has(op) && clp?.[op]?.requiresAuthentication !== true);
+}
+
+const namesUser = (v: unknown, userId: string): boolean =>
+  (Array.isArray(v) ? v : [v]).some((p) =>
+    !!p && typeof p === "object" && p.className === USER_CLASS && p.objectId === userId
+  );
+
+/** Whether the CLP lets `caller` run `op` on `row`: {@link clpAllows}, and a pointer to the caller if it takes one. */
+export function clpRowAllows(
+  clp: Doc | null | undefined,
+  op: ClpOp,
+  caller: Caller,
+  row: Doc,
+): boolean {
+  if (caller.master) return true;
+  if (!clpAllows(clp ?? undefined, op, caller)) return false;
+  const fields = clpPointerFields(clp, op, caller);
+  if (!fields.length) return true;
+  const id = caller.user?.objectId;
+  return !!id && fields.some((f) => namesUser(row?.[f], id));
+}
+
+/**
+ * `filter` narrowed to the objects whose pointer names the caller, when `op` takes one. `def`: the class's schema;
+ * a field it does not declare as a pointer or an array names nobody.
+ */
+export function withPointerClp(filter: Doc, caller: Caller, def: Doc | null, op: ClpOp): Doc {
+  const fields = clpPointerFields(def?.clp, op, caller);
+  if (!fields.length) return filter;
+  const me = { __type: "Pointer", className: USER_CLASS, objectId: caller.user?.objectId };
+  const clauses = !caller.user ? [] : fields.flatMap((f): Doc[] => {
+    const type = def?.fields?.[f]?.type;
+    return type === "Pointer" ? [{ [f]: me }] : type === "Array" ? [{ [f]: { $all: [me] } }] : [];
+  });
+  const own = !clauses.length
+    ? { objectId: { $in: [] } }
+    : clauses.length === 1
+    ? clauses[0]
+    : { $or: clauses };
+  return Object.keys(filter).length ? { $and: [filter, own] } : own;
 }
 
 // ─── Writes ──────────────────────────────────────────────────────────────────
@@ -818,10 +974,30 @@ export function tenantRowAllows(
   return !!row && !!caller.requestTenant && row.tenantId === caller.requestTenant;
 }
 
-/** The read filter of `className` for `caller`: its read ACL and, in a tenant-scoped class, its customer. */
-export const readFilter = (className: string, filter: Doc, caller: Caller): Doc =>
-  tenantScopeFilter(className, withReadAcl(filter, caller), caller);
+/**
+ * The read filter of `className` for `caller`: its read ACL, the pointer permissions of `op` and, in a tenant-scoped
+ * class, its customer. `def`: the schema `classFor` resolved (null for the master key).
+ */
+export const readFilter = (
+  className: string,
+  filter: Doc,
+  caller: Caller,
+  def: Doc | null,
+  op: ClpOp,
+): Doc =>
+  tenantScopeFilter(
+    className,
+    withPointerClp(withReadAcl(filter, caller), caller, def, op),
+    caller,
+  );
 
-/** Whether `caller` may read `row` of `className`: its ACL and, in a tenant-scoped class, its customer. */
-export const rowReadable = (className: string, row: Doc, caller: Caller): boolean =>
-  aclAllows(row.ACL, "r", caller) && tenantRowAllows(className, row, caller);
+/** Whether `caller` may read `row` of `className`: what {@link readFilter} asks the database, on the row. */
+export const rowReadable = (
+  className: string,
+  row: Doc,
+  caller: Caller,
+  def: Doc | null,
+  op: ClpOp,
+): boolean =>
+  aclAllows(row.ACL, "r", caller) && clpRowAllows(def?.clp, op, caller, row) &&
+  tenantRowAllows(className, row, caller);

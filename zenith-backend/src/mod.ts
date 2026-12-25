@@ -92,6 +92,7 @@ import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
+import { type ServerSettings, serverSettings } from "./traits/parse-config/server-info.ts";
 import { shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
 export { shutdownOnSignal } from "./core/lifecycle.ts";
 export type { Drainable } from "./core/lifecycle.ts";
@@ -523,7 +524,10 @@ export function selectTraits(config: ZenithConfig): unknown[] {
   const features = selectFeatures(FEATURE_CATALOG, config);
   console.log(`[ZenithBoot] Features: ${features.map((f) => f.id).join(", ")}.`);
   // The runtime registry goes first: it is core and the router gates every route with it.
-  return [runtimeFeaturesTrait(features, config), ...traitsOf(features, config)];
+  return [
+    runtimeFeaturesTrait(features, config, { catalog: FEATURE_CATALOG }),
+    ...traitsOf(features, config),
+  ];
 }
 
 /**
@@ -653,6 +657,7 @@ export async function createZenithApp(
         access: "public",
         method: "GET",
         path: "/openapi.json",
+        readOnly: "as-is",
         // Browsers and doc tools fetch these without the app header; only these exact paths skip it.
         appIdOptional: true,
         handler: (_req: Request, _ctx: unknown) =>
@@ -669,6 +674,7 @@ export async function createZenithApp(
         access: "public",
         method: "GET",
         path: "/swagger",
+        readOnly: "as-is",
         // Browsers and doc tools fetch these without the app header; only these exact paths skip it.
         appIdOptional: true,
         handler: (_req: Request, _ctx: unknown) =>
@@ -1099,6 +1105,13 @@ export async function createZenithApp(
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["crud"];
     crud?.configure?.({ allowClientClassCreation: config.allowClientClassCreation === true });
 
+    // What GET /serverInfo says of this server: the values in force, environment overrides applied.
+    const parseConfig = (engine as unknown as Record<
+      string,
+      { configure?: (o: ServerSettings, config: ZenithConfig) => void }
+    >)["parse-config"];
+    parseConfig?.configure?.(serverSettings(config, isProductionMode()), config);
+
     // Upload limits of POST /files/:filename and the public URL file links start with. An invalid value stops the
     // boot here.
     const storage = (engine as unknown as Record<
@@ -1205,8 +1218,18 @@ export async function createZenithApp(
     // Metrics to remote_write and logs to Loki when the environment names them (ADR-006). A bad URL
     // stops the boot; they start with the rest of the background work.
     const observability = engineCaps["observability"] as
-      | { configureShipping?: (o: { appId: string; production: boolean }) => Promise<string[]> }
+      | {
+        configureShipping?: (o: { appId: string; production: boolean }) => Promise<string[]>;
+        configureLogs?: (
+          c: ZenithConfig["logs"],
+          app: { appId: string; secrets: readonly (string | undefined)[] },
+        ) => void;
+      }
       | undefined;
+    observability?.configureLogs?.(config.logs, {
+      appId: config.appId,
+      secrets: [config.masterKey, config.readOnlyMasterKey],
+    });
     if (observability?.configureShipping) {
       const targets = await observability.configureShipping({
         appId: config.appId,
@@ -1223,6 +1246,10 @@ export async function createZenithApp(
     // Scheduled Cloud Code jobs run in this app's context (Zen.Cloud.schedule).
     (engineCaps["cloud"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,
+      source: {
+        enabled: config.cloudCodeSource === true,
+        paths: [config.cloudCodePath ?? []].flat(),
+      },
     });
     (engineCaps["workflow"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,

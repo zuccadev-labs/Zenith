@@ -56,6 +56,12 @@ export interface ZenithConfig {
   readonly appId: string;
   /** Static master key: grants full access, bypassing ACLs. Keep it server-side only. */
   readonly masterKey: string;
+  /**
+   * Parse's read-only master key: sent as the master key and accepted under the same rules (from the server's own
+   * machine, `masterKeyOverHttp`), it reads everything except secrets and writes nothing. It must differ from
+   * `masterKey`; the boot stops otherwise.
+   */
+  readonly readOnlyMasterKey?: string;
   /** Parse-compatible client SDK key (`Zen-JavaScript-Key`). Accepted in the config for parity. */
   readonly javascriptKey?: string;
   /** Parse-compatible REST key (`Zen-Api-Key` / `X-Parse-REST-API-Key`). Accepted for parity. */
@@ -82,6 +88,11 @@ export interface ZenithConfig {
    * Zenith serves several micro-apps (see "Varias micro-apps en un Zenith" in the micro-apps guide).
    */
   readonly cloudCodePath?: string | readonly string[];
+  /**
+   * Whether master access may read the source under `cloudCodePath` (`GET /zen/cloud-code/files`), as a dashboard
+   * shows it. Off by default. A compiled binary carries no source.
+   */
+  readonly cloudCodeSource?: boolean;
   /** Directory of signed plugins verified and loaded at boot. */
   readonly pluginsPath?: string;
   /**
@@ -207,6 +218,26 @@ export interface ZenithConfig {
    * an unwrapped data key stays in memory. See traits/fieldencryption/.
    */
   readonly fieldEncryption?: FieldEncryptionConfig;
+
+  /** Parse Server's security checks: `GET /security` (traits/parse-config/security-check.ts). */
+  readonly security?: {
+    /** Whether `GET /security` answers its report, to master access. Off by default. */
+    readonly enableCheck?: boolean;
+    /** Whether the checks that fail are also written to the log when the server starts. */
+    readonly enableCheckLog?: boolean;
+  };
+
+  /** The server's log, as `/scriptlog` and `/zen/logs` show it (traits/observability/log-store.ts). */
+  readonly logs?: {
+    /** Keeps it in the app's database: it survives a restart and covers every replica. Off by default. MongoDB. */
+    readonly store?: boolean;
+    /** Days a stored entry lasts: 7 by default, 365 at most. */
+    readonly ttlDays?: number;
+    /** The least severe level that is stored: `info` by default. */
+    readonly level?: "debug" | "info" | "warn" | "error";
+    /** Whether what Cloud Code writes with `console.*` and `Zen.Logger` is part of it: `true` by default. */
+    readonly captureConsole?: boolean;
+  };
 
   /** LiveQuery (Parse parity): the classes whose changes are pushed to subscribers. */
   readonly liveQuery?: {
@@ -402,6 +433,8 @@ export interface ZenithRequestContext {
    * aparezca en logs serializados del contexto.
    */
   readonly masterKey?: boolean;
+  /** Master access that only reads, and never secrets (security/read-only.ts). Only ever set next to `masterKey`. */
+  readonly readOnly?: true;
   readonly javascriptKey?: string;
   readonly restApiKey?: string;
   readonly clientKey?: string;
@@ -461,7 +494,7 @@ export interface ZenithRequestContext {
  * Who calls (ADR-022): a signed-in user, an API key, a person's device key, or a customer's OAuth token (multiTenant).
  */
 export type ZenithPrincipal =
-  | { readonly kind: "master" }
+  | { readonly kind: "master"; readonly readOnly?: true }
   | {
     readonly kind: "user";
     readonly userId: string;

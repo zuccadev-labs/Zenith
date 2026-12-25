@@ -60,6 +60,8 @@ export type RouteHandler = (
  */
 export interface ExtractContextOpts {
   configMasterKey: string;
+  /** Parse's `readOnlyMasterKey`: accepted where the master key is, for read-only master access. */
+  readOnlyMasterKey?: string;
   /** The app's public key for Zen-Internal-Token, or its keys: the current one first, then any being rotated out. */
   publicKeyStr?: string | readonly string[];
   /** With it, each Zen-Internal-Token works once (`jti`, security/internal-token.ts). */
@@ -243,6 +245,7 @@ export function extractContext(
     : optsOrConfigMasterKey;
   const {
     configMasterKey,
+    readOnlyMasterKey,
     publicKeyStr,
     trustedProxies: proxies = [],
     apiKeyManager,
@@ -322,6 +325,8 @@ export function extractContext(
     });
 
     let isMasterKeyValid = false;
+    // Master access that only reads (security/read-only.ts): it only ever narrows isMasterKeyValid.
+    let readOnly = false;
     let credentialCheck: Awaited<ReturnType<typeof extractAndVerifyKey>> | null = null;
 
     // ── Zen-Internal-Token: master access over the network (src/security/internal-token.ts) ────────
@@ -347,6 +352,8 @@ export function extractContext(
         );
       }
       isMasterKeyValid = true;
+      const claimed: unknown = result.claims.readonly;
+      readOnly = claimed !== undefined && claimed !== false;
       if (doAudit) auditInternalGrantUsed(auditedRequest(), result.claims);
     }
 
@@ -421,9 +428,15 @@ export function extractContext(
       } else {
         // Tiempo constante, también respecto a la longitud (core/crypto.ts).
         isMasterKeyValid = await timingSafeEqualString(providedMasterKey, configMasterKey);
+        if (
+          !isMasterKeyValid && readOnlyMasterKey &&
+          await timingSafeEqualString(providedMasterKey, readOnlyMasterKey)
+        ) {
+          isMasterKeyValid = readOnly = true;
+        }
         if (isMasterKeyValid) {
           opts.onMasterKey?.();
-          if (doAudit) auditMasterKeyUsed(auditedRequest());
+          if (doAudit) auditMasterKeyUsed(auditedRequest(), readOnly);
         } else if (doAudit) {
           auditMasterKeyRefused(auditedRequest(), "wrong_value", masterRefusals);
         }
@@ -464,6 +477,7 @@ export function extractContext(
         url.searchParams.get("appId") ??
         (authenticatedByApiKey ? credentialCheck?.record?.appId : undefined) ?? "",
       masterKey: isMasterKeyValid ? true : undefined,
+      ...(readOnly ? { readOnly: true as const } : {}),
       apiKey: authenticatedByApiKey && credentialCheck?.record
         ? {
           id: credentialCheck.record.id,

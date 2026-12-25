@@ -45,6 +45,37 @@
   their keys in the environment; a missing key stops the boot. `GET /ai/providers` lists them, and `/ai/chat` streams
   with `stream: true`.
 - **A limit of model calls per user** (`aiConfig.limits`): 20 per minute by default, and per day if you set it.
+- **Read-only master access:** `readonly: true` in `mintInternalToken` and `signInternalToken`, and Parse's
+  `readOnlyMasterKey`, under the master key's own loopback rules. It writes nothing (403, code 119, also inside `/batch`
+  and GraphQL) and reads no secrets: fields named as one, those declared `sensitive` and every header value come redacted
+  and cannot be queried, file links are not signed, and the engine's own classes stay closed. A route declares
+  `readOnly` to be reached by it; `Zen.API.defineRoute` takes the same option.
+- **`beforeFind` and `afterFind` get `readOnly: true`** when the request may write nothing.
+- **`GET /serverInfo` says what the server runs with,** under `zenith`: version, every piece (loaded, on or off), the
+  settings a panel needs and the limits in force. Parse's `features` follow the pieces as they are turned on and off, and
+  `settings.securityCheck` is there.
+- **Pointer permissions in a CLP,** as in Parse: `readUserFields`, `writeUserFields` and `pointerFields` in each
+  operation open it only on the objects whose pointer names the user. In `/classes`, `include`, subqueries, relations,
+  `/batch`, GraphQL, export, search, LiveQuery and `Zen.DB` as the user. Before, these keys were stored and ignored, so an
+  operation closed to everyone else was closed to them too. A list that names a field that cannot hold users is a 107. An
+  operation with `requiresAuthentication` and pointer fields now needs both, where it let in anyone signed in.
+- **Whole classes in and out** (piece `csv`, master access): `POST /zen/import/:className` takes up to 1000 rows as JSON,
+  NDJSON or CSV, keeps their `objectId`, `createdAt` and `updatedAt`, and answers one result per row; `mode=overwrite`,
+  `dryRun` and `triggers` are options. `GET /zen/export/:className` streams a class of any size as NDJSON, CSV or JSON,
+  with `where` and `keys`, one page in memory at a time.
+- **`GET /scriptlog`, as in Parse,** with `level`, `from`, `until`, `size`, `order` and a text `search`. The log now holds
+  what Cloud Code writes with `console.*` and `Zen.Logger`, not only the engine's logger, and secrets are redacted before
+  an entry is kept. `logs: { store: true, ttlDays, level }` keeps it in MongoDB: it survives a restart and covers every
+  replica. `/zen/logs` takes `until` and `search` too.
+- **`GET /security`, Parse's security report,** with `security: { enableCheck: true }`: weak or exposed master keys, client
+  class creation, development mode, HTTPS and trusted proxies, the database's password and encryption, the bootstrap API
+  key, classes anyone can write, secret-looking fields left in the clear and public files. `enableCheckLog` writes what
+  fails to the log at boot.
+- **`GET /zen/cloud-code` lists what Cloud Code registers:** functions with who may call them and their params, triggers,
+  jobs, schedules and routes. With `cloudCodeSource: true`, `/zen/cloud-code/files` and `/zen/cloud-code/file` read the
+  source under `cloudCodePath`, to master access only; a compiled binary says it does not carry it.
+- **`GET /schemas/:className/indexes` lists the indexes a class really has** in the database, with their options, which ones
+  the schema declares, and the declared ones that are missing.
 
 ### Changed
 
@@ -99,6 +130,11 @@
   `127.0.0.1`. **A node that already had `grpc` in its topology now opens that port,** and does not start if it is taken.
 - **The `ai` piece can be configured.** `aiConfig` was never read, so no provider was ever registered; system messages
   were dropped for Claude and the context of `/ai/rag` was always empty. Without a provider, 501 (code 502).
+- **Names redacted in logs:** `otp` counts as a whole word (`otpCode`, `user_otp`), so `footprint` is no longer hidden.
+- **`GET /zen/erp/products` and `/zen/erp/employees`** take `where` and `order` with the rules of `/classes`: `$where`,
+  `$expr`, `$not` and other operators a client query does not have are refused, to the full master key too, and paging
+  is done by the database. `limit=0` answers an empty list in CRM and ERP.
+- **CSV import reads line breaks inside a quoted cell.** `POST /zen/csv/import/:className` cut such a row in two.
 
 ### Security
 
@@ -106,6 +142,12 @@
   read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
 - **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default
   is `git`, `vault`, `kubectl` and `lux-db`: **list any other one your Cloud Code uses.** An empty list is none.
+- **The master key no longer reaches the engine's own collections through class names.** `_SCHEMA`, and the ones that hold
+  keys, one-use codes, migrations, replay marks and rate limits (also the collection of the API keys), answer 119 as
+  `_GlobalConfig` does, in `/classes`, `/schemas`, `/purge`, `/batch`, GraphQL, LiveQuery, exports, and in the records
+  that workflows and automation rules write.
+- **`/aggregate` checks the whole pipeline,** nested ones included: every class it names, a closed list of stages, and no
+  JavaScript (`$function`, `$accumulator`, `$where`). A pipeline that used another stage now answers 102.
 
 ## [0.9.1] — 2026-12-25
 

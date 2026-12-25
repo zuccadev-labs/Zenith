@@ -23,6 +23,17 @@ import { type RateLimitStore, requestsPerMinute } from "../security/rate-limit-s
 import { bootstrapApiKey } from "../security/api-keys/bootstrap.ts";
 import { InternalTokenReplayCache, signInternalToken } from "../security/internal-token.ts";
 
+/** The app's `readOnlyMasterKey`, if any. One equal to the master key would silently not be read-only: it throws. */
+function checkedReadOnlyKey(config: ZenithConfig): string | undefined {
+  const key = config.readOnlyMasterKey;
+  if (key === undefined) return undefined;
+  if (typeof key !== "string" || !key.trim()) {
+    throw new Error("readOnlyMasterKey: a non-empty string, or leave it out.");
+  }
+  if (key === config.masterKey) throw new Error("readOnlyMasterKey must differ from masterKey.");
+  return key;
+}
+
 type Dispatch = (req: Request, ctx: any) => Promise<Response>;
 
 /**
@@ -108,8 +119,11 @@ export const ServerTrait = createTraitDescriptor({
         _publicKey = publicKey;
         _previousKeys = publicKey ? previousPublicKeys.filter(Boolean) : [];
       },
-      /** A `Zen-Internal-Token` for this app, signed with its key: master access for `sub`, `ttlSec` ≤ 300. */
-      mintInternalToken: (opts: { sub: string; ttlSec?: number }) => {
+      /**
+       * A `Zen-Internal-Token` for this app, signed with its key: master access for `sub`, `ttlSec` ≤ 300; with
+       * `readonly`, only to read, and without secrets.
+       */
+      mintInternalToken: (opts: { sub: string; ttlSec?: number; readonly?: boolean }) => {
         if (!_privateKey) {
           throw new Error(
             "Zen-Internal-Token is off on this server (production without Vault; see ZENITH_INTERNAL_TOKEN_KEYSTORE).",
@@ -158,6 +172,7 @@ export const ServerTrait = createTraitDescriptor({
         const pipeline = [
           extractContext({
             configMasterKey: config.masterKey as string,
+            readOnlyMasterKey: checkedReadOnlyKey(config),
             publicKeyStr: _publicKey ? [_publicKey, ..._previousKeys] : "",
             internalTokenReplay: ["on", "true", "1"].includes(
                 (Deno.env.get("ZENITH_INTERNAL_TOKEN_ONE_TIME") ?? "").toLowerCase(),

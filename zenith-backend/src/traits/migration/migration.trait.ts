@@ -194,6 +194,7 @@ export const MigrationTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/migrations/status",
+        readOnly: true,
         _openapi: {
           tag: "Schema",
           summary: "Migraciones registradas y si están aplicadas",

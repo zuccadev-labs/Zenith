@@ -376,6 +376,7 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
         method,
         path,
         access: "master" as const,
+        ...(method === "GET" ? { readOnly: "mask-urls" as const } : {}),
         _openapi: { summary, tags: ["Hooks"] },
         handler: (req: Request, ctx: any) =>
           run(req, (ctx?.params ?? {}) as Record<string, string>),

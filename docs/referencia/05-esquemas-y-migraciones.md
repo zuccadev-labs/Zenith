@@ -11,16 +11,17 @@ generado: zen generate docs
 
 Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
 
-| Operación                                                                   | Ruta                            | Acceso |
-| --------------------------------------------------------------------------- | ------------------------------- | ------ |
-| [Lista los esquemas](#get-schemas)                                          | `GET /schemas`                  | Master |
-| [Lee el esquema de una clase](#get-schemas-classname)                       | `GET /schemas/{className}`      | Master |
-| [Crea el esquema de una clase](#post-schemas-classname)                     | `POST /schemas/{className}`     | Master |
-| [Actualiza un esquema](#put-schemas-classname)                              | `PUT /schemas/{className}`      | Master |
-| [Borra una clase vacía](#delete-schemas-classname)                          | `DELETE /schemas/{className}`   | Master |
-| [Revierte las últimas migraciones aplicadas](#post-zen-migrations-rollback) | `POST /zen/migrations/rollback` | Master |
-| [Aplica las migraciones pendientes](#post-zen-migrations-run)               | `POST /zen/migrations/run`      | Master |
-| [Migraciones registradas y si están aplicadas](#get-zen-migrations-status)  | `GET /zen/migrations/status`    | Master |
+| Operación                                                                                   | Ruta                               | Acceso |
+| ------------------------------------------------------------------------------------------- | ---------------------------------- | ------ |
+| [Lista los esquemas](#get-schemas)                                                          | `GET /schemas`                     | Master |
+| [Lee el esquema de una clase](#get-schemas-classname)                                       | `GET /schemas/{className}`         | Master |
+| [Crea el esquema de una clase](#post-schemas-classname)                                     | `POST /schemas/{className}`        | Master |
+| [Actualiza un esquema](#put-schemas-classname)                                              | `PUT /schemas/{className}`         | Master |
+| [Borra una clase vacía](#delete-schemas-classname)                                          | `DELETE /schemas/{className}`      | Master |
+| [Lista los índices que una clase tiene en la base de datos](#get-schemas-classname-indexes) | `GET /schemas/{className}/indexes` | Master |
+| [Revierte las últimas migraciones aplicadas](#post-zen-migrations-rollback)                 | `POST /zen/migrations/rollback`    | Master |
+| [Aplica las migraciones pendientes](#post-zen-migrations-run)                               | `POST /zen/migrations/run`         | Master |
+| [Migraciones registradas y si están aplicadas](#get-zen-migrations-status)                  | `GET /zen/migrations/status`       | Master |
 
 ## Lista los esquemas {#get-schemas}
 
@@ -171,6 +172,35 @@ Borra su esquema y su colección. Responde 255 si tiene objetos.
 
 ```bash
 curl -X DELETE "http://localhost:1409/schemas/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lista los índices que una clase tiene en la base de datos {#get-schemas-classname-indexes}
+
+`GET /schemas/{className}/indexes`
+
+**Acceso:** master key.
+
+Los de verdad, también los que crea el motor o alguien a mano. `declared` dice si está en el esquema.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/schemas/<className>/indexes" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

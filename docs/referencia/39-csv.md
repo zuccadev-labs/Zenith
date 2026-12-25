@@ -11,11 +11,13 @@ generado: zen generate docs
 
 Importar y exportar registros en CSV.
 
-| Operación                                                        | Ruta                               | Acceso  |
-| ---------------------------------------------------------------- | ---------------------------------- | ------- |
-| [Exporta a CSV](#get-zen-csv-export-classname)                   | `GET /zen/csv/export/{className}`  | Usuario |
-| [Importa registros desde un CSV](#post-zen-csv-import-classname) | `POST /zen/csv/import/{className}` | Master  |
-| [Clases y campos que admite el CSV](#get-zen-csv-schema)         | `GET /zen/csv/schema`              | Usuario |
+| Operación                                                                          | Ruta                               | Acceso  |
+| ---------------------------------------------------------------------------------- | ---------------------------------- | ------- |
+| [Exporta a CSV](#get-zen-csv-export-classname)                                     | `GET /zen/csv/export/{className}`  | Usuario |
+| [Importa registros desde un CSV](#post-zen-csv-import-classname)                   | `POST /zen/csv/import/{className}` | Master  |
+| [Clases y campos que admite el CSV](#get-zen-csv-schema)                           | `GET /zen/csv/schema`              | Usuario |
+| [Exporta una clase entera](#get-zen-export-classname)                              | `GET /zen/export/{className}`      | Master  |
+| [Importa objetos conservando su objectId y sus fechas](#post-zen-import-classname) | `POST /zen/import/{className}`     | Master  |
 
 ## Exporta a CSV {#get-zen-csv-export-classname}
 
@@ -94,3 +96,69 @@ curl "http://localhost:1409/zen/csv/schema" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
+
+## Exporta una clase entera {#get-zen-export-classname}
+
+`GET /zen/export/{className}`
+
+**Acceso:** master key.
+
+En streaming, sin límite de filas: NDJSON, CSV o JSON.
+
+**Parámetros**
+
+| Nombre      | En       | Tipo                          | Requerido | Descripción                 |
+| ----------- | -------- | ----------------------------- | --------- | --------------------------- |
+| `className` | ruta     | `string`                      | Sí        |                             |
+| `format`    | consulta | `"ndjson" \| "csv" \| "json"` | No        | ndjson por defecto          |
+| `where`     | consulta | `string`                      | No        | Consulta de Parse, en JSON  |
+| `keys`      | consulta | `string`                      | No        | Campos, separados por comas |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/export/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Importa objetos conservando su objectId y sus fechas {#post-zen-import-classname}
+
+`POST /zen/import/{className}`
+
+**Acceso:** master key.
+
+Hasta 1000 filas en JSON, NDJSON o CSV. Responde un resultado por fila, en el mismo orden.
+
+**Parámetros**
+
+| Nombre      | En       | Tipo                      | Requerido | Descripción                                                |
+| ----------- | -------- | ------------------------- | --------- | ---------------------------------------------------------- |
+| `className` | ruta     | `string`                  | Sí        |                                                            |
+| `mode`      | consulta | `"insert" \| "overwrite"` | No        | Qué hacer con un objectId que ya existe: error o cambiarlo |
+| `triggers`  | consulta | `boolean`                 | No        | Correr triggers, eventos y LiveQuery (no por defecto)      |
+| `dryRun`    | consulta | `boolean`                 | No        | Comprobar sin guardar                                      |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/import/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::

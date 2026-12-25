@@ -3528,6 +3528,32 @@
           "response": []
         },
         {
+          "name": "Informe de seguridad del servidor, como en Parse",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/security",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "security"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Versión y funciones del servidor, como en Parse",
           "request": {
             "method": "GET",
@@ -4506,6 +4532,89 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Lista lo que hay en Cloud Code",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cloud-code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cloud-code"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee un archivo de Cloud Code",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cloud-code/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cloud-code",
+                "file"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los archivos de Cloud Code",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cloud-code/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cloud-code",
+                "files"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -4768,6 +4877,32 @@
           "response": []
         },
         {
+          "name": "Log del servidor, como en Parse",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/scriptlog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "scriptlog"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Versión del servicio",
           "request": {
             "method": "GET",
@@ -4790,7 +4925,7 @@
           "response": []
         },
         {
-          "name": "Últimas entradas del log del motor",
+          "name": "Últimas entradas del log",
           "request": {
             "method": "GET",
             "header": [
@@ -6499,6 +6634,34 @@
               "path": [
                 "schemas",
                 ":className"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los índices que una clase tiene en la base de datos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/schemas/:className/indexes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                ":className",
+                "indexes"
               ]
             }
           },
@@ -11220,6 +11383,62 @@
                 "zen",
                 "csv",
                 "schema"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Exporta una clase entera",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/export/:className",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "export",
+                ":className"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Importa objetos conservando su objectId y sus fechas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/import/:className",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "import",
+                ":className"
               ]
             }
           },

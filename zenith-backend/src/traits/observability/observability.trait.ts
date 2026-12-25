@@ -5,7 +5,20 @@
 import { ZENITH_VERSION } from "../../version.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
-import { LogBuffer, type LogLevel, logStream, parseLogQuery } from "./log-buffer.ts";
+import {
+  isLogLevel,
+  LogBuffer,
+  type LogEntry,
+  type LogLevel,
+  type LogQuery,
+  logStream,
+  parseLogQuery,
+  parseScriptLogQuery,
+} from "./log-buffer.ts";
+import { captureConsole, uncaptured } from "../../observability/console-capture.ts";
+import { processSecrets, redactLogValue } from "./log-redaction.ts";
+import { LogStore } from "./log-store.ts";
+import type { ZenithConfig } from "../../core/types.ts";
 import { configureShipping, type Shipping } from "../../observability/shipping.ts";
 
 /** Request duration buckets (seconds): Prometheus' defaults. */
@@ -181,9 +194,26 @@ export const ObservabilityTrait = createTraitDescriptor({
       semconv: { VERSION_1_27_0: "1.27.0" },
     };
 
-    // What the logger writes also goes to a bounded in-memory buffer: GET /zen/logs and its stream
-    // (`zen logs`) read it. stdout stays the source for the log platform.
+    // What the logger and the console write also goes to a bounded in-memory buffer, redacted: /scriptlog, /zen/logs
+    // and its stream (`zen logs`) read it, or the database with `logs.store`. stdout stays as it was.
     const logBuffer = new LogBuffer();
+    let secrets = processSecrets();
+    let store: LogStore | null = null;
+    let logs: { appId: string; captureConsole: boolean } | null = null;
+    let release = () => {};
+    const keep = (level: LogLevel, msg: unknown, args: unknown[], service?: string): LogEntry =>
+      logBuffer.push(
+        level,
+        redactLogValue(msg, secrets),
+        args.map((a) => redactLogValue(a, secrets)),
+        service,
+      );
+    const queryLogs = async (q: LogQuery): Promise<LogEntry[]> => {
+      if (!store) return logBuffer.query(q);
+      const rows = await store.query(q);
+      // Without `order`, `/zen/logs` gives the newest ones, oldest first.
+      return q.order ? rows : rows.reverse();
+    };
     const writers: Record<LogLevel, (line: string) => void> = {
       debug: (l) => console.debug(l),
       info: (l) => console.log(l),
@@ -191,15 +221,17 @@ export const ObservabilityTrait = createTraitDescriptor({
       error: (l) => console.error(l),
     };
     const emit = (level: LogLevel, msg: unknown, args: unknown[], service?: string) => {
-      const entry = logBuffer.push(level, msg, args, service);
-      writers[level](
-        JSON.stringify({
-          level,
-          timestamp: entry.timestamp,
-          msg,
-          ...(service ? { service } : {}),
-          ...(args.length ? { args } : {}),
-        }),
+      const entry = keep(level, msg, args, service);
+      uncaptured(() =>
+        writers[level](
+          JSON.stringify({
+            level,
+            timestamp: entry.timestamp,
+            msg,
+            ...(service ? { service } : {}),
+            ...(args.length ? { args } : {}),
+          }),
+        )
       );
     };
     const makeLogger = (service?: string): any => ({
@@ -362,8 +394,47 @@ export const ObservabilityTrait = createTraitDescriptor({
         shipping = await configureShipping({ ...options, metrics, logs: logBuffer });
         return shipping.targets;
       },
-      startBackground: () => shipping?.start(),
-      stopBackground: async () => await shipping?.stop(),
+      /**
+       * The `logs` of the config: whether the console is captured and the log stored. `secrets`: values blanked
+       * wherever they appear, besides those of the environment.
+       */
+      configureLogs: (
+        config: ZenithConfig["logs"],
+        app: { appId: string; secrets: readonly (string | undefined)[] },
+      ) => {
+        const { store: stored = false, ttlDays = 7, level = "info", captureConsole = true } =
+          config ??
+            {};
+        if (!Number.isInteger(ttlDays) || ttlDays < 1 || ttlDays > 365) {
+          throw new Error("logs.ttlDays: an integer from 1 to 365.");
+        }
+        if (!isLogLevel(level)) throw new Error("logs.level: debug, info, warn or error.");
+        secrets = processSecrets(app.secrets);
+        logs = { appId: app.appId, captureConsole };
+        store = stored ? new LogStore(deps.traits["db"], { ttlDays, level }) : null;
+        if (store) {
+          const to = store;
+          logBuffer.subscribe((entry) => to.add(entry));
+        }
+      },
+      /** Whether `/scriptlog` answers for every replica and past a restart. */
+      logsStored: () => store !== null,
+      startBackground: async () => {
+        if (logs?.captureConsole) {
+          release();
+          release = captureConsole(
+            logs.appId,
+            (level, [first, ...rest]) => void keep(level, first, rest),
+          );
+        }
+        shipping?.start();
+        await store?.start();
+      },
+      stopBackground: async () => {
+        release();
+        release = () => {};
+        await Promise.all([shipping?.stop(), store?.stop()]);
+      },
       logger,
       metrics,
       tracer,
@@ -466,6 +537,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/health",
+        readOnly: true,
         _openapi: { summary: "Sonda de vida (liveness)" },
         handler: async () =>
           new Response(JSON.stringify(await traitApi.health()), {
@@ -477,6 +549,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/ready",
+        readOnly: true,
         _openapi: { summary: "Sonda de disponibilidad (readiness)" },
         handler: async () => {
           const r = await traitApi.ready();
@@ -489,6 +562,7 @@ export const ObservabilityTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/metrics",
+        readOnly: "as-is" as const,
         _openapi: { summary: "Métricas para Prometheus" },
         handler: async () =>
           new Response(metrics.toPrometheus(), {
@@ -500,6 +574,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/version",
+        readOnly: true,
         _openapi: { summary: "Versión del servicio" },
         handler: async () =>
           new Response(
@@ -511,10 +586,13 @@ export const ObservabilityTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/logs",
+        // What Cloud Code writes is free text: nothing in it says which part is a secret.
+        readOnly: false,
         _openapi: {
           tag: "Observability",
-          summary: "Últimas entradas del log del motor",
-          description: "El log estructurado de este proceso, en memoria.",
+          summary: "Últimas entradas del log",
+          description:
+            "Lo que escriben el motor y Cloud Code. En memoria y de este proceso, o de todas las réplicas con logs.store.",
           parameters: [
             {
               name: "level",
@@ -523,21 +601,74 @@ export const ObservabilityTrait = createTraitDescriptor({
             },
             { name: "service", in: "query", schema: { type: "string" } },
             { name: "since", in: "query", schema: { type: "string", format: "date-time" } },
+            { name: "until", in: "query", schema: { type: "string", format: "date-time" } },
+            { name: "search", in: "query", schema: { type: "string", maxLength: 200 } },
             { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 1000 } },
           ],
         },
-        handler: (req: Request) => {
+        handler: async (req: Request) => {
           const q = parseLogQuery(new URL(req.url));
           if (typeof q === "string") {
             throw ZenithErrors.invalidQuery(q);
           }
-          const results = logBuffer.query(q);
+          const results = await queryLogs(q);
           return Response.json({ results, count: results.length });
         },
       },
       {
         method: "GET" as const,
+        path: "/scriptlog",
+        // What Cloud Code writes is free text: it may hold a sensitive value under no name.
+        readOnly: false,
+        _openapi: {
+          tag: "Observability",
+          summary: "Log del servidor, como en Parse",
+          description:
+            "Un array de { level, message, timestamp }. level es el nivel mínimo. search es de Zenith.",
+          parameters: [
+            {
+              name: "level",
+              in: "query",
+              schema: { type: "string", enum: ["debug", "info", "warn", "error"], default: "info" },
+            },
+            { name: "from", in: "query", schema: { type: "string", format: "date-time" } },
+            { name: "until", in: "query", schema: { type: "string", format: "date-time" } },
+            {
+              name: "size",
+              in: "query",
+              schema: { type: "integer", minimum: 1, maximum: 1000, default: 100 },
+            },
+            {
+              name: "order",
+              in: "query",
+              schema: { type: "string", enum: ["desc", "asc"], default: "desc" },
+            },
+            { name: "search", in: "query", schema: { type: "string", maxLength: 200 } },
+          ],
+        },
+        handler: async (req: Request) => {
+          const q = parseScriptLogQuery(new URL(req.url));
+          if (typeof q === "string") throw ZenithErrors.invalidQuery(q);
+          return Response.json(
+            (await queryLogs(q)).map(({ level, message, timestamp, args, service, host }) => ({
+              level,
+              message: args?.length
+                ? [message, ...args.map((a) => typeof a === "string" ? a : JSON.stringify(a))].join(
+                  " ",
+                )
+                : message,
+              timestamp,
+              ...(service ? { service } : {}),
+              ...(host ? { host } : {}),
+            })),
+          );
+        },
+      },
+      {
+        method: "GET" as const,
         path: "/zen/logs/stream",
+        // A stream leaves without the redaction of JSON answers.
+        readOnly: false,
         _openapi: {
           tag: "Observability",
           summary: "Log del motor en directo (SSE)",

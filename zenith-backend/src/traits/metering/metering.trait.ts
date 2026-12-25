@@ -560,6 +560,7 @@ export const MeteringTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/metering/usage",
+        readOnly: true,
         access: "user" as const,
         scope: "analytics:read" as const,
         _openapi: {
@@ -592,6 +593,7 @@ export const MeteringTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/metering/usage.csv",
+        readOnly: "as-is" as const,
         _openapi: {
           tag: "Metering",
           summary: "Consumo de un mes en CSV, para facturar",

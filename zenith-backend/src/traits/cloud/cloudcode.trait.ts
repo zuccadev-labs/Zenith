@@ -28,6 +28,7 @@ import { ensureIndexes } from "../../core/gates.ts";
 import { appOfFunction } from "../../core/micro-apps.ts";
 import { redactParams, scrubText, sensitiveValues } from "../../security/sanitize.ts";
 import { createScheduler, SCHEDULE_CLASS } from "./scheduler.ts";
+import { cloudCodeListingRoutes, type SourceOptions } from "./cloud-code-listing.ts";
 import { jobScheduleRoutes, storedSchedule } from "./job-schedules.ts";
 import {
   JOB_STATUS_FIRST_PURGE_MS,
@@ -218,6 +219,7 @@ export const CloudCodeTrait = createTraitDescriptor({
     // ─── Scheduled jobs (Zen.Cloud.schedule) ───
     const SCHEDULE_TICK_MS = 15_000;
     let appId: string | undefined;
+    let source: SourceOptions = { enabled: false, paths: [], compiled: Deno.build.standalone };
     let scheduleTimer: ReturnType<typeof setInterval> | null = null;
     let purgeTimers: Array<ReturnType<typeof setTimeout>> = [];
     const db = () => deps.traits?.["db"];
@@ -470,8 +472,11 @@ export const CloudCodeTrait = createTraitDescriptor({
       },
 
       /** The app this engine serves (mod.ts): scheduled jobs run in its context. */
-      configure: (o: { appId?: string } = {}) => {
+      configure: (
+        o: { appId?: string; source?: Pick<SourceOptions, "enabled" | "paths"> } = {},
+      ) => {
         if (typeof o.appId === "string" && o.appId) appId = o.appId;
+        if (o.source) source = { ...o.source, compiled: Deno.build.standalone };
       },
 
       /** Runs the job schedules that are due (`Zen.Cloud.schedule`); the names that ran here. */
@@ -654,6 +659,7 @@ export const CloudCodeTrait = createTraitDescriptor({
     };
 
     const cloudcode_routes = [
+      ...cloudCodeListingRoutes(() => source),
       {
         method: "POST" as const,
         path: "/functions/:functionName",
@@ -740,6 +746,7 @@ export const CloudCodeTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/functions",
+        readOnly: true,
         _openapi: { summary: "Lista las funciones de Cloud Code registradas" },
         handler: async () =>
           new Response(JSON.stringify({ functions: traitApi.listFunctions() }), {

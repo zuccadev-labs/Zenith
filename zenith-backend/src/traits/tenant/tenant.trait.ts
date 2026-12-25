@@ -1353,6 +1353,7 @@ export const TenantTrait = createTraitDescriptor({
         {
           method: "GET" as const,
           path: "/t/:tenantId/members",
+          readOnly: false,
           access: "public" as const,
           _openapi: {
             tag: "Tenant",
@@ -1411,6 +1412,7 @@ export const TenantTrait = createTraitDescriptor({
         {
           method: "GET" as const,
           path: "/t/:tenantId/invitations",
+          readOnly: false,
           access: "public" as const,
           _openapi: {
             tag: "Tenant",
@@ -1534,6 +1536,7 @@ export const TenantTrait = createTraitDescriptor({
         {
           method: "GET" as const,
           path: "/zen/tenant-invitations",
+          readOnly: false,
           access: "user" as const,
           _openapi: {
             tag: "Tenant",
@@ -1592,12 +1595,14 @@ export const TenantTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/tenants",
+        readOnly: true,
         _openapi: { tag: "Tenant", summary: "Lista los clientes" },
         handler: async () => json({ results: await traitApi.listTenants() }),
       },
       {
         method: "GET" as const,
         path: "/tenants/:tenantId",
+        readOnly: true,
         _openapi: { tag: "Tenant", summary: "Lee un cliente", parameters: [tidParam] },
         handler: async (_req: Request, ctx: any) => {
           const t = await getTenant(ctx.params.tenantId);
@@ -1662,6 +1667,7 @@ export const TenantTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/tenants/:tenantId/members",
+        readOnly: true,
         _openapi: {
           tag: "Tenant",
           summary: "Lista los usuarios de un cliente",
@@ -1714,6 +1720,7 @@ export const TenantTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/t/:tenantId/keys",
+        readOnly: false,
         access: "public" as const,
         _openapi: {
           tag: "Tenant",

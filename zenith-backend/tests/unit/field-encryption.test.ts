@@ -152,6 +152,8 @@ function memoryAdapter() {
       indexes.push({ c, spec });
       return "ix";
     },
+    listIndexes: async (c: string) =>
+      indexes.filter((i) => i.c === c).map((i) => ({ name: "ix", fields: i.spec, unique: false })),
   };
 }
 
@@ -411,10 +413,10 @@ Deno.test("_TenantKey and _FieldEncryptionState never leave the adapter", async 
   assertEquals(await db.findOne(STATE_CLASS, {}), null);
   assertEquals(await db.count(TENANT_KEY_CLASS, {}), 0);
   assert(!(await db.listClasses()).includes(TENANT_KEY_CLASS));
-  assertEquals((await crud.listClass(TENANT_KEY_CLASS, {}, master)).results, []);
+  assertEquals(await codeOf(crud.listClass(TENANT_KEY_CLASS, {}, master)), 119);
   assertEquals(await codeOf(crud.createObject(TENANT_KEY_CLASS, { tenant: "x" }, master)), 119);
   const batch = await crud.batch([{ method: "GET", path: `/classes/${TENANT_KEY_CLASS}` }], master);
-  assertEquals(batch[0].success.results, []);
+  assertEquals(batch[0].error.code, 119);
 });
 
 Deno.test("aggregate and distinct cannot read sensitive fields; their output carries none", async () => {
@@ -433,6 +435,8 @@ Deno.test("an index on a searchable field goes to its blind index; on another se
   const { raw, adapter } = await setup();
   await (adapter() as any).createIndex("Patient", { ssn: 1 }, { unique: true });
   assertEquals(raw.indexes.at(-1), { c: "Patient", spec: { _bi_ssn: 1 } });
+  // Listed under the field's own name.
+  assertEquals((await (adapter() as any).listIndexes("Patient")).at(-1).fields, { ssn: 1 });
   await assertRejects(() => (adapter() as any).createIndex("Patient", { notes: 1 }), ZenithError);
 });
 

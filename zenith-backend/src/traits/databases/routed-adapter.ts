@@ -112,8 +112,10 @@ export function createRoutedAdapter(
     distinct: (c, field, where) => at(c).distinct(c, field, where),
     createIndex: (c, spec, options) => at(c).createIndex(c, spec, options),
     dropIndex: (c, name) => at(c).dropIndex(c, name),
+    listIndexes: (c) => at(c).listIndexes(c),
     dropClass: (c) => at(c).dropClass(c),
     unsetField: (c, field) => at(c).unsetField(c, field),
+    setDates: (c, id, dates) => at(c).setDates(c, id, dates),
 
     // MongoDB joins inside one database: across two it would answer as if the other collection were empty.
     aggregate: async (c, pipeline) => {

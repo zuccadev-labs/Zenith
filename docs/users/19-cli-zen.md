@@ -149,7 +149,7 @@ Los tres destinos compilan primero el binario en `./zenith-server`, o en `--outp
 Las dos piden la master key, así que funcionan desde la máquina del servidor (o a través de un túnel a
 localhost).
 
-`zen logs` lee `GET /zen/logs`: las últimas entradas del logger estructurado del motor, de la más antigua a la más
+`zen logs` lee `GET /zen/logs`: las últimas entradas del motor y de Cloud Code, de la más antigua a la más
 reciente. Con `--follow` abre `GET /zen/logs/stream`, que envía esas mismas entradas y después cada una nueva
 (server-sent events) hasta que pulsas Ctrl+C.
 
@@ -161,9 +161,9 @@ reciente. Con `--follow` abre `GET /zen/logs/stream`, que envía esas mismas ent
 | `--json`    | Una entrada JSON por línea en lugar del formato con colores                          |
 
 El servidor guarda en memoria las últimas 1000 entradas de cada proceso: se pierden al reiniciar y, con varias
-réplicas, cada una tiene las suyas. Lo que los traits escriben con `console.log` directamente no pasa por el
-logger y no aparece. Para el histórico, la plataforma de logs que lea la salida del proceso
-([ADR-006](../investigations/adr/06-prometheus-remote-write-loki.md)).
+réplicas, cada una tiene las suyas. Con [`logs.store`](./43-api-para-paneles.md#leer-el-log) se guardan en la base de
+datos y `zen logs` muestra las de todas; `--follow` sigue mostrando solo las del proceso que responde. Para un histórico largo, la plataforma de logs que
+lea la salida del proceso ([ADR-006](../investigations/adr/06-prometheus-remote-write-loki.md)).
 
 `zen migrate create <nombre>` escribe `migrations/<fecha>_<nombre>.ts` con `up(db, schema)` y `down(db, schema)`.
 `zen dev` y `zen compile` registran en el motor cada archivo de `migrations/` al arrancar; uno nuevo necesita

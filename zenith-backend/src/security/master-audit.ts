@@ -12,6 +12,7 @@
  * claims (`iss`, `sub`, `jti`), or for a key its public id, are written: never a credential, a header or a body.
  * Internal calls (Cloud Code with master, jobs) never pass through the HTTP pipeline and are not logged.
  */
+import { uncaptured } from "../observability/console-capture.ts";
 
 /** Why a static master key presented over HTTP was refused. */
 export type MasterRefusal = "http_off" | "proxy_headers" | "not_loopback" | "wrong_value";
@@ -31,6 +32,7 @@ export interface InternalGrant {
   iss?: unknown;
   sub?: unknown;
   jti?: unknown;
+  readonly?: unknown;
 }
 
 /** Refusal lines allowed per reason and window: a flood of wrong keys must not fill the disk. */
@@ -153,14 +155,18 @@ function line(
   });
 }
 
+/** To the console only: a panel that reads the log every few seconds would fill it with its own requests. */
+const print = (text: string): void => uncaptured(() => console.log(text));
+const printWarning = (text: string): void => uncaptured(() => console.warn(text));
+
 /** A request granted master access by the static master key. */
-export function auditMasterKeyUsed(r: MasterAuditRequest): void {
-  console.log(
+export function auditMasterKeyUsed(r: MasterAuditRequest, readOnly = false): void {
+  print(
     line(
       "master_key.used",
       "success",
-      requestFields(r),
-      `Master key used: ${describe(r)}`,
+      { ...requestFields(r), ...(readOnly ? { "zenith.read_only": true } : {}) },
+      `${readOnly ? "Read-only master key" : "Master key"} used: ${describe(r)}`,
     ),
   );
 }
@@ -170,7 +176,7 @@ export function auditInternalGrantUsed(r: MasterAuditRequest, grant: InternalGra
   const issuer = publicClaim(grant.iss);
   const subject = publicClaim(grant.sub);
   const grantId = publicClaim(grant.jti);
-  console.log(
+  print(
     line(
       "internal_token.used",
       "success",
@@ -179,6 +185,9 @@ export function auditInternalGrantUsed(r: MasterAuditRequest, grant: InternalGra
         ...(issuer ? { "zenith.internal.iss": issuer } : {}),
         ...(subject ? { "zenith.internal.sub": subject } : {}),
         ...(grantId ? { "zenith.internal.jti": grantId } : {}),
+        ...(grant.readonly !== undefined && grant.readonly !== false
+          ? { "zenith.read_only": true }
+          : {}),
       },
       `Zen-Internal-Token used${
         subject ? ` by ${subject}` : ""
@@ -193,7 +202,7 @@ export function auditScopedGrantUsed(
   grant: { id: string; env?: string },
 ): void {
   const grantId = cut(grant.id, 128);
-  console.log(
+  print(
     line(
       "api_key.used",
       "success",
@@ -214,7 +223,7 @@ export function auditMasterKeyRefused(
   limiter: MasterRefusalLimiter,
 ): void {
   if (!limiter.take(reason)) return;
-  console.warn(
+  printWarning(
     line(
       "master_key.refused",
       "failure",
@@ -234,7 +243,7 @@ export function auditSuppressedRefusals(limiter: MasterRefusalLimiter): void {
   const reasons = Object.keys(dropped);
   if (!reasons.length) return;
   const total = Object.values(dropped).reduce((a, n) => a + (n ?? 0), 0);
-  console.warn(
+  printWarning(
     line(
       "master_key.refused_suppressed",
       "failure",

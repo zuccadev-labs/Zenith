@@ -259,8 +259,10 @@ curl -G http://localhost:1409/aggregate/Score -H "X-Parse-Application-Id: miapp"
 ```
 
 Responde `{"results": [{"objectId": "a", "total": 2}, …]}`. Como en Parse, las etapas pueden ir sin `$`, `match`
-toma un `where` de Parse y la clave de `group` se llama `objectId`. Hasta 20 etapas; `$out` y `$merge` responden
-400, porque agregar solo lee. `distinct=<campo>` (con `where` opcional) devuelve los valores distintos de un campo.
+toma un `where` de Parse y la clave de `group` se llama `objectId`. Hasta 20 etapas, y solo las
+que leen clases: las que escriben o leen el servidor, y los operadores que ejecutan JavaScript (`$function`,
+`$accumulator`, `$where`), responden 400 con el código 102. Puedes unir clases con `$lookup`, `$graphLookup` y
+`$unionWith`; una [colección interna](05-seguridad.md#colecciones-internas) responde 119. `distinct=<campo>` (con `where` opcional) devuelve los valores distintos de un campo.
 Sin la master key, la ruta responde 403: una agregación no pasa por las ACL.
 
 ## Subconsultas

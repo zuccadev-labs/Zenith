@@ -370,6 +370,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/metadata/objects",
+        readOnly: true,
         _openapi: { summary: "Lista los Custom Objects", tags: ["Metadata"] },
         handler: async (_req: Request, _ctx: any) => {
           try {
@@ -382,6 +383,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/metadata/objects/:name",
+        readOnly: true,
         _openapi: { summary: "Lee un Custom Object con sus campos", tags: ["Metadata"] },
         handler: async (req: Request, _ctx: any) => {
           try {
@@ -480,6 +482,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/metadata/field-types",
+        readOnly: true,
         _openapi: { summary: "Tipos de campo disponibles", tags: ["Metadata"] },
         handler: async (_req: Request, _ctx: any) => jsonRes(api.getFieldTypes()),
       },
