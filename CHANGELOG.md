@@ -79,6 +79,10 @@
   source under `cloudCodePath`, to master access only; a compiled binary says it does not carry it.
 - **`GET /schemas/:className/indexes` lists the indexes a class really has** in the database, with their options, which ones
   the schema declares, and the declared ones that are missing.
+- **Files in any S3 server** (`files.s3`, or `ZENITH_FILES_S3_*`): AWS S3, Cloudflare R2, MinIO, RustFS. Path style or
+  virtual host, region, a prefix per app and credentials from the environment. Files uploaded before are still read from
+  the directory. If the bucket fails, uploads and downloads answer 503 with code 130.
+- **`request.stream()` in `beforeSaveFile`**, with `fileSize`: the content of a file of any size without loading it.
 
 ### Changed
 
@@ -138,6 +142,10 @@
   `$expr`, `$not` and other operators a client query does not have are refused, to the full master key too, and paging
   is done by the database. `limit=0` answers an empty list in CRM and ERP.
 - **CSV import reads line breaks inside a quoted cell.** `POST /zen/csv/import/:className` cut such a row in two.
+- **Files are streamed both ways.** An upload or a download held the whole file in memory. A base64 upload from the
+  Parse JavaScript SDK still does, up to 100 MiB.
+- **`beforeSaveFile` and `afterSaveFile` receive who uploads** (`user`, `master`). Without them, `requireUser` in their
+  validator refused every upload.
 
 ### Security
 
