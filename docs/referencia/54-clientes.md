@@ -294,9 +294,19 @@ curl -X DELETE "http://localhost:1409/t/<tenantId>/members/<userId>" \
 
 **Acceso:** master key.
 
+**Parámetros**
+
+| Nombre   | En       | Tipo      | Requerido | Descripción                |
+| -------- | -------- | --------- | --------- | -------------------------- |
+| `q`      | consulta | `string`  | No        | Busca en el id y el nombre |
+| `status` | consulta | `string`  | No        |                            |
+| `limit`  | consulta | `integer` | No        | Por defecto: `1000`.       |
+| `skip`   | consulta | `integer` | No        | Por defecto: `0`.          |
+| `count`  | consulta | `"1"`     | No        |                            |
+
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].tenantId`, `results[].name`, `results[].status`, `results[].oauth`, `results[].oauth.issuer`, `results[].oauth.audience`, `results[].oauth.scopes`, `results[].oauth.claims`, `results[].oauth.claims.teams`, `results[].oauth.claims.roles`, `results[].metadata`, `results[].createdAt`.
+- `200`: correcto. Campos: `results`, `results[].tenantId`, `results[].name`, `results[].status`, `results[].oauth`, `results[].oauth.issuer`, `results[].oauth.audience`, `results[].oauth.scopes`, `results[].oauth.claims`, `results[].oauth.claims.teams`, `results[].oauth.claims.roles`, `results[].metadata`, `results[].createdAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

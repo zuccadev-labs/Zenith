@@ -350,6 +350,11 @@ administración (`/admin/roles`) eligiendo permisos.
   tiene. `superadmin` no se gestiona nunca desde la red.
 - **Panel.** Las rutas `/admin/…` piden estos mismos permisos: `developer` ve y publica el catálogo de apps,
   `support` ve los equipos de todos y les manda actualizaciones, `viewer` lee ambos.
+- **CRM y ERP.** `crm:*` y `erp:*` abren al equipo los registros de todos por `/admin/crm` y `/admin/erp`. Un rol con
+  `*:read`, como `viewer`, los lee. Los salarios van aparte: `employees:read` y `employees:manage` se dan por su
+  nombre (o `employees:*`), y ningún patrón los incluye. Una instalación nueva se los da al rol base `admin`; en una
+  que ya existe los añade un `superadmin`. Es el negocio del operador: el administrador de un cliente recibe un 403
+  ([Qué abre cada pieza](../development/11-acceso-por-pieza.md#el-crm-y-el-erp-del-operador)).
 - **Límites.** `plans:manage` cambia los planes de las micro-apps y da licencias sin límite. Ningún rol base lo
   tiene salvo `superadmin`; `licenses:*` y `*:manage` no lo cubren ([Micro-apps](./20-micro-apps.md#licencias-ilimitadas)).
   Una API key con scope `*` cuenta como la master key, así que no pasa por esta comprobación: no la des a quien no

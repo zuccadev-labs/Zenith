@@ -10,6 +10,19 @@
 
 ### Added
 
+- **The operator's CRM and ERP by permission.** With the `admin` piece on, `/admin/crm/*` (`crm:read`, `crm:manage`)
+  and `/admin/erp/*` (`erp:read`, `erp:manage`) open the records of every owner to the operator's team, without the
+  master key: contacts, companies, leads, deals and activities; products, stock, suppliers, orders and invoices.
+  Employees need `employees:read` or `employees:manage`, that a pattern such as `*:read` does not give. Stock, the
+  state of an order and the payment of an invoice change only through their own route, and each ERP change leaves an
+  `ERP_Audit` record. New installs get these permissions in the base role `admin`; an existing role is not changed,
+  but a role with `*:read` (the base `viewer`) now reads the CRM and the ERP, salaries aside.
+- **CRM**: routes for companies (`/zen/crm/accounts`) and activities (`/zen/crm/activities`), and totals per currency
+  in the pipeline summary (`totals`; `deals=0` leaves the deals out).
+- **ERP**: suppliers, orders linked to a company or a supplier, invoices to a company or an order, `count=1` in the
+  lists. Fulfilling a purchase now adds what was bought to the stock; it used to take it out.
+- **Paging** (`limit`, `skip`, `count=1`) in `/tenants` (also `q` and `status`), `/licenses` and `/zen/tasks`.
+- **`GET /admin/me`** lists the pieces that are on (`pieces`).
 - **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
 - **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
   `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at

@@ -79,6 +79,13 @@ export async function accessOf(db: any, ctx: any): Promise<Access> {
   return { caller, workspaces: await workspacesOf(db, caller.user.objectId) };
 }
 
+/**
+ * Whether the request is the operator's team acting on everyone's records through `/admin/…`: the admin piece checked
+ * its permission and lends it master rights over the records, not over the fields the server keeps.
+ */
+export const isTeam = (ctx: any): boolean =>
+  ctx?.master === true && typeof ctx.adminUserId === "string";
+
 /** The access of user `userId` (no roles), for server work done on its behalf (a sync of its channel). */
 export async function accessOfUser(db: any, userId: string): Promise<Access> {
   return {

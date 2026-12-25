@@ -37,6 +37,7 @@ import {
 } from "../../core/openapi-body.ts";
 import { definedSchemaNames, isTenantScoped } from "../../core/cloud-schema.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { clientPaging, PAGE_PARAMS, textSearch } from "../rest/crud.guard.ts";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
 import { claimList, OidcVerifier } from "../../security/oidc-jwt.ts";
@@ -1244,6 +1245,22 @@ export const TenantTrait = createTraitDescriptor({
       },
       listTenants: async () =>
         (await db.find(TENANT_CLASS, {}, { limit: 1000, order: "tenantId" })).map(strip),
+      /** A page of the customers, by id or name when `q` comes, with how many there are when asked. */
+      pageTenants: async (query: URLSearchParams) => {
+        const { limit, skip } = clientPaging(query.get("limit") ?? 1000, query.get("skip") ?? 0);
+        const status = query.get("status");
+        const where: Record<string, unknown> = {
+          ...(status ? { status } : {}),
+          ...textSearch(query.get("q"), ["tenantId", "name"]),
+        };
+        const found = limit
+          ? await db.find(TENANT_CLASS, where, { limit, skip, order: "tenantId" })
+          : [];
+        return {
+          results: found.map(strip),
+          ...(query.get("count") === "1" ? { count: await db.count(TENANT_CLASS, where) } : {}),
+        };
+      },
       addMember: async (tenantId: string, userId: string, role = "member") => {
         await db.upsert(MEMBER_CLASS, { tenantId, userId }, { tenantId, userId, role });
       },
@@ -1606,8 +1623,21 @@ export const TenantTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/tenants",
         readOnly: true,
-        _openapi: { tag: "Tenant", summary: "Lista los clientes" },
-        handler: async () => json({ results: await traitApi.listTenants() }),
+        _openapi: {
+          tag: "Tenant",
+          summary: "Lista los clientes",
+          parameters: [
+            {
+              name: "q",
+              in: "query",
+              schema: { type: "string", description: "Busca en el id y el nombre" },
+            },
+            { name: "status", in: "query", schema: { type: "string" } },
+            ...PAGE_PARAMS,
+          ],
+        },
+        handler: async (req: Request) =>
+          json(await traitApi.pageTenants(new URL(req.url).searchParams)),
       },
       {
         method: "GET" as const,
@@ -1861,7 +1891,7 @@ export const TenantTrait = createTraitDescriptor({
     const ok = object({ ok: "boolean!" });
     describeAnswers(tenant_routes, {
       "POST /tenants": { 201: customer },
-      "GET /tenants": results(customer),
+      "GET /tenants": results(customer, { count: "integer Con count=1" }),
       "GET /tenants/:tenantId": customer,
       "PUT /tenants/:tenantId": customer,
       "DELETE /tenants/:tenantId": object({

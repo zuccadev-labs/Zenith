@@ -25,6 +25,7 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { clientPaging } from "../rest/crud.guard.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import {
@@ -326,7 +327,11 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
           for (const t of [...authored, ...assigned]) byId.set(t.objectId, t);
           results = [...byId.values()];
         }
-        return { results: sortResults(results, order) };
+        const { limit, skip } = clientPaging(query.limit ?? 1000, query.skip);
+        return {
+          results: sortResults(results, order).slice(skip, skip + limit),
+          ...(query.count === "1" ? { count: results.length } : {}),
+        };
       },
       async createTask(data: Record<string, any>, ctx: any) {
         requireCaller(ctx);
@@ -676,7 +681,7 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
       "GET /zen/attachments/:targetClassName/:targetId": results(attachment),
       "POST /zen/attachments": { 201: attachment },
       "DELETE /zen/attachments/:objectId": null,
-      "GET /zen/tasks": results(task),
+      "GET /zen/tasks": results(task, { count: "integer Con count=1" }),
       "POST /zen/tasks": { 201: task },
       "PUT /zen/tasks/:objectId": task,
       "DELETE /zen/tasks/:objectId": null,
