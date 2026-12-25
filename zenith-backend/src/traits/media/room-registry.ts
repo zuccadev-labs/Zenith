@@ -33,7 +33,9 @@ export interface RoomState {
 export type RoomMessage =
   | { k: "joined"; room: string; entry: RoomEntry }
   | { k: "left"; room: string; participantId: string; seq: number }
-  | { k: "signal"; room: string; to: string; payload: Record<string, unknown> };
+  | { k: "signal"; room: string; to: string; payload: Record<string, unknown> }
+  /** Whoever has that connection closes it. */
+  | { k: "evict"; room: string; conn: string; code: number; reason: string };
 
 export interface MediaRoomRegistry {
   readonly kind: "local" | "mongo";

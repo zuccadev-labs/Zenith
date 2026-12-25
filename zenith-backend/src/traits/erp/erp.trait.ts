@@ -40,6 +40,8 @@ import { aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 export { ERP_ORDER_CLASS };
 import { erpTeam } from "./erp-team.ts";
+import { erpNumbers } from "./erp-numbers.ts";
+import { erpMoney, withSums } from "./erp-money.ts";
 import { defineTraitClasses, errRes, wireJson } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
@@ -100,7 +102,9 @@ export const ERP_SCHEMAS = {
       status: { type: "String", defaultValue: "draft" }, // draft|approved|fulfilled|cancelled
       customer: { type: "Pointer", targetClass: "_User" },
       supplier: { type: "Pointer", targetClass: "_User" },
-      number: { type: "String" }, // the server gives one when it does not come
+      number: { type: "String" }, // the server gives one when it does not come (erp-numbers.ts)
+      series: { type: "String" }, // the ErpSeries that gave it, and its place in it
+      seq: { type: "Number" },
       account: { type: "Pointer", targetClass: "Account" }, // the company it is sold to (CRM)
       vendor: { type: "Pointer", targetClass: "Supplier" },
       currency: { type: "String" },
@@ -115,7 +119,9 @@ export const ERP_SCHEMAS = {
   },
   Invoice: {
     fields: {
-      number: { type: "String", required: false }, // Se autogenera si no se provee
+      number: { type: "String", required: false }, // it takes one when it is sent (erp-numbers.ts)
+      series: { type: "String" }, // the ErpSeries that gave it, and its place in it
+      seq: { type: "Number" },
       customer: { type: "Pointer", targetClass: "_User" }, // this or account is required
       account: { type: "Pointer", targetClass: "Account" },
       order: { type: "Pointer", targetClass: "ErpOrder" },
@@ -128,16 +134,36 @@ export const ERP_SCHEMAS = {
       status: { type: "String", defaultValue: "draft" }, // draft|sent|paid|overdue|cancelled
       dueDate: { type: "Date" },
       paidAt: { type: "Date" },
+      paidAmount: { type: "Number" }, // all that was paid, what was given back included (erp-money.ts)
+      refundedAmount: { type: "Number" },
+      waivedAmount: { type: "Number" }, // the part given back that is no longer owed
+      lastPayment: { type: "String" }, // the Payment of the last change of these sums
+    },
+    options: {},
+  },
+  // The numbers of orders and invoices: a prefix and where it starts.
+  ErpSeries: {
+    fields: {
+      kind: { type: "String", required: true }, // invoice|sale|purchase
+      name: { type: "String", required: true },
+      prefix: { type: "String", required: true },
+      start: { type: "Number", required: true },
+      digits: { type: "Number", required: true },
+      isDefault: { type: "Boolean" }, // the one new documents take
+      used: { type: "Boolean" }, // it gave a number: prefix, start and digits stay
     },
     options: {},
   },
   Payment: {
     fields: {
+      type: { type: "String" }, // payment|refund
       amount: { type: "Number", required: true },
+      currency: { type: "String" },
       method: { type: "String", required: true }, // bank_transfer|card|cash|crypto
       invoice: { type: "Pointer", targetClass: "Invoice" },
-      status: { type: "String", defaultValue: "pending" }, // pending|completed|failed|refunded
+      status: { type: "String", defaultValue: "pending" }, // pending|recording|completed|failed|refunded
       transactionId: { type: "String" },
+      reason: { type: "String" }, // of a refund
       processedAt: { type: "Date" },
     },
     options: {},
@@ -299,6 +325,34 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS, {
       Inventory: ["product.objectId"],
+      Payment: ["invoice.objectId,-createdAt"],
+    });
+    const createAny = (cls: string, doc: Record<string, any>) =>
+      createWith(db, cls as keyof typeof ERP_SCHEMAS, doc);
+    const numbers = erpNumbers(db, createAny);
+    /** Moves a draft to `status` with its number, in one write; nothing when it is no longer that draft. */
+    const issue = async (
+      invoice: Record<string, any>,
+      conditions: Record<string, unknown>,
+      patch: Record<string, unknown>,
+      seriesId?: string,
+    ): Promise<any> => {
+      const write = (more: Record<string, unknown>) =>
+        db.updateIf("Invoice", invoice.objectId, conditions, { ...patch, ...more });
+      // A draft of before, or one the master key named, keeps its number.
+      if (invoice.number) return await write({});
+      return await numbers.take("invoice", (n) => {
+        // Of two that send it at once only one finds it without a number.
+        conditions = { ...conditions, number: null };
+        return write({ ...n });
+      }, seriesId);
+    };
+    const money = erpMoney({
+      db,
+      events,
+      create: createAny,
+      audit: (...args) => auditLog(db, obs, ...args),
+      send: (invoice) => issue(invoice, { status: "draft" }, { status: "sent" }),
     });
     // Orders used to live in `Order`, shared with the e-commerce plugin: the migration moves them to ErpOrder.
     deps.traits["migrations"]?.register?.(erpOrderClassMigration);
@@ -331,12 +385,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // 2. Cloud Triggers
     if (cloud?.beforeSave) {
-      // beforeSave Invoice: autogenerar número, validar customer, recalcular totales
+      // beforeSave Invoice: validar customer, recalcular totales
       cloud.beforeSave("Invoice", async (request: any) => {
         const invoice = request.object;
-        if (!invoice.number) {
-          invoice.number = `INV-${Date.now()}`;
-        }
         if (!invoice.customer && !invoice.account) {
           throw ZenithErrors.validationFailed("Toda factura debe tener un cliente asignado.");
         }
@@ -348,35 +399,12 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         }
       });
 
-      // afterSave Payment: marcar factura como pagada + audit ScyllaDB
+      // afterSave Payment: one written by hand with the master key counts in its invoice, once.
       cloud.afterSave("Payment", async (request: any) => {
-        const payment = request.object;
-        if (payment.status === "completed" && payment.invoice?.objectId) {
-          try {
-            const prev = await db.read("Invoice", payment.invoice.objectId);
-            await db.update("Invoice", { objectId: payment.invoice.objectId }, {
-              status: "paid",
-              paidAt: new Date().toISOString(),
-            });
-            auditLog(
-              db,
-              obs,
-              "INVOICE_PAID",
-              payment.invoice.objectId,
-              "Invoice",
-              request.user,
-              prev,
-              { status: "paid", paymentId: payment.objectId },
-            );
-            if (events) {
-              events.emit("ERP.invoicePaid", {
-                invoiceId: payment.invoice.objectId,
-                paymentId: payment.objectId,
-              });
-            }
-          } catch (e) {
-            obs?.warn?.(`[ERPTrait] Payment afterSave error: ${(e as Error).message}`);
-          }
+        try {
+          await money.recorded(request.object?.objectId, request.user);
+        } catch (e) {
+          obs?.warn?.(`[ERPTrait] Payment afterSave error: ${(e as Error).message}`);
         }
       });
     }
@@ -616,15 +644,21 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await createWith(db, ERP_ORDER_CLASS, {
-          ...data,
-          ACL: aclOfWrite(data, data),
-          ...totals,
-          number: data.number ?? `ORD-${Date.now()}`,
-          status: "draft",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
+        const write = (number: Record<string, unknown>) =>
+          createWith(db, ERP_ORDER_CLASS, {
+            ...data,
+            ACL: aclOfWrite(data, data),
+            ...totals,
+            ...number,
+            status: "draft",
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        // An order is never deleted: it takes its number when it is created and keeps it if it is cancelled.
+        const created = data.number
+          ? await write({})
+          : await numbers.take(data.type === "purchase" ? "purchase" : "sale", (n) =>
+            write({ ...n }));
         await cloud?.runAfterSave?.(ERP_ORDER_CLASS, {
           object: created,
           user: ctx.user,
@@ -670,20 +704,23 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const { where, order, limit, skip } = listQuery(query, rules);
         const seen = readQuery(where, a);
         const results = limit > 0 ? await db.find("Invoice", seen, { limit, skip, order }) : [];
-        return { results: shownTo(rules, results), ...(await counted(query, "Invoice", seen)) };
+        return {
+          results: shownTo(rules, results.map(withSums)),
+          ...(await counted(query, "Invoice", seen)),
+        };
       },
 
       getInvoice: async (objectId: string, ctx: any) =>
         shownTo(
           await rulesFor("Invoice", ctx),
-          await recordFor(db, "Invoice", objectId, await accessOf(db, ctx)),
+          withSums(await recordFor(db, "Invoice", objectId, await accessOf(db, ctx))),
         ),
 
       createInvoice: async (data: Record<string, any>, ctx: any) => {
         if (!(data.customer || data.account) || !data.lines?.length) {
           throw ZenithErrors.validationFailed("customer (o account) y lines son obligatorios.");
         }
-        // beforeSave trigger calculará totales y autogenerará el número
+        // beforeSave trigger calculará totales; el número lo toma al enviarse
         await cloud?.runBeforeSave?.("Invoice", {
           object: data,
           user: ctx.user,
@@ -701,7 +738,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           master: ctx.master,
         });
         if (events) events.emit("ERP.invoiceCreated", created);
-        return created;
+        return withSums(created);
       },
 
       updateInvoice: async (objectId: string, data: Record<string, any>, ctx: any) => {
@@ -716,12 +753,24 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (data.ACL !== undefined || data.customer !== undefined) {
           patch.ACL = aclOfWrite(data, { ...existing, ...data });
         }
-        const updated = await saveAsRead("Invoice", existing, ctx, {
-          ...patch,
-          updatedAt: new Date().toISOString(),
-        });
+        const status = patch.status ?? existing.status;
+        if (!existing.number && !patch.number && status !== "draft" && status !== "cancelled") {
+          // The master key sends it by changing its state: it takes its number in the same write.
+          if (!(await issue(existing, { status: existing.status }, patch))) {
+            throw new ZenithError(
+              ZenithErrorCode.OPERATION_FORBIDDEN,
+              "Somebody changed it at the same time: read it again.",
+              409,
+            );
+          }
+        } else {
+          await saveAsRead("Invoice", existing, ctx, {
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          });
+        }
         auditLog(db, obs, "INVOICE_UPDATED", objectId, "Invoice", ctx.user, existing, patch);
-        return updated;
+        return withSums(await db.read("Invoice", objectId));
       },
 
       // ── Employee ──────────────────────────────────────────────────────────────
@@ -1033,7 +1082,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         _openapi: {
           summary: "Crea una factura",
           description:
-            "El número se autogenera si no se provee. Los totales se calculan automáticamente.",
+            "Nace como borrador, sin número: toma el siguiente de su serie al pasar a sent. Los totales se calculan automáticamente.",
           tags: ["ERP"],
         },
         handler: async (req: Request, ctx: any) => {
@@ -1105,7 +1154,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     const product = stored(ERP_SCHEMAS.Product.fields);
     const order = stored(ERP_SCHEMAS.ErpOrder.fields);
-    const invoice = stored(ERP_SCHEMAS.Invoice.fields);
+    const invoice = stored(ERP_SCHEMAS.Invoice.fields, {
+      pendingAmount: "number Lo que falta por cobrar",
+    });
     const employee = stored(ERP_SCHEMAS.Employee.fields);
     describeAnswers(erp_routes, {
       "GET /zen/erp/products": results(product, { count: "integer Con count=1" }),
@@ -1145,14 +1196,22 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           db,
           cloud,
           events,
-          list: async (cls: string, query: Record<string, any>) => {
-            const { where, order, limit, skip } = listQuery(query);
+          numbers,
+          money,
+          issue,
+          list: async (
+            cls: string,
+            query: Record<string, any>,
+            extra: Record<string, unknown> = {},
+          ) => {
+            const { where: asked, order, limit, skip } = listQuery(query);
+            const where = Object.keys(extra).length ? { $and: [asked, extra] } : asked;
             return {
               results: limit > 0 ? await db.find(cls, where, { limit, skip, order }) : [],
               ...(await counted(query, cls, where)),
             };
           },
-          create: (cls, doc) => createWith(db, cls as keyof typeof ERP_SCHEMAS, doc),
+          create: createAny,
           audit: (action, id, cls, user, prev, next) =>
             auditLog(db, obs, action, id, cls, user, prev, next),
           api: traitApi,

@@ -83,12 +83,12 @@
         "type": "stats",
         "items": [
           {
-            "value": "574",
+            "value": "592",
             "label": "rutas documentadas",
             "icon": "server"
           },
           {
-            "value": "76",
+            "value": "77",
             "label": "piezas en el catálogo",
             "icon": "cpu-chip"
           },

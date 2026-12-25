@@ -73,7 +73,7 @@ export interface ERPInvoiceLine {
 
 export interface ERPInvoice {
   objectId?: string;
-  number?: string; // Autogenerado si no se provee
+  number?: string; // El de su serie, desde que se envía
   customer: ERPPointer;
   lines: ERPInvoiceLine[];
   subtotal?: number;
@@ -82,6 +82,9 @@ export interface ERPInvoice {
   status?: "draft" | "sent" | "paid" | "overdue" | "cancelled";
   dueDate?: string;
   paidAt?: string;
+  paidAmount?: number;
+  refundedAmount?: number;
+  pendingAmount?: number;
   createdAt?: string;
   updatedAt?: string;
 }

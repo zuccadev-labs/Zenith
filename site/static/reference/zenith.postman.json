@@ -3247,7 +3247,7 @@
           "response": []
         },
         {
-          "name": "Registra el cobro de una factura",
+          "name": "Registra un cobro de una factura: lo que se diga, o todo lo pendiente",
           "request": {
             "method": "POST",
             "header": [
@@ -3290,7 +3290,80 @@
           "response": []
         },
         {
-          "name": "Marca una factura como enviada, vencida o cancelada",
+          "name": "Lista los cobros y devoluciones de una factura",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/invoices/:objectId/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "invoices",
+                ":objectId",
+                "payments"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Registra una devolución, hasta lo cobrado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/invoices/:objectId/refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "invoices",
+                ":objectId",
+                "refund"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Marca una factura como enviada (toma su número), vencida o cancelada",
           "request": {
             "method": "POST",
             "header": [
@@ -3752,6 +3825,117 @@
                 "products",
                 ":objectId",
                 "stock"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las series de números de pedidos y facturas, con su siguiente número",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/series",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "series"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea una serie de números",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/series",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "series"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia una serie; su prefijo y su comienzo, solo antes de usarla",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/series/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "series",
+                ":objectId"
               ]
             }
           },
@@ -8702,6 +8886,306 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Avisos del servidor de medios del proyecto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/sfu/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sfu",
+                "webhook"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "El servidor de medios propio de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/media-server",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "media-server"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Pone el servidor de medios propio de un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/media-server",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "media-server"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita el servidor de medios propio de un cliente",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/media-server",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "media-server"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Avisos del servidor de medios propio de un cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/sfu/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "sfu",
+                "webhook"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cierra una sala del servidor de medios",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/calls/:roomId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "calls",
+                ":roomId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Silencia a una persona, o le devuelve la palabra",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/calls/:roomId/mute",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "calls",
+                ":roomId",
+                "mute"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quién está en una sala del servidor de medios",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/calls/:roomId/participants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "calls",
+                ":roomId",
+                "participants"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Saca a una persona de la sala",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/calls/:roomId/remove",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "calls",
+                ":roomId",
+                "remove"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -10394,6 +10878,146 @@
                 "zen",
                 "cms",
                 "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista la biblioteca de archivos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/media",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "media"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Añade a la biblioteca un archivo ya subido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/media",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "media"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia el título de un archivo de la biblioteca, o lo abre a cualquiera",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/media/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "media",
+                ":name"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un archivo de la biblioteca",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/media/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "media",
+                ":name"
               ]
             }
           },

@@ -24,7 +24,7 @@ Sin `admin`, el panel deja entrar pero no enseña el negocio, y lo dice. Sin `tr
 equipo entra desde la misma dirección y los intentos fallidos de uno acaban frenando a los demás.
 
 Lo demás aparece según lo que tengas encendido: `multiTenant` (clientes), `licenses` (licencias), `metering` (uso),
-`crm`, `collaboration` (tareas) y `notifications`.
+`crm`, `cms` (contenido), `collaboration` (tareas) y `notifications`.
 
 Cambiar la contraseña desde el panel necesita además los correos de cuenta
 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)), porque Zenith avisa a la persona por correo.
@@ -92,7 +92,7 @@ passkeys y el segundo factor no lo piden.
 Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde el panel de desarrollo o con las rutas de
 [Roles y permisos](./05-seguridad.md):
 
-| Rol          | Qué ve en Inicio                           | Ventas y gestión                                   |
+| Rol          | Qué ve en Inicio                           | Ventas, gestión y contenido                        |
 | ------------ | ------------------------------------------ | -------------------------------------------------- |
 | `superadmin` | Todo                                       | Todo                                               |
 | `admin`      | Todo                                       | Todo, si el rol se creó con esta versión de Zenith |
@@ -101,7 +101,7 @@ Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde el panel de
 | `viewer`     | Todo, sin poder cambiarlo                  | Lo ve todo menos los empleados, sin cambiarlo      |
 | Ninguno      | Nada del negocio; solo sus avisos y cuenta | Nada                                               |
 
-Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*` y `employees:*`.
+Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*` y `cms:*`.
 
 Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se notan al abrir la siguiente pantalla.
 
@@ -112,6 +112,8 @@ Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se no
   datos leídos al abrirla. Lo que tu rol no alcanza no sale, y lo que falla dice por qué.
 - **Ventas y Gestión**: oportunidades, contactos, empresas, pedidos, facturas, productos y lo demás. Tienen su guía:
   [¿Cómo llevo las ventas y la gestión?](./61-ventas-y-gestion.md).
+- **Contenido**: escribir, publicar y programar entradas, la biblioteca de archivos y los tipos. Tiene la suya:
+  [¿Cómo escribo y publico contenido?](./62-contenidos.md).
 - **Avisos**: los tuyos; marcarlos como leídos y borrarlos.
 - **Mi cuenta**: contraseña, segundo factor con sus códigos de recuperación, llaves de acceso (passkeys) y sesiones
   abiertas, que puedes cerrar.
@@ -165,6 +167,7 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 ## Relacionado
 
 - [Ventas y gestión en el panel](./61-ventas-y-gestion.md).
+- [Contenidos en el panel](./62-contenidos.md).
 - [Usuarios y sesiones](./04-usuarios-y-sesiones.md): cuentas, segundo factor y llaves de acceso.
 - [Seguridad](./05-seguridad.md): roles y permisos.
 - [Panel de desarrollo](./42-panel-de-desarrollo.md).

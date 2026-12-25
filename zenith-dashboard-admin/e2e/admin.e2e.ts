@@ -470,13 +470,96 @@ describe("sales and operations", () => {
     await page.getByRole("button", { name: "Create its invoice" }).click();
     await dialog.getByText("€626.78").waitFor();
     await dialog.getByRole("button", { name: "Create" }).click();
+    // Its number comes when it is sent.
+    await page.getByRole("heading", { level: 1, name: "Invoice without a number" }).waitFor();
     await page.getByRole("button", { name: "Mark as sent" }).click();
+    await dialog.getByText("INV-00001").waitFor();
     await dialog.getByRole("button", { name: "Mark as sent" }).click();
+    await page.getByRole("heading", { level: 1, name: "INV-00001" }).waitFor();
+    // A part, too much, and the rest.
+    await page.getByRole("button", { name: "Record the payment" }).click();
+    await dialog.getByText("€626.78 is pending.").waitFor();
+    await dialog.getByLabel("Amount").fill("700");
+    await dialog.getByRole("button", { name: "Record the payment" }).click();
+    await dialog.getByText("It is more than there is.").waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-invalid"))).toBe("true");
+    await dialog.getByLabel("Amount").fill("200.5");
+    await shot("payment-1440-light");
+    await dialog.getByRole("button", { name: "Record the payment" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.getByText("€426.28").first().waitFor();
+    // With something paid, the way out is to give it back.
+    expect(await page.getByRole("button", { name: "Cancel the invoice" }).count()).toBe(0);
     await page.getByRole("button", { name: "Record the payment" }).click();
     await dialog.getByRole("button", { name: "Record the payment" }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await dialog.waitFor({ state: "detached" });
     await page.getByText("Paid", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Record a refund" }).click();
+    await dialog.getByRole("spinbutton", { name: "Amount" }).fill("26.78");
+    await dialog.getByRole("button", { name: "Record a refund" }).click();
+    await dialog.getByText("Fill in this field.").waitFor();
+    await dialog.locator("input[name=reason]").fill("One shelf came scratched");
+    await shot("refund-1440-light");
+    await dialog.getByRole("button", { name: "Record a refund" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await rowOf("One shelf came scratched").getByText("-€26.78").waitFor();
+    expect(await page.getByRole("button", { name: "Record the payment" }).count()).toBe(0);
     await shot("invoice-1440-light");
+  });
+
+  it("an amount is kept with the decimals that were typed", async () => {
+    await open();
+    await enter("sofia");
+    await visit("products", "Products");
+    await page.getByRole("button", { name: "New product" }).click();
+    const form = page.getByRole("dialog");
+    await form.locator("input[name=name]").fill("Cable, by the metre");
+    await form.locator("input[name=sku]").fill("C-001");
+    await form.getByLabel("Sale price").fill("12.34");
+    await form.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("heading", { level: 1, name: "Cable, by the metre" }).waitFor();
+    await page.getByText("12.34").first().waitFor();
+    const where = encodeURIComponent(JSON.stringify({ name: "Cable, by the metre" }));
+    expect(JSON.parse((await direct("GET", `/admin/erp/products?where=${where}`)).text).results[0].salePrice).toBe(12.34);
+  });
+
+  it("only what is running out is asked for to the database, and the numbers follow the project's series", async () => {
+    await open();
+    await enter("sofia");
+    await visit("products", "Products");
+    await page.getByRole("combobox", { name: "Show" }).selectOption({ label: "Low stock only" });
+    await rowOf("Pendant lamp Alba").waitFor({ state: "detached" });
+    await rowOf("Desk lamp Nido").waitFor();
+    expect(await page.getByRole("row").count()).toBe(2);
+
+    await page.getByRole("link", { name: "Numbering" }).click();
+    await page.getByRole("heading", { level: 1, name: "Numbering" }).waitFor();
+    await page.getByRole("button", { name: "New series: Invoices" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("input[name=name]").fill("Year 2027");
+    await dialog.locator("input[name=prefix]").fill("2027");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await dialog.getByText("cannot end in a number").waitFor();
+    await dialog.locator("input[name=prefix]").fill("2027-");
+    await dialog.getByLabel("First number").fill("41");
+    await dialog.locator("input[name=name]").click();
+    await dialog.getByText("The first one will be 2027-00041").waitFor();
+    await shot("series-form-1440-light");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Use Year 2027" }).click();
+    await page.getByRole("button", { name: "Use Year 2027" }).waitFor({ state: "detached" });
+    await shot("numbering-1440-light");
+
+    const account = JSON.parse((await direct("GET", "/admin/crm/accounts?limit=1")).text).results[0].objectId;
+    const made = JSON.parse(
+      (await direct("POST", "/admin/erp/invoices", { accountId: account, lines: [{ description: "Fitting", qty: 1, price: 80 }] })).text,
+    );
+    await page.goto(`${url}/apps/lumen/invoices/${made.objectId}`);
+    await page.getByRole("button", { name: "Mark as sent" }).click();
+    await shot("send-1440-light");
+    await dialog.getByText("2027-00041").waitFor();
+    await dialog.getByRole("button", { name: "Mark as sent" }).click();
+    await page.getByRole("heading", { level: 1, name: "2027-00041" }).waitFor();
   });
 
   it("a list goes out to a file and comes in from another, and a bad row does not stop the rest", async () => {
@@ -527,6 +610,10 @@ describe("sales and operations", () => {
         ["GET", "/admin/crm/people"],
         ["POST", "/admin/erp/products", { name: "x", sku: "x", salePrice: 1 }],
         ["GET", "/admin/erp/employees"],
+        ["POST", "/admin/erp/invoices/x/payment", { method: "cash", amount: 1 }],
+        ["POST", "/admin/erp/invoices/x/refund", { method: "cash", amount: 1, reason: "x" }],
+        ["POST", "/admin/erp/series", { kind: "invoice", name: "x", prefix: "x-" }],
+        ["PUT", "/admin/erp/series/x", { isDefault: true }],
       ] as const
     ) {
       expect([method, path, (await direct(method, path, body)).status]).toEqual([method, path, 403]);
@@ -537,7 +624,7 @@ describe("sales and operations", () => {
     await open();
     for (const who of ["nadia", "carla"]) {
       await enter(who);
-      for (const path of ["crm/contacts", "crm/deals", "crm/pipeline/summary", "erp/products", "erp/orders", "erp/employees"]) {
+      for (const path of ["crm/contacts", "crm/deals", "crm/pipeline/summary", "erp/products", "erp/orders", "erp/series", "erp/invoices/x/payments", "erp/employees"]) {
         for (const tenant of ["", "acme", "globex"]) {
           const answer = await direct("GET", `/admin/${path}`, undefined, tenant ? { "Zen-Tenant-Id": tenant } : {});
           expect([who, path, tenant, answer.status]).toEqual([who, path, tenant, 403]);
@@ -556,7 +643,7 @@ describe("sales and operations", () => {
       await page.locator("input[name=password]").fill(PASSWORD);
       await page.locator("button[type=submit]").click();
       await ledger().waitFor();
-      for (const list of ["deals", "contacts", "accounts", "leads", "activities", "products", "suppliers", "orders", "invoices", "employees"]) {
+      for (const list of ["deals", "contacts", "accounts", "leads", "activities", "products", "suppliers", "orders", "invoices", "numbering", "employees"]) {
         await page.goto(`${url}/apps/lumen/${list}`);
         await page.locator(".screen h1").waitFor();
         await page.waitForLoadState("networkidle");
@@ -688,6 +775,383 @@ describe("my account", () => {
     await elsewhere.getByRole("button", { name: "Sign in", exact: true }).waitFor();
     await other.close();
   });
+});
+
+describe("content", () => {
+  const go = async (path: string, title: string) => {
+    await page.goto(`${url}/apps/lumen/${path}`);
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+  };
+  const told = (text: string) => page.getByText(text, { exact: true }).first().waitFor();
+  const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const paper = () => page.getByRole("textbox", { name: "Text", exact: false }).and(page.locator(".paper"));
+  /** What a reader gets, straight from Zenith and with no account. */
+  const published = async (query = "") => {
+    const res = await fetch(`${inject("zenith")}/zen/cms/content/article?limit=100${query}`, {
+      headers: { "X-Parse-Application-Id": inject("appId"), "x-forwarded-for": "203.0.113.251" },
+    });
+    return (await res.json()).results as { objectId: string; slug: string; fields: Record<string, any> }[];
+  };
+  const entryNamed = async (title: string) =>
+    JSON.parse((await direct("GET", `/zen/cms/entries?type=article&q=${encodeURIComponent(title)}`)).text).results[0];
+
+  it("an article is written with its picture, goes out, changes and comes down", async () => {
+    await open();
+    await enter("sofia");
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 640, height: 400 } });
+    await go("content", "Entries");
+    await shot("content-1440-light");
+    await press("New entry");
+    await page.getByRole("menuitem", { name: "Article" }).click();
+    await page.getByRole("heading", { level: 1, name: "New: Article" }).waitFor();
+    // What is required is asked for, in its place and with the focus on it.
+    await press("Publish");
+    await page.getByText("Fill in this field.").first().waitFor();
+    expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).labels?.[0]?.textContent)).toMatch(/^Title/);
+    await page.getByLabel(/^Title/).fill("Lamps that last");
+    await paper().click();
+    await page.keyboard.type("Buy fewer, and ");
+    await press("Bold");
+    await page.keyboard.type("better");
+    await press("Bold");
+    await page.keyboard.press("Enter");
+    await press("Heading");
+    await page.keyboard.type("What to look for");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("guide");
+    await page.keyboard.press("Shift+Home");
+    await press("Link");
+    await page.getByLabel("Link address").fill("javascript:alert(1)");
+    await press("Apply");
+    await page.getByText("Write a link that starts with").waitFor();
+    await page.getByLabel("Link address").fill("https://example.test/guide");
+    await press("Apply");
+    await paper().getByRole("link", { name: "guide" }).waitFor();
+    await page.locator("input[type=file]").setInputFiles({ name: "Lámpara de pie.png", mimeType: "image/png", buffer: picture });
+    await page.locator(".chosen img").waitFor();
+    await page.waitForFunction(() => (document.querySelector(".chosen img") as HTMLImageElement).naturalWidth === 640);
+    await page.getByRole("combobox", { name: "Author" }).fill("Rosa");
+    await page.getByRole("option", { name: "Rosa Pla" }).click();
+    await page.getByLabel("Notes for the team").fill("Ask Rosa for a second picture");
+    await shot("entry-new-1440-light");
+    await press("Publish");
+    await page.waitForURL(/content\/(?!new)[^/]+$/);
+    await page.getByText("Readers see it as it is here.").waitFor();
+    await shot("entry-1440-light");
+    const [first] = (await published()).filter((e) => e.slug === "lamps-that-last");
+    expect(first!.fields.notes).toBeUndefined();
+    expect(first!.fields.body.content[0].content[1]).toEqual({ type: "text", text: "better", marks: [{ type: "bold" }] });
+    expect(first!.fields.body.content[1]).toEqual({
+      type: "heading",
+      attrs: { level: 2 },
+      content: [{ type: "text", text: "What to look for" }],
+    });
+    expect(first!.fields.body.content[2].content).toEqual([
+      { type: "text", text: "guide", marks: [{ type: "link", attrs: { href: "https://example.test/guide" } }] },
+    ]);
+    // Anyone may open the picture of something published.
+    expect((await fetch(first!.fields.cover.url)).status).toBe(200);
+
+    // In another language, and only as a draft.
+    await page.getByRole("radio", { name: "Spanish" }).click();
+    await page.getByText("Empty, readers get it in English.").first().waitFor();
+    await page.getByLabel(/^Title/).fill("Lámparas que duran");
+    await page.getByText("You have changes that are not saved.").waitFor();
+    // Looking at another page loses nothing.
+    await page.getByRole("link", { name: "Library" }).click();
+    await page.getByRole("heading", { level: 1, name: "Library" }).waitFor();
+    await page.goBack();
+    await page.getByRole("radio", { name: "Spanish" }).click();
+    expect(await page.getByLabel(/^Title/).inputValue()).toBe("Lámparas que duran");
+    await press("Save the draft");
+    await told("Draft saved");
+    await page.getByText(/^Readers see the version of/).waitFor();
+    const out = async () => (await published("&locale=es")).find((e) => e.objectId === first!.objectId);
+    expect((await out())!.fields.title).toBe("Lamps that last");
+    await press("Publish");
+    await page.getByText("Readers see it as it is here.").waitFor();
+    expect((await out())!.fields.title).toBe("Lámparas que duran");
+
+    // The first version comes back, as a draft.
+    await page.getByRole("button", { name: /^Copy to the draft:/ }).last().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Copy to the draft" }).click();
+    await told("The draft is now that version");
+    await page.getByRole("radio", { name: "Spanish" }).click();
+    expect(await page.getByLabel(/^Title/).inputValue()).toBe("");
+    expect((await out())!.fields.title).toBe("Lámparas que duran");
+
+    await press("Take down");
+    await shot("take-down-1440-light");
+    await page.getByRole("dialog").getByRole("button", { name: "Take down" }).click();
+    await page.getByText("Nobody outside the team sees it.").waitFor();
+    expect(await out()).toBeUndefined();
+  });
+
+  it("a draft waits for its date, and is shared with somebody without an account", async () => {
+    await open();
+    await enter("sofia");
+    const { objectId } = await entryNamed("Catalogue note 01");
+    await go(`content/${objectId}`, "Catalogue note 01");
+    await press("Schedule");
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("input[name=publishAt]").fill("2020-01-01T10:00");
+    await dialog.getByRole("button", { name: "Schedule" }).click();
+    await dialog.getByText("Choose a date still to come.").waitFor();
+    const next = new Date().getFullYear() + 1;
+    await dialog.locator("input[name=publishAt]").fill(`${next}-03-01T10:00`);
+    await dialog.locator("input[name=unpublishAt]").fill(`${next}-02-01T10:00`);
+    await dialog.getByText("It has to come down after it goes out.").waitFor();
+    await dialog.locator("input[name=unpublishAt]").fill(`${next}-04-01T10:00`);
+    await shot("schedule-1440-light");
+    await dialog.getByRole("button", { name: "Schedule" }).click();
+    await page.getByText(/^Goes out on .* 1, /).or(page.getByText(/^Goes out on 1 Mar/)).first().waitFor();
+    await press("Share the draft");
+    await dialog.getByRole("button", { name: "Create the link" }).click();
+    const link = await dialog.getByLabel(/^Link, until/).inputValue();
+    await shot("preview-link-1440-light");
+    // From an address of its own: the seed has spent the requests of this one.
+    const visit = () => fetch(link, { headers: { "x-forwarded-for": "203.0.113.250" } });
+    expect((await (await visit()).json()).fields.title).toBe("Catalogue note 01");
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByRole("button", { name: "Create the link" }).click();
+    await told("Earlier links no longer open");
+    expect((await visit()).status).toBe(404);
+  });
+
+  it("two people on the same entry do not write over each other", async () => {
+    await open();
+    await enter("sofia");
+    const { objectId, rev } = await entryNamed("Catalogue note 02");
+    await go(`content/${objectId}`, "Catalogue note 02");
+    await page.getByLabel("Summary").fill("Mine");
+    expect((await direct("PUT", `/zen/cms/entries/${objectId}`, { fields: { summary: { en: "Theirs" } }, rev })).status).toBe(200);
+    await press("Save the draft");
+    await page.getByText("Somebody else has changed this entry").waitFor();
+    await shot("conflict-1440-light");
+    await page.getByRole("dialog").getByRole("button", { name: "Go back" }).click();
+    expect(await page.getByLabel("Summary").inputValue()).toBe("Mine");
+    await press("Save the draft");
+    await page.getByRole("dialog").getByRole("button", { name: "Load the latest version" }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    expect(await page.getByLabel("Summary").inputValue()).toBe("Theirs");
+  });
+
+  it("what this editor cannot write is shown and stays as it was", async () => {
+    await open();
+    await enter("sofia");
+    const { objectId, fields } = await entryNamed("Opening hours");
+    await go(`content/${objectId}`, "Opening hours at Christmas");
+    await page.getByText("This text was written with another tool").waitFor();
+    await page.getByText("We close on the 25th.").waitFor();
+    await shot("other-text-1440-light");
+    await page.getByLabel("Summary").fill("Short days");
+    await press("Save the draft");
+    await told("Draft saved");
+    const after = JSON.parse((await direct("GET", `/zen/cms/entries/${objectId}`)).text);
+    expect(after.fields.body).toEqual(fields.body);
+    expect(after.fields.summary).toEqual({ en: "Short days" });
+  });
+
+  it("the library keeps what is in use, and asks before deleting", async () => {
+    await open();
+    await enter("samuel");
+    await go("media", "Library");
+    await page.locator("input[type=file]").setInputFiles({
+      name: "price list.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n%%EOF"),
+    });
+    await told("1 file uploaded");
+    await signOut("samuel");
+    // It is the whole team's, whoever uploaded it.
+    await enter("sofia");
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 640, height: 400 } });
+    await go("media", "Library");
+    await page.locator("input[type=file]").setInputFiles([
+      { name: "bench.png", mimeType: "image/png", buffer: picture },
+      { name: "plan.png", mimeType: "image/png", buffer: picture },
+    ]);
+    await told("2 files uploaded");
+    await page.getByRole("button", { name: "Open bench.png" }).waitFor();
+    await shot("media-1440-light");
+    await page.getByRole("button", { name: "Open price list.pdf" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Only the team").waitFor();
+    await dialog.getByLabel("Name").fill("Price list 2027");
+    await dialog.getByRole("button", { name: "Save the name" }).click();
+    await page.getByRole("button", { name: "Open Price list 2027" }).waitFor();
+
+    const { objectId } = await entryNamed("Catalogue note 03");
+    await go(`content/${objectId}`, "Catalogue note 03");
+    await press("Choose from the library");
+    await dialog.getByRole("button", { name: "Choose bench.png" }).click();
+    await page.locator(".chosen img").waitFor();
+    await press("Save the draft");
+    await told("Draft saved");
+    await go("media", "Library");
+    await page.getByRole("button", { name: "Open bench.png" }).click();
+    await dialog.getByText("Anyone with its link").waitFor();
+    await shot("file-1440-light");
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await dialog.getByText("It is used in some entry. Take it out of there first.").waitFor();
+    await dialog.getByRole("button", { name: "Go back" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Open Price list 2027" }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await told("“Price list 2027” has been deleted");
+    expect(await page.getByRole("button", { name: "Open Price list 2027" }).count()).toBe(0);
+  });
+
+  it("a type is made without knowing how it is kept", async () => {
+    await open();
+    await enter("sofia");
+    await go("content-types", "Types");
+    await shot("types-1440-light");
+    await press("New type");
+    await page.getByLabel(/^Name/).first().fill("Oferta de otoño");
+    await press("Add a field");
+    const second = page.getByRole("group", { name: "Field 2" });
+    await press("Save");
+    await second.getByText("Write a name.").waitFor();
+    await second.getByLabel(/^Name/).fill("Tipo de mesa");
+    const table = page.getByRole("group", { name: "Tipo de mesa" });
+    await table.getByLabel("What it holds").selectOption({ label: "One option" });
+    await table.getByLabel(/^Options/).fill("Extensible");
+    await page.keyboard.press("Enter");
+    await table.getByLabel(/^Options/).fill("De café");
+    await page.keyboard.press("Enter");
+    await shot("type-new-1440-light");
+    await press("Save");
+    await told("Type saved");
+    const { results } = JSON.parse((await direct("GET", "/zen/cms/types")).text);
+    const made = results.find((x: { label: string }) => x.label === "Oferta de otoño");
+    expect(made).toMatchObject({ name: "oferta-de-otono", slug: true, slugFrom: "title", public: true });
+    expect(made.fields[1]).toEqual({
+      name: "tipoDeMesa",
+      type: "Select",
+      label: "Tipo de mesa",
+      options: [{ value: "extensible", label: "Extensible" }, { value: "de-cafe", label: "De café" }],
+    });
+    // One with entries keeps its shape; the rest of it can change.
+    await page.getByRole("link", { name: "Article" }).click();
+    await page.getByText("There are entries of this type").waitFor();
+    expect(await page.getByRole("group", { name: "Title" }).getByLabel("What it holds").isDisabled()).toBe(true);
+    expect(await page.getByRole("button", { name: "Delete" }).count()).toBe(0);
+    await page.getByRole("group", { name: "Topic" }).getByLabel("Help for whoever writes").fill("Only one");
+    await shot("type-used-1440-light");
+    await press("Save");
+    await told("Type saved");
+    const again = JSON.parse((await direct("GET", "/zen/cms/types")).text).results.find((x: { name: string }) => x.name === "article");
+    expect(again.fields.find((f: { name: string }) => f.name === "topic")).toMatchObject({ description: "Only one", options: [{ value: "advice" }, { value: "news" }] });
+    expect(again.fields[0].maxLength).toBe(120);
+  });
+
+  it("each one does what their role says, also by calling the server directly", async () => {
+    await open();
+    await enter("sofia");
+    const { objectId, rev } = await entryNamed("Catalogue note 04");
+    await signOut("sofia");
+    // Who writes does not publish.
+    await enter("samuel");
+    await go(`content/${objectId}`, "Catalogue note 04");
+    expect(await page.getByRole("button", { name: "Publish", exact: true }).count()).toBe(0);
+    expect(await page.getByRole("link", { name: "Types" }).count()).toBe(0);
+    await page.getByLabel("Summary").fill("By Samuel");
+    await press("Save the draft");
+    await told("Draft saved");
+    expect((await direct("POST", `/zen/cms/entries/${objectId}/publish`, { rev: rev + 1 })).status).toBe(403);
+    expect((await direct("POST", "/zen/cms/types", { name: "x", fields: [] })).status).toBe(403);
+    expect((await direct("GET", "/admin/crm/deals")).status).toBe(403);
+    await signOut("samuel");
+    // Who only looks changes nothing.
+    await enter("vera");
+    await go(`content/${objectId}`, "Catalogue note 04");
+    await page.getByText("By Samuel").waitFor();
+    expect(await page.getByLabel("Summary").isDisabled()).toBe(true);
+    expect(await page.getByRole("button", { name: /Save the draft|Publish|Delete/ }).count()).toBe(0);
+    await shot("entry-read-1440-light");
+    for (const [method, path, body] of [
+      ["PUT", `/zen/cms/entries/${objectId}`, { fields: {} }],
+      ["DELETE", `/zen/cms/entries/${objectId}`, undefined],
+      ["POST", "/zen/cms/entries", { type: "article", fields: {} }],
+      ["POST", "/zen/cms/media", { name: "x" }],
+    ] as const) expect([method, path, (await direct(method, path, body)).status]).toEqual([method, path, 403]);
+    await signOut("vera");
+    // Without the permission there is no area, and no answer.
+    await enter("berta");
+    expect(await page.getByRole("link", { name: "Entries" }).count()).toBe(0);
+    for (const path of ["/zen/cms/entries", "/zen/cms/types", "/zen/cms/media", `/zen/cms/entries/${objectId}`]) {
+      expect([path, (await direct("GET", path)).status]).toEqual([path, 403]);
+    }
+  });
+
+  it("a customer's content stays in the customer, in both directions", async () => {
+    await open();
+    await enter("sofia");
+    await go("content", "Entries");
+    await page.getByRole("searchbox", { name: "Search the content" }).fill("Aceros");
+    await page.getByText("Nothing matches your search").waitFor();
+    for (const headers of [{}, { "Zen-Tenant-Id": "acme" }, { "zen-tenant-id": "globex" }]) {
+      expect((await direct("GET", "/zen/cms/entries?q=Plans", undefined, headers as Record<string, string>)).text).not.toMatch(/Plans of Aceros/);
+    }
+    await signOut("sofia");
+    await enter("carla");
+    for (const headers of [{}, { "Zen-Tenant-Id": "acme" }]) {
+      const answer = await direct("GET", "/zen/cms/entries", undefined, headers as Record<string, string>);
+      expect(answer.status).toBe(403);
+      expect(answer.text).not.toMatch(/Catalogue/);
+    }
+  });
+
+  it("a customer's editor works in the engine's own panel, with a library of their own", async () => {
+    // Straight to Zenith, which has no HTTPS here: without the header of the proxy.
+    await open({ extraHTTPHeaders: { "x-forwarded-for": "203.0.113.252" } });
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 64, height: 40 } });
+    await page.goto(`${inject("zenith")}/zen/cms/panel`);
+    await page.locator("input[name=username]").fill("carla");
+    await page.locator("input[name=password]").fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByText("Plans of Aceros").click();
+    const shared = page.waitForResponse((r) => r.url().endsWith("/zen/cms/media") && r.request().method() === "POST");
+    await page.locator("input[type=file]").first().setInputFiles({ name: "aceros.png", mimeType: "image/png", buffer: picture });
+    expect((await shared).status()).toBe(201);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Saved.").first().waitFor();
+    await shot("engine-panel-1440-light");
+    // The project's team does not have it in theirs.
+    await context.close();
+    await open();
+    await enter("sofia");
+    expect((await direct("GET", "/zen/cms/media")).text).not.toMatch(/aceros/);
+  });
+
+  for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
+    it(`fits ${width} px, ${scheme}, ${locale}`, async () => {
+      await open({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: scheme, locale });
+      await page.goto(`${url}/apps/lumen/`);
+      await page.locator("input[name=username]").fill("sofia");
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await page.locator("button[type=submit]").click();
+      await ledger().waitFor();
+      const { objectId } = await entryNamed("workshop");
+      for (const [name, path] of Object.entries({
+        content: "content",
+        entry: `content/${objectId}`,
+        media: "media",
+        types: "content-types",
+        type: "content-types/article",
+      })) {
+        await page.goto(`${url}/apps/lumen/${path}`);
+        await page.locator("h1").waitFor();
+        await page.waitForLoadState("networkidle");
+        await shot(`${name}-${width}-${scheme}`);
+        expect([name, await page.evaluate(() => [...document.querySelectorAll(".screen")].every((s) => s.scrollWidth <= s.clientWidth))]).toEqual([name, true]);
+      }
+      expect(await page.locator("body").innerText()).not.toMatch(/undefined|\[object|NaN/);
+    });
+  }
 });
 
 describe("on every screen size, language and theme", () => {

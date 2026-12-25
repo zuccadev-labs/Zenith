@@ -150,6 +150,13 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
           setConnectionState("reconnecting");
         } else if (data.type === "reconnect_success") {
           setConnectionState("connected");
+        } else if (data.type === "closed") {
+          // The session ended, somebody took us out or the room was closed: the camera goes off too.
+          room.leave();
+          if (roomRef.current === room) roomRef.current = null;
+          setLocalStream(null);
+          setRemoteStreams(new Map());
+          setConnectionState("disconnected");
         }
       }
     });
@@ -163,7 +170,8 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
       roomRef.current = room;
       setConnectionState("connected");
     } catch (e: any) {
-      console.error('[useZenithMedia] Join error:', e);
+      // Whoever called gets the error: it is not written here too.
+      room.leave();
       setConnectionState("disconnected");
       throw e;
     } finally {

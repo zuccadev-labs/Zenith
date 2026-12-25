@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { Zenith } from "../dist/core/Zenith.js";
 import { ZenithMediaRoom } from "../dist/media/media.js";
+import { registerMediaTransport } from "../dist/media/transport.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -102,9 +103,10 @@ beforeEach(() => {
     send(m) {
       this.sent.push(JSON.parse(m));
     }
-    close() {
+    close(code = 1005, reason = "") {
+      if (this.readyState === 3) return;
       this.readyState = 3;
-      this.onclose?.();
+      this.onclose?.({ code, reason });
     }
     get(m) {
       this.onmessage({ data: JSON.stringify(m) });
@@ -123,9 +125,10 @@ const camera = (s) =>
   });
 const inside = async (self, others, options = {}, extra = {}) => {
   const room = new ZenithMediaRoom({ roomId: "r", ...options });
-  await room.join();
-  sockets.at(-1).get({ type: "joined", participantId: self, participants: others.map((participantId) => ({ participantId })), ...extra });
+  const joined = room.join();
   await tick();
+  sockets.at(-1).get({ type: "joined", participantId: self, participants: others.map((participantId) => ({ participantId })), ...extra });
+  await joined;
   return { room, ws: sockets.at(-1), sent: (type) => sockets.at(-1).sent.filter((m) => m.type === type) };
 };
 const from = (senderId, payload) => ({ type: "standard_signal", senderId, payload });
@@ -252,4 +255,119 @@ test("ICE servers: the app's, or the server's, or a public STUN", async () => {
     await tick();
     assert.equal(FakePC.all.at(-1).config.iceServers[0].urls, want);
   }
+});
+
+test("a refused entry rejects join() with the server's reason, and does not try again", async () => {
+  const room = new ZenithMediaRoom({ roomId: "r" });
+  const joined = room.join();
+  await tick();
+  sockets[0].get({ type: "error", code: 100, error: "The media server is not available." });
+  sockets[0].close(1013);
+  await assert.rejects(joined, { message: "The media server is not available.", code: 100 });
+  await tick();
+  assert.equal(sockets.length, 1);
+});
+
+test("replaced, taken out or closed is the end; another cut is not", async () => {
+  for (const [code, again] of [[4001, 0], [4002, 0], [4003, 0], [4006, 0], [1006, 1]]) {
+    sockets = [];
+    const heard = [];
+    const { room, ws } = await inside("m", [], { onSignalData: (d) => heard.push(d.type) });
+    ws.close(code);
+    await tick();
+    assert.equal(sockets.length, 1 + again, `${code}`);
+    assert.equal(heard.includes("closed"), !again);
+    room.leave();
+  }
+});
+
+/** A media server's transport, as the livekit entry is one. */
+const mediaServer = () => {
+  const s = { sent: [], allowed: [], qualities: {}, closed: 0, fail: false };
+  registerMediaTransport("double", async (ask) => {
+    if (s.fail) throw new Error("no media");
+    s.ask = ask;
+    return {
+      send: async (t) => void s.sent.push(t.map((x) => x.id)),
+      allow: async (k) => void s.allowed.push(k),
+      quality: (id, q) => s.qualities[id] = q,
+      close: async () => void s.closed++,
+    };
+  });
+  globalThis.MediaStream = class {
+    tracks = [];
+    addTrack(t) { this.tracks.push(t); }
+    removeTrack(t) { this.tracks = this.tracks.filter((x) => x !== t); }
+    getTracks() { return this.tracks; }
+  };
+  return s;
+};
+const sfu = { transport: "sfu", sfu: { provider: "double", url: "wss://m", token: "t", publish: ["audio"], moderate: true } };
+
+test("with a media server: one connection, the same callbacks, and one goodbye each", async () => {
+  camera(stream(track("mic")));
+  const media = mediaServer(), streams = [], left = [];
+  const { room, ws } = await inside("m", ["b", "c"], {
+    onRemoteStream: (id, s, name) => streams.push([id, s, name]),
+    onPeerLeft: (id) => left.push(id),
+  }, sfu);
+  await room.publishLocalStream(false, true);
+  assert.deepEqual(media.sent, [["mic"]]);
+  assert.equal(FakePC.all.length, 0);
+  ws.get({ type: "peer_joined", participantId: "d", username: "Dee" });
+  await tick();
+  media.ask.onTrack("d#1", track("a"));
+  media.ask.onTrack("d#1", track("v"));
+  assert.deepEqual(streams.map(([id, , name]) => [id, name]), [["d", "Dee"], ["d", "Dee"]]);
+  assert.equal(streams[0][1], streams[1][1]);
+  // Back from another connection: another stream, and what the first says no longer counts.
+  media.ask.onTrack("d#2", track("a2"));
+  media.ask.onGone("d#1");
+  assert.deepEqual(left, []);
+  // The media server says it first, or the room does; b never sent anything.
+  media.ask.onGone("d#2");
+  ws.get({ type: "peer_left", participantId: "d" });
+  ws.get({ type: "peer_left", participantId: "b" });
+  await tick();
+  assert.deepEqual(left, ["d", "b"]);
+  room.leave();
+  assert.equal(media.closed, 1);
+});
+
+test("with a media server: permissions, quality and moderation", async () => {
+  const media = mediaServer();
+  const { room, ws, sent } = await inside("m", ["b", "c", "d", "e", "f"], {}, sfu);
+  media.ask.onTrack("b#1", track("v"));
+  assert.equal(media.qualities["b#1"], "medium");
+  room.setRemoteQuality("b", "high");
+  assert.equal(media.qualities["b#1"], "high");
+  ws.get({ type: "permissions", publish: [] });
+  await tick();
+  assert.deepEqual(media.allowed, [[]]);
+  // A cookie session renewed: the server gets the token that replaces ours.
+  Zenith.adoptAccessToken("r:new", "refresh");
+  assert.equal(sent("session")[0].sessionToken, "r:new");
+  const ok = room.muteParticipant("b"), no = room.removeParticipant("z");
+  ws.get({ type: "error", id: sent("remove")[0].id, code: 355, error: "You do not moderate this room." });
+  ws.get({ type: "done", id: sent("mute")[0].id });
+  await ok;
+  await assert.rejects(no, { code: 355 });
+  room.leave();
+});
+
+test("with a media server that is lost, it enters again; when it cannot be reached, join() fails", async () => {
+  const media = mediaServer();
+  const { room } = await inside("m", [], {}, sfu);
+  media.ask.onClosed();
+  await new Promise((r) => setTimeout(r, 2050));
+  assert.equal(sockets.length, 2);
+  room.leave();
+  media.fail = true;
+  await assert.rejects(inside("m", [], {}, sfu), { message: "no media" });
+  await tick();
+  assert.equal(sockets.length, 3);
+  await assert.rejects(
+    inside("m", [], {}, { ...sfu, sfu: { ...sfu.sfu, provider: "livekit" } }),
+    /zenith-client\/livekit/,
+  );
 });

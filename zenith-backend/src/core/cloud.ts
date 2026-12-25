@@ -109,6 +109,7 @@ import {
 } from "../security/inbound-replay.ts";
 import { type InboundSpec, type RequestWithRawBody, withRawBody } from "./inbound.ts";
 import type { SmsApi } from "../traits/sms/sms.trait.ts";
+import type { MediaApi } from "../traits/media/sfu.trait.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
 import {
   declarePermissions,
@@ -353,16 +354,34 @@ export type CloudLiveQueryEventHandler = (
   request: CloudLiveQueryEventRequest,
 ) => Promise<void> | void;
 
+/** What `Zen.Cloud.beforeWatch` receives: somebody at the door of a media room. */
+export interface CloudMediaWatchRequest extends CloudTriggerRequest {
+  /** The media room. */
+  readonly roomId: string;
+  /** With a media server (mediaSfu piece): the customer the room belongs to, already checked. */
+  readonly tenantId?: string;
+  /** `sfu` in a room with a media server. */
+  readonly transport?: "sfu";
+  /** With a media server: what the member may do. Change it here; empty `publish` is only listening. */
+  permissions?: { publish: Array<"audio" | "video">; moderate: boolean };
+}
+
+/** The handler of `Zen.Cloud.beforeWatch`; throwing refuses the entry. */
+export type CloudMediaWatchHandler = (request: CloudMediaWatchRequest) => Promise<void> | void;
+
 /** What `Zen.Cloud.beforePublish` receives: an offer or answer a media room member is about to send. */
 export interface CloudMediaPublishRequest {
   /** The media room. */
   readonly roomId: string;
   /** The sender. */
   readonly participantId: string;
-  /** The member the signal goes to. */
+  /** The member the signal goes to; `*`, everybody, in a room with a media server. */
   readonly target: string;
-  /** Whether the signal is an SDP offer or an answer. */
-  readonly type: "offer" | "answer";
+  /**
+   * Whether the signal is an SDP offer or an answer. `media`, without `sdp`, asks once at the door of a room with a
+   * media server: throwing lets the member in only to listen.
+   */
+  readonly type: "offer" | "answer" | "media";
   /** The session description as the client sent it; replace it to change what the target receives. */
   sdp: unknown;
   /** The signed-in user sending the signal, with their roles. */
@@ -747,7 +766,7 @@ export interface ZenCloudAPI {
   afterLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void;
   onLiveQueryEvent(handler: CloudLiveQueryEventHandler, validator?: CloudValidator): void;
   beforePublish(handler: CloudMediaPublishHandler, validator?: CloudValidator): void;
-  beforeWatch(handler: CloudTriggerHandler, validator?: CloudValidator): void;
+  beforeWatch(handler: CloudMediaWatchHandler, validator?: CloudValidator): void;
   onStreamEvent(handler: CloudStreamEventHandler, validator?: CloudValidator): void;
   beforeSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
   afterSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
@@ -1560,8 +1579,11 @@ export const ZenCloud: ZenCloudAPI = {
    * Trigger antes de que un usuario observe un stream.
    * Útil para paywalls o restricción por geolocalización.
    */
-  beforeWatch(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("beforeWatch")!.set("MediaStream", { handler, validator });
+  beforeWatch(handler: CloudMediaWatchHandler, validator?: CloudValidator): void {
+    _triggers.get("beforeWatch")!.set("MediaStream", {
+      handler: handler as unknown as CloudTriggerHandler,
+      validator,
+    });
   },
 
   /**
@@ -3059,6 +3081,20 @@ export const ZenSMS: SmsApi = {
   send: async (draft) => await enginePiece<SmsApi>("Zen.SMS", "sms", "sms").send(draft),
 };
 
+/**
+ * `Zen.Media` (mediaSfu piece): who is in a call, taking a person out, muting them and closing the room.
+ *
+ * @example
+ * await Zen.Media.remove({ roomId: "standup", participantId: user.id });
+ */
+export const ZenMedia: MediaApi = {
+  participants: async (room) => await mediaPiece().participants(room),
+  remove: async (room) => await mediaPiece().remove(room),
+  mute: async (room) => await mediaPiece().mute(room),
+  close: async (room) => await mediaPiece().close(room),
+};
+const mediaPiece = () => enginePiece<MediaApi>("Zen.Media", "media-sfu", "mediaSfu");
+
 /** `Zen.Channels`: messages between connected clients, and presence. */
 export interface ZenChannelsAPI {
   /**
@@ -4005,6 +4041,8 @@ export const Zen = {
   CDN: ZenCDN,
   /** Text messages, limited per number and per country (sms piece). */
   SMS: ZenSMS,
+  /** The calls that go through a media server (mediaSfu piece). */
+  Media: ZenMedia,
   /** Realtime channels: who may use each one, and messages from the server (realtime piece). */
   Channels: ZenChannels,
   /** Language models: chat, streaming, tools, RAG (ai piece). */

@@ -763,6 +763,10 @@ const AUTH_PATHS: ReadonlySet<string> = new Set([
 /** The path of the public files the `cdn` piece serves (traits/cdn/cdn.trait.ts). */
 export const CDN_FILES_PATH = "/cdn/files/";
 
+/** The webhooks of a media server (traits/media/sfu.trait.ts), and how many are taken from one address. */
+const MEDIA_WEBHOOK_PATH = /^(\/t\/[A-Za-z0-9_-]{1,64})?\/sfu\/webhook$/;
+export const MEDIA_WEBHOOKS_PER_MINUTE = 6_000;
+
 /**
  * The request comes from the operator's CDN: it carries `Zen-CDN-Secret` (`ZENITH_CDN_ORIGIN_SECRET`), which the CDN
  * adds to what it asks the origin.
@@ -809,8 +813,14 @@ export function applyRateLimit(
       cellGrant && url.pathname === "/zen/cells/bindings" &&
       await cellGrant(req).then(() => true, () => false)
     ) return ctx;
-    const limit = isSensitive ? AUTH_MAX : perMinute;
-    const bucket = `${isSensitive ? "auth" : "api"}:${identifier}`;
+    // A media server tells of every person and track of every call from one address, with each notice signed.
+    const isMediaServer = req.method === "POST" && MEDIA_WEBHOOK_PATH.test(url.pathname);
+    const limit = isSensitive
+      ? AUTH_MAX
+      : isMediaServer
+      ? Math.max(perMinute, MEDIA_WEBHOOKS_PER_MINUTE)
+      : perMinute;
+    const bucket = `${isSensitive ? "auth" : isMediaServer ? "media" : "api"}:${identifier}`;
 
     const r = await rateLimiter.limit(bucket, limit, WINDOW_MS);
     if (!r.allowed) throw ZenithErrors.rateLimited();

@@ -66,6 +66,8 @@ import {
   typeChangeRefusal,
   withSlugs,
 } from "./content-model.ts";
+import { CMS_ENTRY_CLASS } from "./classes.ts";
+import { createMedia, inLibrary } from "./media.ts";
 import { panelPage } from "./panel.ts";
 import { pageOf, parseWhere, publicFilter, publicOrder } from "./content-query.ts";
 import { draftWords, publicWords, searchFilter } from "./content-search.ts";
@@ -79,7 +81,7 @@ registerPermissions([
 ]);
 
 export const CMS_TYPE_CLASS = "_CmsType";
-export const CMS_ENTRY_CLASS = "_CmsEntry";
+export { CMS_ENTRY_CLASS };
 export const CMS_VERSION_CLASS = "_CmsVersion";
 /** Bus events (webhooks can subscribe to them, or to `CmsEntry.*`). */
 export const CMS_PUBLISHED = "CmsEntry.published";
@@ -240,6 +242,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
     let previewUrl: string | undefined;
     let panel = false;
     let passkeys = false;
+    const media = createMedia(caps);
 
     // ── Database ───────────────────────────────────────────────────────────────
     let indexes: Promise<void> | undefined;
@@ -275,6 +278,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           await db.createIndex(CMS_ENTRY_CLASS, { [f]: 1 }, { sparse: true });
         }
         await db.createIndex(CMS_VERSION_CLASS, { entryId: 1, version: -1 });
+        await media.index();
       })().catch((e) => {
         indexes = undefined; // tried again on the next write
         throw e;
@@ -417,7 +421,9 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       const added = [...new Set(files(next))].filter((n) => !old.has(n));
       if (added.length) {
         const rows: Doc[] = await db.find("_File", { name: { $in: added } });
-        const seen = new Set(rows.filter((r) => fileAllows(r, "r", caller)).map((r) => r.name));
+        const seen = new Set(
+          rows.filter((r) => fileAllows(r, "r", caller) || inLibrary(r, scope)).map((r) => r.name),
+        );
         const missing = added.find((n) => !seen.has(n));
         if (missing) throw bad(`File ${missing} does not exist, or you cannot read it.`);
       }
@@ -441,6 +447,23 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       if (closed) {
         throw bad(`File ${closed} is not public: give its ACL "*": { "read": true } first.`);
       }
+    };
+
+    /**
+     * What the people behind these labels (`user:<id>`) are called, for the project's own editors. A customer's editors
+     * do not get it: the operator's accounts are not theirs to know.
+     */
+    const peopleOf = async (scope: Scope, labels: unknown[]): Promise<Record<string, string>> => {
+      const ids = new Set(
+        labels.flatMap((l) => typeof l === "string" && l.startsWith("user:") ? [l.slice(5)] : []),
+      );
+      if (scope || !ids.size) return {};
+      const rows: Doc[] = await db.find("_User", { objectId: { $in: [...ids] } }, {
+        limit: ids.size,
+      });
+      return Object.fromEntries(
+        rows.filter((u) => u.username).map((u) => [`user:${u.objectId}`, u.username as string]),
+      );
     };
 
     // ── Versions ───────────────────────────────────────────────────────────────
@@ -681,6 +704,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         ...page,
       });
       return {
+        names: await peopleOf(scope, rows.map((v) => v.publishedBy)),
         results: rows.map((v) => ({
           version: v.version,
           publishedAt: v.publishedAt,
@@ -1263,6 +1287,13 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       return scope;
     };
 
+    const nameOf = (ctx: Doc): string => {
+      try {
+        return decodeURIComponent(String(ctx?.params?.name ?? ""));
+      } catch (_e) {
+        return "";
+      }
+    };
     const bodyOf = async (req: Request): Promise<Doc> => {
       let b: unknown;
       try {
@@ -1523,6 +1554,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
             });
             return jsonRes({
               results: rows.map(editorView),
+              names: await peopleOf(scopeOf(ctx), rows.flatMap((e) => [e.createdBy, e.updatedBy])),
               ...(q.get("count") === "1" ? { count: await db.count(CMS_ENTRY_CLASS, where) } : {}),
             });
           },
@@ -1566,7 +1598,13 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         "cms:read",
         "Lee una entrada con su borrador",
         "",
-        async (_req, ctx) => jsonRes(editorView(await entryOf(ctx.params.objectId, scopeOf(ctx)))),
+        async (_req, ctx) => {
+          const e = await entryOf(ctx.params.objectId, scopeOf(ctx));
+          return jsonRes({
+            ...editorView(e),
+            names: await peopleOf(scopeOf(ctx), [e.createdBy, e.updatedBy]),
+          });
+        },
       ),
       editor(
         "PUT",
@@ -1808,6 +1846,84 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       ),
     ];
 
+    const place = (req: Request, ctx: Doc) => ({
+      base: caps["storage"]?.urlBase?.(req) as string | undefined,
+      appId: ctx?.appId as string | undefined,
+    });
+    const M = "/zen/cms/media/:name";
+    const media_routes = [
+      {
+        ...editor(
+          "GET",
+          "/zen/cms/media",
+          "cms:read",
+          "Lista la biblioteca de archivos",
+          "",
+          async (req, ctx, q) => {
+            const { rows, count } = await media.list(scopeOf(ctx), q, pageOf(q));
+            return jsonRes({
+              results: await media.view(rows, place(req, ctx)),
+              ...(count === undefined ? {} : { count }),
+            });
+          },
+        ),
+        _openapi: {
+          tag: "CMS",
+          summary: "Lista la biblioteca de archivos",
+          description:
+            "Permiso cms:read. Los archivos que comparten los editores del proyecto, o del cliente de la petición, del más nuevo al más antiguo. Las URL son firmadas y caducan.",
+          parameters: [
+            queryParam("q", "Palabras del título, o su principio."),
+            queryParam("kind", "image, video, audio o document."),
+            queryParam(
+              "names",
+              "Solo estos, por su nombre y separados por comas (100 como mucho).",
+            ),
+            queryParam("limit", "De 1 a 100; por defecto 20."),
+            queryParam("skip", "De 0 a 10 000."),
+            queryParam("count", "1 para recibir también el total."),
+          ],
+        },
+      },
+      editor(
+        "POST",
+        "/zen/cms/media",
+        "cms:edit",
+        "Añade a la biblioteca un archivo ya subido",
+        "Quien puede escribirlo, que suele ser quien lo subió. Con public: true lo puede abrir cualquiera que tenga su enlace, y puede salir en contenido público.",
+        async (req, ctx) => {
+          const body = only(await bodyOf(req), ["name", "title", "public"]);
+          await ready();
+          const file = await media.add(body, scopeOf(ctx), callerOf(ctx));
+          return jsonRes((await media.view([file], place(req, ctx)))[0], 201);
+        },
+      ),
+      editor(
+        "PUT",
+        M,
+        "cms:edit",
+        "Cambia el título de un archivo de la biblioteca, o lo abre a cualquiera",
+        "public solo admite true: algo publicado puede estar enseñándolo.",
+        async (req, ctx) => {
+          const body = only(await bodyOf(req), ["title", "public"]);
+          const file = await media.change(nameOf(ctx), body, scopeOf(ctx));
+          return jsonRes((await media.view([file], place(req, ctx)))[0]);
+        },
+      ),
+      editor(
+        "DELETE",
+        M,
+        "cms:edit",
+        "Borra un archivo de la biblioteca",
+        "409 si está en alguna entrada: en su borrador, en lo publicado o en lo programado.",
+        async (_req, ctx) => {
+          await media.remove(nameOf(ctx), scopeOf(ctx));
+          return NO_CONTENT.clone();
+        },
+      ),
+    ];
+    cms_routes.push(...media_routes as typeof cms_routes);
+
     const rev = "integer La revisión que leíste: 409 si alguien la cambió después";
     const fields = free("Los campos del tipo; uno localized, por idioma");
     const slug = { description: "Texto, o un objeto por idioma" };
@@ -1848,6 +1964,8 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         expiresIn: { type: "integer", minimum: 60, maximum: 2_592_000, description: "Segundos" },
       }),
       [`POST ${E}/versions/:version/restore`]: object({ rev }),
+      "POST /zen/cms/media": object({ name: "string!", title: "string", public: "boolean" }),
+      [`PUT ${M}`]: object({ title: "string", public: "boolean" }),
     });
 
     const localized = {
@@ -1869,7 +1987,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       createdAt: "date",
       updatedAt: "date",
     });
-    const entry = object({
+    const entryFields = {
       objectId: "string!",
       type: "string!",
       tenantId: "string",
@@ -1886,7 +2004,8 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       updatedBy: "string?",
       createdAt: "date",
       updatedAt: "date",
-    });
+    } as const;
+    const entry = object(entryFields);
     const served = object({
       objectId: "string!",
       type: "string!",
@@ -1895,6 +2014,18 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       fields: "object! Los campos en ese idioma",
       publishedAt: "date",
       firstPublishedAt: "date",
+    });
+    const names = free(
+      "Cómo se llama cada quien de createdBy, updatedBy y publishedBy; solo en el contenido del proyecto",
+    );
+    const file = object({
+      name: "string!",
+      title: "string!",
+      contentType: "string?",
+      size: "integer?",
+      public: "boolean! Lo abre cualquiera que tenga su enlace",
+      url: "string Firmada",
+      createdAt: "date",
     });
     const version = {
       version: "integer!",
@@ -1925,9 +2056,9 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/cms/types": { 201: typeAnswer },
       "PUT /zen/cms/types/:type": typeAnswer,
       "DELETE /zen/cms/types/:type": null,
-      "GET /zen/cms/entries": results(entry, { count: "integer Con count=1" }),
+      "GET /zen/cms/entries": results(entry, { count: "integer Con count=1", names }),
       "POST /zen/cms/entries": { 201: entry },
-      [`GET ${E}`]: entry,
+      [`GET ${E}`]: object({ ...entryFields, names }),
       [`PUT ${E}`]: entry,
       [`DELETE ${E}`]: null,
       [`POST ${E}/publish`]: entry,
@@ -1939,7 +2070,13 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
       [`DELETE ${E}/preview-link`]: null,
       "GET /zen/cms/preview/:token": served,
-      [`GET ${E}/versions`]: results(object({ ...version, live: "boolean! Es la publicada" })),
+      [`GET ${E}/versions`]: results(object({ ...version, live: "boolean! Es la publicada" }), {
+        names,
+      }),
+      "GET /zen/cms/media": results(file, { count: "integer Con count=1" }),
+      "POST /zen/cms/media": { 201: file },
+      [`PUT ${M}`]: file,
+      [`DELETE ${M}`]: null,
       [`GET ${E}/versions/:version`]: object({ ...version, fields: "object!", slug: localized }),
       [`POST ${E}/versions/:version/restore`]: entry,
     });

@@ -10,6 +10,15 @@ Deno.test("only the routes of the screens go through, each with its method", () 
       ["DELETE", "/admin/erp/suppliers/s1"],
       ["POST", "/admin/erp/invoices/i1/payment"],
       ["POST", "/admin/erp/products/p1/stock"],
+      ["POST", "/admin/erp/invoices/i1/refund"],
+      ["GET", "/admin/erp/invoices/i1/payments"],
+      ["PUT", "/admin/erp/series/s1"],
+      ["GET", "/zen/cms/entries/e1"],
+      ["PUT", "/zen/cms/entries/e1"],
+      ["POST", "/zen/cms/entries/e1/versions/3/restore"],
+      ["DELETE", "/zen/cms/entries/e1/preview-link"],
+      ["GET", "/files/f1/lamp.png"],
+      ["POST", "/files/lamp.png"],
     ]
   ) assertEquals([method, path, may(method, path)], [method, path, true]);
   for (
@@ -17,6 +26,8 @@ Deno.test("only the routes of the screens go through, each with its method", () 
       // What Zenith keeps for good, and what no screen does.
       ["DELETE", "/admin/erp/invoices/i1"],
       ["DELETE", "/admin/erp/employees/e1"],
+      ["DELETE", "/admin/erp/series/s1"],
+      ["PUT", "/admin/erp/invoices/i1/payments"],
       ["POST", "/admin/crm/deals/d1"],
       ["GET", "/admin/erp/products/p1/stock"],
       ["PUT", "/admin/crm/people"],
@@ -24,6 +35,12 @@ Deno.test("only the routes of the screens go through, each with its method", () 
       ["GET", "/zen/erp/products"],
       ["GET", "/classes/ERP_Audit"],
       ["POST", "/admin/roles"],
+      ["GET", "/files/lamp.png"],
+      ["DELETE", "/files/lamp.png"],
+      ["GET", "/zen/cms/panel"],
+      ["GET", "/zen/cms/preview/t1"],
+      ["GET", "/zen/cms/content/article"],
+      ["PUT", "/zen/cms/entries/e1/versions/3"],
       ["constructor", "/admin/crm/deals"],
     ]
   ) assertEquals([method, path, may(method, path)], [method, path, false]);

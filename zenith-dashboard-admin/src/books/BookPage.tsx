@@ -72,6 +72,7 @@ function Filters({ book, onBoard }: { book: Book; onBoard: boolean }) {
       {book.id === "activities"
         ? select("pending", t("show"), [{ value: "1", label: t("pendingOnly") }])
         : null}
+      {book.id === "products" ? select("low", t("show"), [{ value: "1", label: t("lowOnly") }]) : null}
       {book.area === "crm" ? select("owner", t("f_owner"), [{ value: "me", label: t("managedByMe") }]) : null}
     </search>
   );
@@ -113,7 +114,8 @@ export default function BookPage({ book }: { book: Book }) {
   ];
   const title = fieldOf(book, book.title);
   const [direction, key] = view.order.startsWith("-") ? ["desc" as const, view.order.slice(1)] : ["asc" as const, view.order];
-  const sortable = (kind: string) => !["link", "owner", "tags"].includes(kind);
+  // Zenith works out what is pending when it answers: it cannot sort by it.
+  const sortable = (kind: string, name = "") => !["link", "owner", "tags"].includes(kind) && name !== "pendingAmount";
   return (
     <Screen
       wide
@@ -192,7 +194,7 @@ export default function BookPage({ book }: { book: Book }) {
                         return {
                           key: name,
                           header: fieldLabel(t, book.id, name),
-                          sortable: sortable(field.kind),
+                          sortable: sortable(field.kind, name),
                           align: NUMBERS.has(field.kind) ? "end" as const : "start" as const,
                           render: (row: typeof page.results[number]) => <FieldValue field={field} row={row} names={page.names} plain />,
                         };

@@ -62,7 +62,7 @@ export async function whereOf(book: Book, view: Pick<View, "q" | "filters">, ask
   // What Zenith writes on its own is in the history of each record; here it would bury what people did.
   const all: Where[] = book.id === "activities" ? [{ type: { $ne: "system" } }] : [];
   for (const [name, value] of Object.entries(view.filters)) {
-    if (!value) continue;
+    if (!value || name === "low") continue;
     if (name === "owner") all.push({ "owner.objectId": ask.me });
     else if (name === "pending") all.push({ dueAt: { $ne: null }, completedAt: null });
     else all.push({ [name]: value });
@@ -83,6 +83,8 @@ export async function whereOf(book: Book, view: Pick<View, "q" | "filters">, ask
   }
   return all.length > 1 ? { $and: all } : all[0] ?? {};
 }
+/** What is asked beside the conditions: how much stock is little is told by each product. */
+export const alsoOf = (view: Pick<View, "filters">) => (view.filters.low ? { low: 1 } : {});
 export const anyOf = (book: Book, text: string): Where => ({ $or: book.search.map((f) => ({ [f]: containing(text) })) });
 
 type ListAtom = WritableAtom<Resource<Page>, [], void>;
@@ -104,6 +106,7 @@ export const listAtoms = Object.fromEntries(
         ask.zenith.call<Page>(routeOf(book), {
           query: {
             where: JSON.stringify(where),
+            ...alsoOf(view),
             order: view.order,
             limit: PAGE,
             skip: (view.page - 1) * PAGE,

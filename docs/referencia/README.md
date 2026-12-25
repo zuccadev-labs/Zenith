@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 574 rutas con todas las piezas: 344 se montan con las piezas por defecto y 230 son de piezas opcionales, marcadas en su página.
+Documenta 592 rutas con todas las piezas: 344 se montan con las piezas por defecto y 248 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 218 son master, 275 son de usuario y 81 son públicas.
+De ellas, 222 son master, 284 son de usuario y 86 son públicas.
 
 ## Errores
 
@@ -56,7 +56,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [GraphQL](./12-graphql.md)                                 | 2     | El esquema GraphQL de Parse Server con tus clases, y operaciones genéricas, con los permisos de quien llama.       |
 | [Búsqueda](./13-busqueda.md)                               | 4     | Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.                                 |
 | [Notificaciones](./14-notificaciones.md)                   | 6     | Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.                                 |
-| [Salas de medios](./15-salas-de-medios.md)                 | 1     | Señalización de salas de medios por WebSocket.                                                                     |
+| [Salas de medios](./15-salas-de-medios.md)                 | 10    | Señalización de salas de medios por WebSocket.                                                                     |
 | [Especificación](./16-especificacion.md)                   | 2     | La especificación OpenAPI del servidor y su vista Swagger.                                                         |
 | [Salud, métricas y logs](./17-salud-metricas-y-logs.md)    | 7     | Sondas de salud y disponibilidad, versión, métricas de Prometheus y el log del motor.                              |
 | [Piezas en caliente](./18-piezas-en-caliente.md)           | 2     | Las piezas cargadas y su estado; encenderlas o apagarlas sin reiniciar.                                            |
@@ -76,7 +76,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Línea de tiempo](./32-linea-de-tiempo.md)                 | 1     | La actividad de un registro: notas, tareas, comentarios, adjuntos y actividades.                                   |
 | [Objetos personalizados](./33-objetos-personalizados.md)   | 9     | Objetos y campos personalizados, sin escribir código.                                                              |
 | [Blog](./34-blog.md)                                       | 9     | Posts, votos y acceso premium.                                                                                     |
-| [CMS](./35-cms.md)                                         | 26    | Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido.                         |
+| [CMS](./35-cms.md)                                         | 30    | Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido.                         |
 | [Foro](./36-foro.md)                                       | 15    | Categorías, miembros, hilos y respuestas.                                                                          |
 | [Favoritos](./37-favoritos.md)                             | 3     | Los favoritos del usuario y su orden.                                                                              |
 | [Etiquetas](./38-etiquetas.md)                             | 8     | Etiquetas personales o de un workspace y su asignación a registros.                                                |
@@ -103,7 +103,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Base vectorial](./59-base-vectorial.md)                   | 6     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                     |
 | [Workflows](./60-workflows.md)                             | 11    | Definir workflows y lanzarlos a mano.                                                                              |
 | [Configuración de la app](./61-configuracion-de-la-app.md) | 4     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
-| [Administración](./62-administracion.md)                   | 92    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
+| [Administración](./62-administracion.md)                   | 97    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
 | [Cifrado de campos](./63-cifrado-de-campos.md)             | 8     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
 | [Backup](./64-backup.md)                                   | 5     | Rutas de Backup.                                                                                                   |
 | [Device Authorization](./65-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
@@ -116,11 +116,11 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 
 | Clave             | Rutas | Secciones                                                                |
 | ----------------- | ----- | ------------------------------------------------------------------------ |
-| `admin`           | 92    | [Administración](./62-administracion.md)                                 |
+| `admin`           | 97    | [Administración](./62-administracion.md)                                 |
 | `agents`          | 4     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
 | `ai`              | 3     | [IA](./45-ia.md)                                                         |
 | `cdn`             | 3     | [CDN](./20-cdn.md)                                                       |
-| `cms`             | 26    | [CMS](./35-cms.md)                                                       |
+| `cms`             | 30    | [CMS](./35-cms.md)                                                       |
 | `compliance`      | 2     | [Cumplimiento](./48-cumplimiento.md)                                     |
 | `e2ee_media`      | 6     | [Claves E2EE](./49-claves-e2ee.md), [Salas SFrame](./50-salas-sframe.md) |
 | `events`          | 2     | [Eventos](./51-eventos.md)                                               |
@@ -129,6 +129,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `iot`             | 12    | [IoT](./52-iot.md)                                                       |
 | `licenses`        | 8     | [Licencias](./55-licencias.md)                                           |
 | `mcp`             | 5     | [MCP](./57-mcp.md)                                                       |
+| `mediaSfu`        | 9     | [Salas de medios](./15-salas-de-medios.md)                               |
 | `metering`        | 2     | [Consumo](./56-consumo.md)                                               |
 | `multiTenant`     | 20    | [Clientes](./54-clientes.md)                                             |
 | `push`            | 9     | [Push](./53-push.md)                                                     |

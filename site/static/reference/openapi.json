@@ -12488,6 +12488,18 @@
                               "null"
                             ]
                           },
+                          "series": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "seq": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "customer": {
                             "type": [
                               "object",
@@ -12565,6 +12577,36 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "paidAmount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "refundedAmount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "waivedAmount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "lastPayment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "pendingAmount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "createdAt": {
                             "type": "string",
@@ -12787,6 +12829,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "customer": {
                       "type": [
                         "object",
@@ -12864,6 +12918,36 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pendingAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     },
                     "createdAt": {
                       "type": "string",
@@ -12993,6 +13077,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "customer": {
                       "type": [
                         "object",
@@ -13070,6 +13166,36 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pendingAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     },
                     "createdAt": {
                       "type": "string",
@@ -13290,6 +13416,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "customer": {
                       "type": [
                         "object",
@@ -13367,6 +13505,36 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pendingAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     },
                     "createdAt": {
                       "type": "string",
@@ -13463,7 +13631,7 @@
     "/admin/erp/invoices/{objectId}/payment": {
       "post": {
         "operationId": "post_admin_erp_invoices_By_objectId_payment",
-        "summary": "Registra el cobro de una factura",
+        "summary": "Registra un cobro de una factura: lo que se diga, o todo lo pendiente",
         "description": "Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.",
         "tags": [
           "Admin"
@@ -13495,10 +13663,20 @@
                       "crypto"
                     ]
                   },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 1000000000000
+                  },
                   "transactionId": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
                   }
                 },
+                "additionalProperties": false,
                 "required": [
                   "method"
                 ]
@@ -13520,6 +13698,18 @@
                     "number": {
                       "type": [
                         "string",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
                         "null"
                       ]
                     },
@@ -13601,6 +13791,30 @@
                       ],
                       "format": "date-time"
                     },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -13611,6 +13825,495 @@
                     },
                     "ACL": {
                       "type": "object"
+                    },
+                    "pendingAmount": {
+                      "type": "number",
+                      "description": "Lo que falta por cobrar"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "objectId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/erp/invoices/{objectId}/payments": {
+      "get": {
+        "operationId": "get_admin_erp_invoices_By_objectId_payments",
+        "summary": "Lista los cobros y devoluciones de una factura",
+        "description": "Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "amount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "currency": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "method": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "invoice": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a Invoice"
+                          },
+                          "status": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "transactionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "processedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ACL": {
+                            "type": "object"
+                          }
+                        },
+                        "additionalProperties": true,
+                        "required": [
+                          "objectId"
+                        ]
+                      }
+                    },
+                    "count": {
+                      "type": "integer",
+                      "description": "Con count=1"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/erp/invoices/{objectId}/refund": {
+      "post": {
+        "operationId": "post_admin_erp_invoices_By_objectId_refund",
+        "summary": "Registra una devolución, hasta lo cobrado",
+        "description": "Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "bank_transfer",
+                      "card",
+                      "cash",
+                      "crypto"
+                    ]
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 1000000000000
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "stillOwed": {
+                    "type": "boolean"
+                  },
+                  "transactionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "amount",
+                  "method",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "customer": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a _User"
+                    },
+                    "account": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Account"
+                    },
+                    "order": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a ErpOrder"
+                    },
+                    "currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notes": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lines": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {}
+                    },
+                    "subtotal": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "tax": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "dueDate": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "paidAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ACL": {
+                      "type": "object"
+                    },
+                    "pendingAmount": {
+                      "type": "number",
+                      "description": "Lo que falta por cobrar"
                     }
                   },
                   "additionalProperties": true,
@@ -13696,7 +14399,7 @@
     "/admin/erp/invoices/{objectId}/status": {
       "post": {
         "operationId": "post_admin_erp_invoices_By_objectId_status",
-        "summary": "Marca una factura como enviada, vencida o cancelada",
+        "summary": "Marca una factura como enviada (toma su número), vencida o cancelada",
         "description": "Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.",
         "tags": [
           "Admin"
@@ -13726,6 +14429,10 @@
                       "cancelled",
                       "overdue"
                     ]
+                  },
+                  "seriesId": {
+                    "type": "string",
+                    "description": "La serie de su número al enviarla; sin ella, la que está en uso"
                   }
                 },
                 "required": [
@@ -13749,6 +14456,18 @@
                     "number": {
                       "type": [
                         "string",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
                         "null"
                       ]
                     },
@@ -13830,6 +14549,30 @@
                       ],
                       "format": "date-time"
                     },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -13840,6 +14583,10 @@
                     },
                     "ACL": {
                       "type": "object"
+                    },
+                    "pendingAmount": {
+                      "type": "number",
+                      "description": "Lo que falta por cobrar"
                     }
                   },
                   "additionalProperties": true,
@@ -13975,6 +14722,18 @@
                           "number": {
                             "type": [
                               "string",
+                              "null"
+                            ]
+                          },
+                          "series": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "seq": {
+                            "type": [
+                              "number",
                               "null"
                             ]
                           },
@@ -14290,6 +15049,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "account": {
                       "type": [
                         "object",
@@ -14499,6 +15270,18 @@
                     "number": {
                       "type": [
                         "string",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
                         "null"
                       ]
                     },
@@ -14804,6 +15587,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "account": {
                       "type": [
                         "object",
@@ -15013,6 +15808,18 @@
                     "number": {
                       "type": [
                         "string",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
                         "null"
                       ]
                     },
@@ -15252,6 +16059,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "account": {
                       "type": [
                         "object",
@@ -15406,7 +16225,7 @@
       "get": {
         "operationId": "get_admin_erp_products",
         "summary": "Lista los productos y su stock",
-        "description": "Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.",
+        "description": "Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit. Con low=1, solo los que están en su mínimo o por debajo.",
         "tags": [
           "Admin"
         ],
@@ -16504,6 +17323,598 @@
                   "additionalProperties": true,
                   "required": [
                     "objectId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/erp/series": {
+      "get": {
+        "operationId": "get_admin_erp_series",
+        "summary": "Lista las series de números de pedidos y facturas, con su siguiente número",
+        "description": "Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "prefix": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "start": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "digits": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "isDefault": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "used": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ACL": {
+                            "type": "object"
+                          },
+                          "last": {
+                            "type": "string",
+                            "description": "El último número que dio"
+                          },
+                          "next": {
+                            "type": "string",
+                            "description": "El que dará"
+                          }
+                        },
+                        "additionalProperties": true,
+                        "required": [
+                          "objectId",
+                          "next"
+                        ]
+                      }
+                    },
+                    "consecutive": {
+                      "type": "boolean",
+                      "description": "Si la base de datos da números seguidos (MongoDB)"
+                    }
+                  },
+                  "required": [
+                    "consecutive",
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      },
+      "post": {
+        "operationId": "post_admin_erp_series",
+        "summary": "Crea una serie de números",
+        "description": "Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.",
+        "tags": [
+          "Admin"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "prefix": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000000
+                  },
+                  "digits": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "isDefault": {
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "invoice",
+                      "sale",
+                      "purchase"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "name",
+                  "prefix"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "prefix": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "start": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "digits": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "isDefault": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "used": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ACL": {
+                      "type": "object"
+                    },
+                    "last": {
+                      "type": "string",
+                      "description": "El último número que dio"
+                    },
+                    "next": {
+                      "type": "string",
+                      "description": "El que dará"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "objectId",
+                    "next"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/erp/series/{objectId}": {
+      "put": {
+        "operationId": "put_admin_erp_series_By_objectId",
+        "summary": "Cambia una serie; su prefijo y su comienzo, solo antes de usarla",
+        "description": "Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "prefix": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000000
+                  },
+                  "digits": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "isDefault": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "prefix": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "start": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "digits": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "isDefault": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "used": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ACL": {
+                      "type": "object"
+                    },
+                    "last": {
+                      "type": "string",
+                      "description": "El último número que dio"
+                    },
+                    "next": {
+                      "type": "string",
+                      "description": "El que dará"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "objectId",
+                    "next"
                   ]
                 }
               }
@@ -42469,6 +43880,132 @@
         "x-zenith-feature": "e2ee_media"
       }
     },
+    "/sfu/webhook": {
+      "post": {
+        "operationId": "post_sfu_webhook",
+        "summary": "Avisos del servidor de medios del proyecto",
+        "description": "Lo llama el servidor de medios (LiveKit), no tu app. Comprueba la firma, atiende cada aviso una sola vez y saca a quien Zenith no dejó entrar. Con la firma mal, 401 (143).",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "appId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "event": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "event"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "received": {
+                      "type": "boolean"
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "received"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-zenith-feature": "mediaSfu"
+      }
+    },
     "/shell/exec": {
       "post": {
         "operationId": "post_shell_exec",
@@ -44365,6 +45902,380 @@
         "x-zenith-feature": "mcp"
       }
     },
+    "/t/{tenantId}/media-server": {
+      "get": {
+        "operationId": "get_t_By_tenantId_media_server",
+        "summary": "El servidor de medios propio de un cliente",
+        "description": "Con una key del cliente con scope tenant:admin. Nunca devuelve el secreto; `server` es null si usa el del proyecto.",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "server": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "apiUrl": {
+                          "type": "string"
+                        },
+                        "apiKey": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "url",
+                        "apiKey"
+                      ],
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-zenith-feature": "mediaSfu"
+      },
+      "put": {
+        "operationId": "put_t_By_tenantId_media_server",
+        "summary": "Pone el servidor de medios propio de un cliente",
+        "description": "Con una key del cliente con scope tenant:admin. Antes de guardarlo comprueba que contesta y que acepta la clave. El secreto se guarda cifrado con ZENITH_SFU_SECRETS_KEY.",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "apiUrl": {
+                    "type": "string"
+                  },
+                  "apiKey": {
+                    "type": "string"
+                  },
+                  "apiSecret": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "apiKey",
+                  "apiSecret"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "server": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "apiUrl": {
+                          "type": "string"
+                        },
+                        "apiKey": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "url",
+                        "apiKey"
+                      ],
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-zenith-feature": "mediaSfu"
+      },
+      "delete": {
+        "operationId": "delete_t_By_tenantId_media_server",
+        "summary": "Quita el servidor de medios propio de un cliente",
+        "description": "Desde entonces sus salas nuevas usan el del proyecto, si lo hay.",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-zenith-feature": "mediaSfu"
+      }
+    },
     "/t/{tenantId}/members": {
       "get": {
         "operationId": "get_t_By_tenantId_members",
@@ -44896,6 +46807,140 @@
         },
         "security": [],
         "x-zenith-feature": "multiTenant"
+      }
+    },
+    "/t/{tenantId}/sfu/webhook": {
+      "post": {
+        "operationId": "post_t_By_tenantId_sfu_webhook",
+        "summary": "Avisos del servidor de medios propio de un cliente",
+        "description": "Como `/sfu/webhook`, con la clave del servidor de ese cliente.",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "appId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "event": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "event"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "received": {
+                      "type": "boolean"
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "received"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-zenith-feature": "mediaSfu"
       }
     },
     "/tenants": {
@@ -59126,6 +61171,540 @@
         ]
       }
     },
+    "/zen/calls/{roomId}": {
+      "delete": {
+        "operationId": "delete_zen_calls_By_roomId",
+        "summary": "Cierra una sala del servidor de medios",
+        "description": "Todos salen. La sala se puede volver a abrir.",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "removed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "mediaSfu"
+      }
+    },
+    "/zen/calls/{roomId}/mute": {
+      "post": {
+        "operationId": "post_zen_calls_By_roomId_mute",
+        "summary": "Silencia a una persona, o le devuelve la palabra",
+        "description": "Le quita en el servidor de medios el permiso de enviar `kinds` (el micrófono por defecto); no puede reactivarlo por su cuenta. Con `muted: false` se lo devuelve.",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "participantId": {
+                    "type": "string"
+                  },
+                  "kinds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "muted": {
+                    "type": "boolean"
+                  },
+                  "tenantId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "participantId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "publish": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "publish"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "mediaSfu"
+      }
+    },
+    "/zen/calls/{roomId}/participants": {
+      "get": {
+        "operationId": "get_zen_calls_By_roomId_participants",
+        "summary": "Quién está en una sala del servidor de medios",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "participantId": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "publish": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "muted": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "moderator": {
+                            "type": "boolean"
+                          },
+                          "connected": {
+                            "type": "boolean"
+                          },
+                          "since": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "participantId",
+                          "publish",
+                          "muted",
+                          "moderator",
+                          "connected",
+                          "since"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "mediaSfu"
+      }
+    },
+    "/zen/calls/{roomId}/remove": {
+      "post": {
+        "operationId": "post_zen_calls_By_roomId_remove",
+        "summary": "Saca a una persona de la sala",
+        "description": "Sale también del servidor de medios. No puede volver en `forSeconds` (600 por defecto; 0, puede volver ya).",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "participantId": {
+                    "type": "string"
+                  },
+                  "forSeconds": {
+                    "type": "integer"
+                  },
+                  "tenantId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "participantId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "removed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "mediaSfu"
+      }
+    },
     "/zen/cdn/purge": {
       "post": {
         "operationId": "post_zen_cdn_purge",
@@ -61275,6 +63854,12 @@
                     "count": {
                       "type": "integer",
                       "description": "Con count=1"
+                    },
+                    "names": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": true,
+                      "description": "Cómo se llama cada quien de createdBy, updatedBy y publishedBy; solo en el contenido del proyecto"
                     }
                   },
                   "required": [
@@ -61677,6 +64262,12 @@
                     "updatedAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "names": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": true,
+                      "description": "Cómo se llama cada quien de createdBy, updatedBy y publishedBy; solo en el contenido del proyecto"
                     }
                   },
                   "required": [
@@ -63155,6 +65746,12 @@
                           "live"
                         ]
                       }
+                    },
+                    "names": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": true,
+                      "description": "Cómo se llama cada quien de createdBy, updatedBy y publishedBy; solo en el contenido del proyecto"
                     }
                   },
                   "required": [
@@ -63664,6 +66261,604 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "cms"
+      }
+    },
+    "/zen/cms/media": {
+      "get": {
+        "operationId": "get_zen_cms_media",
+        "summary": "Lista la biblioteca de archivos",
+        "description": "Permiso cms:read. Los archivos que comparten los editores del proyecto, o del cliente de la petición, del más nuevo al más antiguo. Las URL son firmadas y caducan.",
+        "tags": [
+          "CMS"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Palabras del título, o su principio.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "image, video, audio o document.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "names",
+            "in": "query",
+            "required": false,
+            "description": "Solo estos, por su nombre y separados por comas (100 como mucho).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "De 1 a 100; por defecto 20.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "De 0 a 10 000.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "description": "1 para recibir también el total.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "contentType": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "public": {
+                            "type": "boolean",
+                            "description": "Lo abre cualquiera que tenga su enlace"
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "Firmada"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "title",
+                          "public"
+                        ]
+                      }
+                    },
+                    "count": {
+                      "type": "integer",
+                      "description": "Con count=1"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "cms"
+      },
+      "post": {
+        "operationId": "post_zen_cms_media",
+        "summary": "Añade a la biblioteca un archivo ya subido",
+        "description": "Permiso cms:edit. Quien puede escribirlo, que suele ser quien lo subió. Con public: true lo puede abrir cualquiera que tenga su enlace, y puede salir en contenido público.",
+        "tags": [
+          "CMS"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "public": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "contentType": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "size": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "public": {
+                      "type": "boolean",
+                      "description": "Lo abre cualquiera que tenga su enlace"
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "Firmada"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "title",
+                    "public"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "cms"
+      }
+    },
+    "/zen/cms/media/{name}": {
+      "put": {
+        "operationId": "put_zen_cms_media_By_name",
+        "summary": "Cambia el título de un archivo de la biblioteca, o lo abre a cualquiera",
+        "description": "Permiso cms:edit. public solo admite true: algo publicado puede estar enseñándolo.",
+        "tags": [
+          "CMS"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "name"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "public": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "contentType": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "size": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "public": {
+                      "type": "boolean",
+                      "description": "Lo abre cualquiera que tenga su enlace"
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "Firmada"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "title",
+                    "public"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "cms"
+      },
+      "delete": {
+        "operationId": "delete_zen_cms_media_By_name",
+        "summary": "Borra un archivo de la biblioteca",
+        "description": "Permiso cms:edit. 409 si está en alguna entrada: en su borrador, en lo publicado o en lo programado.",
+        "tags": [
+          "CMS"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "name"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request - parámetros inválidos",
@@ -71241,7 +74436,7 @@
       "get": {
         "operationId": "get_zen_crm_pipeline_summary",
         "summary": "Resumen del pipeline (Kanban)",
-        "description": "Deals que el usuario puede leer, agrupados por stage. totals separa cada moneda; totalAmount y grandTotal suman los importes tal cual. Con deals=0, sin la lista de deals.",
+        "description": "Deals que el usuario puede leer, agrupados por stage. totals separa cada moneda; totalAmount y grandTotal suman los importes tal cual. Cada stage trae sus 100 deals más nuevos, y en count cuántos hay. Con deals=0, sin la lista de deals.",
         "tags": [
           "CRM"
         ],
@@ -74442,6 +77637,18 @@
                               "null"
                             ]
                           },
+                          "series": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "seq": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "customer": {
                             "type": [
                               "object",
@@ -74520,6 +77727,30 @@
                             ],
                             "format": "date-time"
                           },
+                          "paidAmount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "refundedAmount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "waivedAmount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "lastPayment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -74530,6 +77761,10 @@
                           },
                           "ACL": {
                             "type": "object"
+                          },
+                          "pendingAmount": {
+                            "type": "number",
+                            "description": "Lo que falta por cobrar"
                           }
                         },
                         "additionalProperties": true,
@@ -74623,7 +77858,7 @@
       "post": {
         "operationId": "post_zen_erp_invoices",
         "summary": "Crea una factura",
-        "description": "El número se autogenera si no se provee. Los totales se calculan automáticamente.",
+        "description": "Nace como borrador, sin número: toma el siguiente de su serie al pasar a sent. Los totales se calculan automáticamente.",
         "tags": [
           "ERP"
         ],
@@ -74636,6 +77871,12 @@
                 "properties": {
                   "number": {
                     "type": "string"
+                  },
+                  "series": {
+                    "type": "string"
+                  },
+                  "seq": {
+                    "type": "number"
                   },
                   "customer": {
                     "type": "object",
@@ -74678,6 +77919,18 @@
                   "paidAt": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "paidAmount": {
+                    "type": "number"
+                  },
+                  "refundedAmount": {
+                    "type": "number"
+                  },
+                  "waivedAmount": {
+                    "type": "number"
+                  },
+                  "lastPayment": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -74701,6 +77954,18 @@
                     "number": {
                       "type": [
                         "string",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
                         "null"
                       ]
                     },
@@ -74782,6 +78047,30 @@
                       ],
                       "format": "date-time"
                     },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -74792,6 +78081,10 @@
                     },
                     "ACL": {
                       "type": "object"
+                    },
+                    "pendingAmount": {
+                      "type": "number",
+                      "description": "Lo que falta por cobrar"
                     }
                   },
                   "additionalProperties": true,
@@ -74905,6 +78198,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "customer": {
                       "type": [
                         "object",
@@ -74983,6 +78288,30 @@
                       ],
                       "format": "date-time"
                     },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -74993,6 +78322,10 @@
                     },
                     "ACL": {
                       "type": "object"
+                    },
+                    "pendingAmount": {
+                      "type": "number",
+                      "description": "Lo que falta por cobrar"
                     }
                   },
                   "additionalProperties": true,
@@ -75099,6 +78432,12 @@
                   "number": {
                     "type": "string"
                   },
+                  "series": {
+                    "type": "string"
+                  },
+                  "seq": {
+                    "type": "number"
+                  },
                   "customer": {
                     "type": "object",
                     "description": "Un puntero a _User"
@@ -75140,6 +78479,18 @@
                   "paidAt": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "paidAmount": {
+                    "type": "number"
+                  },
+                  "refundedAmount": {
+                    "type": "number"
+                  },
+                  "waivedAmount": {
+                    "type": "number"
+                  },
+                  "lastPayment": {
+                    "type": "string"
                   }
                 }
               }
@@ -75160,6 +78511,18 @@
                     "number": {
                       "type": [
                         "string",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
                         "null"
                       ]
                     },
@@ -75241,6 +78604,30 @@
                       ],
                       "format": "date-time"
                     },
+                    "paidAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "refundedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "waivedAmount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastPayment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -75251,6 +78638,10 @@
                     },
                     "ACL": {
                       "type": "object"
+                    },
+                    "pendingAmount": {
+                      "type": "number",
+                      "description": "Lo que falta por cobrar"
                     }
                   },
                   "additionalProperties": true,
@@ -75381,6 +78772,18 @@
                           "number": {
                             "type": [
                               "string",
+                              "null"
+                            ]
+                          },
+                          "series": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "seq": {
+                            "type": [
+                              "number",
                               "null"
                             ]
                           },
@@ -75616,6 +79019,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "account": {
                       "type": [
                         "object",
@@ -75823,6 +79238,18 @@
                         "null"
                       ]
                     },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
                     "account": {
                       "type": [
                         "object",
@@ -76011,6 +79438,12 @@
                   "number": {
                     "type": "string"
                   },
+                  "series": {
+                    "type": "string"
+                  },
+                  "seq": {
+                    "type": "number"
+                  },
                   "account": {
                     "type": "object",
                     "description": "Un puntero a Account"
@@ -76087,6 +79520,18 @@
                     "number": {
                       "type": [
                         "string",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seq": {
+                      "type": [
+                        "number",
                         "null"
                       ]
                     },
