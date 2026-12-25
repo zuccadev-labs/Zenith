@@ -573,7 +573,7 @@ Deno.test("production refuses the test double; a missing library stops load()", 
 
 Deno.test("LiveQuery events crossing replicas carry sealed values", async () => {
   const { fe, crud } = await setup();
-  const o = await crud.createObject("Patient", { ssn: "777" }, ana);
+  const o = await crud.createObject("Patient", { ssn: "ssn 777-00-1234" }, ana);
   const stored: LiveQueryEvent[] = [];
   let deliver: ((e: LiveQueryEvent) => Promise<void> | void) | undefined;
   const fanout = codecFanout({
@@ -585,9 +585,9 @@ Deno.test("LiveQuery events crossing replicas carry sealed values", async () => 
   const got: LiveQueryEvent[] = [];
   await fanout.start((e) => void got.push(e));
   await fanout.publish({ op: "create", className: "Patient", object: o });
-  assert(isEncrypted(stored[0].object.ssn) && !JSON.stringify(stored).includes("777"));
+  assert(isEncrypted(stored[0].object.ssn) && !JSON.stringify(stored).includes("ssn 777-00-1234"));
   await deliver!(stored[0]);
-  assertEquals(got[0].object.ssn, "777");
+  assertEquals(got[0].object.ssn, "ssn 777-00-1234");
   assert(!("_bi_ssn" in got[0].object));
 });
 
