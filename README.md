@@ -77,7 +77,7 @@ The full walkthrough, with what the server requires first (classes, users, keys)
 
 - The master key only works from localhost (an address forwarded by a proxy never counts as localhost), and the
   routes that run the server (`/schemas`, features, webhooks, automation, the ERP catalog…) are for it alone. With
-  the default features, 124 of the 315 routes are `master`; which ones are open to users, and why, is in
+  the default features, 127 of the 318 routes are `master`; which ones are open to users, and why, is in
   [Acceso y API keys](docs/users/05-seguridad.md).
 - Users live in engine-auth: without `engineAuth` configured, the user routes respond 503.
 - LiveQuery (`/livequery`) and the client SDK's media rooms (`/media/:roomId`) work across replicas only with

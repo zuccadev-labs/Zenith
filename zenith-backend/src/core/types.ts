@@ -88,6 +88,11 @@ export interface ZenithConfig {
    * Zenith serves several micro-apps (see "Varias micro-apps en un Zenith" in the micro-apps guide).
    */
   readonly cloudCodePath?: string | readonly string[];
+  /**
+   * Whether master access may read the source under `cloudCodePath` (`GET /zen/cloud-code/files`), as a dashboard
+   * shows it. Off by default. A compiled binary carries no source.
+   */
+  readonly cloudCodeSource?: boolean;
   /** Directory of signed plugins verified and loaded at boot. */
   readonly pluginsPath?: string;
   /**
