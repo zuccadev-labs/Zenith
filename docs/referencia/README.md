@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 495 rutas con todas las piezas: 321 se montan con las piezas por defecto y 174 son de piezas opcionales, marcadas en su página.
+Documenta 502 rutas con todas las piezas: 328 se montan con las piezas por defecto y 174 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 213 son master, 208 son de usuario y 74 son públicas.
+De ellas, 213 son master, 210 son de usuario y 79 son públicas.
 
 ## Errores
 
