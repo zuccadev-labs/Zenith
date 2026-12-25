@@ -21,6 +21,7 @@ const APP = {
   cloudConfigHistoryLimit: 100,
   scripts: [],
   infoPanel: [],
+  agent: false,
   readOnly: false,
 };
 const SCHEMA = {

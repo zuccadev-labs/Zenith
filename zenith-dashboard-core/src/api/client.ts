@@ -15,8 +15,6 @@ export interface AppInfo {
   serverURL: string;
   production: boolean;
   iconName?: string;
-  primaryBackgroundColor?: string;
-  secondaryBackgroundColor?: string;
   supportedPushLocales: string[];
   preventSchemaEdits: boolean;
   preventDataExport: boolean;
@@ -25,6 +23,7 @@ export interface AppInfo {
   cloudConfigHistoryLimit: number;
   scripts: unknown[];
   infoPanel: unknown[];
+  agent: boolean;
   readOnly: boolean;
 }
 
@@ -110,8 +109,11 @@ export async function send(path: string, o: RequestOptions = {}): Promise<Respon
   );
 }
 
-export const request = async <T>(path: string, o?: RequestOptions): Promise<T> =>
-  (await (await send(path, o)).json()) as T;
+export const request = async <T>(path: string, o?: RequestOptions): Promise<T> => {
+  // Some routes answer a deletion with no body.
+  const text = await (await send(path, o)).text();
+  return (text ? JSON.parse(text) : undefined) as T;
+};
 
 const keep = (session: Session): Session => {
   setCsrf(session.csrf);

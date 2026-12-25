@@ -56,10 +56,18 @@ const browse = async (className: string, search = "") => {
 const cell = (row: number, column: string) =>
   page.locator(".browser__grid tbody tr[data-row-key]").nth(row).locator(`td[data-col="${column}"]`);
 const shot = async (name: string) => {
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: "disabled" });
 };
 
-afterEach(async () => {
+const dialog = () => page.getByRole("dialog");
+/** What Zenith itself answers, asked through the dashboard's proxy. */
+const zenith = (path: string) =>
+  page.evaluate(async (u) => await (await fetch(u)).json(), `${url}/api/apps/Shop/z${path}`);
+
+afterEach(async ({ task }) => {
+  if (SHOTS && task.result?.state === "fail") {
+    await page.screenshot({ path: join(SHOTS, `failed-${task.name.replace(/\W+/g, "-").slice(0, 60)}.png`) });
+  }
   await context?.close();
   expect(problems).toEqual([]);
 });
@@ -95,6 +103,15 @@ describe("signing in", () => {
 });
 
 describe("the class browser", () => {
+  it("offers first the columns the team filters by", async () => {
+    await open();
+    await enter();
+    await page.goto(`${url}/apps/test/browser/Product`);
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("combobox", { name: "Field" }).click();
+    expect(await page.getByRole("listbox").getByRole("option").first().textContent()).toContain("price");
+  });
+
   it("sorts, pages and filters, all of it in the address", async () => {
     await open();
     await enter();
@@ -222,6 +239,17 @@ describe("the class browser", () => {
     await dialog.getByRole("button", { name: "Save changes" }).click();
     await page.getByText("Permissions saved").waitFor();
 
+    await more("Indexes");
+    await dialog.getByText("No indexes of its own").waitFor();
+    await dialog.getByRole("combobox", { name: "Fields" }).click();
+    await page.getByRole("option", { name: "units" }).click();
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Add index" }).click();
+    await dialog.getByRole("listitem").getByText("units_asc").waitFor();
+    await dialog.getByRole("button", { name: "Delete the index units_asc" }).click();
+    await expect.poll(() => dialog.getByText("units_asc", { exact: true }).count()).toBe(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
     await more("Import data");
     const file = (text: string) => ({ name: "rows.csv", mimeType: "text/csv", buffer: Buffer.from(text) });
     await dialog.locator("input[type=file]").setInputFiles(file("title,units\none,x\n"));
@@ -261,6 +289,7 @@ describe("less than full access", () => {
     await page.getByRole("button", { name: "Read only" }).waitFor();
     expect(await page.getByRole("button", { name: "Add row" }).count()).toBe(0);
     expect(await page.getByRole("button", { name: "New class" }).count()).toBe(0);
+    expect(await page.getByRole("link", { name: "Logs" }).count()).toBe(0);
     const status = await page.evaluate(async () => {
       const { csrf } = await (await fetch("/api/session")).json();
       const answer = await fetch("/api/apps/Shop/z/classes/Supplier", {
@@ -314,6 +343,466 @@ describe("less than full access", () => {
   });
 });
 
+describe("the other sections", () => {
+  const section = async (name: string, path: string) => {
+    await page.goto(`${url}/apps/Shop/${path}`);
+    await page.getByRole("heading", { level: 1, name }).waitFor();
+  };
+  const choose = async (label: string, option: string) => {
+    await dialog().getByRole("combobox", { name: label }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+
+  it("runs a function and shows what Cloud Code wrote in the log", async () => {
+    await open();
+    await enter();
+    await section("Cloud Code", "cloud");
+    await page.getByRole("button", { name: "Run greet" }).click();
+    await dialog().getByLabel("Parameters").fill('{"name":"Ada"}');
+    await dialog().getByRole("button", { name: "Run", exact: true }).click();
+    await dialog().getByText("Hello, Ada").waitFor();
+    await section("Logs", "logs");
+    await page.getByRole("log").or(page.locator(".logs")).first().waitFor();
+  });
+
+  it("shows what Cloud Code registers, and its source", async () => {
+    await open();
+    await enter();
+    await section("Cloud Code", "cloud/code");
+    await page.getByText("Supplier.afterSave").waitFor();
+    await page.getByText("Nothing to clean").waitFor();
+    await shot("cloud-code");
+  });
+
+  it("sends a push to an audience, schedules another and cancels it", async () => {
+    await open();
+    await enter();
+    const asked = () => page.getByRole("dialog").or(page.getByRole("alertdialog"));
+    await section("Push", "push/audiences");
+    await page.getByRole("button", { name: "New audience" }).click();
+    await dialog().getByLabel("Name").fill("Android");
+    await dialog().getByLabel("Query").fill('{"deviceType":"android"}');
+    await dialog().getByRole("button", { name: /audience/i }).last().click();
+    await page.getByText("Android").first().waitFor();
+    await section("Push", "push/send");
+    await page.getByRole("combobox").first().click();
+    await page.getByRole("option", { name: /audience/i }).click();
+    await page.getByRole("combobox", { name: "Audience" }).click();
+    await page.getByRole("option", { name: "Android" }).click();
+    await page.getByText("1 device").first().waitFor();
+    await page.getByLabel("Text", { exact: true }).fill("Hello from the panel");
+    await page.getByRole("button", { name: "Send notification" }).click();
+    await asked().getByRole("button").last().click();
+    await page.locator("tbody tr").filter({ hasText: "Hello from the panel" }).filter({ hasText: "Succeeded" }).waitFor();
+    await page.getByRole("tab", { name: "Sent", selected: true }).waitFor();
+    await shot("push-sent");
+    await section("Push", "push/send");
+    await page.getByLabel("Text", { exact: true }).fill("Later one");
+    await page.locator('input[type="datetime-local"]').first().fill(`${new Date().getFullYear() + 1}-01-02T10:00`);
+    await page.getByRole("button", { name: /notification|schedule/i }).last().click();
+    await asked().getByRole("button").last().click();
+    const later = page.locator("tbody tr").filter({ hasText: "Later one" });
+    await later.filter({ hasText: "Scheduled" }).waitFor();
+    await later.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => later.filter({ hasText: "Scheduled" }).count()).toBe(0);
+  });
+
+  it("schedules a job, runs it, pauses it and deletes it", async () => {
+    await open();
+    await enter();
+    await section("Cloud Code", "cloud/schedules");
+    await page.getByRole("button", { name: "New schedule" }).click();
+    await dialog().getByLabel("Expression").fill("0 3 * * *");
+    await dialog().getByRole("button", { name: "Create schedule" }).click();
+    const row = page.locator("tbody tr").filter({ hasText: "cleanup" });
+    await row.getByText("0 3 * * *").waitFor();
+    const act = async (name: string) => {
+      await row.getByRole("button", { name: "Actions for cleanup" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await act("Run now");
+    await page.getByText("cleanup is running").waitFor();
+    await act("Pause");
+    await row.getByText("Paused").waitFor();
+    await act("Delete");
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("Nothing scheduled").waitFor();
+    await page.getByRole("tab", { name: "Runs" }).click();
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.locator("tbody tr").filter({ hasText: "Succeeded" }).getByText("Nothing to clean").waitFor();
+  });
+
+  it("creates, changes and deletes a hook", async () => {
+    await open();
+    await enter();
+    await section("Cloud Code", "cloud/hooks");
+    await page.getByRole("button", { name: "New hook" }).click();
+    await choose("It answers", "A class trigger");
+    await choose("Class", "Tag");
+    await dialog().getByLabel("URL").fill("https://example.com/before-save");
+    await dialog().getByRole("button", { name: "Create hook" }).click();
+    const row = page.locator("tbody tr").filter({ hasText: "Tag.beforeSave" });
+    await row.getByText("https://example.com/before-save").waitFor();
+    await row.getByRole("button", { name: "Actions for Tag.beforeSave" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("No hooks").waitFor();
+  });
+
+  it("changes a Config parameter and goes back to its earlier value", async () => {
+    await open();
+    await enter();
+    await section("Config", "config");
+    const edit = async () => {
+      await page.getByRole("button", { name: "Edit welcome" }).click();
+      return dialog();
+    };
+    await (await edit()).getByLabel("Value").fill("Hi there");
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("cell", { name: "Hi there" }).waitFor();
+    await (await edit()).getByRole("button", { name: "Use this value" }).click();
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("cell", { name: "Hello" }).waitFor();
+  });
+
+  it("answers REST, GraphQL and JavaScript with Parse's SDK", async () => {
+    await open();
+    await enter();
+    await section("Console", "console");
+    await page.getByLabel("Path").fill('/classes/Tag?where={"label":"sale"}');
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByText('"label": "sale"').waitFor();
+    await page.getByRole("tab", { name: "GraphQL" }).click();
+    await page.getByRole("button", { name: "Run" }).click();
+    await page.getByText('"queryType"').last().waitFor();
+    await page.getByRole("tab", { name: "JavaScript" }).click();
+    await page.getByLabel("Code").fill('new Parse.Query("Tag").equalTo("label", "sale").count()');
+    await page.getByRole("button", { name: "Run" }).click();
+    await page.locator('.lines [data-level="result"]').getByText("1", { exact: true }).waitFor();
+    await page.getByLabel("Code").fill(
+      'const t = new Parse.Object("Tag"); t.set("label", "from sdk"); await t.save(); await t.destroy(); return t.id ? "saved" : "no";',
+    );
+    await page.getByRole("button", { name: "Run" }).click();
+    await page.getByText("saved", { exact: true }).waitFor();
+  });
+
+  it("keeps what runs in the JavaScript console away from the page and the network", async () => {
+    await open();
+    await enter();
+    await section("Console", "console/js");
+    const run = async (code: string) => {
+      await page.getByLabel("Code").fill(code);
+      await page.getByRole("button", { name: "Run" }).click();
+      const last = page.locator(".lines li").last();
+      await page.locator('.lines li:last-child:not([data-level="debug"])').waitFor();
+      const text = await last.textContent();
+      await page.getByRole("button", { name: "Clear" }).click();
+      return text;
+    };
+    expect(await run('fetch("/api/session").then(() => "reached", () => "blocked")')).toBe("blocked");
+    expect(await run("(() => { try { return parent.document.title } catch { return 'blocked' } })()")).toBe("blocked");
+    expect(await run("(() => { try { return localStorage.length } catch { return 'blocked' } })()")).toBe("blocked");
+    expect(await run('rest("GET", "https://example.com/")')).toContain("Invalid path");
+    // The policy says so in the console of the browser, and that is what this test wants.
+    problems = problems.filter((p) => !/Content Security Policy|Refused|violates/.test(p));
+  });
+
+  it("points at the classes anyone can write in, and at nothing the engine guards", async () => {
+    await open();
+    await enter();
+    await section("Security", "security");
+    await page.getByRole("heading", { name: "Anyone can write in Product" }).waitFor();
+    expect(await page.getByRole("heading", { name: /in _User/ }).count()).toBe(0);
+    await page.getByRole("heading", { name: "Zenith's report" }).waitFor();
+    await page.getByText(/\d+ checks pass/).waitFor();
+    await shot("security-report");
+  });
+
+  it("works the same with tokens signed per request instead of the master key", async () => {
+    await open();
+    await enter();
+    await page.goto(`${url}/apps/test/browser/Tag`);
+    await page.getByText("5 rows").waitFor();
+    await page.goto(`${url}/apps/test/config`);
+    await page.getByText("welcome").first().waitFor();
+  });
+
+  it.runIf(inject("withSessions"))("lists a user's sessions and closes them", async () => {
+    await open();
+    await enter();
+    await browse("_User");
+    const row = page.locator(".browser__grid tbody tr[data-row-key]").filter({ hasText: "luis" });
+    await row.locator("td").nth(2).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "See sessions" }).click();
+    await dialog().getByRole("button", { name: "Close", exact: true }).first().waitFor();
+    await dialog().getByRole("button", { name: "Close them all" }).click();
+    await dialog().getByText("No open sessions").waitFor();
+  });
+
+  it("offers a read-only account nothing that writes", async () => {
+    await open();
+    await enter("viewer");
+    for (const [name, path] of [["Cloud Code", "cloud"], ["Cloud Code", "cloud/hooks"], ["Config", "config"], ["Console", "console"]]) {
+      await section(name!, path!);
+      await page.waitForTimeout(400);
+      for (const action of [/^Run greet/, /^New /, /^Edit/, /^Delete/]) {
+        expect(await page.getByRole("button", { name: action }).count()).toBe(0);
+      }
+    }
+    expect(await page.getByRole("tab", { name: "GraphQL" }).count()).toBe(0);
+  });
+});
+
+describe("Zenith's own sections", () => {
+  const section = async (path: string) => {
+    await page.goto(`${url}/apps/Shop/${path}`);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+  };
+
+  it("draws the traffic from /metrics", async () => {
+    await open();
+    await enter();
+    await section("health");
+    await page.getByText("Ready", { exact: true }).waitFor();
+    await page.getByText("GET /ready").waitFor();
+    // Two readings, five seconds apart.
+    await page.getByRole("figure").first().waitFor({ timeout: 12_000 });
+  });
+
+  it("turns a piece off and on, and Zenith answers accordingly", async () => {
+    await open();
+    await enter();
+    await section("pieces");
+    await page.getByRole("searchbox").fill("blogForum");
+    await page.getByRole("switch", { name: "blogForum" }).click();
+    await dialog().getByRole("button", { name: "Turn off blogForum" }).click();
+    await dialog().waitFor({ state: "detached" });
+    const state = async () => (await zenith("/zen/features")).results.find((p: { id: string }) => p.id === "blogForum").enabled;
+    expect(await state()).toBe(false);
+    await page.getByRole("switch", { name: "blogForum" }).click();
+    await page.getByText("blogForum is on").first().waitFor();
+    expect(await state()).toBe(true);
+  });
+
+  it("creates an API key that works, shows it once and revokes it", async () => {
+    await open();
+    await enter();
+    await section("keys");
+    await page.getByRole("button", { name: "New API key" }).first().click();
+    await dialog().getByLabel("Name").fill("reports");
+    await dialog().getByRole("checkbox", { name: "data:read" }).click();
+    await dialog().getByRole("button", { name: "New API key" }).click();
+    const key = (await dialog().locator("pre").innerText()).match(/sk_live_\w+/)![0];
+    await dialog().getByRole("button", { name: "Done" }).click();
+    const list = await zenith("/zen/api-keys");
+    expect(list.results).toMatchObject([{ name: "reports", scopes: ["data:read"] }]);
+    // Who made it is on screen, for the day that person leaves.
+    await page.locator("tbody tr").filter({ hasText: "reports" }).getByText("dev", { exact: true }).waitFor();
+    expect(await page.content()).not.toContain(key);
+    await page.getByRole("button", { name: "Actions for reports" }).click();
+    await page.getByRole("menuitem", { name: "Revoke" }).click();
+    await dialog().getByRole("button", { name: "Revoke" }).click();
+    await page.getByText("Revoked").waitFor();
+    expect((await zenith("/zen/api-keys")).results[0].revokedAt).toBeTruthy();
+  });
+
+  it("registers a webhook endpoint, sends a test and shows the delivery", async () => {
+    await open();
+    await enter();
+    await section("webhooks");
+    await page.getByRole("button", { name: "New endpoint" }).first().click();
+    await dialog().getByLabel("Name").fill("Orders");
+    await dialog().getByLabel("Address").fill("https://example.com/zenith");
+    await dialog().getByLabel("Events").fill("Order.created, Product.*");
+    await dialog().getByRole("button", { name: "New endpoint" }).click();
+    await dialog().getByText("whsec_").waitFor();
+    await dialog().getByRole("button", { name: "Done" }).click();
+    expect((await zenith("/zen/webhooks")).results).toMatchObject([{ events: ["Order.created", "Product.*"], status: "unverified" }]);
+    const act = async (name: string) => {
+      await page.getByRole("button", { name: "Actions for Orders" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await act("Verify");
+    await page.getByText(/It did not verify/).first().waitFor();
+    await act("Send a test");
+    await page.getByText("Test on its way").first().waitFor();
+    await act("See deliveries");
+    await dialog().getByText("webhook.test").waitFor();
+    await dialog().getByRole("button", { name: "Close" }).first().click();
+    await act("Delete");
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("No endpoints").waitFor();
+  });
+
+  it("changes an automation, tries it and shows the run", async () => {
+    await open();
+    await enter();
+    await section("automation");
+    await page.getByRole("switch", { name: "Tag every new supplier" }).click();
+    await page.getByRole("switch", { name: "Tag every new supplier", checked: false }).waitFor();
+    await page.getByRole("button", { name: "Actions for Tag every new supplier" }).click();
+    await page.getByRole("menuitem", { name: "Try it" }).click();
+    await dialog().getByLabel("Sample record").fill('{"objectId": "x1"}');
+    await dialog().getByRole("button", { name: "Try it" }).click();
+    await dialog().getByRole("status").waitFor();
+    await dialog().getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Actions for Tag every new supplier" }).click();
+    await page.getByRole("menuitem", { name: "See runs" }).click();
+    await dialog().getByText("__test__").waitFor();
+  });
+
+  it("applies the pending migrations, and reads the rest of the engine", async () => {
+    await open();
+    await enter();
+    await section("engine/migrations");
+    await page.getByRole("button", { name: "Apply the pending ones" }).click();
+    await dialog().getByRole("button", { name: "Apply the pending ones" }).click();
+    await dialog().waitFor({ state: "detached" });
+    expect((await zenith("/zen/migrations/status")).pending).toBe(0);
+    await section("engine/queue");
+    await page.getByText("The queue is empty").waitFor();
+    await section("engine/cells");
+    await page.getByText("ZenithAgentSession").first().waitFor();
+    await section("engine/limits");
+    await page.getByLabel("Rate limit key").fill("127.0.0.1");
+    await page.getByRole("button", { name: "Look up" }).first().click();
+    await page.getByText(/requests? in the current minute/).waitFor();
+    await section("engine/audit");
+    await page.getByText("Nothing recorded").waitFor();
+  });
+
+  it("suspends a customer and changes its licence", async () => {
+    await open();
+    await enter();
+    await section("customers");
+    await page.getByRole("button", { name: "Actions for Acme SA" }).click();
+    await page.getByRole("menuitem", { name: "Suspend" }).click();
+    await dialog().getByRole("button", { name: "Suspend" }).click();
+    await page.getByText("Suspended").waitFor();
+    expect((await zenith("/tenants/acme")).status).toBe("suspended");
+    await section("customers/licenses");
+    await page.getByRole("button", { name: "Actions for acme store" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await dialog().getByLabel("Ends").fill("2030-01-31");
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await dialog().waitFor({ state: "detached" });
+    expect((await zenith("/licenses")).results[0]).toMatchObject({ plan: "team", expiresAt: "2030-01-31T23:59:59.000Z" });
+    await section("customers/usage");
+    await page.getByRole("button", { name: /Download for billing/ }).waitFor();
+  });
+
+  it("lets a read-only account look and change nothing", async () => {
+    await open();
+    await enter("viewer");
+    for (const path of ["pieces", "keys", "webhooks", "automation", "engine/migrations", "customers"]) {
+      await section(path);
+      await page.waitForTimeout(400);
+      expect(await page.getByRole("button", { name: /^(New |Apply )/ }).count()).toBe(0);
+      for (const s of await page.getByRole("switch").all()) expect(await s.isDisabled()).toBe(true);
+    }
+  });
+});
+
+describe("views, scripts and the assistant", () => {
+  const go = async (path: string) => {
+    await open();
+    await enter();
+    await page.goto(`${url}/apps/Shop/${path}`);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+  };
+
+  it("counts a class by a field, and keeps the view in this browser", async () => {
+    await go("views");
+    await page.getByRole("button", { name: "New view" }).click();
+    await dialog().getByLabel("Name").fill("Suppliers per country");
+    const choose = async (label: string, option: string) => {
+      await dialog().getByRole("combobox", { name: label }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await choose("Class", "Supplier");
+    await choose("For each", "country");
+    await dialog().getByRole("button", { name: "Save" }).click();
+    const row = page.locator("tbody tr").filter({ hasText: "PT" });
+    await row.getByText("1", { exact: true }).waitFor();
+    await shot("view-table");
+    await page.getByRole("button", { name: "Edit" }).click();
+    await dialog().getByText("Bars", { exact: true }).click();
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await page.getByRole("figure").first().waitFor();
+    // The bars grow into place.
+    await page.waitForTimeout(1200);
+    await shot("view-bars");
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Suppliers per country" }).waitFor();
+  });
+
+  it("does not draw what belongs to Zenith", async () => {
+    await go("views");
+    await page.getByRole("button", { name: "New view" }).click();
+    await dialog().getByLabel("Name").fill("Tokens");
+    await dialog().getByText("Aggregation pipeline", { exact: true }).click();
+    await dialog().getByLabel("Pipeline").fill('[{"$lookup": {"from": "_Session", "as": "s"}}]');
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await page.getByText("Sessions can only be read as rows").waitFor();
+    problems = problems.filter((p) => !/403/.test(p));
+  });
+
+  it("runs a script on a row, and shows what Cloud Code says about it without unsafe links", async () => {
+    await go("browser/Product?order=createdAt");
+    await cell(0, "name").click();
+    await page.getByRole("button", { name: "Information" }).click();
+    const info = page.getByRole("complementary", { name: "Information" });
+    await info.getByRole("heading", { name: "Product card" }).waitFor();
+    await info.getByText("no link").waitFor();
+    expect(await info.getByRole("link").count()).toBe(0);
+    await shot("info-panel");
+    await cell(0, "name").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Restock" }).click();
+    await dialog().getByRole("button", { name: "Run" }).click();
+    await dialog().getByText('"restocked": "Desk lamp 100"').waitFor();
+  });
+
+  it.runIf(inject("withAssistant"))("asks the model with the names of the classes, and none of their rows", async () => {
+    await go("assistant");
+    await page.getByLabel("Your question").fill("How do I list suppliers?");
+    await page.getByRole("button", { name: "Ask" }).click();
+    const said = page.locator(".talk__text").last();
+    await said.getByText("I was told").waitFor();
+    const told = await said.innerText();
+    expect(told).toContain("Supplier(");
+    expect(told).toContain("Product(");
+    expect(told).toContain("How do I list suppliers?");
+    for (const secret of ["Aceros del Norte", "Desk lamp", "welcome", masterKey]) expect(told).not.toContain(secret);
+    await shot("assistant");
+  });
+
+  it.runIf(inject("withAssistant"))("changes nothing the operator has not accepted, whatever the model asks for", async () => {
+    await open();
+    await enter();
+    const tags = async () => (await zenith("/classes/Tag?count=1&limit=0")).count;
+    const ask = async () => {
+      await page.goto(`${url}/apps/test/assistant`);
+      await page.getByText("goes to the model provider").waitFor();
+      await page.getByLabel("Your question").fill("Tidy up the tags");
+      await page.getByRole("button", { name: "Ask" }).click();
+      await page.getByRole("heading", { name: "Delete 5 rows of Tag" }).waitFor();
+    };
+    await ask();
+    await shot("agent");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Decline" }).click();
+    await page.getByText("declined this change").waitFor();
+    expect(await tags()).toBe(5);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await ask();
+    await shot("agent-390-dark");
+    await page.getByRole("button", { name: "Delete 5 rows of Tag" }).click();
+    await page.locator(".change").getByText("Done", { exact: true }).waitFor();
+    expect(await tags()).toBe(0);
+  });
+});
+
 describe.each([
   [1440, 900, "light"],
   [1440, 900, "dark"],
@@ -342,5 +831,12 @@ describe.each([
     await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).waitFor();
     await fits();
     await shot(name("object"));
+    for (const path of ["cloud/schedules", "logs", "config", "console", "security", "health", "pieces", "keys", "automation", "engine/migrations", "customers", "views"]) {
+      await page.goto(`${url}/apps/Shop/${path}`);
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.waitForTimeout(600);
+      await fits();
+      await shot(name(path.split("/")[0]!));
+    }
   });
 });

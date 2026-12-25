@@ -26,8 +26,6 @@ export interface DashboardApp {
   appNameForURL?: string;
   production?: boolean;
   iconName?: string;
-  primaryBackgroundColor?: string;
-  secondaryBackgroundColor?: string;
   supportedPushLocales?: string[];
   preventSchemaEdits?: boolean;
   preventDataExport?: boolean;
@@ -36,6 +34,8 @@ export interface DashboardApp {
   cloudConfigHistoryLimit?: number;
   scripts?: unknown[];
   infoPanel?: unknown[];
+  /** Lets the assistant read this app's rows and propose changes. The rows go to the model provider set in Zenith. */
+  agent?: boolean;
 }
 
 /** One dashboard user. `apps` limits which apps it sees; without it, all of them. */
@@ -173,8 +173,6 @@ function appOf(value: unknown, i: number): DashboardApp {
     appNameForURL: text(raw, "appNameForURL", where),
     production: flag(raw, "production", where),
     iconName: text(raw, "iconName", where),
-    primaryBackgroundColor: text(raw, "primaryBackgroundColor", where),
-    secondaryBackgroundColor: text(raw, "secondaryBackgroundColor", where),
     supportedPushLocales: list(raw, "supportedPushLocales", where) as string[] | undefined,
     preventSchemaEdits: flag(raw, "preventSchemaEdits", where),
     preventDataExport: flag(raw, "preventDataExport", where),
@@ -183,6 +181,7 @@ function appOf(value: unknown, i: number): DashboardApp {
     cloudConfigHistoryLimit: count(raw, "cloudConfigHistoryLimit", where),
     scripts: list(raw, "scripts", where),
     infoPanel: list(raw, "infoPanel", where),
+    agent: flag(raw, "agent", where),
   };
   if (app.readOnlyMasterKey && app.readOnlyMasterKey === app.masterKey) {
     throw new ConfigError(`${where}.readOnlyMasterKey must not be the master key.`);
@@ -249,6 +248,22 @@ export function parseConfig(
   const users = (list(raw, "users", "config") ?? []).map(userOf);
   if (new Set(users.map((u) => u.user)).size !== users.length) {
     throw new ConfigError("Two entries of users[] have the same user name.");
+  }
+  if (raw.agent !== undefined) {
+    console.warn(
+      "[dashboard] agent at the top of the configuration is not read: the models and their keys go in Zenith's " +
+        "aiConfig.providers, and each app turns the agent on with apps[].agent: true.",
+    );
+  }
+  const tinted = apps.filter((_, i) => {
+    const given = (raw.apps as Raw[])[i];
+    return given.primaryBackgroundColor !== undefined || given.secondaryBackgroundColor !== undefined;
+  });
+  if (tinted.length) {
+    console.warn(
+      `[dashboard] ${tinted.map((a) => a.appName).join(", ")}: the background colours are not used. ` +
+        "Tell apps apart with iconName and production.",
+    );
   }
   const host = text(raw, "host", "config") ?? "127.0.0.1";
   const useEncryptedPasswords = flag(raw, "useEncryptedPasswords", "config");
@@ -318,8 +333,6 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
     serverURL: app.serverURL,
     production: !!app.production,
     iconName: app.iconName,
-    primaryBackgroundColor: app.primaryBackgroundColor,
-    secondaryBackgroundColor: app.secondaryBackgroundColor,
     supportedPushLocales: app.supportedPushLocales ?? [],
     preventSchemaEdits: !!app.preventSchemaEdits,
     preventDataExport: !!app.preventDataExport,
@@ -328,6 +341,7 @@ export function publicApp(app: DashboardApp, readOnly: boolean) {
     cloudConfigHistoryLimit: app.cloudConfigHistoryLimit ?? 100,
     scripts: app.scripts ?? [],
     infoPanel: app.infoPanel ?? [],
+    agent: !!app.agent && !readOnly,
     readOnly,
   };
 }

@@ -23,18 +23,35 @@ export const CSP = [
   "media-src 'self' blob:",
   "font-src 'self'",
   "connect-src 'self'",
+  "frame-src 'self'",
   "form-action 'self'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
 
+/** The page of the JavaScript console: it may evaluate what is typed, from an origin of its own and with no network. */
+export const CONSOLE_PAGE = "/js-console.html";
+const CONSOLE_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; frame-ancestors 'self'";
+
+/** The console and its script. Its sandbox makes it another origin, so its script has to say others may load it. */
+export async function consoleFile(root: string, path: string): Promise<Response | null> {
+  if (path !== CONSOLE_PAGE && path !== "/js-console.js") return null;
+  const res = await fileResponse(root, path, "no-cache");
+  if (path === CONSOLE_PAGE) {
+    res?.headers.set("content-security-policy", CONSOLE_CSP);
+    res?.headers.set("x-frame-options", "SAMEORIGIN");
+  } else res?.headers.set("cross-origin-resource-policy", "cross-origin");
+  return res;
+}
+
 export function securityHeaders(headers: Headers, https: boolean): void {
   if (!headers.has("content-security-policy")) headers.set("content-security-policy", CSP);
   headers.set("x-content-type-options", "nosniff");
-  headers.set("x-frame-options", "DENY");
+  if (!headers.has("x-frame-options")) headers.set("x-frame-options", "DENY");
   headers.set("referrer-policy", "no-referrer");
   headers.set("cross-origin-opener-policy", "same-origin");
-  headers.set("cross-origin-resource-policy", "same-origin");
+  if (!headers.has("cross-origin-resource-policy")) headers.set("cross-origin-resource-policy", "same-origin");
   headers.set("permissions-policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()");
   if (https) headers.set("strict-transport-security", "max-age=31536000");
 }

@@ -8,6 +8,7 @@
  * Prints `ready <json>` with its address, and drops its database when it ends.
  */
 import { createZenithApp } from "../../zenith-backend/src/mod.ts";
+import { fakeEnginePush } from "../../zenith-backend/tests/unit/_fake_engine_push.ts";
 import { AUD, BIN, EngineAuth, LIB_DIR } from "../../zenith-backend/tests/integration/_engine_auth_lab.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO") ?? "mongodb://127.0.0.1:27017";
@@ -17,7 +18,44 @@ const masterKey = crypto.randomUUID() + crypto.randomUUID();
 const readOnlyMasterKey = crypto.randomUUID();
 const databaseURI = `${MONGO}/${appId}?directConnection=true`;
 
-const ea = BIN && LIB_DIR ? await EngineAuth.start() : null;
+const ea = BIN && LIB_DIR ? await EngineAuth.start({}, { socket: true }) : null;
+// The shape of engine-push, without sending anything.
+const push = await fakeEnginePush();
+Deno.env.set("ENGINE_PUSH_SOCKET", push.path);
+/**
+ * A model of our own with OpenAI's API: it says what it was told, so a test can read it. With tools, it reads the tags
+ * and then does the worst it could: it asks to delete them all.
+ */
+const model = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
+  const { messages, tools } = await req.json();
+  const step = messages.slice(messages.findLastIndex((m: { role: string }) => m.role === "user")).length;
+  const wants = tools && [["find_objects", { className: "Tag" }], ["delete_objects", { className: "Tag", where: {} }]][Math.floor(step / 2)];
+  if (wants) {
+    return Response.json({
+      id: "1",
+      object: "chat.completion",
+      model: "echo",
+      choices: [{
+        index: 0,
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: `c${step}`, type: "function", function: { name: wants[0], arguments: JSON.stringify(wants[1]) } }],
+        },
+        finish_reason: "tool_calls",
+      }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    });
+  }
+  const told = messages.map((m: { role: string; content: unknown }) => `${m.role}: ${JSON.stringify(m.content)}`).join("\n");
+  return Response.json({
+    id: "1",
+    object: "chat.completion",
+    model: "echo",
+    choices: [{ index: 0, message: { role: "assistant", content: `I was told\n${told}` }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  });
+});
 // deno-lint-ignore no-explicit-any
 const { handler } = await createZenithApp({
   appId,
@@ -26,11 +64,23 @@ const { handler } = await createZenithApp({
   serverURL: `http://127.0.0.1:${port}`,
   port,
   databaseURI,
-  features: JSON.parse(Deno.env.get("E2E_FEATURES") ?? '{"admin":true}'),
+  cloudCodePath: new URL("./cloud/main.ts", import.meta.url).pathname,
+  cloudCodeSource: true,
+  security: { enableCheck: true },
+  aiConfig: {
+    providers: {
+      echo: { kind: "openai-compatible", baseURL: `http://127.0.0.1:${model.addr.port}/v1`, model: "echo" },
+    },
+  },
+  features: JSON.parse(
+    Deno.env.get("E2E_FEATURES") ??
+      '{"admin":true,"push":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"ai":true}',
+  ),
   ...(ea
     ? {
       engineAuth: {
         issuer: ea.url,
+        accountSocket: ea.socket,
         clientId: "zenith",
         audience: AUD,
         libDir: LIB_DIR,
@@ -123,6 +173,14 @@ async function seed() {
     }
   }
   await call("PUT", "/config", { params: { welcome: "Hello", maxItems: 20 }, masterKeyOnly: { maxItems: true } });
+  await call("POST", "/classes/_Installation", { deviceType: "android", deviceToken: "t".repeat(64), installationId: crypto.randomUUID() });
+  await call("POST", "/tenants", { tenantId: "acme", name: "Acme SA" });
+  await call("POST", "/licenses", { tenantId: "acme", app: "store", plan: "team" });
+  await call("POST", "/zen/automation/rules", {
+    name: "Tag every new supplier",
+    trigger: { event: "Supplier.created" },
+    actions: [{ type: "add_tag", params: { tag: "new" } }],
+  });
   if (ea) {
     for (const username of ["ana", "luis"]) {
       await call("POST", "/users", { username, email: `${username}@example.test`, password: "una frase larga y fácil" }, false);
@@ -130,13 +188,31 @@ async function seed() {
   }
 }
 
+const mongo = async () => {
+  const { MongoClient } = await import("../../zenith-backend/node_modules/mongodb/lib/index.js").catch(() => import("mongodb"));
+  return await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+};
+/** The app's signing key, for a dashboard that mints its own tokens instead of holding the master key. */
+async function signingKey(): Promise<string> {
+  const client = await mongo();
+  const keys = await client.db(appId).collection("_GlobalConfig").findOne({ _id: "jwt_keys" });
+  await client.close();
+  return keys.privateKey;
+}
+
+/** Whether this engine-auth can list and close sessions: 0.1.13 or later. */
+async function sessions(): Promise<boolean> {
+  if (!ea) return false;
+  const { results } = await call("GET", "/classes/_User?limit=1");
+  return await call("GET", `/account/users/${results[0].objectId}/sessions`).then(() => true, () => false);
+}
+
 let closing = false;
 async function close() {
   if (closing) return;
   closing = true;
   await server.shutdown().catch(() => {});
-  const { MongoClient } = await import("../../zenith-backend/node_modules/mongodb/lib/index.js").catch(() => import("mongodb"));
-  const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+  const client = await mongo();
   await client.db(appId).dropDatabase();
   await client.close();
   // deno-lint-ignore no-explicit-any
@@ -145,9 +221,13 @@ async function close() {
 }
 for (const s of ["SIGINT", "SIGTERM"] as const) Deno.addSignalListener(s, close);
 
+/** Whether this engine talks to the model above: engines without provider configuration do not list it. */
+const assistant = () =>
+  call("GET", "/ai/providers").then((r) => r.results?.some((p: { name: string }) => p.name === "echo") ?? false, () => false);
+
 try {
   await seed();
-  console.log(`ready ${JSON.stringify({ url, appId, masterKey, readOnlyMasterKey, users: !!ea })}`);
+  console.log(`ready ${JSON.stringify({ url, appId, masterKey, readOnlyMasterKey, signingKey: await signingKey(), users: !!ea, sessions: await sessions(), assistant: await assistant() })}`);
 } catch (e) {
   console.error(e);
   await close();

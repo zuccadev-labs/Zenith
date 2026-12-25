@@ -225,6 +225,24 @@ jobs:
             tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts \
             tests/integration/engine-auth-identities.test.ts tests/integration/device-cookie-e2e.test.ts \
             tests/integration/native-feature-exit.test.ts
+      # The dashboard's browser tests again, here with users who can sign in and have sessions.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: zenith-dashboard-dev/package-lock.json
+      - name: Dashboard, with users
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: zenith-dashboard-dev
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run e2e
 
   cli:
     name: cli

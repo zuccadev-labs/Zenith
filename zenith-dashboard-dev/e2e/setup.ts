@@ -18,6 +18,8 @@ declare module "vitest" {
     witness: string;
     masterKey: string;
     withUsers: boolean;
+    withSessions: boolean;
+    withAssistant: boolean;
   }
 }
 
@@ -86,7 +88,7 @@ export default async function setup(project: TestProject) {
     ]);
     children.push(engine);
     const ready = await until(engine, /^ready (\{.*\})$/m, "Zenith");
-    const { url, appId, masterKey, readOnlyMasterKey, users } = JSON.parse(ready[1]!) as Record<string, string> & { users: boolean };
+    const { url, appId, masterKey, readOnlyMasterKey, signingKey, users, sessions, assistant } = JSON.parse(ready[1]!) as Record<string, string> & { users: boolean; sessions: boolean; assistant: boolean };
 
     const between = await watch(url!);
     witness = between.server;
@@ -96,8 +98,16 @@ export default async function setup(project: TestProject) {
       port: 0,
       cookieSessionSecret: crypto.randomUUID() + crypto.randomUUID(),
       apps: [
-        { ...app, serverURL: between.url, appName: "Shop", production: true },
-        { ...app, appName: "Shop test", appNameForURL: "test" },
+        {
+          ...app,
+          serverURL: between.url,
+          appName: "Shop",
+          production: true,
+          scripts: [{ title: "Restock", classes: ["Product"], cloudCodeFunction: "restock", showConfirmationDialog: true }],
+          infoPanel: [{ title: "Product card", classes: ["Product"], cloudCodeFunction: "productCard" }],
+        },
+        // As when Zenith is on another machine: the dashboard signs a token per request.
+        { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test", agent: true, columnPreference: { Product: [{ name: "price", filterSortToTop: true }] } },
       ],
       users: [
         { user: "dev", pass: "dev-password" },
@@ -122,6 +132,8 @@ export default async function setup(project: TestProject) {
     project.provide("witness", between.url);
     project.provide("masterKey", masterKey!);
     project.provide("withUsers", users);
+    project.provide("withSessions", sessions);
+    project.provide("withAssistant", assistant);
   } catch (e) {
     await teardown();
     throw e;

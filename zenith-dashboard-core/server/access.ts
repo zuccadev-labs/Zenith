@@ -39,6 +39,8 @@ const READ_ONLY = [
   "/aggregate/*",
   "/classes/*",
   "/classes/*/*",
+  "/cloud_code/jobs",
+  "/cloud_code/jobs/**",
   "/compliance/audit",
   "/config",
   "/field-encryption/settings",
@@ -55,6 +57,10 @@ const READ_ONLY = [
   "/metering/usage.csv",
   "/metrics",
   "/plans/*/*",
+  "/push_audiences",
+  "/push_audiences/*",
+  "/push_statuses",
+  "/push_statuses/*",
   "/queue/jobs",
   "/ratelimit/*",
   "/ready",
@@ -97,10 +103,35 @@ const EXCEPT = ["/account/users/**"];
 
 /**
  * Classes where Zenith keeps its own state: the schema, the app's signing key and the rows of each relation. Nobody
- * reads or writes them as rows; the schema has its own route.
+ * reads or writes them as rows; the schema has its own route. It follows the engine's list (`crud.guard.ts`), which
+ * `access.test.ts` reads: a name may be here before the engine has it, never after.
  */
-const isReserved = (name: string): boolean => /^(_SCHEMA|_GlobalConfig|_Join:.*)$/s.test(name);
-const NAMES_RESERVED = /(?<!\w)(_SCHEMA|_GlobalConfig|_Join:)/;
+const RESERVED = [
+  "_SCHEMA",
+  "_GlobalConfig",
+  "_TenantKey",
+  "_TenantKeyShred",
+  "_AuditKey",
+  "_SessionHandoff",
+  "_DeviceAuthorization",
+  "_FieldEncryptionState",
+  "_FieldEncryptionSettings",
+  "_Migration",
+  "_ZenithFeature",
+  "_InboundDelivery",
+  "_IdempotencyRequest",
+  "_RateLimit",
+  "_AuthPurgeSync",
+  "_AgentDefinition",
+  "_SearchIndex",
+  "_SearchDoc",
+  "_FileUpload",
+  "_FileVariant",
+];
+/** Where the API keys are; an ordinary word, so only the name of a class counts. */
+const API_KEYS = "api_keys";
+const isReserved = (name: string): boolean => RESERVED.includes(name) || name === API_KEYS || name.startsWith("_Join:");
+const NAMES_RESERVED = new RegExp(`(?<!\\w)(?:(?:${RESERVED.join("|")})(?!\\w)|_Join:)`);
 /** Fields of `_Session` that hold a live credential or its digest. */
 const NAMES_TOKEN = /(?<!\w)(sessionToken|_session_token|tokenHash|access|refresh)(?!\w)/;
 
@@ -146,6 +177,9 @@ export function refusal(r: AccessRequest): string | null {
   if (RESHAPES(r.path) && r.path.includes("_Session")) return "Sessions can only be read as rows.";
   const className = r.path[0] === "classes" ? r.path[1] : undefined;
   for (const [key, value] of r.query ?? []) {
+    if (r.path[0] === "aggregate" && plain(value).includes(`"${API_KEYS}"`)) {
+      return "This class belongs to Zenith and is not available from the dashboard.";
+    }
     if (r.path[0] === "aggregate" && /(?<!\w)_Session(?!\w)/.test(plain(value))) {
       return "Sessions can only be read as rows.";
     }
@@ -160,7 +194,8 @@ export function refusal(r: AccessRequest): string | null {
   if (r.preventSchemaEdits && !read && (r.path[0] === "schemas" || (r.path[0] === "zen" && r.path[1] === "metadata"))) {
     return "Schema edits are turned off for this app.";
   }
-  if (r.preventDataExport && r.path[0] === "zen" && (r.path[1] === "csv" ? r.path[2] : r.path[1]) === "export") {
+  const [zen, a, b] = r.path;
+  if (r.preventDataExport && zen === "zen" && (a === "export" || (a === "csv" && b === "export"))) {
     return "Data export is turned off for this app.";
   }
   return null;

@@ -28,6 +28,17 @@
 - **Developer's dashboard** (`zenith-dashboard-dev/`), configured like Parse Dashboard: classes, rows, every Parse type,
   relations, schema, class permissions, CSV and JSON, and browsing as a user. The master key stays in the dashboard's
   own server.
+- **The dashboard's other sections:** Cloud Code (functions, jobs and their schedules, hooks), logs, Config with its
+  earlier values, a class's indexes, a REST, GraphQL and JavaScript console, push with audiences, a user's sessions and
+  a review of what your permissions leave open, with Zenith's own `/security` report. It shows only what `/serverInfo`
+  announces.
+- **What only Zenith has, in the dashboard:** health and live traffic, pieces on and off, API keys, webhook endpoints and
+  their deliveries, automations, queue, migrations, cells, rate limits, field encryption, audit, customers, licences and
+  usage. Each section shows only when its piece is on.
+- **Views, scripts and an assistant in the dashboard:** a question about a class as a table or a chart, Parse Dashboard's
+  `scripts` and `infoPanel`, and a model that knows your classes' names and types but not your data.
+- **A data agent in the dashboard** (`apps[].agent: true`, off by default): the assistant reads rows and proposes changes,
+  and each one waits for you to accept it on screen, with the exact request and how many objects it touches.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
   /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,

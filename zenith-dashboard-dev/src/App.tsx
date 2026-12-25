@@ -10,6 +10,21 @@ import { AppLink } from "./ui/AppLink";
 
 const Apps = lazy(() => import("./screens/Apps"));
 const Browser = lazy(() => import("./screens/browser/Browser"));
+const Cloud = lazy(() => import("./screens/tools/Cloud"));
+const Logs = lazy(() => import("./screens/tools/Logs"));
+const Config = lazy(() => import("./screens/tools/Config"));
+const Console = lazy(() => import("./screens/tools/Console"));
+const Push = lazy(() => import("./screens/tools/Push"));
+const Security = lazy(() => import("./screens/tools/Security"));
+const Views = lazy(() => import("./screens/views/Views"));
+const Assistant = lazy(() => import("./screens/zenith/Assistant"));
+const Health = lazy(() => import("./screens/zenith/Health"));
+const Pieces = lazy(() => import("./screens/zenith/Pieces"));
+const Keys = lazy(() => import("./screens/zenith/Keys"));
+const Webhooks = lazy(() => import("./screens/zenith/Webhooks"));
+const Automation = lazy(() => import("./screens/zenith/Automation"));
+const Engine = lazy(() => import("./screens/zenith/Engine"));
+const Customers = lazy(() => import("./screens/zenith/Customers"));
 
 function LocationSync() {
   const { pathname, search } = useLocation();
@@ -42,6 +57,21 @@ function InApp() {
       <Suspense fallback={loading}>
         <Routes>
           <Route path="browser/:className?" element={<Browser />} />
+          <Route path="cloud/:tab?" element={<Cloud />} />
+          <Route path="logs" element={<Logs />} />
+          <Route path="config" element={<Config />} />
+          <Route path="console/:tab?" element={<Console />} />
+          <Route path="push/:tab?" element={<Push />} />
+          <Route path="security" element={<Security />} />
+          <Route path="views/:name?" element={<Views />} />
+          <Route path="assistant" element={<Assistant />} />
+          <Route path="health" element={<Health />} />
+          <Route path="pieces" element={<Pieces />} />
+          <Route path="keys" element={<Keys />} />
+          <Route path="webhooks" element={<Webhooks />} />
+          <Route path="automation" element={<Automation />} />
+          <Route path="engine/:tab?" element={<Engine />} />
+          <Route path="customers/:tab?" element={<Customers />} />
           <Route path="" element={<Navigate to="browser" replace />} />
           <Route path="*" element={<NotFound title={t("pageNotFound")} nested />} />
         </Routes>
