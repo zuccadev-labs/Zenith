@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2024", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["vite/client", "node"],
+    "paths": {
+      "@core/*": ["../zenith-dashboard-core/src/*"],
+      "@zuccadev-labs/zuix/zui": ["./node_modules/@zuccadev-labs/zuix/zui.d.ts"],
+      "@zuccadev-labs/zuix/zout": ["./node_modules/@zuccadev-labs/zuix/zout.d.ts"],
+      "@zuccadev-labs/zuix/zui/locales/es": ["./node_modules/@zuccadev-labs/zuix/zui-locales-es.d.ts"],
+      "@zuccadev-labs/zuix/zout/locales/es": ["./node_modules/@zuccadev-labs/zuix/zout-locales-es.d.ts"],
+      "@zuccadev-labs/zuix/zicon/core": ["./node_modules/@zuccadev-labs/zuix/zicon-core.d.ts"],
+      "jotai": ["./node_modules/jotai/dist/index.d.ts"],
+      "jotai/utils": ["./node_modules/jotai/dist/utils.d.ts"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-dom": ["./node_modules/@types/react-dom"],
+      "react-dom/*": ["./node_modules/@types/react-dom/*"],
+      "vitest": ["./node_modules/vitest"]
+    }
+  },
+  "include": ["src", "tests/*.ts", "tests/*.tsx", "e2e/*.e2e.ts", "e2e/setup.ts", "e2e/vitest.config.ts", "../zenith-dashboard-core/src", "vite.config.ts"]
+}

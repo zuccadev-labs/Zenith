@@ -150,7 +150,9 @@ Deno.test("second factor: its token travels sealed, only for its app, and a wron
   }));
 
 Deno.test("passkeys: a Zenith without them says so instead of failing", () =>
-  withServer(async ({ post }) => {
+  withServer(async ({ call, post, seen }) => {
+    for (let i = 0; i < 3; i++) assertEquals(await (await call("/api/apps/one/login")).json(), { passkeys: false });
+    assertEquals(seen.length, 1);
     const res = await post("/api/apps/one/login/passkey/options", {});
     assertEquals([res.status, (await res.json()).reason], [400, "not_offered"]);
   }));

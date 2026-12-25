@@ -5,6 +5,7 @@
  * |---|---|
  * | `GET /api/apps` | The apps of the configuration: name and address in the dashboard |
  * | `GET /api/apps/:app/session` | Who is signed in to that app |
+ * | `GET /api/apps/:app/login` | Whether this Zenith takes passkeys |
  * | `POST /api/apps/:app/login`, `/login/mfa`, `/login/mfa/options` | Password and second factor |
  * | `POST /api/apps/:app/login/passkey/options`, `/login/passkey` | Passkey |
  * | `POST /api/apps/:app/logout` | Closes the session, also in Zenith |
@@ -50,6 +51,7 @@ interface Ticket {
   exp: number;
 }
 const TICKET_SECONDS = 10 * 60;
+const PASSKEYS_MS = 5 * 60_000;
 
 export interface AdminOptions {
   config: AdminConfig;
@@ -175,6 +177,20 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
     );
   };
 
+  const passkeys = new Map<string, { yes: boolean; until: number }>();
+  /** Asked now and then, not once per visit: each question opens a ceremony in Zenith. */
+  const takesPasskeys = async (app: DashboardApp, client: Client): Promise<boolean> => {
+    const known = passkeys.get(app.appId);
+    if (known && known.until > Date.now()) return known.yes;
+    const upstream = await post(app, "/login/passkey/options", {}, client, { kind: "none" });
+    await upstream.body?.cancel();
+    // Only an answer about passkeys is kept: too many requests or a failure says nothing of them.
+    if (upstream.ok || upstream.status === 501 || upstream.status === 404) {
+      passkeys.set(app.appId, { yes: upstream.ok, until: Date.now() + PASSKEYS_MS });
+    }
+    return upstream.ok;
+  };
+
   /** Everything of the sign-in, before there is a session. */
   const signIn = async (req: Request, step: string, app: DashboardApp, client: Client): Promise<Response> => {
     if (!sameOrigin(req, config.trustProxy)) return fail(403, "Cross-site request refused.");
@@ -260,6 +276,7 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
     const app = config.apps.find((a) => appSlug(a) === slug);
     if (!route || !app) return fail(404, "Not found.");
     const rest = route[2];
+    if (rest === "/login" && isRead(req.method)) return Response.json({ passkeys: await takesPasskeys(app, client) });
     const steps = ["/login", "/login/mfa", "/login/mfa/options", "/login/passkey", "/login/passkey/options"];
     if (steps.includes(rest)) {
       return req.method === "POST" ? await signIn(req, rest, app, client) : fail(405, "Method not allowed.");
