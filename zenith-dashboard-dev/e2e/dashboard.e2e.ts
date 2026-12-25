@@ -108,7 +108,7 @@ describe("the class browser", () => {
     await enter();
     await page.goto(`${url}/apps/test/browser/Product`);
     await page.getByRole("button", { name: "Filter", exact: true }).click();
-    await page.getByRole("combobox").first().click();
+    await page.getByRole("combobox", { name: "Field" }).click();
     expect(await page.getByRole("option").first().textContent()).toContain("price");
   });
 
@@ -795,7 +795,7 @@ describe("views, scripts and the assistant", () => {
     expect(await tags()).toBe(5);
     await ask();
     await page.getByRole("button", { name: "Delete 5 rows of Tag" }).click();
-    await page.getByText("Done", { exact: true }).waitFor();
+    await page.locator(".change").getByText("Done", { exact: true }).waitFor();
     expect(await tags()).toBe(0);
   });
 });
