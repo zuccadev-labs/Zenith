@@ -396,7 +396,9 @@ export class ZenithOffline {
     }
     const index = `${who.scope}i`;
     await this.transact(who, [index, this.rowKey(who, query.className)], (entries) => {
-      const times: Record<string, number> = { ...entries.get(index), [name]: Date.now() };
+      const times: Record<string, number> = { ...entries.get(index) };
+      // Always the last one, also within one millisecond or after the clock went back.
+      times[name] = Math.max(Date.now(), ...Object.values(times).map((at) => at + 1));
       const old = Object.keys(times).sort((a, b) => times[b] - times[a]).slice(this.maxQueries);
       for (const n of old) delete times[n];
       const changes: [string, unknown][] = [...old.map((n) => [`${who.scope}c/${n}`, undefined] as [string, unknown])];
