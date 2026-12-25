@@ -83,6 +83,10 @@
   virtual host, region, a prefix per app and credentials from the environment. Files uploaded before are still read from
   the directory. If the bucket fails, uploads and downloads answer 503 with code 130.
 - **`request.stream()` in `beforeSaveFile`**, with `fileSize`: the content of a file of any size without loading it.
+- **Resumable uploads** (`/zen/uploads`, tus 1.0.0 with creation, expiration and termination; `files.resumable`): a large
+  file goes on from the last byte after a cut, a restart or on another replica, on disk or S3. Same policy, permissions and
+  file triggers as an ordinary upload, with a limit of unfinished uploads and cleaning of abandoned ones. In the SDK,
+  `ZenithUpload` with progress, pause, resume and cancel; `ZenithError.status` gives the HTTP status.
 
 ### Changed
 

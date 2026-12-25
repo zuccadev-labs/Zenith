@@ -30,6 +30,18 @@ export interface FileUploadConfig {
    * before are still read from the directory.
    */
   readonly s3?: S3FilesConfig;
+  /** Resumable uploads (tus 1.0.0) at `/zen/uploads`; `false` turns them off. */
+  readonly resumable?: false | ResumableConfig;
+}
+
+/** Limits of resumable uploads (`files.resumable`). */
+export interface ResumableConfig {
+  /** Largest file, in bytes. Default `files.maxBytes`. */
+  readonly maxBytes?: number;
+  /** Uploads each user, API key or anonymous address may have unfinished at a time. Default 20. */
+  readonly maxUnfinished?: number;
+  /** Hours without progress until an unfinished upload is deleted. Default 24. */
+  readonly expiresHours?: number;
 }
 
 /** The limits once defaults are applied. */
@@ -38,6 +50,8 @@ export interface FileUploadPolicy {
   readonly allowedTypes: ReadonlySet<string>;
   readonly allowAnonymous: boolean;
   readonly publicRead: boolean;
+  /** Null when they are off. */
+  readonly resumable: { maxBytes: number; maxUnfinished: number; expiresMs: number } | null;
 }
 
 export const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -63,12 +77,16 @@ export const DEFAULT_ALLOWED_TYPES: readonly string[] = [
 
 /** Applies the defaults and validates the configuration (an invalid value fails at boot, not per request). */
 export function uploadPolicy(config: FileUploadConfig = {}): FileUploadPolicy {
-  const maxBytes = config.maxBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
-    throw new Error(
-      `files.maxBytes: a positive integer of bytes, got ${JSON.stringify(maxBytes)}.`,
-    );
-  }
+  const positive = (name: string, value: number, unit = ""): number => {
+    if (Number.isSafeInteger(value) && value >= 1) return value;
+    throw new Error(`files.${name}: a positive integer${unit}, got ${JSON.stringify(value)}.`);
+  };
+  const maxBytes = positive(
+    "maxBytes",
+    config.maxBytes ?? DEFAULT_MAX_UPLOAD_BYTES,
+    " of bytes",
+  );
+  const r = config.resumable === false ? null : config.resumable ?? {};
   const types = (config.allowedTypes ?? DEFAULT_ALLOWED_TYPES).map((t) => {
     const norm = normalizeType(t);
     if (!norm) throw new Error(`files.allowedTypes: ${JSON.stringify(t)} is not a type/subtype.`);
@@ -79,6 +97,11 @@ export function uploadPolicy(config: FileUploadConfig = {}): FileUploadPolicy {
     allowedTypes: new Set(types),
     allowAnonymous: config.allowAnonymous === true,
     publicRead: config.publicRead === true,
+    resumable: r && {
+      maxBytes: positive("resumable.maxBytes", r.maxBytes ?? maxBytes, " of bytes"),
+      maxUnfinished: positive("resumable.maxUnfinished", r.maxUnfinished ?? 20),
+      expiresMs: positive("resumable.expiresHours", r.expiresHours ?? 24) * 3_600_000,
+    },
   };
 }
 
@@ -245,7 +268,8 @@ const SNIFF_BYTES = 512;
 
 /**
  * An upload as it arrives: its first bytes, to check what it is, and the whole of it as a stream that fails with
- * {@link TooLargeError} at `limit`. Nothing else is read until someone pulls the stream.
+ * {@link TooLargeError} at `limit`. Nothing else is read until someone pulls the stream. It never throws: a body that
+ * fails gives, in the stream, what arrived and then its error.
  */
 export async function openUpload(
   body: ReadableStream<Uint8Array> | null,
@@ -264,10 +288,15 @@ export async function openUpload(
     return value;
   };
   const first: Uint8Array[] = [];
-  while (total < SNIFF_BYTES) {
-    const chunk = await next();
-    if (!chunk) break;
-    first.push(chunk);
+  let failed: { error: unknown } | undefined;
+  try {
+    while (total < SNIFF_BYTES) {
+      const chunk = await next();
+      if (!chunk) break;
+      first.push(chunk);
+    }
+  } catch (error) {
+    failed = { error };
   }
   const head = new Uint8Array(await new Blob(first as BlobPart[]).arrayBuffer());
   let sent = head.byteLength === 0;
@@ -275,6 +304,7 @@ export async function openUpload(
     head,
     body: new ReadableStream<Uint8Array>({
       async pull(c) {
+        if (sent && failed) throw failed.error;
         const chunk = sent ? await next() : head;
         sent = true;
         if (chunk) c.enqueue(chunk);

@@ -154,7 +154,9 @@ export class RESTController {
         }
         await Zenith.endSession("invalid");
       }
-      throw errorFromAnswer(code, typeof error === "string" ? error : String(error), data);
+      const failure = errorFromAnswer(code, typeof error === "string" ? error : String(error), data);
+      failure.status = response.status;
+      throw failure;
     }
 
     if (opts.as === "response") return response;

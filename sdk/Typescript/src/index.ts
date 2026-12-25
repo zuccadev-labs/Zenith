@@ -38,6 +38,8 @@ export type {
 export { ZenithQuery } from "./objects/ZenithQuery.js";
 export { ZenithCloud } from "./objects/ZenithCloud.js";
 export { ZenithFile, ZenithAPIKey } from "./objects/ZenithFile.js";
+export { ZenithUpload } from "./objects/ZenithUpload.js";
+export type { ZenithUploadOptions } from "./objects/ZenithUpload.js";
 export { ZenithAppConfig } from "./objects/ZenithAppConfig.js";
 export { ZenithFlags } from "./objects/ZenithFlags.js";
 export { ZenithTenantInvitations } from "./account/ZenithTenantInvitations.js";

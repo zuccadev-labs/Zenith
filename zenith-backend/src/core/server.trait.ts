@@ -234,7 +234,7 @@ export const ServerTrait = createTraitDescriptor({
         const handler = createRequestHandler(pipeline, tracedDispatch, "*", {
           hsts: hstsEnabled(config.hsts, Deno.env.get("ZENITH_HSTS")),
           trustedProxies: (config as any).trustedProxies ?? [],
-        });
+        }, (pathname) => caps["storage"]?.optionsHeaders?.(pathname) ?? {});
         // HTTP metrics (http_requests_total, http_request_duration_seconds) around everything, so the 401
         // and 429 the pipeline answers count too. Before, the middleware existed but nothing called it: the
         // availability SLO, the latency panels and the error alerts had no data.

@@ -563,6 +563,12 @@ export const CORS_ALLOW_HEADERS = [
   "Zen-Session-Mode",
   "Zen-Session-Proof",
   "Zen-Include",
+  // Resumable uploads (tus 1.0.0, traits/storage/resumable.ts).
+  "Tus-Resumable",
+  "Upload-Length",
+  "Upload-Offset",
+  "Upload-Metadata",
+  "X-HTTP-Method-Override",
 ].join(", ");
 
 /** Response headers a browser on another origin may read (it sees only the CORS-safelisted ones otherwise). */
@@ -572,6 +578,17 @@ export const CORS_EXPOSE_HEADERS = [
   "X-Parse-Push-Status-Id",
   "Zen-Max-Records",
   "Retry-After",
+  "Location",
+  "Tus-Resumable",
+  "Tus-Version",
+  "Tus-Extension",
+  "Tus-Max-Size",
+  "Upload-Length",
+  "Upload-Offset",
+  "Upload-Metadata",
+  "Upload-Expires",
+  "Zen-File-Name",
+  "Zen-File-Url",
 ].join(", ");
 
 /** Origins answered with credentials (cookie sessions, `engineAuth.cookieSessions.origins`); none by default. */
@@ -602,7 +619,7 @@ export function corsHeadersFor(req: Request, allowedOrigin = "*"): Record<string
 export function getCORSHeaders(allowedOrigin = "*"): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": allowedOrigin,
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
     "Access-Control-Expose-Headers": CORS_EXPOSE_HEADERS,
   };
@@ -905,6 +922,8 @@ export function createRequestHandler(
   router: RouteHandler,
   corsOrigin = "*",
   security: SecurityHeaderOpts = {},
+  /** More headers for the answer to an OPTIONS request, by path (what the resumable uploads support). */
+  optionsHeaders: (pathname: string) => Record<string, string> = () => ({}),
 ): (req: Request) => Promise<Response> {
   const emptyCtx: ZenithRequestContext = { appId: "" };
 
@@ -926,7 +945,8 @@ export function createRequestHandler(
     const corsHeaders = corsHeadersFor(req, corsOrigin);
     // Preflight CORS
     if (req.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders });
+      const more = optionsHeaders(new URL(req.url).pathname);
+      return new Response(null, { status: 204, headers: { ...corsHeaders, ...more } });
     }
 
     try {

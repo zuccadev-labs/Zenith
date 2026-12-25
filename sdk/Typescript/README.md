@@ -179,6 +179,7 @@ do not use.
 await ZenithBatch.run([{ method: "POST", path: "/classes/Todo", body: { title: "x" } }]); // up to 50; not a transaction
 await ZenithInstallation.save({ deviceType: "web", channels: ["news"] }); // stable id in Zen-Installation-Id
 await ZenithFile.signedUrl("report.pdf", 600); // signed URL; setACL(name, acl) to share
+await new ZenithUpload("video.mp4", blob, { onProgress }).start(); // a large file that survives cuts: pause(), resume(), cancel()
 await ZenithSearch.search("ana", { types: ["Contact"], limit: 10 });
 await ZenithGraphQL.query("{ objects { edges { node { objectId } } } }");
 await ZenithWorkspaces.members(workspaceId); // invite, accept, updateMember, removeMember

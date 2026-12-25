@@ -81,17 +81,21 @@ Una función sin validador solo la llama la master key. Guía: [Cloud Code](./07
 
 ## Archivos
 
-| Método y ruta                                    | Acceso | Qué hace                     |
-| ------------------------------------------------ | ------ | ---------------------------- |
-| `POST /files/<nombre>`                           | user   | Sube un archivo              |
-| `GET /zen/files/<nombre>/url`                    | user   | Pide una URL firmada         |
-| `PUT /zen/files/<nombre>/acl`                    | user   | Comparte el archivo          |
-| `GET /files/<objectId>/<nombre>?expires=…&sig=…` | public | Descarga con una URL firmada |
-| `GET /files/<nombre>`                            | master | Descarga por nombre          |
-| `DELETE /files/<nombre>`                         | master | Borra                        |
+| Método y ruta                                    | Acceso | Qué hace                                    |
+| ------------------------------------------------ | ------ | ------------------------------------------- |
+| `POST /files/<nombre>`                           | user   | Sube un archivo                             |
+| `POST /zen/uploads`                              | user   | Empieza una subida por partes               |
+| `PATCH /zen/uploads/<id>`                        | user   | Añade bytes; con el último, crea el archivo |
+| `HEAD /zen/uploads/<id>`                         | user   | Dice por dónde va                           |
+| `DELETE /zen/uploads/<id>`                       | user   | La cancela                                  |
+| `GET /zen/files/<nombre>/url`                    | user   | Pide una URL firmada                        |
+| `PUT /zen/files/<nombre>/acl`                    | user   | Comparte el archivo                         |
+| `GET /files/<objectId>/<nombre>?expires=…&sig=…` | public | Descarga con una URL firmada                |
+| `GET /files/<nombre>`                            | master | Descarga por nombre                         |
+| `DELETE /files/<nombre>`                         | master | Borra                                       |
 
-`POST /files` figura como `public` en la especificación porque `files.allowAnonymous` puede abrirlo; sin esa
-opción pide sesión, API key o master key. Guía: [Archivos](./06-archivos.md).
+`POST /files` y `/zen/uploads` figuran como `public` en la especificación porque `files.allowAnonymous` puede abrirlos; sin
+esa opción piden sesión, API key o master key. Guía: [Archivos](./06-archivos.md).
 
 ## Tiempo real
 
@@ -132,9 +136,9 @@ Cada servidor sirve su propia especificación OpenAPI en `/openapi.json` y la en
 exactamente las rutas que ha montado, con las piezas que tienes encendidas, y añade `/functions/<nombre>` y
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
-Con las piezas por defecto, un servidor monta 319 rutas.
-De ellas, 128 son `master`, 145 son `user` y 46 son públicas.
-La especificación de este sitio describe 492 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+Con las piezas por defecto, un servidor monta 324 rutas.
+De ellas, 128 son `master`, 145 son `user` y 51 son públicas.
+La especificación de este sitio describe 497 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 

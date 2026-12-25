@@ -47,6 +47,53 @@ Responde 201, con la misma `url` en la cabecera `Location`:
 Sin credenciales, la subida responde 401 con el código 209. Si de verdad quieres subidas anónimas, pon
 `files.allowAnonymous: true`.
 
+## Subir archivos grandes por partes
+
+Un vídeo de varios GiB por una conexión mala no puede empezar de cero en cada corte. `ZenithUpload` lo manda por partes y
+sigue desde el último byte que tiene el servidor, también si el servidor se reinicia o si responde otra réplica:
+
+```ts title="SDK"
+import { ZenithUpload } from "@zuccadev-labs/zenith-client";
+
+const upload = new ZenithUpload("video.mp4", blob, {
+  onProgress: ({ loaded, total }) => (bar.value = loaded / total),
+});
+const { name, url } = await upload.start(); // pause(), resume() y cancel() mientras tanto
+post.set("video", upload.toJSON());
+```
+
+Tras un corte lo intenta de nuevo solo, con esperas cada vez más largas. Para seguir después de recargar la página, guarda
+`upload.id` cuando empiece y pásalo como `id` con el mismo archivo.
+
+Por debajo es el protocolo abierto [tus 1.0.0](https://tus.io/protocols/resumable-upload), con las extensiones `creation`,
+`expiration` y `termination`, así que también sirve cualquier cliente de tus con `/zen/uploads` como dirección y las
+cabeceras de Parse:
+
+| Petición                  | Qué hace                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /zen/uploads`       | Empieza una. `Upload-Length` es el tamaño y `Upload-Metadata`, `filename` y `filetype` en base64. Su dirección vuelve en `Location`                     |
+| `PATCH /zen/uploads/:id`  | Añade bytes desde `Upload-Offset`, con `Content-Type: application/offset+octet-stream`. Con el último crea el archivo: `Zen-File-Name` y `Zen-File-Url` |
+| `HEAD /zen/uploads/:id`   | Dice por dónde va (`Upload-Offset`) y, si ya terminó, el archivo                                                                                        |
+| `DELETE /zen/uploads/:id` | La cancela y borra lo que llegó. Si ya terminó, borra el archivo, si su ACL te deja escribirlo                                                          |
+
+Puede empezar una quien puede subir un archivo, y solo quien la empezó, con el mismo cliente (`Zen-Tenant-Id`), sigue con
+ella: para los demás responde 404. El archivo no existe hasta el último byte; entonces pasa las mismas comprobaciones y los
+mismos triggers que una subida normal. Lo que llega se guarda donde los demás archivos: en la carpeta, o como subida por
+partes en el bucket.
+
+```ts title="zen.config.ts"
+files: {
+  resumable: {
+    maxBytes: 5 * 1024 ** 3, // por defecto, files.maxBytes
+    maxUnfinished: 20, // a la vez, por usuario, API key o dirección si es anónima
+    expiresHours: 24, // sin avanzar, y se borra
+  },
+},
+```
+
+`resumable: false` las apaga. Una subida de más da 413; demasiadas sin terminar, 429 con el código 155; y una caducada, 410
+hasta que se borra (se limpia al arrancar y cada 10 minutos).
+
 ## Enlazar un archivo desde un objeto
 
 Guarda `file.toJSON()` en un campo: `todo.set("attachment", file.toJSON())`. Al leer el objeto (`GET /classes`,
@@ -220,8 +267,8 @@ permiso solo sobre ese bucket: leer, escribir y borrar objetos, y abortar subida
   carpeta: no la borres. Cambiar `bucket` o `prefix` no mueve lo que ya hay.
 - **Si el bucket no responde**, subir y descargar dan 503 con el código 130, y el log dice por qué sin mostrar las
   credenciales. Una configuración inválida o sin credenciales detiene el arranque.
-- **Un corte del servidor a mitad de una subida** puede dejar partes sueltas en el bucket. Pon una regla de ciclo de vida
-  que borre las subidas incompletas a los pocos días.
+- **Un corte del servidor a mitad de una subida** normal puede dejar partes sueltas en el bucket. Pon una regla de ciclo de
+  vida que borre las subidas incompletas, con más días que `files.resumable.expiresHours`.
 
 La pieza `objectStorage` (`RUSTFS_URI`) es otra cosa: un adaptador S3 para el código del motor, que `/files` no usa.
 
@@ -250,6 +297,7 @@ usa `req.stream()`.
 | 403 `{ "code": 119 }` al subir con API key | La key no tiene `files:write`                    | Darle ese scope                                    |
 | 413 `{ "code": 130 }`                      | El archivo pasa de `files.maxBytes`              | Subir el límite o reducir el archivo               |
 | 415 `{ "code": 130 }`                      | Tipo no permitido o contenido que no coincide    | Mandar el `Content-Type` correcto o añadir el tipo |
+| 429 `{ "code": 155 }` en `/zen/uploads`    | Demasiadas subidas por partes sin terminar       | Terminarlas o cancelarlas                          |
 | 503 `{ "code": 130 }`                      | El bucket de `files.s3` no responde o rechaza    | Mirar el log (`[Files] …`) y las credenciales      |
 | 400 `{ "code": 122 }`                      | El nombre no deja nada usable (`....`)           | Usar letras o dígitos en el nombre                 |
 | 403 `Invalid or expired signed URL.`       | Firma mala, URL caducada o archivo que no existe | Pedir otra URL                                     |
@@ -260,9 +308,12 @@ La respuesta a una URL inválida es la misma en los tres casos, para que la URL 
 ## Relacionado
 
 - [Seguridad](./05-seguridad.md): ACL y API keys.
-- Código: `zenith-backend/src/traits/storage/storage.trait.ts` y `zenith-backend/src/adapters/storage/s3-content.ts`.
+- Código: `zenith-backend/src/traits/storage/storage.trait.ts`, `zenith-backend/src/traits/storage/resumable.ts` y `zenith-backend/src/adapters/storage/s3-content.ts`.
 
 ## Lo que no he comprobado
 
 `files.s3` está probado contra RustFS 1.1.0. Las direcciones que genera para AWS S3 y Cloudflare R2 están comprobadas, pero
 no he subido archivos a ninguno de los dos, ni a MinIO.
+
+Las subidas por partes están probadas con `ZenithUpload` y con `tus-js-client` 4.3.1 desde Node, matando el servidor a mitad
+de 120 MiB, en disco y en RustFS. No las he probado desde un navegador, desde un móvil ni detrás de un proxy.
