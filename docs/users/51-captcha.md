@@ -38,7 +38,8 @@ una de las claves de prueba del proveedor, que aceptan cualquier respuesta.
 | `email_verification` | `POST /verificationEmailRequest`                                                                  |
 
 En `functions` van los nombres exactos de tus funciones de Cloud Code. Compruébalo llamando a cada una sin la cabecera:
-tiene que responder 450. Un nombre mal escrito no protege nada, y Zenith no lo puede saber.
+tiene que responder 450. Un nombre mal escrito no protege nada: al arrancar, Zenith avisa en el log
+de los que no corresponden a ninguna función.
 
 ## En tu página
 

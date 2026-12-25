@@ -5,7 +5,7 @@
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999
  *   ZENITH_TEST_CAPTCHA=1   # also calls Cloudflare, hCaptcha and Google
  */
-import { assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import { createZenithApp } from "../../src/mod.ts";
 import type { CaptchaConfig } from "../../src/traits/captcha/captcha.trait.ts";
 import { builtInProvider, type CaptchaProviderName } from "../../src/traits/captcha/providers.ts";
@@ -21,7 +21,7 @@ const boot = (appId: string, captcha: CaptchaConfig | undefined): Promise<any> =
     serverURL: "http://localhost:1/parse",
     port: 1,
     databaseURI: `${MONGO}/?directConnection=true`,
-    features: { captcha: true },
+    features: { captcha: true, authFunctions: true },
     captcha,
     // deno-lint-ignore no-explicit-any
   } as any);
@@ -68,6 +68,27 @@ Deno.test({
     assertEquals(both.filter((r) => r.reason === "rejected").length, 1);
 
     await assertRejects(() => boot(`${appId}x`, undefined), Error, "captcha");
+
+    // A misspelled function protects nothing: the boot says it, and only for that one.
+    const { engine } = await boot(`${appId}y`, config);
+    await engine.db.create("_Hooks", {
+      functionName: "billing.pay",
+      url: "https://example.com/pay",
+    });
+    const said: string[] = [];
+    const { warn } = console;
+    console.warn = (...a: unknown[]) => said.push(a.join(" "));
+    try {
+      await boot(`${appId}y`, {
+        ...config,
+        functions: ["loginUser", "billing.pay", "contact.sned"],
+      });
+    } finally {
+      console.warn = warn;
+    }
+    const about = said.filter((m) => m.includes("[captcha] no function is called"));
+    assertEquals(about.length, 1);
+    assert(about[0].includes('called "contact.sned":'), about[0]);
   },
 });
 

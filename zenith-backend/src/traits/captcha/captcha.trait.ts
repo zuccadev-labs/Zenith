@@ -288,6 +288,17 @@ export const CaptchaTrait: AnyTraitDescriptor = createTraitDescriptor({
         configure: (config: CaptchaConfig | undefined, opts: { production: boolean }) => {
           settings = captchaSettings(config, opts);
         },
+        /** Says which `captcha.functions` are not in `known`: a misspelled name protects nothing. */
+        warnUnknownFunctions: (known: readonly string[]) => {
+          const missing = [...settings?.functions ?? []].filter((n) => !known.includes(n));
+          if (missing.length) {
+            console.warn(
+              `[captcha] no function is called ${
+                missing.map((n) => JSON.stringify(n)).join(", ")
+              }: check the names in captcha.functions, they protect nothing as they are.`,
+            );
+          }
+        },
         /** The refusal of a request, if any. MCP asks it for each tool call, which has no route of its own. */
         check,
       },
