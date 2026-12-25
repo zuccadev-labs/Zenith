@@ -162,8 +162,7 @@ Deno.test({
 
     const a = await boot("bka");
     const db = mongo.db(a.appId);
-    const big = crypto.getRandomValues(new Uint8Array(65_536));
-    const content = new Uint8Array(3 * 1024 * 1024).map((_, i) => 32 + big[i % big.length] % 90);
+    const content = new Uint8Array(3 * 1024 * 1024).map((_, i) => 32 + (i * 31 + (i >> 8)) % 90);
     try {
       await call(a, "POST", "/schemas/Author", {
         fields: { name: { type: "String", required: true } },
