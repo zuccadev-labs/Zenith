@@ -19,6 +19,13 @@
   search runs as the request's user: only the vectors of its customer whose ACL lets it read.
 - **`vectordb.store`:** the vectors in Qdrant or SurrealDB 3 instead of the project's MongoDB. New routes list and delete
   collections and delete a vector; `upsert` also takes a `text` to embed, an `ACL` and a `tenantId`.
+- **`workflow`: an HTTP trigger that works** (`POST /workflow-hooks/:path`, with the workflow's own token and
+  `Idempotency-Key`), conditions per step (`when`), `continueOnError`, and routes to list, change, delete and read the
+  history of the workflows.
+- **Feature flags** (`/zen/flags`), stored per app and changed at runtime: on or off, a percentage that is stable per
+  user, and targeting by user, role, segment or beta channel. `GET /flags` (public) and `ZenithFlags` in the SDK answer
+  the caller's, never the rules; `Zen.Flags` reads them in Cloud Code. The fixed list of the `featureflags` piece
+  (`FEATURE_FLAGS`, `isEnabled`, `setOverride`) stays exported and is deprecated.
 - **Channels and presence over the LiveQuery socket:** messages between connected clients, and who is there, the same on
   every replica. Closed until `Zen.Channels.define(pattern, { join, broadcast, presence })` says who may use them; the
   server sends with `Zen.Channels.broadcast` or `POST /zen/channels/broadcast`. In the SDK, `LiveQueryClient.channel()`.
@@ -27,6 +34,9 @@
 
 - **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
   refuses a step longer than its field (`*/90`): use `every: "90m"`.
+- **`workflow`: a failed step stops the run,** which is retried from that step up to `retry.maxAttempts` (5); before, the
+  rest ran as if nothing had happened. A non-2xx answer is a failure. `defineWorkflow`, `enable` and `disable` are
+  asynchronous now, and Cloud Code functions run with the server's access, as jobs do.
 
 ### Fixed
 
@@ -44,6 +54,8 @@
 - **CRM: a lead's insight holds a real embedding,** one per lead. Without an embedder nothing is stored; before, every
   save added a made-up vector.
 - **Erasing a customer (`eraseData`) also deletes its vectors.**
+- **`workflow` reads cron expressions:** `*/5 * * * *` ran every 5 seconds and any other every minute. Definitions and
+  runs are stored, so a restart loses nothing and each time runs once across replicas; `send-webhook` was ignored.
 
 ### Security
 

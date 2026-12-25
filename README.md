@@ -77,7 +77,7 @@ The full walkthrough, with what the server requires first (classes, users, keys)
 
 - The master key only works from localhost (an address forwarded by a proxy never counts as localhost), and the
   routes that run the server (`/schemas`, features, webhooks, automation, the ERP catalog…) are for it alone. With
-  the default features, 114 of the 304 routes are `master`; which ones are open to users, and why, is in
+  the default features, 120 of the 311 routes are `master`; which ones are open to users, and why, is in
   [Acceso y API keys](docs/users/05-seguridad.md).
 - Users live in engine-auth: without `engineAuth` configured, the user routes respond 503.
 - LiveQuery (`/livequery`) reaches the clients of every replica only with `liveQuery.fanout: "mongo"`, the default

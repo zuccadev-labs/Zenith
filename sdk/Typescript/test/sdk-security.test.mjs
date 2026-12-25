@@ -2,7 +2,7 @@
 // user's tenant invitations. Runs on the build: `npm test` (tsc, then node --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Zenith, ZenithAppConfig, ZenithError, ZenithMediaRoom, ZenithTenantInvitations } from "../dist/index.js";
+import { Zenith, ZenithAppConfig, ZenithFlags, ZenithError, ZenithMediaRoom, ZenithTenantInvitations } from "../dist/index.js";
 
 test("initialize refuses a master key in a browser page, and takes it in a server script", () => {
   globalThis.window = {};
@@ -68,4 +68,21 @@ test("ZenithAppConfig reads /config and the invitations use /zen/tenant-invitati
     ["POST", "/zen/tenant-invitations/i1/accept"],
     ["POST", "/zen/tenant-invitations/i%2F2/decline"],
   ]);
+});
+
+test("ZenithFlags asks /flags, and what the server does not answer is off", async () => {
+  Zenith.initialize({ appId: "sec-app", serverURL: "http://zenith.invalid" });
+  const paths = [];
+  let body = { flags: { a: true, b: false } };
+  globalThis.fetch = async (url) => {
+    paths.push(new URL(String(url)).pathname);
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  assert.deepEqual(await ZenithFlags.all(), { a: true, b: false });
+  assert.equal(await ZenithFlags.isEnabled("a"), true);
+  assert.equal(await ZenithFlags.isEnabled("b"), false);
+  assert.equal(await ZenithFlags.isEnabled("toString"), false);
+  body = {};
+  assert.deepEqual(await ZenithFlags.all(), {});
+  assert.deepEqual([...new Set(paths)], ["/flags"]);
 });

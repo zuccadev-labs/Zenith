@@ -39,6 +39,7 @@ export { ZenithQuery } from "./objects/ZenithQuery.js";
 export { ZenithCloud } from "./objects/ZenithCloud.js";
 export { ZenithFile, ZenithAPIKey } from "./objects/ZenithFile.js";
 export { ZenithAppConfig } from "./objects/ZenithAppConfig.js";
+export { ZenithFlags } from "./objects/ZenithFlags.js";
 export { ZenithTenantInvitations } from "./account/ZenithTenantInvitations.js";
 export type { ZenithTenantInvitation } from "./account/ZenithTenantInvitations.js";
 

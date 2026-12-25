@@ -30,6 +30,8 @@ export interface ClaimOptions<T extends OutboxRecord> {
   readonly leaseMs: number;
   /** Filtro extra para la consulta (por ejemplo, `{ type }`). */
   readonly where?: Record<string, unknown>;
+  /** Los `status` de lo que queda por hacer. Por defecto, solo `pending`. */
+  readonly statuses?: readonly string[];
   /** Orden entre los vencidos, como en `db.find`. Por defecto `nextAttemptAt`: el que vence antes. */
   readonly order?: string;
   /** Última comprobación antes de reclamar (por ejemplo, que el endpoint no esté pausado). */
@@ -39,8 +41,12 @@ export interface ClaimOptions<T extends OutboxRecord> {
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** Si un registro pendiente toca ya y nadie lo tiene. */
-export function isDue(r: OutboxRecord, now: number): boolean {
-  return r.status === "pending" &&
+export function isDue(
+  r: OutboxRecord,
+  now: number,
+  statuses: readonly string[] = ["pending"],
+): boolean {
+  return statuses.includes(r.status) &&
     (!r.nextAttemptAt || Date.parse(r.nextAttemptAt) <= now) &&
     (!r.leaseUntil || Date.parse(r.leaseUntil) <= now);
 }
@@ -82,19 +88,20 @@ export async function claimDue<T extends OutboxRecord>(
   cls: string,
   opts: ClaimOptions<T>,
 ): Promise<T[]> {
+  const statuses = opts.statuses ?? ["pending"];
   const where = {
     ...(opts.where ?? {}),
-    status: "pending",
+    status: statuses.length === 1 ? statuses[0] : { $in: statuses },
     nextAttemptAt: { $lte: iso(opts.now) },
   };
   const claimed: T[] = [];
   for await (const r of scan<T>(db, cls, where, opts.order ?? "nextAttemptAt")) {
     if (claimed.length >= opts.limit) break;
-    if (!isDue(r, opts.now)) continue;
+    if (!isDue(r, opts.now, statuses)) continue;
     if (opts.accept && !(await opts.accept(r))) continue;
     const won = await db.updateIf(cls, r.objectId, {
       attempts: r.attempts ?? 0,
-      status: "pending",
+      status: r.status,
       leaseUntil: r.leaseUntil ?? null,
     }, {
       leaseUntil: iso(opts.now + opts.leaseMs),

@@ -322,7 +322,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "featureFlags",
     group: "platform",
     required: true,
-    summary: "Flags por plan y kill switches",
+    summary: "Interruptores de función: por porcentaje, rol, segmento o canal beta",
     traits: [FeatureFlagsTrait],
   },
   {
@@ -358,7 +358,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "workflow",
     group: "integrations",
     default: false,
-    summary: "Motor de flujos (disparador → acción)",
+    summary: "Workflows: pasos en orden con un evento, un cron o una llamada HTTP",
     traits: [WorkflowTrait],
   },
   {
