@@ -5,6 +5,7 @@
  * dates, GeoPoints as GeoJSON points that a `2dsphere` index serves. Reads give `createdAt`/`updatedAt` as ISO
  * strings, other dates as `Date`, and GeoPoints as `{__type: "GeoPoint"}`.
  */
+import type { StoredIndex } from "../../traits/db/db.trait.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -43,6 +44,8 @@ export interface MongoExtras {
     },
   ): Promise<string>;
   dropIndex(collection: string, name: string): Promise<void>;
+  /** The indexes the collection really has, `_id_` included; none if it does not exist. */
+  listIndexes(collection: string): Promise<StoredIndex[]>;
   /** Drops the collection, if it exists. */
   dropClass(collection: string): Promise<void>;
   /** Removes `field` from every object of `collection`. */
@@ -404,6 +407,30 @@ export function createMongoAdapter(
       });
     },
 
+    listIndexes: async (collection) => {
+      const found = await timed(() => db.collection(collection).indexes()).catch((e) => {
+        if ((e as { code?: number }).code === 26) return []; // NamespaceNotFound
+        throw e;
+      });
+      return found.map((i) => ({
+        name: String(i.name),
+        // A text index keeps its fields in `weights`; `key` holds the driver's own names.
+        fields: i.weights
+          ? Object.fromEntries(Object.keys(i.weights).map((f) => [f, "text"]))
+          : Object.fromEntries(
+            Object.entries(i.key).map(([f, kind]) => [f === "_id" ? "objectId" : f, kind]),
+          ),
+        unique: i.unique === true || i.name === "_id_",
+        ...(i.sparse ? { sparse: true } : {}),
+        ...(i.partialFilterExpression
+          ? { partialFilterExpression: i.partialFilterExpression as Record<string, unknown> }
+          : {}),
+        ...(i.expireAfterSeconds !== undefined
+          ? { expireAfterSeconds: Number(i.expireAfterSeconds) }
+          : {}),
+      }));
+    },
+
     setDates: async (collection, objectId, dates) => {
       const $set = Object.fromEntries(
         (["createdAt", "updatedAt"] as const).filter((k) => dates[k] !== undefined)
@@ -597,6 +624,7 @@ export const DatabaseMongoTrait = createTraitDescriptor({
           },
         ) => adapter!.createIndex!(col, spec, options),
         dropIndex: (col: string, name: string) => adapter!.dropIndex!(col, name),
+        listIndexes: (col: string) => adapter!.listIndexes!(col),
         dropClass: (col: string) => adapter!.dropClass!(col),
         unsetField: (col: string, field: string) => adapter!.unsetField!(col, field),
         setDates: (col: string, id: string, dates: { createdAt?: string; updatedAt?: string }) =>

@@ -74,6 +74,8 @@
 - **`GET /zen/cloud-code` lists what Cloud Code registers:** functions with who may call them and their params, triggers,
   jobs, schedules and routes. With `cloudCodeSource: true`, `/zen/cloud-code/files` and `/zen/cloud-code/file` read the
   source under `cloudCodePath`, to master access only; a compiled binary says it does not carry it.
+- **`GET /schemas/:className/indexes` lists the indexes a class really has** in the database, with their options, which ones
+  the schema declares, and the declared ones that are missing.
 
 ### Changed
 

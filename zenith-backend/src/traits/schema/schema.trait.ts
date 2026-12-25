@@ -3,6 +3,7 @@
  */
 import { isSecretField, redactSecrets } from "../../security/read-only.ts";
 import { REDACTED } from "../../security/sanitize.ts";
+import type { StoredIndex } from "../db/db.trait.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -1095,6 +1096,45 @@ export const SchemaManagementTrait = createTraitDescriptor({
             }, 404);
           }
           return json(shownSchema(schema, ctx));
+        },
+      },
+      {
+        method: "GET" as const,
+        path: "/schemas/:className/indexes",
+        readOnly: true,
+        _openapi: {
+          summary: "Lista los índices que una clase tiene en la base de datos",
+          description:
+            "Los de verdad, también los que crea el motor o alguien a mano. `declared` dice si está en el esquema.",
+          parameters: classParam,
+        },
+        handler: async (req: Request, ctx: any) => {
+          const className = classOf(req, ctx);
+          const schema = await traitApi.resolve(className);
+          if (!schema) {
+            throw schemaError(
+              ZenithErrorCode.INVALID_CLASS_NAME,
+              `Class ${className} does not exist.`,
+              404,
+            );
+          }
+          if (typeof db.supports === "function" && !db.supports("listIndexes")) {
+            throw schemaError(
+              ZenithErrorCode.COMMAND_UNAVAILABLE,
+              "This database has no list of indexes.",
+              501,
+            );
+          }
+          const stored: StoredIndex[] = await db.listIndexes(className);
+          const has = (name: string) => stored.some((i) => i.name === name);
+          return json({
+            results: stored.map((i) => ({
+              ...i,
+              declared: Object.hasOwn(schema.indexes ?? {}, i.name),
+            })),
+            // In the schema and not in the database: it could not be created, or someone dropped it.
+            missing: Object.keys(schema.indexes ?? {}).filter((name) => !has(name)),
+          });
         },
       },
       {

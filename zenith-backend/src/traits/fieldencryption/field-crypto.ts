@@ -24,6 +24,7 @@
  * - **LiveQuery:** `where` on a sensitive field follows `liveQueryOnSensitive` (`_FieldEncryptionSettings`): by
  *   default only what `/classes` answers (equality on a searchable field, `$exists`); anything else is 102.
  */
+import type { StoredIndex } from "../db/db.trait.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { randomHex, sha256Hex } from "../../core/crypto.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
@@ -237,6 +238,7 @@ export interface CrudAdapter {
   createIndex?(collection: string, spec: Doc, options?: Doc): Promise<string>;
   dropClass?(collection: string): Promise<void>;
   unsetField?(collection: string, field: string): Promise<void>;
+  listIndexes?(collection: string): Promise<StoredIndex[]>;
   setDates?(
     collection: string,
     objectId: string,
@@ -1234,6 +1236,19 @@ export class FieldCrypto {
       wrapped.unsetField = async (c: string, field: string) => {
         if (hidden(c)) throw reserved(c);
         await inner.unsetField!(c, field);
+      };
+    }
+    if (inner.listIndexes) {
+      // A searchable field is indexed by its blind value: it shows under the field's own name.
+      wrapped.listIndexes = async (c: string) => {
+        if (hidden(c)) throw reserved(c);
+        const own = new Map([...(await this.policy(c)).keys()].map((f) => [blindKey(f), f]));
+        return (await inner.listIndexes!(c)).map((i) => ({
+          ...i,
+          fields: Object.fromEntries(
+            Object.entries(i.fields).map(([f, kind]) => [own.get(f) ?? f, kind]),
+          ),
+        }));
       };
     }
     if (inner.setDates) {
