@@ -362,6 +362,9 @@
   font-size: var(--z-text-lead);
   font-weight: var(--z-weight-semibold);
 }
+.book {
+  min-inline-size: 0;
+}
 .book__name {
   display: inline-block;
   min-inline-size: 9rem;
@@ -603,4 +606,53 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--z-space-2) var(--z-space-5);
+}
+
+/* A customer and what it has */
+.panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--z-space-2) var(--z-space-4);
+}
+.panel__sub {
+  margin: var(--z-space-3) 0 0;
+  font-size: 1em;
+  font-weight: var(--z-weight-semibold);
+}
+.limits {
+  display: grid;
+  gap: var(--z-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.limit-fields {
+  gap: var(--z-space-4);
+}
+.limit-fields > legend {
+  margin-block-end: var(--z-space-3);
+  padding: 0;
+  font-weight: var(--z-weight-medium);
+}
+.limit-field {
+  display: grid;
+  gap: var(--z-space-2);
+}
+.plan__do {
+  justify-content: end;
+}
+.stack--wide {
+  gap: var(--z-space-8);
+}
+.under {
+  display: block;
+  font-size: var(--z-text-small);
+  overflow-wrap: anywhere;
+}
+/* The dots of "more" are drawn at a pixel: the stroke makes them stand out of the row (3:1). */
+.z-icon[data-icon="ellipsis-horizontal"] {
+  stroke: currentColor;
+  stroke-width: 1.25;
 }

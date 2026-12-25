@@ -36,6 +36,7 @@ const signedIn: Record<string, Answer> = {
   "GET /apps/store/z/admin/licenses": [200, { results: [], count: 1 }],
   "GET /apps/store/z/admin/usage": [200, {
     month: "2026-12",
+    names: { acme: "Aceros" },
     byTenant: { acme: { ok: 30, error: 2, denied: 5 }, "-": { ok: 1, error: 0, denied: 0 } },
   }],
   "GET /apps/store/z/zen/notifications": [200, { results: [], unreadCount: 0, total: 0 }],

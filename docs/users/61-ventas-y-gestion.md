@@ -118,7 +118,9 @@ en `ERP_Audit`, sin el valor del salario. Se consultan desde el [panel de desarr
 ## Lo que no hace todavía
 
 - Almacenes: cada producto tiene unas existencias, no unas por almacén. Zenith tiene las clases `Warehouse` e
-  `Inventory`, pero los pedidos no dicen de qué almacén salen y sus movimientos no las tocan.
+  `Inventory`, pero los pedidos no dicen de qué almacén salen y sus movimientos no las tocan. Faltan el almacén en cada
+  línea de pedido, las existencias por producto y almacén, los traspasos entre dos y llevar lo que ya hay a un primer
+  almacén.
 - Facturas rectificativas e impuestos por país.
 - Enviar una factura o sacarla en PDF.
 - Un CRM para cada uno de tus clientes: este es el tuyo.

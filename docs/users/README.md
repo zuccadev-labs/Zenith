@@ -34,6 +34,7 @@ Las diferencias con Parse, una por una, están en [Migrar desde Parse Server](./
 | Pasar una app de Parse Server a Zenith             | [Migrar desde Parse Server](./16-migrar-desde-parse-server.md)                      |
 | [Panel de desarrollo](./42-panel-de-desarrollo.md) | ¿Cómo veo y cambio mis datos desde el navegador?                                    |
 | [Panel del negocio](./60-panel-del-negocio.md)     | ¿Cómo doy a mi equipo un panel para llevar el negocio?                              |
+| [Clientes y dinero](./64-clientes-y-dinero.md)     | ¿Cómo llevo mis clientes y lo que pagan desde el panel?                             |
 | [Ventas y gestión](./61-ventas-y-gestion.md)       | ¿Cómo llevo las ventas y la gestión desde el panel?                                 |
 | [Contenidos en el panel](./62-contenidos.md)       | ¿Cómo escribo y publico contenido desde el panel?                                   |
 | Consultar una ruta o un código de error            | [Referencia rápida](./17-referencia-rapida.md) y [Errores](./18-errores.md)         |

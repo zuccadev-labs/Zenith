@@ -9,7 +9,7 @@ import { accessAtom, appAtom, permissionsAtom, unreadAtom } from "../state";
 import { useMoney } from "../books/show";
 import { useLinks } from "../ui/links";
 import { Screen } from "../ui/Screen";
-import { customerNamesAtom, customersAtom, licencesAtom, peopleAtom, stagesAtom, tasksAtom, usageAtom } from "./home-data";
+import { customersAtom, licencesAtom, peopleAtom, stagesAtom, tasksAtom, usageAtom } from "./home-data";
 import { listAtom } from "./notifications-data";
 
 type ResourceAtom<T> = WritableAtom<Resource<T>, [], void>;
@@ -63,7 +63,6 @@ function Requests() {
   const t = texts.useText();
   const f = useFormat();
   const usage = useAtomValue(usageAtom).data;
-  const names = useAtomValue(customerNamesAtom).data ?? {};
   if (!usage) return null;
   return (
     <Panel title={t("requestsByCustomer", { month: f.month(usage.month) })}>
@@ -73,7 +72,7 @@ function Requests() {
             label={t("requestsByCustomer", { month: f.month(usage.month) })}
             locale={f.locale}
             items={usage.byCustomer.slice(0, 8).map((r) => ({
-              label: names[r.id] ?? r.id,
+              label: usage.names[r.id] ?? r.id,
               value: r.requests,
             }))}
           />
@@ -171,9 +170,9 @@ export default function Home() {
         : (
           <ul className="ledger" role="list">
             <Line of={customersAtom} figure={(c) => c.total}>
-              {(c, n) => c.suspended ? t("customersSuspended", { n, off: c.suspended }) : t("customers", { n })}
+              {(c, n) => c.suspended ? t("customersSuspended", { n, off: c.suspended }) : t("nCustomers", { n })}
             </Line>
-            <Line of={licencesAtom} figure={(n) => n}>{(_l, n) => t("licences", { n })}</Line>
+            <Line of={licencesAtom} figure={(n) => n}>{(_l, n) => t("nLicences", { n })}</Line>
             <Line of={peopleAtom} figure={(n) => n}>{(_p, n) => t("people", { n })}</Line>
             <Line of={usageAtom} figure={(u) => u.byCustomer.reduce((sum, r) => sum + r.requests, 0)}>
               {(u, n) => t("requests", { n, month: f.month(u.month) })}

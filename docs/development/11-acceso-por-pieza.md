@@ -176,6 +176,21 @@ Los traits de CRM y ERP aplican además sus propias definiciones al crear (conta
 órdenes, facturas, empleados, auditoría): los valores por defecto se rellenan y un requerido que falta es un 142. Al
 actualizar no se validan.
 
+## Los clientes y el dinero del operador
+
+Con la pieza `admin`, las rutas master de clientes, licencias, planes y consumo se abren por permiso, y se añaden estas
+(`src/traits/admin/admin-customers.ts`):
+
+- **Borrar un cliente** (`POST /admin/tenants/:tenantId/erase`, `tenants:manage`): solo si está suspendido, leído de la
+  base y no de la caché, y con su nombre en el cuerpo. Borra también sus objetos, y revoca sus licencias.
+- **Suscripciones** (`/admin/billing/…`, `licenses:read` y `licenses:manage`): el precio es uno de los del proveedor y
+  ningún importe viene de la petición. Solo se cancela, o se leen las facturas de, una suscripción que esté en el espejo
+  de esta app.
+- **Usuarios** (`GET /admin/users`): se buscan con `q`. Un `where`, un `include` o un `keys` es un 400: correrían con la
+  autoridad de la master key y servirían para preguntar por campos y clases que ese permiso no abre.
+
+Pruebas: `tests/integration/admin-customers-mongo.test.ts`.
+
 ## El CRM y el ERP del operador
 
 El equipo que lleva el negocio trabaja sobre los registros de todos sin la master key: con la pieza `admin` encendida

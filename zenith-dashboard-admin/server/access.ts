@@ -8,6 +8,8 @@ import { matches } from "../../zenith-dashboard-core/server/access.ts";
 const CRM = ["contacts", "accounts", "leads", "deals", "activities"].map((list) => `/admin/crm/${list}`);
 const ERP = ["products", "suppliers", "orders", "invoices", "employees"].map((list) => `/admin/erp/${list}`);
 
+const CUSTOMER = "/admin/tenants/*";
+const SUBSCRIPTION = "/admin/billing/subscriptions/*";
 const ENTRY = "/zen/cms/entries/*";
 
 const ROUTES: Record<string, string[]> = {
@@ -33,10 +35,21 @@ const ROUTES: Record<string, string[]> = {
     "/zen/cms/media",
     "/zen/cms/types",
     "/files/*/*",
-    // Home.
-    "/admin/licenses",
+    // Customers and money.
     "/admin/tenants",
+    CUSTOMER,
+    `${CUSTOMER}/invitations`,
+    `${CUSTOMER}/members`,
+    "/admin/licenses",
+    "/admin/licenses/apps",
+    "/admin/plans/*/*",
     "/admin/usage",
+    "/admin/usage.csv",
+    "/admin/billing/people",
+    "/admin/billing/prices",
+    "/admin/billing/subscriptions",
+    `${SUBSCRIPTION}/invoices`,
+    // Home.
     "/admin/users",
     "/zen/notifications",
     "/zen/tasks",
@@ -44,6 +57,13 @@ const ROUTES: Record<string, string[]> = {
   POST: [
     ...CRM,
     ...ERP,
+    "/admin/tenants",
+    `${CUSTOMER}/erase`,
+    `${CUSTOMER}/invitations`,
+    `${CUSTOMER}/members`,
+    "/admin/licenses",
+    "/admin/billing/subscriptions",
+    `${SUBSCRIPTION}/cancel`,
     "/admin/crm/leads/*/convert",
     "/admin/crm/leads/*/qualify",
     "/admin/erp/invoices/*/payment",
@@ -71,6 +91,10 @@ const ROUTES: Record<string, string[]> = {
   PUT: [
     ...[...CRM, ...ERP].map((list) => `${list}/*`),
     "/admin/erp/series/*",
+    CUSTOMER,
+    `${CUSTOMER}/members/*`,
+    "/admin/licenses/*",
+    "/admin/plans/*/*",
     ENTRY,
     "/zen/cms/media/*",
     "/zen/cms/types/*",
@@ -79,6 +103,9 @@ const ROUTES: Record<string, string[]> = {
   ],
   DELETE: [
     ...[...CRM, "/admin/erp/products", "/admin/erp/suppliers"].map((list) => `${list}/*`),
+    `${CUSTOMER}/invitations/*`,
+    `${CUSTOMER}/members/*`,
+    "/admin/plans/*/*",
     ENTRY,
     `${ENTRY}/preview-link`,
     "/zen/cms/media/*",

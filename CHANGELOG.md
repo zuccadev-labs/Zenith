@@ -10,6 +10,17 @@
 
 ### Added
 
+- **Business dashboard: customers and money.** Customers with their people, invitations and licences; plans; usage by
+  month with its CSV, for all or for one customer; and Stripe subscriptions. By the permissions that already existed.
+- **`/admin` for the operator's team:** the role of a customer's member and its invitations
+  (`/admin/tenants/:id/members/:userId`, `/admin/tenants/:id/invitations`); **erasing a customer**
+  (`POST /admin/tenants/:id/erase`), only once it is suspended and with its name in the body; and subscriptions
+  (`/admin/billing/*`: list, prices, people, subscribe, cancel at the end of the period, invoices). `tenants:manage` now
+  also erases a suspended customer: look at who holds it.
+- **Names in the lists:** `/licenses` and `/metering/usage` answer `names`, what each customer is called. Usage takes
+  `by` (only those breakdowns) and its CSV, `tenantId`.
+- **Billing adapters** may list prices and cancel a subscription (`listPrices`, `cancelSubscription`); the mirror keeps
+  `cancelAtPeriodEnd`.
 - **Business dashboard: content.** Entries with drafts, languages, versions, dates and a link to share a draft; a library
   of files; and the types, made without seeing a name of the code. By the `cms:*` permissions, for the project's own
   content. The panel of the engine (`/zen/cms/panel`) stays, for the editors of a customer.
@@ -139,9 +150,14 @@
   server's reason; it used to resolve when the socket opened. A socket closed because the session ended, the person was
   taken out or joined from another tab no longer reconnects by itself.
 - **`GET /metering/usage.csv` has a last column, `units`.**
+- **Deleting a customer revokes its licences**, and a customer needs a name of 1 to 200 characters (400 otherwise).
+- **`GET /admin/users` takes `q`**, a text looked for in the name and the email, and an order by one of its four fields.
+  A `where`, `include` or `keys` is now a 400.
 
 ### Security
 
+- **`users:read` could ask about what it does not show.** The `where` of `GET /admin/users` ran with the authority of
+  the master key, so a filter told whether a hidden field, or a record of another class, matched.
 - **Cells ran as somebody else.** On the `local` provider, calls that reached a cell together all ran as the user of the
   first one, and an alarm ran as the user who set it. Each call now runs as its caller, and an alarm as the server in the
   customer of the call that set it.

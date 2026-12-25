@@ -7,7 +7,7 @@ import { useDescribe } from "../i18n";
 import { zenithAtom } from "../state";
 import { Loaded } from "../ui/Loaded";
 import { useAction } from "@core/ui/use-action";
-import { Search } from "./ContentPage";
+import { Search } from "../ui/Search";
 import { kindOf, upload, useFileUrl, whyNot } from "./files";
 import { FILES, type MediaAtoms, mediaAtoms, type MediaFile } from "./model";
 import { contentTexts } from "./texts";
