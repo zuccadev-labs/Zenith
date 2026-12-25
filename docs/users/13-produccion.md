@@ -84,7 +84,7 @@ La base de MongoDB de la app es la que nombra la ruta de `databaseURI`: `shop` e
 
 En esa base van tus clases, la colección `_GlobalConfig` con las claves de firma y la del fan-out de LiveQuery. Un
 nombre que MongoDB no acepta (con `.`, `/`, `$` o espacios) detiene el arranque. Sin `databaseURI`, el motor se
-conecta a `mongodb://localhost:27614`.
+conecta a `mongodb://localhost:27017`.
 
 Para guardar unas clases en otra base, mira [Varias bases de datos](./25-varias-bases-de-datos.md).
 

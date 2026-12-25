@@ -10,13 +10,29 @@
 
 ### Added
 
+- **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
+  /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
+  replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
+  start and finish.
+- **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
 - **`Zen.VectorDB`** (`vectordb` piece): `embed`, `createCollection`, `upsert`, `search` and `delete` from Cloud Code. A
   search runs as the request's user: only the vectors of its customer whose ACL lets it read.
 - **`vectordb.store`:** the vectors in Qdrant or SurrealDB 3 instead of the project's MongoDB. New routes list and delete
   collections and delete a vector; `upsert` also takes a `text` to embed, an `ACL` and a `tenantId`.
 
+### Changed
+
+- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
+  refuses a step longer than its field (`*/90`): use `every: "90m"`.
+
 ### Fixed
 
+- **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
+  the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
+- **`runner`: a script runs in a process of its own,** with its `memoryMb` and `timeout` enforced. Before, any script
+  ended the server, and a busy loop kept running after its deadline. A compiled server needs `runner.deno` and
+  `--allow-run`, and answers 501 without them.
+- **`POST /shell/exec` applies its `timeout`** (10 seconds by default) and cuts the output at 1 MiB.
 - **`vectordb` keeps its vectors in the database** (exact search, 20,000 vectors at most per search). They lived in the
   memory of one process, and the Qdrant adapter was never used. Results carry the vector only with `withVector`, and an
   unknown filter operator is an error instead of being ignored.
@@ -26,6 +42,23 @@
   save added a made-up vector.
 - **Erasing a customer (`eraseData`) also deletes its vectors.**
 
+### Security
+
+- **`POST /shell/exec` checks the options of each command, not only its name,** and no longer runs `env`. Commands that
+  read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
+- **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default
+  is `git`, `vault`, `kubectl` and `lux-db`: **list any other one your Cloud Code uses.** An empty list is none.
+
+## [0.9.1] — 2026-12-25
+
+### Fixed
+
+- **An embedded engine accepts the master key from localhost.** With `Deno.serve({ port }, handler)`, as the package's
+  own example showed, the engine never learned the client's address and refused it. The handler now takes the second
+  argument `Deno.serve` gives it.
+- **1409 is the default port everywhere.** A server without `port`, the OpenAPI document and the examples still used
+  the previous one; without `databaseURI`, the engine now looks for MongoDB on its standard port, 27017.
+- **The front page on JSR and the README are new,** with examples that a test compiles.
 - **`GET /schemas` lists every stored class.** After a restart, or on another replica, a class made through the API was
   missing until something used it, and a dropped one could remain.
 - **`POST /schemas/<Class>` no longer replaces a class that exists:** it answers 103, as Parse does. Changing a field's

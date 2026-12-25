@@ -692,7 +692,7 @@ export interface ZenCloudAPI {
     options?: ZenCloudRunOptions,
   ): Promise<unknown>;
   job(name: string, handler: CloudJobHandler, options?: CloudJobOptions): void;
-  /** Runs a job by itself, every N minutes/hours/days or daily at HH:MM UTC (core/cloud-schedule.ts). */
+  /** Runs a job by itself, every N minutes/hours/days, daily at HH:MM or by a cron expression (core/cloud-schedule.ts). */
   schedule(name: string, options: CloudScheduleOptions): void;
   /** A copy of `value` fit for a log: sensitive keys (built-in list plus `extra`) as `[redacted]`. */
   redact(value: unknown, extra?: readonly string[]): unknown;
@@ -1359,7 +1359,7 @@ export const ZenCloud: ZenCloudAPI = {
 
   /**
    * Runs the job `options.job` by itself: `every: "15m"` (a fixed interval, 1 minute to 7 days), `at: "03:30"`
-   * (daily, UTC) or the same as `cron` (`"*\/15 * * * *"`, `"30 3 * * *"`; nothing else). With several instances,
+   * (daily) or `cron: "0 9 * * MON-FRI"` (five fields), the last two in UTC or in `timezone`. With several instances,
    * one runs each tick (a lease on its `_JobSchedule` record); each run leaves a `_JobStatus` with
    * `source: "schedule"`. `tenant: "all"` runs it once per active customer, `tenant: "<id>"` for that one. A
    * declaration it cannot read throws; declaring the same name again replaces it.
@@ -3400,8 +3400,11 @@ export const ZenPlugins: ZenithPluginsRegistry = {};
  */
 /** `Zen.Shell`: runs allowlisted host binaries. */
 export interface ZenShellAPI {
-  _allowedCommands: string[];
+  /** `null` until an app sets it. */
+  _allowedCommands: string[] | null;
   setAllowedCommands(commands: string[]): void;
+  /** Adds to the list: each app of the process brings its own. */
+  allowCommands(commands: readonly string[]): void;
   exec(
     command: string,
     args?: string[],
@@ -3410,13 +3413,17 @@ export interface ZenShellAPI {
 }
 
 export const ZenShell: ZenShellAPI = {
-  _allowedCommands: [] as string[],
+  _allowedCommands: null,
 
   /**
    * Configura la lista blanca de binarios permitidos (Military-Grade SecOps).
    */
   setAllowedCommands(commands: string[]): void {
     this._allowedCommands = commands;
+  },
+
+  allowCommands(commands: readonly string[]): void {
+    this._allowedCommands = [...new Set([...(this._allowedCommands ?? []), ...commands])];
   },
 
   /**
@@ -3431,7 +3438,7 @@ export const ZenShell: ZenShellAPI = {
     options?: { cwd?: string; env?: Record<string, string> },
   ): Promise<{ stdout: string; stderr: string; code: number }> => {
     // 1. Military-Grade Allowlist Check
-    if (ZenShell._allowedCommands.length > 0 && !ZenShell._allowedCommands.includes(command)) {
+    if (ZenShell._allowedCommands && !ZenShell._allowedCommands.includes(command)) {
       ZenLogger.error(
         `[Zen.Shell] 🛡️ SecOps Blocked: Attempted to execute unauthorized command '${command}'`,
       );

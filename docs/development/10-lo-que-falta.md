@@ -175,6 +175,13 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepcio
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
+### Las piezas que no hacían lo que anunciaban (2026-12-25)
+
+- **`runner`:** un script cualquiera cerraba el servidor (los permisos de un worker piden una opción de Deno que nadie
+  pasaba), `memoryMb` no se miraba y un bucle seguía corriendo tras su plazo, porque Deno no para un worker ocupado.
+  Ahora cada script corre en un proceso propio que se mata al pasar su tiempo o su memoria. `/shell/exec` aplica su
+  plazo y comprueba las opciones de cada comando ([Scripts y comandos](../users/35-scripts-y-comandos.md)).
+
 ### Revisión del 2026-12-14
 
 - **`$select` y `$dontSelect`** en las consultas de `/classes`, con la semántica de Parse Server. El CRUD resuelve la

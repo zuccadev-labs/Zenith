@@ -70,7 +70,7 @@ export interface ZenithConfig {
    * production behind a proxy that terminates TLS.
    */
   readonly publicServerURL?: string;
-  /** HTTP port the server listens on (the default server uses 23614). */
+  /** HTTP port the server listens on (Zenith's default is 1409). */
   readonly port: number;
   /**
    * Interface the `zen dev` / `zen compile` entry listens on (e.g. `127.0.0.1`). `ZENITH_HOSTNAME` wins over it;
@@ -94,8 +94,15 @@ export interface ZenithConfig {
     readonly sha256: string;
     readonly load: () => Promise<unknown>;
   }[];
-  /** Commands the shell trait may run (default `git`, `vault`, `kubectl`, `lux-db`). */
+  /**
+   * Binaries `Zen.Shell.exec` may run from Cloud Code (default `git`, `vault`, `kubectl`, `lux-db`; `[]` for none).
+   * `Zen.Shell` is one per process: with several apps, it accepts what any of them lists.
+   */
   readonly allowedShellCommands?: string[];
+  /** POST /runner/execute (`runner` piece): the Deno that runs the scripts. */
+  readonly runner?: import("../traits/runner/runner.trait.ts").RunnerConfig;
+  /** POST /shell/exec (`runner` piece): the directories its file commands may read. Without them they are refused. */
+  readonly shell?: import("../traits/runner/shell.trait.ts").ShellConfig;
   /** Whether clients may create classes by writing to them; false unless explicitly `true`. */
   readonly allowClientClassCreation?: boolean;
   /**
