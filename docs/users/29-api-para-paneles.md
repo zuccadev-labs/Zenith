@@ -257,3 +257,50 @@ Con `enableCheckLog`, lo que falla sale además en el log al arrancar.
 
 Un aviso nombra ajustes, clases, campos y API keys, nunca un valor. `warning` y `solution` solo están en lo que falla, y
 van en inglés, como los mensajes de error.
+
+## Ver Cloud Code
+
+`GET /zen/cloud-code` lista lo que hay registrado y si se puede leer el código. Lo admite el acceso de solo lectura.
+
+```json title="GET /zen/cloud-code"
+{
+  "functions": [
+    {
+      "name": "refund",
+      "access": "user",
+      "roles": ["staff"],
+      "params": [{ "name": "orderId", "type": "String", "required": true }]
+    }
+  ],
+  "triggers": [{ "type": "beforeSave", "className": "Order" }],
+  "jobs": [{ "name": "cleanup" }],
+  "schedules": [{ "name": "nightly", "job": "cleanup", "cron": "0 3 * * *" }],
+  "routes": [{ "method": "POST", "path": "/stripe/webhook", "access": "public" }],
+  "source": { "available": false, "reason": "disabled", "message": "…" }
+}
+```
+
+- `access` es quién puede llamar a la función: `public`, `user` o `master`. `roles` y `params` salen de su validador, y
+  `app` dice de qué micro-app es. Las funciones publicadas para agentes llevan `mcp: true`.
+- Varias apps en un mismo servidor comparten Cloud Code, así que todas ven la misma lista.
+- `source.reason` es `disabled` si no lo has encendido, `compiled` si el servidor es un binario de `zen compile`, que no
+  lleva el código, o `not-found` si la carpeta no está en esa máquina.
+
+Para que el panel enseñe el código, enciéndelo:
+
+```ts title="zen.config.ts"
+export default {
+  cloudCodePath: "./cloud/main.ts",
+  cloudCodeSource: true,
+};
+```
+
+| Petición                                      | Respuesta                                                |
+| --------------------------------------------- | -------------------------------------------------------- |
+| `GET /zen/cloud-code/files`                   | `{"results": [{"path": "cloud/main.ts", "size": 812}]}`  |
+| `GET /zen/cloud-code/file?path=cloud/main.ts` | `{"path": "cloud/main.ts", "size": 812, "content": "…"}` |
+
+Salen los `.ts` y `.js` de la carpeta de `cloudCodePath`, sin `node_modules`, archivos ocultos ni enlaces simbólicos.
+`path` tiene que ser uno de la lista; cualquier otro responde 404, y uno de más de 1 MiB, 400. Sin código que leer, las
+dos responden 403 con el código 119. El acceso de solo lectura no las admite, porque en el código puede haber un secreto
+escrito a mano.

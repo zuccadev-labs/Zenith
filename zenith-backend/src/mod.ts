@@ -1246,6 +1246,10 @@ export async function createZenithApp(
     // Scheduled Cloud Code jobs run in this app's context (Zen.Cloud.schedule).
     (engineCaps["cloud"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,
+      source: {
+        enabled: config.cloudCodeSource === true,
+        paths: [config.cloudCodePath ?? []].flat(),
+      },
     });
     (engineCaps["workflow"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,

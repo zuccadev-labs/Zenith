@@ -1669,6 +1669,9 @@ export const _cloudCodeRegistry = {
 
   /** Lista todos los triggers de una categoría */
   listTriggers: (category: TriggerCategory) => [...(_triggers.get(category)?.keys() || [])],
+
+  /** Every category of trigger, with or without one registered. */
+  triggerCategories: () => [..._triggers.keys()] as TriggerCategory[],
 } as const;
 
 // ─── Wrapper de Base de Datos para DX (Zen.DB) ────────────────────────────────

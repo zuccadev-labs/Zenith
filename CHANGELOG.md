@@ -71,6 +71,9 @@
   class creation, development mode, HTTPS and trusted proxies, the database's password and encryption, the bootstrap API
   key, classes anyone can write, secret-looking fields left in the clear and public files. `enableCheckLog` writes what
   fails to the log at boot.
+- **`GET /zen/cloud-code` lists what Cloud Code registers:** functions with who may call them and their params, triggers,
+  jobs, schedules and routes. With `cloudCodeSource: true`, `/zen/cloud-code/files` and `/zen/cloud-code/file` read the
+  source under `cloudCodePath`, to master access only; a compiled binary says it does not carry it.
 
 ### Changed
 
