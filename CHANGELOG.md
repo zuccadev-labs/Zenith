@@ -10,9 +10,26 @@
 
 ### Added
 
+- **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
+  /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across
+  replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
+  start and finish.
+- **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
 - **Channels and presence over the LiveQuery socket:** messages between connected clients, and who is there, the same on
   every replica. Closed until `Zen.Channels.define(pattern, { join, broadcast, presence })` says who may use them; the
   server sends with `Zen.Channels.broadcast` or `POST /zen/channels/broadcast`. In the SDK, `LiveQueryClient.channel()`.
+
+### Changed
+
+- **`Zen.Cloud.schedule` reads `*/N` as cron does** when N does not divide 60 (`*/7` starts again at each hour), and
+  refuses a step longer than its field (`*/90`): use `every: "90m"`.
+
+### Fixed
+
+- **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
+  the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
+
+## [0.9.1] — 2026-12-25
 
 ### Fixed
 

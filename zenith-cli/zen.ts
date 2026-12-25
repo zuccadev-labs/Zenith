@@ -27,10 +27,10 @@ import { setDevRunner } from "./commands/deploy.ts";
 import { setAllowInsecureHttp } from "./commands/_utils.ts";
 
 /** Version of this CLI. Keep in step with zenith-cli/deno.json (a test checks it). */
-export const VERSION = "0.9.1";
+export const VERSION = "0.9.2";
 
 /** The engine release new projects depend on. Keep in step with zenith-backend/deno.json (a test checks it). */
-export const ENGINE_VERSION = "0.9.0";
+export const ENGINE_VERSION = "0.9.1";
 /** JSR specifier of the engine written into new projects' import map. */
 export const ENGINE_JSR = `jsr:@zuccadev-labs/zenith@^${ENGINE_VERSION}`;
 
@@ -99,8 +99,17 @@ async function projectDenoJson(source: "jsr" | "local", dir: string): Promise<st
     tasks: { dev: "zen dev", compile: "zen compile" },
   };
   if (source === "jsr") {
-    return JSON.stringify({ imports: { "@zuccadev-labs/zenith": ENGINE_JSR }, ...base }, null, 2) +
-      "\n";
+    // Deno skips versions under a day old. That protects the project from third parties, and would also hide the
+    // engine this very zen asks for on the day both are published: Zenith's own packages are exempt.
+    const minimumDependencyAge = {
+      age: "1440",
+      exclude: ["zenith", "barrits", "syncbin-ffi"].map((n) => `jsr:@zuccadev-labs/${n}`),
+    };
+    return JSON.stringify(
+      { imports: { "@zuccadev-labs/zenith": ENGINE_JSR }, ...base, minimumDependencyAge },
+      null,
+      2,
+    ) + "\n";
   }
   const core = JSON.parse(await Deno.readTextFile(CORE_DENO_JSON));
   // The engine's own relative imports (`./src/…`) are relative to its deno.json, not to the project.
