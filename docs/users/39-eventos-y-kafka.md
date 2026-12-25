@@ -35,8 +35,9 @@ Las dos rutas son de la master key:
   `eventName`, `from` y `to` (milisegundos Unix o fecha ISO 8601), y pagina con `limit` (10 000 como mucho) y `skip`.
   Solo los lee: no vuelve a ejecutar nada.
 
-Un campo de texto que se llame `password` o `secret`, o que acabe en `token` o `apiKey`, se guarda como `[removed]`. Con
-el [cifrado de campos](./22-cifrado-de-campos.md), los campos sensibles van cifrados, también a Kafka.
+Los campos con nombre de credencial (`password`, `accessKey`, `client_secret`, `authData`, cualquiera que contenga
+`token`…) se guardan y se mandan como `[redacted]`, a cualquier profundidad y sea cual sea su valor. Son los mismos que
+Zenith tapa en sus registros. `code` no se toca. Con el [cifrado de campos](./22-cifrado-de-campos.md), los campos sensibles van cifrados, también a Kafka.
 
 ## Mandarlos a Kafka
 

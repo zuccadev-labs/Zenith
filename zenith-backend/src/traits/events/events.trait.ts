@@ -17,6 +17,7 @@ import { durableWorker } from "../../core/durable-worker.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
+import { isRedactedKey, isSensitiveKey, REDACTED } from "../../security/sanitize.ts";
 import type { OutboxRecord } from "../../core/outbox.ts";
 import { classOfEvent } from "../automation/automation.trait.ts";
 import { backoffMs } from "../queue/job.queue.trait.ts";
@@ -61,13 +62,20 @@ const MAX_MESSAGE_BYTES = 1_000_000;
 const TOPIC = /^[A-Za-z0-9._-]{1,249}$/;
 /** Events that came from Kafka: they are never sent back. */
 const FROM_KAFKA = "kafka.";
-const SECRET = /^(password|secret|.*token|.*apikey)$/i;
 
-/** What the log may keep: plain JSON, with the values of the fields that carry a credential removed. */
+/**
+ * What the log keeps, and Kafka gets: plain JSON, with the engine's own rules for what never leaves in clear
+ * (security/sanitize.ts), at any depth and whatever the value is. `code` stays: here it is a coupon or a country, and
+ * not the code of an OAuth exchange.
+ */
 function storable(payload: unknown): unknown {
   if (payload === undefined) return null;
   return JSON.parse(
-    JSON.stringify(payload, (k, v) => SECRET.test(k) && typeof v === "string" ? "[removed]" : v),
+    // The null says "not a text" to isRedactedKey, which is when it lets `code` through.
+    JSON.stringify(
+      payload,
+      (k, v) => isSensitiveKey(k) || isRedactedKey(k, [], null) ? REDACTED : v,
+    ),
   );
 }
 

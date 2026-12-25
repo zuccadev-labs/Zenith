@@ -96,7 +96,7 @@ Deno.test({
         "Order.paid",
         "Workspace.invited",
       ]);
-      assertEquals((await read("?eventName=Workspace.invited"))[0].payload.token, "[removed]");
+      assertEquals((await read("?eventName=Workspace.invited"))[0].payload.token, "[redacted]");
       const paid = await read("?eventName=Order.paid");
       assertEquals(paid.map((e: any) => e.payload.n), [1, 2]);
       assertEquals((await read("?eventName=Order.paid&limit=1&skip=1"))[0].payload.n, 2);
@@ -142,6 +142,42 @@ Deno.test("events: an event that cannot be stored is an error, and a wrong confi
       { brokers: ["h:9092"], sasl: { mechanism: "PLAIN", username: "u", password: "" } },
     ]
   ) assertThrows(() => caps.eventStore.configure({ kafka }, { appId: "a" }), Error, "events.kafka");
+});
+
+Deno.test("events: no credential is stored or sent, at any depth and of any type", async () => {
+  const rows: any[] = [];
+  const caps = (EventStreamingTrait as any).create({
+    traits: {
+      db: { create: (_: string, row: unknown) => Promise.resolve(void rows.push(row)) },
+      events: { on: () => {}, emit: () => Promise.resolve() },
+    },
+  });
+  const secrets = {
+    client_secret: "s3cr3t",
+    accessKey: "s3cr3t",
+    AWS_ACCESS_KEY_ID: "s3cr3t",
+    privateKey: { pem: "s3cr3t" },
+    authData: { google: { id: "s3cr3t" } },
+    passwd: 5310,
+    connectionString: "mongodb://u:s3cr3t@h",
+    sessionToken: ["s3cr3t"],
+    "X-Api-Key": "s3cr3t",
+    _hashed_password: "s3cr3t",
+    keyHash: "s3cr3t",
+  };
+  // Deeper than the 20 levels at which sanitizePayload stops looking.
+  let deep: unknown = secrets;
+  for (let i = 0; i < 30; i++) deep = i % 2 ? [deep] : { next: deep };
+  const plain = { code: "SUMMER", total: 5, at: new Date(0), items: [{ code: 7, name: "x" }] };
+  await caps.eventStore.emit("Order.paid", { ...plain, ...secrets, list: [secrets], deep });
+  const { payload } = rows[0];
+  assert(!JSON.stringify(payload).includes("s3cr3t"));
+  assert(!JSON.stringify(payload).includes("5310"));
+  for (const k of Object.keys(secrets)) {
+    assertEquals([payload[k], payload.list[0][k]], ["[redacted]", "[redacted]"], k);
+  }
+  const { code, total, at, items } = payload;
+  assertEquals({ code, total, at, items }, { ...plain, at: "1970-01-01T00:00:00.000Z" });
 });
 
 Deno.test({

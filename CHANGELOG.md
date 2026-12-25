@@ -34,8 +34,9 @@
 - **`POST /shell/exec` applies its `timeout`** (10 seconds by default) and cuts the output at 1 MiB.
 - **`GET /events/replay` reads the stored log,** from every replica and before a restart, with `limit` and `skip`.
   Before, it read the memory of the process. The Kafka connection announced in the log was simulated.
-- **`POST /events/emit` fails when the event cannot be stored,** instead of answering `emitted: true`. Values of fields
-  that carry a credential (`token`, `password`…) are no longer kept in `_Event`. `events.retentionDays` deletes old ones.
+- **`POST /events/emit` fails when the event cannot be stored,** instead of answering `emitted: true`. Fields named
+  like a credential (`token`, `password`, `client_secret`…) are kept in `_Event`, and sent, as `[redacted]`. Logs now
+  redact `accessKey` and `authData` too. `events.retentionDays` deletes old ones.
 
 ### Security
 
