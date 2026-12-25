@@ -35,6 +35,12 @@
  * answer relayed), with `{event, roomId, participantId, participants, target?, type?, user, master}`. It only
  * observes: it does not hold the socket, and what it throws is only logged.
  *
+ * Who may stay: every `recheckMs`, the session of each member and, in the room of a customer, their membership are looked
+ * at again. Whoever has none any more is closed with 4001 (the session ended) or 4003 (not of the customer, or it is
+ * suspended), and the others get `peer_left`. A check that fails takes nobody out. `{type: "session", sessionToken}` gives
+ * the token that renews the member's; another user's is an error. A cookie session needs none: its token changes, the
+ * session does not.
+ *
  * With the `mediaSfu` piece on, the room has a media server (sfu.trait.ts) and there are no signals to relay:
  * - `joined` carries `transport: "sfu"` and `sfu: {provider, url, token, publish, moderate}`; the client sends its
  *   media there. `strict_sframe` is refused: end-to-end encryption does not go through the media server.
@@ -43,8 +49,6 @@
  *   member enters and only listens.
  * - A member who may moderate sends `{type: "remove" | "mute" | "close", id?, target?, kinds?, muted?, forSeconds?}`
  *   and gets `{type: "done", id}` or `{type: "error", id, code, error}`.
- * - `{type: "session", sessionToken}` gives the token that renews the member's (cookie sessions, whose token lasts
- *   minutes): the session is checked again and again while they are inside. Another user's is an error.
  * - `{type: "permissions", publish}` tells a member what they may send from now on. A socket closed with 4001, 4003 or
  *   4006 (session ended, taken out, room closed) is final.
  *
@@ -54,7 +58,7 @@
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import type { IceServer } from "./ice-servers.ts";
 import type { MediaParticipant } from "./sfu.trait.ts";
-import type { TenantDoor } from "./tenant-door.ts";
+import { RECHECK_SECONDS, type Stay, type TenantDoor, whyOut } from "./tenant-door.ts";
 import type { SfuKind } from "./sfu-providers.ts";
 import {
   localRoomRegistry,
@@ -81,6 +85,8 @@ export interface MediaRoomLimits extends SocketLimits {
   maxRooms: number;
   /** Time to send `join` after the socket opens. */
   joinTimeoutMs: number;
+  /** How often the session and the customer of each member are looked at again. */
+  recheckMs: number;
 }
 
 export const DEFAULT_MEDIA_ROOM_LIMITS: MediaRoomLimits = {
@@ -88,6 +94,7 @@ export const DEFAULT_MEDIA_ROOM_LIMITS: MediaRoomLimits = {
   maxParticipantsPerRoom: 16,
   maxRooms: 1_000,
   joinTimeoutMs: 10_000,
+  recheckMs: RECHECK_SECONDS * 1000,
 };
 
 /** Room ids: what fits in a URL path segment without escaping. */
@@ -136,12 +143,19 @@ export interface MediaServerTransport {
   enabled(): boolean;
   /** The room for this caller, once their customer is checked; throws `ZenithError` when it is not theirs. */
   room(
-    ask: { roomId: string; tenantId?: unknown; caller: SocketCaller; sessionToken?: string },
+    ask: Omit<Stay, "tenantId"> & { roomId: string; tenantId?: unknown },
   ): Promise<{ room: MediaServerRoom; tenantId?: string }>;
 }
 
 export interface MediaRoomDeps {
   authenticate: (token: string) => Promise<SocketCaller | null>;
+  /** The session behind a token, and whether it still stands: an answer that does not depend on the token of now. */
+  sessions?: {
+    ref(token: string): Promise<string | null>;
+    stands(ref: string, userId: string): Promise<boolean>;
+  };
+  /** Throws when the database does not answer: then nobody is taken out for having no session. */
+  probe?: () => Promise<unknown>;
   runTrigger?: typeof runRegistryTrigger;
   /** Who may enter the rooms of each customer. Without it, a `tenantId` in `join` means nothing. */
   tenants?: TenantDoor;
@@ -149,7 +163,7 @@ export interface MediaRoomDeps {
   log?: (message: string, error?: unknown) => void;
 }
 
-interface Member {
+interface Member extends Stay {
   participantId: string;
   conn: string;
   /** Its entry number; 0 while the registry has not answered. */
@@ -157,9 +171,6 @@ interface Member {
   username?: string;
   e2ee: boolean;
   guard: ReturnType<typeof socketGuard>;
-  caller: SocketCaller;
-  /** The customer whose room it is. */
-  tenantId?: string;
   /** With a media server. */
   seat?: MediaServerSeat;
   /** Leaves the room now, whether or not the client answers the close. */
@@ -193,8 +204,12 @@ export interface MediaRoomServer {
   useRegistry(next: MediaRoomRegistry): Promise<void>;
   /** Sends the media of the rooms opened from now on through a media server (sfu.trait.ts). */
   useTransport(next: MediaServerTransport): void;
-  /** The caller of a session token, or null. */
-  authenticate(token: string): Promise<SocketCaller | null>;
+  /** Why a member may no longer be in; null while they may. Throws when it cannot be known now. */
+  whyOut(member: Stay, tenants: TenantDoor): Promise<[code: number, why: string] | null>;
+  /** Gives a member the token that renews theirs; false when it is not a session of the same user. */
+  renew(member: Stay, sessionToken: string): Promise<boolean>;
+  /** One round of checks of the peer-to-peer rooms, as the timer does (tests). */
+  check(): Promise<void>;
   /** Closes a connection to a room, on whichever replica it is. */
   evict(room: string, conn: string, code: number, reason: string): Promise<void>;
   /** Sends a message to a member, on whichever replica they are. */
@@ -204,7 +219,7 @@ export interface MediaRoomServer {
   registryKind(): MediaRoomRegistry["kind"];
   /** Closes the sockets, waits for the rooms to know, and stops the registry. */
   stop(): Promise<void>;
-  /** The engine's lifecycle (core/lifecycle.ts): nothing to start; a shutdown calls `stop`. */
+  /** The engine's lifecycle (core/lifecycle.ts): the checks of who may stay; a shutdown calls `stop`. */
   startBackground(): void;
   stopBackground(): Promise<void>;
 }
@@ -247,6 +262,23 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
   let iceServersOf: ((userId: string) => Promise<IceServer[]>) | undefined;
   let renewing: ReturnType<typeof setInterval> | undefined;
   const inFlight = new Set<Promise<unknown>>();
+
+  const refOf = (token: string | undefined) =>
+    token && deps.sessions ? deps.sessions.ref(token) : Promise.resolve(null);
+  const stay = {
+    authenticate: deps.authenticate,
+    ...(deps.sessions ? { sessionStands: deps.sessions.stands } : {}),
+    tenants: deps.tenants,
+    probe: deps.probe ?? (() => Promise.resolve()),
+  };
+  const renewSession = async (m: Stay, token: string) => {
+    const same = (await deps.authenticate(token))?.user?.objectId;
+    if (!same || same !== m.caller.user?.objectId) return false;
+    const ref = await refOf(token);
+    m.sessionToken = token;
+    m.sessionRef = ref ?? undefined;
+    return true;
+  };
 
   const live = (room: Room | undefined) =>
     room ? [...room.view.values()].filter((e) => e.goneAt === undefined) : [];
@@ -370,6 +402,31 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       }
     }
   };
+
+  /**
+   * Takes out of the peer-to-peer rooms the members connected here whose session ended, or who are no longer of the
+   * customer. Those of a media server are checked by its piece, which also takes them out of it.
+   */
+  let checking: Promise<void> | undefined;
+  const check = () =>
+    checking ??= (async () => {
+      const here = [...rooms].flatMap(([key, room]) =>
+        [...room.local.values()].filter((m) => !m.seat).map((m) => ({ key, m }))
+      );
+      for (let i = 0; i < here.length; i += 10) {
+        await Promise.all(
+          here.slice(i, i + 10).map(async ({ key, m }) => {
+            try {
+              const out = await whyOut(m, stay);
+              if (out) expel(rooms.get(key), m.conn, ...out);
+            } catch (e) {
+              log("a member could not be checked; trying again", e);
+            }
+          }),
+        );
+      }
+    })().finally(() => checking = undefined);
+  let rechecking: ReturnType<typeof setInterval> | undefined;
 
   const refuse = (guard: Member["guard"], code: number, error: string, close: number) => {
     guard.send({ type: "error", code, error });
@@ -497,6 +554,13 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           4001,
         );
       }
+      const sessionToken = token || ctx.sessionToken;
+      const session: Pick<Stay, "sessionToken" | "sessionRef"> = { sessionToken };
+      try {
+        session.sessionRef = await refOf(sessionToken) ?? undefined;
+      } catch (e) {
+        return refuseWith(guard, e);
+      }
       let tenantId: string | undefined;
       const permissions: MediaPermissions = { publish: ["audio", "video"], moderate: false };
       if (transport?.enabled()) {
@@ -513,7 +577,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
             roomId,
             tenantId: msg.tenantId ?? ctx.tenantId,
             caller,
-            sessionToken: token || ctx.sessionToken,
+            ...session,
           }));
         } catch (e) {
           return refuseWith(guard, e);
@@ -598,6 +662,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         e2ee: msg.e2eeMode === "strict_sframe",
         guard,
         caller,
+        ...session,
         tenantId,
         drop: leave,
       };
@@ -799,8 +864,12 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       if (typeof msg.type === "string") {
         if (SIGNALS.has(msg.type) && !server) return await relay(msg);
         if (MODERATION.has(msg.type) && server) return await moderate(msg);
-        if (msg.type === "session" && me.seat) {
-          if (typeof msg.sessionToken === "string" && await me.seat.renew(msg.sessionToken)) return;
+        if (msg.type === "session") {
+          const token = msg.sessionToken;
+          if (
+            typeof token === "string" &&
+            await (me.seat ? me.seat.renew(token) : renewSession(me, token))
+          ) return;
           return void guard.send({
             type: "error",
             code: ZenithErrorCode.INVALID_SESSION_TOKEN,
@@ -840,6 +909,8 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
 
   const stop = async () => {
     clearInterval(renewing);
+    clearInterval(rechecking);
+    rechecking = undefined;
     closeAll();
     // A closed socket tells the registry when its close event runs; a moment is enough, and the lease covers the rest.
     const deadline = Date.now() + 2_000;
@@ -860,7 +931,9 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     useTransport: (next) => {
       transport = next;
     },
-    authenticate: (token) => deps.authenticate(token),
+    whyOut: (m, tenants) => whyOut(m, { ...stay, tenants }),
+    renew: renewSession,
+    check,
     evict: async (key, conn, code, reason) => {
       if (expel(rooms.get(key), conn, code, reason)) return;
       await registry.publish({ k: "evict", room: key, conn, code, reason });
@@ -884,7 +957,11 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       }, registry.renewEveryMs);
     },
     stop,
-    startBackground: () => {},
+    startBackground: () => {
+      if (rechecking !== undefined) return;
+      rechecking = setInterval(() => void check(), limits.recheckMs);
+      Deno.unrefTimer(rechecking as unknown as number);
+    },
     stopBackground: stop,
   };
 }

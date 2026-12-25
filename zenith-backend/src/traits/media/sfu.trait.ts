@@ -29,11 +29,10 @@ import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts
 import { ensureIndexes } from "../../core/gates.ts";
 import { describeAnswers, describeBodies, object, results } from "../../core/openapi-body.ts";
 import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
-import type { SocketCaller } from "../../core/ws.ts";
 import { claimDelivery, type DeliveryDb, onceDelivery } from "../../security/inbound-replay.ts";
 import { hasScope } from "../../security/api-keys/scopes.ts";
 import { checkOutboundUrl, type OutboundPolicy } from "../../security/outbound-http.ts";
-import { tenantDoor } from "./tenant-door.ts";
+import { RECHECK_SECONDS, REFUSED, type Stay, tenantDoor } from "./tenant-door.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import {
   type MediaRoomServer,
@@ -119,16 +118,12 @@ const RULE_SECONDS = 24 * 3600;
 const KEEP_SECONDS = 24 * 3600;
 /** How long after someone left the media server's own word on it is waited for. */
 const SETTLE_MS = 120_000;
-/** How long the token that renews one that ended is waited for. */
-const RENEWAL_MS = 2_000;
 const BATCH = 100;
 const KINDS: readonly SfuKind[] = ["audio", "video"];
 /** The names Zenith gives. Others (a recorder, an agent) were let in by the owner of the key, not by us. */
 const OURS = /#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 /** Close codes of the room's socket, all final: the SDK does not come back by itself. */
-const SESSION_ENDED = 4001;
-const REFUSED = 4003;
 const ROOM_CLOSED = 4006;
 
 interface Row {
@@ -234,11 +229,9 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
     const clock = () => cfg?.now?.() ?? Date.now();
 
     /** Members connected to this replica. */
-    interface Seat {
+    interface Seat extends Stay {
       row: Row;
       provider: SfuProvider;
-      caller: SocketCaller;
-      sessionToken?: string;
     }
     const seats = new Map<string, Seat>();
 
@@ -428,7 +421,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       roomId: string,
       tenantId: string | undefined,
       server: Server,
-      who?: { caller: SocketCaller; sessionToken?: string },
+      who?: Omit<Stay, "tenantId">,
     ): Promise<MediaServerRoom> => {
       const { provider, own } = server;
       const name = await roomName(tenantId, roomId);
@@ -475,7 +468,9 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
           row,
           provider,
           caller: who?.caller ?? { master: true, user: null },
-          ...(who?.sessionToken ? { sessionToken: who.sessionToken } : {}),
+          sessionToken: who?.sessionToken,
+          sessionRef: who?.sessionRef,
+          ...(tenantId ? { tenantId } : {}),
         });
         return {
           provider: provider.name,
@@ -485,9 +480,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
           moderate: m.moderate,
           renew: async (token) => {
             const s = seats.get(m.conn);
-            if (!s?.caller.user || !await sameUser(s, token)) return false;
-            s.sessionToken = token;
-            return true;
+            return !!s && await rooms.renew(s, token);
           },
           end: async () => {
             await end(row);
@@ -613,6 +606,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
           room: await roomOf(roomId, tenantId, await serverFor(tenantId), {
             caller,
             sessionToken: ask.sessionToken,
+            sessionRef: ask.sessionRef,
           }),
         };
       },
@@ -620,29 +614,12 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
     rooms.useTransport(transport);
 
     // ── What changes while they talk ─────────────────────────────────────────
-    const sameUser = async (s: Seat, token: string | undefined) =>
-      (await rooms.authenticate(token ?? ""))?.user?.objectId === s.caller.user?.objectId;
-    /** Why this member may no longer be here; null while they may. An error is no answer: they stay until there is one. */
-    const why = async (s: Seat): Promise<[number, string] | null> => {
-      if (s.caller.master || !s.caller.user) return null;
-      const token = s.sessionToken;
-      if (!await sameUser(s, token)) {
-        // A token just renewed (cookie sessions) stops working before the new one arrives here.
-        await new Promise((r) => setTimeout(r, RENEWAL_MS));
-        if (s.sessionToken !== token) return why(s);
-        // A database that does not answer looks the same as no session: this throws then, and nobody is taken out.
-        await db.read(MEDIA_SESSION_CLASS, s.row.objectId);
-        return [SESSION_ENDED, "Your session ended."];
-      }
-      const no = s.row.tenantId ? await door.refusal(s.row.tenantId, s.caller.user.objectId) : null;
-      return no ? [REFUSED, no] : null;
-    };
     const recheck = async (s: Seat) => {
       const kept = await db.updateIf(MEDIA_SESSION_CLASS, s.row.objectId, { status: "live" }, {
         leaseUntil: clock() + 4 * settings().recheckMs,
       });
       if (kept) {
-        const no = await why(s);
+        const no = await rooms.whyOut(s, door);
         return no ? await evict(s.row, ...no) : undefined;
       }
       // Ended by another replica whose message did not arrive.
@@ -1066,7 +1043,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         ...api,
         /** Reads `sfu` from the configuration (createZenithApp, at boot); throws if it is invalid. */
         configure: async (config: SfuConfig | undefined, d: SfuDeps) => {
-          const { maxParticipants = 100, recheckSeconds = 10, server } = config ?? {};
+          const { maxParticipants = 100, recheckSeconds = RECHECK_SECONDS, server } = config ?? {};
           if (!Number.isInteger(maxParticipants) || maxParticipants < 2 || maxParticipants > 1000) {
             throw new Error("sfu.maxParticipants: from 2 to 1000.");
           }

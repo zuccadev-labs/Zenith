@@ -1306,18 +1306,21 @@ del usuario que escuchan `GET /zen/notifications/stream` (SSE) y, con
   conectadas a la réplica que lo manda, y las demás lo ven en
   `GET /zen/notifications`.
 
-## Trabajos, correo y calendario: `Zen.Queue`, `Zen.Email` y `Zen.Calendar`
+## Trabajos, reglas, workflows, correo y caché
 
-Se registran al cargar el archivo, con `zen dev` y en el binario de `zen compile`:
+Lo que se registra va al cargar el archivo, igual con `zen dev` y en el binario de `zen compile`:
 
-| Llamada                                              | Qué hace                                                             |
-| ---------------------------------------------------- | -------------------------------------------------------------------- |
-| `Zen.Queue.registerWorker(tipo, worker)`             | Quién hace los trabajos de ese tipo, como el servidor                |
-| `Zen.Queue.enqueue(tipo, datos, opciones)`           | Encola un trabajo; `Zen.Queue.get(jobId)` dice cómo va               |
-| `Zen.Email.registerAdapter` y `Zen.Email.sync`       | El adaptador de un proveedor de correo, y leer un buzón desde un job |
-| `Zen.Calendar.registerAdapter` y `Zen.Calendar.sync` | Lo mismo con un calendario                                           |
-
-Con ejemplos, en [Cola y caché](./70-cola-y-cache.md) y [Correo y calendario](./68-correo-y-calendario.md).
+| Llamada | Qué hace |
+| --- | --- |
+| `Zen.Queue.registerWorker(tipo, worker)` | Quién hace los [trabajos](./70-cola-y-cache.md) de ese tipo, como el servidor |
+| `Zen.Queue.enqueue(tipo, datos, opciones)` | Encola un trabajo; `Zen.Queue.get(jobId)` dice cómo va |
+| `Zen.Automation.registerAction(tipo, acción)` | Una acción tuya para las [reglas](./28-automatizaciones.md#acciones) |
+| `Zen.Workflows.define(nombre, workflow)` | Un [workflow](./30-workflows.md#definir-uno) escrito en el código |
+| `Zen.Email.registerAdapter` y `Zen.Email.sync` | El adaptador de un proveedor de [correo](./68-correo-y-calendario.md), y leer un buzón desde un job |
+| `Zen.Calendar.registerAdapter` y `Zen.Calendar.sync` | Lo mismo con un calendario |
+| `Zen.Cache.wrap`, `get`, `set`, `delete`, `invalidateByTag` | Guardar un rato lo que cuesta calcular ([caché](./70-cola-y-cache.md#la-caché)) |
+| `Zen.Resilience.execute(nombre, función, opciones)` | Dejar de llamar a un servicio que está caído |
+| `Zen.Compliance.recordAudit(entrada)` | Una entrada firmada en el registro de auditoría |
 
 ## Relacionado
 

@@ -43,11 +43,16 @@ reglas no llevan horario.
 `remove_tag`, `assign_record`, `create_note`, `wait` (30 segundos como mucho) y `run_sequence`, que agrupa otras.
 `GET /zen/automation/actions` da la lista de tu servidor. Para añadir la tuya:
 
-```ts
-engine.automation.registerAction("cobrar", async (params, ctx) => {
-  await cobrar(ctx.record.objectId, { idempotencyKey: ctx.idempotencyKey });
+```ts title="cloud/main.ts"
+import { Zen } from "@zuccadev-labs/zenith";
+
+Zen.Automation.registerAction("cobrar", async (params: { concepto: string }, run) => {
+  await cobrar(run.record!.objectId, params.concepto, { idempotencyKey: run.idempotencyKey });
 });
 ```
+
+Va igual con `zen dev` y en el binario de `zen compile`. La acción corre como el servidor, en el cliente de la petición:
+`run.userId` dice quién escribió el registro, si había alguien con sesión. Recibe además `record`, `event` y `ruleId`.
 
 ### Ejecutar un agente
 
@@ -83,7 +88,7 @@ lo juntes con `notifyAssigned` si el autor puede elegir a quién se asigna el re
 - **Un reinicio no pierde la regla.** La ejecución se guarda antes de empezar. Si el proceso muere a mitad, otra réplica,
   o el mismo servidor al volver, la sigue por donde iba en un minuto más o menos.
 - **Una acción cortada justo a mitad puede ejecutarse dos veces.** Para no duplicar un cobro, `send_webhook` manda la
-  cabecera `Idempotency-Key` y tus acciones reciben el mismo valor en `ctx.idempotencyKey`: es igual en todos los
+  cabecera `Idempotency-Key` y tus acciones reciben el mismo valor en `run.idempotencyKey`: es igual en todos los
   intentos de esa acción.
 - **El reintento conserva la app y el cliente** de la petición, y qué usuario la hizo para `run_agent`, con los roles
   que tenga en ese momento.

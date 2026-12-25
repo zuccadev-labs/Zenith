@@ -10,6 +10,7 @@
  *   - Activity                                         → ScyllaDB (stream de eventos)
  *   - CRM_Insight                                      → VectorDB (embeddings IA / RAG)
  */
+import { closedAt } from "./deal-closing.ts";
 import {
   describeAnswers,
   describeBodies,
@@ -467,8 +468,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
      */
     const closing = (data: Record<string, any>, before?: string): Record<string, any> => {
       if (data.stage === undefined || data.stage === before) return {};
-      const at = (stage: string) => data.stage === stage ? new Date().toISOString() : null;
-      return { wonAt: data.wonAt ?? at("won"), lostAt: data.lostAt ?? at("lost") };
+      return closedAt(data, new Date().toISOString());
     };
 
     /** The changes of an update to `existing`; sharing fields only from its owner. */

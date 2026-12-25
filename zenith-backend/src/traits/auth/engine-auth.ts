@@ -1546,6 +1546,27 @@ export class EngineAuthFacade {
     return { ...me, tokenHash: await sha256(token) };
   }
 
+  /** The id of the session behind `token`, the same when a cookie renews it; null for an access token, which has none. */
+  async sessionRef(token: string): Promise<string | null> {
+    return (await this.#session(await sha256(token)))?.objectId ?? null;
+  }
+
+  /**
+   * Whether the session `ref` still stands for `userId`, whatever its token is now. It throws when the database does not
+   * answer; engine-auth being away is not the end of a session.
+   */
+  async sessionStands(ref: string, userId: string): Promise<boolean> {
+    const doc = (await this.#db.findOne(SESSIONS, { where: { objectId: ref } })) as
+      | SessionDoc
+      | null;
+    if (!doc || doc.sub !== userId || doc.expiresAt <= Date.now()) return false;
+    if (!doc.parentSession) return true;
+    const parent = (await this.#db.findOne(SESSIONS, {
+      where: { objectId: doc.parentSession },
+    })) as SessionDoc | null;
+    return !!parent && parent.sub === doc.sub && parent.expiresAt > Date.now();
+  }
+
   /** Whether the session of `tokenHash` still exists, belongs to `userId` and has not expired. */
   async sessionAlive(tokenHash: string, userId: string): Promise<boolean> {
     const doc = await this.#session(tokenHash);
