@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+### Added
+
+- **Channels and presence over the LiveQuery socket:** messages between connected clients, and who is there, the same on
+  every replica. Closed until `Zen.Channels.define(pattern, { join, broadcast, presence })` says who may use them; the
+  server sends with `Zen.Channels.broadcast` or `POST /zen/channels/broadcast`. In the SDK, `LiveQueryClient.channel()`.
+
 ### Fixed
 
 - **An embedded engine accepts the master key from localhost.** With `Deno.serve({ port }, handler)`, as the package's

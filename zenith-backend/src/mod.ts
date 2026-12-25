@@ -117,6 +117,8 @@ import {
   setCredentialedOrigins,
 } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
+import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.ts";
+import { mongoPresence } from "./traits/realtime/channel-presence.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
@@ -191,7 +193,9 @@ export {
   UNDECLARED_LIMIT_CEILING,
 } from "./traits/licenses/licenses.trait.ts";
 export type { ParseConfig } from "./traits/parse-config/parse-config.trait.ts";
-export type { CloudMcpTool } from "./core/cloud.ts";
+export type { CloudMcpTool, ZenChannelsAPI } from "./core/cloud.ts";
+export type { ChannelAccess, ChannelRequest, ChannelRule } from "./core/channel-rules.ts";
+export type { ChannelMember } from "./traits/realtime/channel-presence.ts";
 export type { ZenithPrincipal } from "./core/types.ts";
 export { MCP_PROTOCOL_VERSIONS } from "./traits/mcp/mcp.trait.ts";
 export { SurrealStore } from "./traits/stores/surrealdb.ts";
@@ -752,6 +756,7 @@ export async function createZenithApp(
       db: engineCaps["database-crud"],
       crud: engineCaps["crud"],
       liveQuery: engineCaps["liveQuery"],
+      channels: engineCaps["realtimeChannels"],
     });
 
     // LiveQuery across replicas: through a capped collection of this app's database, or only in this process.
@@ -773,6 +778,22 @@ export async function createZenithApp(
           : fanout,
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
+    }
+
+    // Channels and presence across replicas, with the same choice.
+    const channels = engineCaps["realtimeChannels"] as ChannelHub | undefined;
+    if (channels) {
+      channels.setLimits(config.liveQuery?.channels ?? {});
+      if (liveQueryFanoutKind(config) === "mongo") {
+        channels.share({
+          fanout: mongoFanout(appDb, {
+            collection: "_ChannelEvent",
+            sizeBytes: 16 * 1024 * 1024,
+            ttlMs: 60_000,
+          }),
+          presence: mongoPresence(appDb, { leaseMs: PRESENCE_LEASE_MS }),
+        });
+      }
     }
 
     // Media rooms across replicas: the same choice as LiveQuery, since both answer "is there more than one replica?".

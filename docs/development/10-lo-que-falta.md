@@ -176,6 +176,12 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepcio
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
+### Canales y presencia (2026-12-25)
+
+- **`realtime`** tenía canales y presencia que ningún cliente podía usar: no había ruta ni mensaje que llegara a ellos.
+  Ahora van por el WebSocket de LiveQuery, cerrados hasta que una regla los abre, y son los mismos en todas las
+  réplicas ([Canales y presencia](../users/36-canales-y-presencia.md)).
+
 ### Revisión del 2026-12-14
 
 - **`$select` y `$dontSelect`** en las consultas de `/classes`, con la semántica de Parse Server. El CRUD resuelve la
