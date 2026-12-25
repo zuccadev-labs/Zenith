@@ -95,6 +95,9 @@ export function reserveClass(name: string, why = "only the engine uses it"): voi
   RESERVED_CLASSES.set(name, why);
 }
 
+/** Whether only the engine touches the collection `name`. */
+export const isReservedClass = (name: string): boolean => RESERVED_CLASSES.has(name);
+
 /** A class name a client may use, the master key included: a Parse identifier that the engine does not reserve. */
 export function clientClassName(name: unknown): string {
   if (typeof name !== "string" || !CLASS_NAME.test(name)) {

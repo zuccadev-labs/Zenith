@@ -43,16 +43,20 @@ Con el token del workflow en la cabecera Zen-Workflow-Token; sin él, 403 (119).
 | ------ | ---- | -------- | --------- |
 | `path` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+La entrada del workflow.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/workflow-hooks/<path>" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Lista los workflows {#get-workflows}
@@ -65,7 +69,7 @@ curl -X POST "http://localhost:1409/workflow-hooks/<path>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -86,17 +90,48 @@ La master key solo se acepta desde localhost.
 
 Cuerpo: `{ name, trigger, actions, description?, enabled?, retry?: { maxAttempts } }`. Si ya existe uno con ese nombre, lo cambia. Con un disparador http responde además su token, una sola vez.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                       | Tipo                                                         | Requerido | Descripción                                                                      |
+| ---------------------------- | ------------------------------------------------------------ | --------- | -------------------------------------------------------------------------------- |
+| `name`                       | `string`                                                     | Sí        |                                                                                  |
+| `description`                | `string`                                                     | No        |                                                                                  |
+| `trigger`                    | `object`                                                     | Sí        |                                                                                  |
+| `trigger.type`               | `"event" \| "schedule" \| "http" \| "manual"`                | Sí        |                                                                                  |
+| `trigger.eventName`          | `string`                                                     | No        |                                                                                  |
+| `trigger.schedule`           | `string`                                                     | No        |                                                                                  |
+| `trigger.timezone`           | `string`                                                     | No        |                                                                                  |
+| `trigger.path`               | `string`                                                     | No        |                                                                                  |
+| `actions`                    | `object[]`                                                   | Sí        |                                                                                  |
+| `actions[].type`             | `"cloud-function" \| "http" \| "db-write" \| "send-webhook"` | Sí        |                                                                                  |
+| `actions[].config`           | `object`                                                     | No        | Lo que pide cada tipo                                                            |
+| `actions[].config.function`  | `string`                                                     | No        |                                                                                  |
+| `actions[].config.params`    | `object`                                                     | No        |                                                                                  |
+| `actions[].config.url`       | `string`                                                     | No        |                                                                                  |
+| `actions[].config.method`    | `string`                                                     | No        |                                                                                  |
+| `actions[].config.headers`   | `object`                                                     | No        |                                                                                  |
+| `actions[].config.body`      |                                                              | No        |                                                                                  |
+| `actions[].config.payload`   | `object`                                                     | No        |                                                                                  |
+| `actions[].config.className` | `string`                                                     | No        |                                                                                  |
+| `actions[].config.data`      | `object`                                                     | No        |                                                                                  |
+| `actions[].when`             | `object`                                                     | No        | Condiciones sobre `{ input, results }`, como las de las reglas de automatización |
+| `actions[].continueOnError`  | `boolean`                                                    | No        |                                                                                  |
+| `enabled`                    | `boolean`                                                    | No        |                                                                                  |
+| `retry`                      | `object`                                                     | No        |                                                                                  |
+| `retry.maxAttempts`          | `integer`                                                    | No        |                                                                                  |
+| `token`                      | `string`                                                     | No        | Disparador http: un token tuyo                                                   |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/workflows" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","trigger":{"type":"event"},"actions":[]}'
 ```
 
 :::info
@@ -119,7 +154,7 @@ Con nextRunAt, si tiene horario.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -146,17 +181,47 @@ Solo los campos que llegan; enabled: false lo apaga. Las ejecuciones en curso si
 | ------ | ---- | -------- | --------- |
 | `name` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                       | Tipo                                                         | Requerido | Descripción                                                                      |
+| ---------------------------- | ------------------------------------------------------------ | --------- | -------------------------------------------------------------------------------- |
+| `description`                | `string`                                                     | No        |                                                                                  |
+| `trigger`                    | `object`                                                     | No        |                                                                                  |
+| `trigger.type`               | `"event" \| "schedule" \| "http" \| "manual"`                | Sí        |                                                                                  |
+| `trigger.eventName`          | `string`                                                     | No        |                                                                                  |
+| `trigger.schedule`           | `string`                                                     | No        |                                                                                  |
+| `trigger.timezone`           | `string`                                                     | No        |                                                                                  |
+| `trigger.path`               | `string`                                                     | No        |                                                                                  |
+| `actions`                    | `object[]`                                                   | No        |                                                                                  |
+| `actions[].type`             | `"cloud-function" \| "http" \| "db-write" \| "send-webhook"` | Sí        |                                                                                  |
+| `actions[].config`           | `object`                                                     | No        | Lo que pide cada tipo                                                            |
+| `actions[].config.function`  | `string`                                                     | No        |                                                                                  |
+| `actions[].config.params`    | `object`                                                     | No        |                                                                                  |
+| `actions[].config.url`       | `string`                                                     | No        |                                                                                  |
+| `actions[].config.method`    | `string`                                                     | No        |                                                                                  |
+| `actions[].config.headers`   | `object`                                                     | No        |                                                                                  |
+| `actions[].config.body`      |                                                              | No        |                                                                                  |
+| `actions[].config.payload`   | `object`                                                     | No        |                                                                                  |
+| `actions[].config.className` | `string`                                                     | No        |                                                                                  |
+| `actions[].config.data`      | `object`                                                     | No        |                                                                                  |
+| `actions[].when`             | `object`                                                     | No        | Condiciones sobre `{ input, results }`, como las de las reglas de automatización |
+| `actions[].continueOnError`  | `boolean`                                                    | No        |                                                                                  |
+| `enabled`                    | `boolean`                                                    | No        |                                                                                  |
+| `retry`                      | `object`                                                     | No        |                                                                                  |
+| `retry.maxAttempts`          | `integer`                                                    | No        |                                                                                  |
+| `token`                      | `string`                                                     | No        | Disparador http: un token tuyo                                                   |
 
 **Respuestas**
 
-- `200`: Updated.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/workflows/<name>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -179,7 +244,7 @@ Su historial se queda hasta que caduca.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -206,17 +271,21 @@ El cuerpo es su entrada. Responde la ejecución tras su primer intento: si falla
 | ------ | ---- | -------- | --------- |
 | `name` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+La entrada del workflow.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/workflows/<name>/execute" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -239,7 +308,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -269,7 +338,7 @@ Con el resultado de cada paso.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -297,11 +366,11 @@ Desde el paso que falló.
 | `name`        | ruta | `string` | Sí        |
 | `executionId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -328,11 +397,11 @@ Responde `{ token }`, una sola vez. El anterior deja de valer.
 | ------ | ---- | -------- | --------- |
 | `name` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

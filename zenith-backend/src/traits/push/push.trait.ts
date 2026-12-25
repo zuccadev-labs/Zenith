@@ -9,6 +9,14 @@
  * `zenith:<app>:installation:<id>`, provider `fcm`/`apns`, the device token as target) and `push/send` to it. Without
  * engine-push a push fails, with a 503 (115) and in its `_PushStatus`: nothing is ever counted as sent that was not.
  */
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  free,
+  listOf,
+  object,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { durableWorker, type Lease, LostLeaseError } from "../../core/durable-worker.ts";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -608,6 +616,58 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
       ),
       ...audienceRoutes(db, (query) => db.count("_Installation", query)),
     ];
+
+    describeBodies(push_routes, {
+      "POST /push": object({
+        data: free("Lo que se envía", { alert: "string", title: "string", badge: "any" }),
+        channels: "string[] Los dispositivos suscritos a alguno de estos canales",
+        where: free("Una consulta sobre _Installation"),
+        roles: "string[]",
+        segments: "string[]",
+        audience_id: "string",
+        push_time: {
+          type: ["string", "number"],
+          description: "Cuándo sale: fecha ISO o segundos desde 1970",
+        },
+        expiration_time: { type: ["string", "number"] },
+        expiration_interval: "integer Segundos desde push_time",
+      }, { required: ["data"] }),
+    });
+
+    const byType = { type: "object" as const, additionalProperties: { type: "integer" as const } };
+    const pushStatus = object({
+      objectId: "string!",
+      status: "string!",
+      pushTime: "string",
+      source: "string",
+      query: "string La consulta, como texto JSON",
+      payload: "string Lo enviado, como texto JSON",
+      count: "integer",
+      numSent: "integer",
+      numFailed: "integer",
+      sentPerType: byType,
+      failedPerType: byType,
+      errors: "array",
+      errorMessage: "string?",
+      createdAt: "date",
+      updatedAt: "date",
+    }, { additionalProperties: true });
+    describeAnswers(push_routes, {
+      "POST /push": object({
+        result: "boolean!",
+        pushStatusId: "string! También en la cabecera X-Parse-Push-Status-Id",
+        status: "string",
+        targets: "integer",
+        sent: "integer",
+        delivered: "integer",
+        failed: "integer",
+        via: "string",
+        deliveryLog: "object[]",
+      }, { additionalProperties: true }),
+      "GET /push_statuses": object({ results: listOf(pushStatus), count: "integer" }),
+      "GET /push_statuses/:objectId": pushStatus,
+      "DELETE /push_statuses/:objectId": empty,
+    });
 
     return {
       "push-routes": push_routes,

@@ -40,7 +40,7 @@ export interface ZenithQueryOptions {
   include?: string | string[];
 }
 
-export interface ZenithQueryResult<T extends ZenithObject = ZenithObject> {
+export interface ZenithQueryResult<T extends ZenithObject<any> = ZenithObject> {
   /** The query results */
   data: T[];
   /** True while the initial fetch is in progress */
@@ -102,7 +102,7 @@ function buildQuery(className: string, opts?: ZenithQueryOptions): ZenithQuery {
 
 // ─── Overloads ────────────────────────────────────────────────────────────────
 
-export function useZenithQuery<T extends ZenithObject = ZenithObject>(
+export function useZenithQuery<T extends ZenithObject<any> = ZenithObject>(
   queryOrClassName: ZenithQuery | string,
   liveOrOptions?: boolean | ZenithQueryOptions
 ): ZenithQueryResult<T> {

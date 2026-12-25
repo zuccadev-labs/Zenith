@@ -28,7 +28,7 @@ Ejecutar funciones de Cloud Code y encolar jobs.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `functions`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -55,11 +55,11 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Los parámetros de la función.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `result`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -85,11 +85,11 @@ Un job de Zen.Cloud.job. El id de su \_JobStatus llega en las cabeceras Zen-Job-
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Los parámetros del job.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `jobStatusId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -110,7 +110,7 @@ Funciones con su acceso, triggers, jobs, horarios y rutas, y si se puede leer el
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -139,7 +139,7 @@ path, como lo da la lista. Solo lectura, hasta 1 MiB.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -162,7 +162,7 @@ Necesita cloudCodeSource. Un binario compilado no los lleva.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

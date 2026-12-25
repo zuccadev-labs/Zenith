@@ -34,6 +34,7 @@ Las diferencias con Parse, una por una, están en [Migrar desde Parse Server](./
 | Pasar una app de Parse Server a Zenith             | [Migrar desde Parse Server](./16-migrar-desde-parse-server.md)                      |
 | [Panel de desarrollo](./42-panel-de-desarrollo.md) | ¿Cómo veo y cambio mis datos desde el navegador?                                    |
 | Consultar una ruta o un código de error            | [Referencia rápida](./17-referencia-rapida.md) y [Errores](./18-errores.md)         |
+| Copiar una app entera y restaurarla en otra        | [Copias y restauración](./48-copias-y-restauracion.md)                              |
 
 ## Servidor y cliente
 
@@ -57,6 +58,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Primeros pasos](./01-primeros-pasos.mdx)                      | ¿Cómo levanto un servidor y guardo mis primeros datos?               |
 | [Objetos](./02-objetos.md)                                     | ¿Cómo creo, leo, cambio y borro objetos?                             |
 | [Consultas](./03-consultas.md)                                 | ¿Cómo busco objetos?                                                 |
+| [Tipos de tu app](./49-tipos-de-tu-app.md)                     | ¿Cómo tengo los tipos de mis clases en TypeScript?                   |
 | [Usuarios y sesiones](./04-usuarios-y-sesiones.md)             | ¿Cómo se registran e inician sesión los usuarios?                    |
 | [Seguridad](./05-seguridad.md)                                 | ¿Quién puede leer, cambiar y llamar a qué?                           |
 | [Archivos](./06-archivos.md)                                   | ¿Cómo subo, sirvo y comparto archivos?                               |

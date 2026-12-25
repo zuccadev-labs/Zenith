@@ -28,7 +28,7 @@ Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por S
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].userId`, `results[].type`, `results[].title`, `results[].body`, `results[].link`, `results[].targetClassName`, `results[].targetId`, `results[].source`, `results[].tenantId`, `results[].isRead`, `results[].readAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `unreadCount`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -45,17 +45,31 @@ curl "http://localhost:1409/zen/notifications" \
 
 Para administradores y agentes.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `userId`          | `string` | Sí        |
+| `body`            | `string` | Sí        |
+| `title`           | `string` | No        |
+| `type`            | `string` | No        |
+| `link`            | `string` | No        |
+| `targetClassName` | `string` | No        |
+| `targetId`        | `string` | No        |
+| `source`          | `string` | No        |
+| `tenantId`        | `string` | No        |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `userId`, `type`, `title`, `body`, `link`, `targetClassName`, `targetId`, `source`, `tenantId`, `isRead`, `readAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/notifications" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>","body":"<body>"}'
 ```
 
 :::info
@@ -97,11 +111,11 @@ curl -X DELETE "http://localhost:1409/zen/notifications/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `userId`, `type`, `title`, `body`, `link`, `targetClassName`, `targetId`, `source`, `tenantId`, `isRead`, `readAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -116,11 +130,11 @@ curl -X PUT "http://localhost:1409/zen/notifications/xWMyZ4YYGX/read" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `markedRead`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -139,7 +153,7 @@ Notificaciones en tiempo real (SSE)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. `text/event-stream`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

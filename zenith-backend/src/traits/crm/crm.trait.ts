@@ -10,6 +10,14 @@
  *   - Activity                                         → ScyllaDB (stream de eventos)
  *   - CRM_Insight                                      → VectorDB (embeddings IA / RAG)
  */
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  results,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
@@ -888,6 +896,55 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(crm_routes, {
+      "POST /zen/crm/leads/:leadId/qualify": null,
+    });
+
+    const contact = stored(CRM_SCHEMAS.Contact.fields);
+    const lead = stored(CRM_SCHEMAS.Lead.fields);
+    const deal = stored(CRM_SCHEMAS.Deal.fields);
+    describeAnswers(crm_routes, {
+      "GET /zen/crm/contacts": results(contact, { count: "integer Con count=1" }),
+      "GET /zen/crm/contacts/:objectId": contact,
+      "POST /zen/crm/contacts": { 201: contact },
+      "PUT /zen/crm/contacts/:objectId": contact,
+      "DELETE /zen/crm/contacts/:objectId": null,
+      "GET /zen/crm/leads": results(lead, { count: "integer Con count=1" }),
+      "GET /zen/crm/leads/:objectId": lead,
+      "POST /zen/crm/leads": { 201: lead },
+      "PUT /zen/crm/leads/:objectId": lead,
+      "DELETE /zen/crm/leads/:objectId": null,
+      "GET /zen/crm/deals": results(deal, { count: "integer Con count=1" }),
+      "GET /zen/crm/deals/:objectId": deal,
+      "POST /zen/crm/deals": { 201: deal },
+      "PUT /zen/crm/deals/:objectId": deal,
+      "DELETE /zen/crm/deals/:objectId": null,
+      "POST /zen/crm/leads/:leadId/qualify": object({
+        leadId: "string!",
+        score: "number!",
+        breakdown: object({
+          activityScore: "number!",
+          valueScore: "number!",
+          stageScore: "number!",
+        }),
+      }),
+      "POST /zen/crm/leads/:leadId/convert": object({
+        deal,
+        leadId: "string!",
+        converted: "boolean!",
+      }),
+      "GET /zen/crm/pipeline/summary": object({
+        stages: listOf(object({
+          stage: "string!",
+          count: "integer!",
+          totalAmount: "number!",
+          deals: listOf(object({ objectId: "string!", title: "string?", amount: "number" })),
+        })),
+        totalDeals: "integer!",
+        grandTotal: "number!",
+      }),
+    });
 
     return {
       "crm_routes": crm_routes,

@@ -18,6 +18,7 @@
  * - **API HTTP** (solo master key): `POST /queue/enqueue`, `GET /queue/jobs?status=` y
  *   `POST /queue/jobs/:jobId/retry`.
  */
+import { describeBodies, object } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes } from "../../core/gates.ts";
 import { claimDue, isLeased, scan } from "../../core/outbox.ts";
@@ -376,6 +377,18 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
             json(await traitApi.retry(String(ctx?.params?.jobId ?? ""))),
         },
       ];
+
+      describeBodies(queue_routes, {
+        "POST /queue/enqueue": object({
+          type: "string!",
+          data: "any",
+          priority: "integer",
+          maxAttempts: "integer",
+          delayMs: "integer",
+          idempotencyKey: "string",
+        }),
+        "POST /queue/jobs/:jobId/retry": null,
+      });
 
       return { "queue-routes": queue_routes, queue: traitApi, jobQueue: traitApi };
     },

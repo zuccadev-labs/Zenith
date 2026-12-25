@@ -17,6 +17,7 @@
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
  */
+import { describeBodies, free, listOf, object, ruled } from "../../core/openapi-body.ts";
 import { clientClassName } from "../rest/crud.guard.ts";
 import type { LiveQueryFanout } from "../realtime/fanout.ts";
 import { ensureIndexes } from "../../core/gates.ts";
@@ -1297,6 +1298,21 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         handler: async (_r: Request, _c: any) => jsonRes(api.listActions()),
       },
     ];
+
+    const rule = {
+      trigger: object({
+        event: "string! El evento que la dispara: Contact.created",
+        className: "string",
+        conditions: free("Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"),
+      }),
+      actions: listOf(object({ type: "string!", params: "object" }), "Los pasos, en orden"),
+    };
+    describeBodies(automation_routes, {
+      "POST /zen/automation/rules": ruled(RULE_FIELDS, ["name", "trigger", "actions"], rule),
+      "PUT /zen/automation/rules/:objectId": ruled(RULE_FIELDS, [], rule),
+      "POST /zen/automation/rules/:objectId/toggle": null,
+      "POST /zen/automation/rules/:objectId/test": free("El registro de muestra: sus campos"),
+    });
 
     return { automation_routes, automation: api };
   },

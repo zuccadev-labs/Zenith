@@ -29,6 +29,7 @@
  * - **Triggers after\*:** si el hook falla, se registra y no se deshace la operación ya hecha. Los
  *   before\* sí la detienen.
  */
+import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { randomBytes, toBase64Url } from "../../core/crypto.ts";
@@ -433,6 +434,34 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
             json(await api.putTrigger(p.className, p.triggerName, await bodyOf(req))),
         ),
       ];
+
+      const change = object({ url: "string", __op: oneOf(["Delete"], "Borra el hook") });
+      describeBodies(hooks_routes, {
+        "POST /hooks/functions": object({ functionName: "string!", url: "string!" }),
+        "PUT /hooks/functions/:functionName": change,
+        "POST /hooks/triggers": object({
+          className: "string!",
+          triggerName: "string!",
+          url: "string!",
+        }),
+        "PUT /hooks/triggers/:className/:triggerName": change,
+      });
+
+      const functionHook = object({ functionName: "string!", url: "string!" });
+      const triggerHook = object({ className: "string!", triggerName: "string!", url: "string!" });
+      const changed = (hook: typeof functionHook) => ({
+        oneOf: [hook, object({}, { description: "Con __op: Delete" })],
+      });
+      describeAnswers(hooks_routes, {
+        "GET /hooks/functions": listOf(functionHook),
+        "POST /hooks/functions": { 201: functionHook },
+        "GET /hooks/functions/:functionName": functionHook,
+        "PUT /hooks/functions/:functionName": changed(functionHook),
+        "GET /hooks/triggers": listOf(triggerHook),
+        "POST /hooks/triggers": { 201: triggerHook },
+        "GET /hooks/triggers/:className/:triggerName": triggerHook,
+        "PUT /hooks/triggers/:className/:triggerName": changed(triggerHook),
+      });
 
       return { hooks_routes, cloudHooks: api };
     },

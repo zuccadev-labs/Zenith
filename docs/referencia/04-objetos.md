@@ -45,7 +45,7 @@ Pipeline de agregación o valores distintos de un campo. Solo con la master key.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -66,16 +66,25 @@ La master key solo se acepta desde localhost.
 
 No es una transacción: cada operación se aplica por su cuenta.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre              | Tipo                                   | Requerido | Descripción       |
+| ------------------- | -------------------------------------- | --------- | ----------------- |
+| `requests`          | `object[]`                             | Sí        |                   |
+| `requests[].method` | `"GET" \| "POST" \| "PUT" \| "DELETE"` | Sí        |                   |
+| `requests[].path`   | `string`                               | Sí        | /classes/Task/abc |
+| `requests[].body`   | `object`                               | No        |                   |
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Uno por operación, en su orden. Lista de `success` o `error`, `error.code`, `error.error`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/batch" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"requests":[]}'
 ```
 
 ## Registra la instalación de este dispositivo {#post-classes-installation}
@@ -88,11 +97,27 @@ Si ya existe, la actualiza.
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+| Nombre             | Tipo       | Requerido | Descripción          |
+| ------------------ | ---------- | --------- | -------------------- |
+| `installationId`   | `string`   | No        |                      |
+| `deviceType`       | `string`   | No        |                      |
+| `deviceToken`      | `string`   | No        |                      |
+| `pushType`         | `string`   | No        |                      |
+| `GCMSenderId`      | `string`   | No        |                      |
+| `appVersion`       | `string`   | No        |                      |
+| `appName`          | `string`   | No        |                      |
+| `appIdentifier`    | `string`   | No        |                      |
+| `parseVersion`     | `string`   | No        |                      |
+| `timeZone`         | `string`   | No        |                      |
+| `localeIdentifier` | `string`   | No        |                      |
+| `channels`         | `string[]` | No        |                      |
+| `badge`            | `integer`  | No        |                      |
+| `user`             | `object`   | No        | Un puntero a \\_User |
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El dispositivo. Campos: `objectId`, `installationId`, `deviceType`, `deviceToken`, `pushType`, `channels`, `appVersion`, `badge`, `user`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. El dispositivo. Campos: `objectId`, `installationId`, `deviceType`, `deviceToken`, `pushType`, `channels`, `appVersion`, `badge`, `user`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -116,7 +141,7 @@ curl -X POST "http://localhost:1409/classes/_Installation" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. El dispositivo. Campos: `objectId`, `installationId`, `deviceType`, `deviceToken`, `pushType`, `channels`, `appVersion`, `badge`, `user`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -138,11 +163,26 @@ curl "http://localhost:1409/classes/_Installation/<objectId>" \
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+| Nombre             | Tipo       | Requerido | Descripción          |
+| ------------------ | ---------- | --------- | -------------------- |
+| `installationId`   | `string`   | No        |                      |
+| `deviceType`       | `string`   | No        |                      |
+| `deviceToken`      | `string`   | No        |                      |
+| `pushType`         | `string`   | No        |                      |
+| `GCMSenderId`      | `string`   | No        |                      |
+| `appVersion`       | `string`   | No        |                      |
+| `appName`          | `string`   | No        |                      |
+| `appIdentifier`    | `string`   | No        |                      |
+| `parseVersion`     | `string`   | No        |                      |
+| `timeZone`         | `string`   | No        |                      |
+| `localeIdentifier` | `string`   | No        |                      |
+| `channels`         | `string[]` | No        |                      |
+| `badge`            | `integer`  | No        |                      |
+| `user`             | `object`   | No        | Un puntero a \\_User |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. El dispositivo. Campos: `objectId`, `installationId`, `deviceType`, `deviceToken`, `pushType`, `channels`, `appVersion`, `badge`, `user`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -173,7 +213,7 @@ curl -X PUT "http://localhost:1409/classes/_Installation/<objectId>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -195,11 +235,11 @@ curl "http://localhost:1409/classes/<className>" \
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Los campos del objeto; ACL pone sus permisos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. El objeto, con los campos de su clase. Campos: `objectId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -225,7 +265,7 @@ curl -X POST "http://localhost:1409/classes/<className>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. El objeto, con los campos de su clase. Campos: `objectId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -248,11 +288,11 @@ curl "http://localhost:1409/classes/<className>/<objectId>" \
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Los campos del objeto; ACL pone sus permisos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. El objeto, con los campos de su clase. Campos: `objectId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -277,7 +317,7 @@ curl -X PUT "http://localhost:1409/classes/<className>/<objectId>" \
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -300,11 +340,11 @@ curl -X DELETE "http://localhost:1409/classes/<className>/<objectId>" \
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Un solo campo, con lo que se le suma.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El campo, con su valor nuevo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -330,7 +370,7 @@ La clase, su esquema y sus índices se quedan. No corren triggers. Solo con la m
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

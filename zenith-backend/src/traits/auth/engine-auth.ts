@@ -39,6 +39,15 @@
  * signed-in user manages them under `/account/passkeys` (account-identities.ts).
  */
 
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  free,
+  object,
+  oneOf,
+  results,
+} from "../../core/openapi-body.ts";
 import { type Feature, openFeature } from "@zuccadev-labs/syncbin-ffi";
 import {
   fromBase64Url as unb64u,
@@ -2384,7 +2393,7 @@ export function userRoutes(
   ) => (ctx.clientIp && /^[0-9A-Fa-f:.]+$/.test(ctx.clientIp) ? ctx.clientIp : "0.0.0.0");
   // The per-IP limits of the account flows and the handoff: refused when clients cannot be told apart.
   const limitIp = (ctx: Ctx) => limitAddress(ctx.clientIp, ctx.clientIpSource);
-  return [
+  const routes = [
     {
       access: "public" as const,
       method: "POST" as const,
@@ -3178,4 +3187,234 @@ export function userRoutes(
       ),
     },
   ];
+
+  const secondFactor = object({ code: "string", recoveryCode: "string" });
+  const deviceToken = object({ device_code: "string!", grant_type: "string" });
+  describeBodies(routes, {
+    "POST /users": free("Los campos del perfil", {
+      username: "string",
+      password: "string",
+      email: "string",
+      authData: "object Por proveedor: { google: { id_token } }",
+    }),
+    "POST /login": object({ username: "string", email: "string", password: "string!" }),
+    "POST /login/mfa": object({
+      mfaToken: "string!",
+      code: "string",
+      recoveryCode: "string",
+      webauthn: object({ ceremony: "string!", response: "object!" }),
+    }),
+    "POST /login/mfa/webauthn/options": object({ mfaToken: "string!" }),
+    "POST /login/passkey/options": null,
+    "POST /login/passkey": object({ ceremony: "string!", response: "object!" }),
+    "POST /logout": null,
+    "POST /requestPasswordReset": object({ email: "string!" }),
+    "POST /verificationEmailRequest": object({ email: "string!" }),
+    "POST /account/resetPassword": object({
+      email: "string!",
+      token: "string!",
+      password: "string!",
+    }),
+    "POST /account/verifyEmail": object({ email: "string!", token: "string!" }),
+    "POST /account/username": object({ username: "string!" }),
+    "POST /account/username/check": object({ username: "string!" }),
+    "POST /account/password": object({ currentPassword: "string!", password: "string!" }),
+    "POST /account/email": object({ email: "string!", currentPassword: "string!" }),
+    "POST /account/mfa/totp/enroll": null,
+    "POST /account/mfa/totp/confirm": object({ code: "string!" }),
+    "POST /account/mfa/recovery": secondFactor,
+    "POST /account/mfa/disable": secondFactor,
+    "POST /account/passkeys/register/options": null,
+    "POST /account/passkeys/register/verify": object({
+      ceremony: "string!",
+      response: "object!",
+      name: "string",
+    }),
+    "PUT /account/passkeys/:id": object({ name: "string!" }),
+    "POST /account/sessions/revoke-others": null,
+    "POST /account/users/:objectId/sessions/revoke": null,
+    "POST /account/handoff": object({
+      codeChallenge: "string! PKCE",
+      codeChallengeMethod: oneOf(["S256"]),
+      app: "string",
+    }),
+    "POST /account/handoff/redeem": object({ code: "string!", codeVerifier: "string!" }),
+    "POST /device/code": object({ app: "string!", name: "string!", platform: "string!" }),
+    "POST /device/token": {
+      required: true,
+      content: {
+        "application/json": { schema: deviceToken },
+        "application/x-www-form-urlencoded": { schema: deviceToken },
+      },
+    },
+    "POST /device/approve": object({
+      user_code: "string!",
+      tenantId: "string!",
+      scopes: "string[]",
+      projects: "string[]",
+      environments: "string[]",
+      expiresInDays: "integer",
+    }),
+    "POST /device/deny": object({ user_code: "string!" }),
+  });
+
+  const user = {
+    objectId: "string!",
+    username: "string",
+    email: "string?",
+    emailVerified: "boolean",
+    createdAt: "date",
+    updatedAt: "date",
+  };
+  const signedIn = free("El usuario, con los campos de su perfil, y su sesión", {
+    ...user,
+    sessionToken: "string!",
+  });
+  const ok = object({ ok: "boolean!" });
+  const revoked = object({ revoked: "integer! Cuántas sesiones se cerraron" });
+  const ceremony = object({ ceremony: "string!", options: "object! Las opciones de WebAuthn" });
+  const recoveryCodes = object({ recoveryCodes: "string[]!" });
+  const parseDate = object({ __type: "string!", iso: "date!" });
+  const passkey = object({
+    id: "string!",
+    credentialId: "string",
+    name: "string?",
+    transports: "string[]",
+    aaguid: "string?",
+    backupEligible: "boolean",
+    backupState: "boolean",
+    createdAt: "date?",
+    lastUsedAt: "date?",
+  });
+  const sessionList = results(object({
+    sid: "string!",
+    current: "boolean!",
+    clientId: "string?",
+    provider: "string?",
+    amr: "string[]",
+    parentSid: "string?",
+    createdAt: "date?",
+    lastSeenAt: "date?",
+    expiresAt: parseDate,
+    objectId: "string",
+    installationId: "string",
+    app: "string",
+  }));
+  describeAnswers(routes, {
+    "POST /users": { 201: signedIn, 200: signedIn },
+    "POST /login": signedIn,
+    "POST /login/mfa": signedIn,
+    "POST /login/mfa/webauthn/options": ceremony,
+    "POST /login/passkey/options": ceremony,
+    "POST /login/passkey": signedIn,
+    "POST /logout": empty,
+    "GET /users/me": free("El usuario, con los campos de su perfil", {
+      ...user,
+      sessionToken: "string",
+      sessionApp: "string",
+      mfaSetupRequired: "boolean",
+      roles: "string[]",
+      segments: "string[]",
+    }),
+    "GET /sessions/me": object({
+      objectId: "string!",
+      sessionToken: "string!",
+      user: "object! Un puntero a _User",
+      createdWith: object({ action: "string!", authProvider: "string" }),
+      restricted: "boolean",
+      mfa: "boolean",
+      mfaSetupRequired: "boolean",
+      expiresAt: parseDate,
+      installationId: "string",
+      createdAt: "date",
+      updatedAt: "date",
+    }),
+    "POST /requestPasswordReset": empty,
+    "POST /verificationEmailRequest": empty,
+    "POST /account/resetPassword": ok,
+    "POST /account/verifyEmail": ok,
+    "POST /account/password": ok,
+    "POST /account/username/check": object({ available: "boolean!", username: "string!" }),
+    "POST /account/email": object({ email: "string!", emailVerified: "boolean!" }),
+    "POST /account/username": object({ username: "string!" }),
+    "GET /account/mfa": object({
+      available: "boolean!",
+      totp: "boolean!",
+      pending: "boolean",
+      recoveryLeft: "integer",
+      sessionMfa: "boolean",
+      required: "boolean",
+    }),
+    "POST /account/mfa/totp/enroll": object({ secret: "string!", otpauthUri: "string!" }),
+    "POST /account/mfa/totp/confirm": recoveryCodes,
+    "POST /account/mfa/recovery": recoveryCodes,
+    "POST /account/mfa/disable": object({ disabled: "boolean!" }),
+    "GET /account/socials": results(object({
+      provider: "string!",
+      id: "string",
+      email: "string?",
+      linked: "boolean",
+      createdAt: "date?",
+    })),
+    "GET /account/passkeys": results(passkey),
+    "POST /account/passkeys/register/options": ceremony,
+    "POST /account/passkeys/register/verify": object({ passkey }),
+    "PUT /account/passkeys/:id": ok,
+    "DELETE /account/passkeys/:id": ok,
+    "GET /account/sessions": sessionList,
+    "POST /account/sessions/revoke-others": revoked,
+    "DELETE /account/sessions/:sid": revoked,
+    "GET /account/users/:objectId/sessions": sessionList,
+    "POST /account/users/:objectId/sessions/revoke": revoked,
+    "DELETE /account/users/:objectId/sessions/:sid": revoked,
+    "POST /account/handoff": object({ code: "string!", expiresIn: "integer! Segundos" }),
+    "POST /account/handoff/redeem": signedIn,
+    "POST /device/code": object({
+      device_code: "string!",
+      user_code: "string!",
+      verification_uri: "string!",
+      verification_uri_complete: "string!",
+      expires_in: "integer! Segundos",
+      interval: "integer! Segundos entre consultas a /device/token",
+    }),
+    "POST /device/token": object({
+      apiKey: "string! Solo se devuelve esta vez",
+      keyId: "string!",
+      tenantId: "string!",
+      app: "string!",
+      expiresAt: "date!",
+      scopes: "string[]!",
+    }),
+    "GET /device/verify": object({
+      app: "string!",
+      name: "string!",
+      platform: "string!",
+      requestedFrom: "string?",
+      createdAt: "date!",
+      expiresAt: "date!",
+    }),
+    "POST /device/approve": object({
+      approved: "boolean!",
+      app: "string!",
+      tenantId: "string!",
+      scopes: "string[]!",
+      expiresInDays: "integer!",
+    }),
+    "POST /device/deny": object({ denied: "boolean!" }),
+    "GET /account/device-keys": results(object({
+      keyId: "string!",
+      name: "string!",
+      platform: "string",
+      tenantId: "string!",
+      app: "string!",
+      scopes: "string[]!",
+      projects: "string[]",
+      environments: "string[]",
+      createdAt: "date",
+      lastUsedAt: "date?",
+      expiresAt: "date?",
+    })),
+    "DELETE /account/device-keys/:keyId": object({ revoked: "boolean!" }),
+  });
+  return routes;
 }

@@ -19,6 +19,7 @@
  *   - segment_analyzer  : Segmenta usuarios por comportamiento (VectorDB RAG)
  *   - support_agent     : Responde tickets usando base de conocimiento del foro
  */
+import { describeBodies, object } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { zenithContext } from "../../core/context.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -651,6 +652,15 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         },
       },
     ];
+
+    describeBodies(adk_routes, {
+      "POST /zen/agents/:agentId/run": object({
+        input: "string!",
+        sessionId: "string Sigue una conversación que ya existe",
+      }),
+      "POST /zen/agents/:agentId/sessions": null,
+      "POST /zen/agents/:agentId/sessions/:sessionId/messages": object({ input: "string!" }),
+    });
 
     return { adk_routes, adkAgents: api };
   },

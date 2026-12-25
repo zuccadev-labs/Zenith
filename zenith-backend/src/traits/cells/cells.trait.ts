@@ -13,6 +13,7 @@
  *   `POST /zen/cells/:binding/:name/rpc/:method` (`{ args }`) and
  *   `POST /zen/cells/:binding/:name/hibernate`.
  */
+import { describeBodies } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
 import { type CellsApi, createCellsApi } from "./api.ts";
@@ -45,7 +46,7 @@ function cellErr(e: unknown): Response {
 /** The admin routes of `cells` (master key only). */
 export function cellsRoutes(cells: CellsApi): unknown[] {
   const tags = ["Cells"];
-  return [
+  const routes = [
     {
       method: "GET" as const,
       path: "/zen/cells",
@@ -141,6 +142,11 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
       },
     },
   ];
+
+  describeBodies(routes, {
+    "POST /zen/cells/:binding/:name/hibernate": null,
+  });
+  return routes;
 }
 
 /**

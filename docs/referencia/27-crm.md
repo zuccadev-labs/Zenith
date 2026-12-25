@@ -52,7 +52,7 @@ Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].email`, `results[].phone`, `results[].company`, `results[].title`, `results[].tags`, `results[].source`, `results[].score`, `results[].notes`, `results[].owner`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -86,7 +86,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `email`, `phone`, `company`, `title`, `tags`, `source`, `score`, `notes`, `owner`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -111,7 +111,7 @@ curl -X POST "http://localhost:1409/zen/crm/contacts" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `phone`, `company`, `title`, `tags`, `source`, `score`, `notes`, `owner`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -151,7 +151,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `phone`, `company`, `title`, `tags`, `source`, `score`, `notes`, `owner`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -205,7 +205,7 @@ Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].contacts`, `results[].owner`, `results[].pipeline`, `results[].stage`, `results[].amount`, `results[].currency`, `results[].closeDate`, `results[].wonAt`, `results[].lostAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -237,7 +237,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `title`, `contacts`, `owner`, `pipeline`, `stage`, `amount`, `currency`, `closeDate`, `wonAt`, `lostAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -262,7 +262,7 @@ curl -X POST "http://localhost:1409/zen/crm/deals" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `title`, `contacts`, `owner`, `pipeline`, `stage`, `amount`, `currency`, `closeDate`, `wonAt`, `lostAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -300,7 +300,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `title`, `contacts`, `owner`, `pipeline`, `stage`, `amount`, `currency`, `closeDate`, `wonAt`, `lostAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -354,7 +354,7 @@ Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].contact`, `results[].owner`, `results[].stage`, `results[].value`, `results[].currency`, `results[].probability`, `results[].closeDate`, `results[].lostReason`, `results[].score`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -387,7 +387,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `contact`, `owner`, `stage`, `value`, `currency`, `probability`, `closeDate`, `lostReason`, `score`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -426,7 +426,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `deal`, `deal.objectId`, `deal.title`, `deal.contacts`, `deal.owner`, `deal.pipeline`, `deal.stage`, `deal.amount`, `deal.currency`, `deal.closeDate`, `deal.wonAt`, `deal.lostAt`, `deal.createdAt`, `deal.updatedAt`, `deal.ACL`, `leadId`, `converted`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -451,11 +451,11 @@ Recalcula la puntuación; pide poder cambiar el lead.
 | -------- | ---- | -------- | --------- |
 | `leadId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `leadId`, `score`, `breakdown`, `breakdown.activityScore`, `breakdown.valueScore`, `breakdown.stageScore`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -478,7 +478,7 @@ curl -X POST "http://localhost:1409/zen/crm/leads/<leadId>/qualify" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `contact`, `owner`, `stage`, `value`, `currency`, `probability`, `closeDate`, `lostReason`, `score`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -517,7 +517,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `contact`, `owner`, `stage`, `value`, `currency`, `probability`, `closeDate`, `lostReason`, `score`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -569,7 +569,7 @@ Deals que el usuario puede leer, agrupados por stage con totales.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `stages`, `stages[].stage`, `stages[].count`, `stages[].totalAmount`, `stages[].deals`, `stages[].deals[].objectId`, `stages[].deals[].title`, `stages[].deals[].amount`, `totalDeals`, `grandTotal`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

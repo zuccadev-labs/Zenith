@@ -7,6 +7,7 @@
  * calling the provider. The user comes from `_BillingCustomer` (the customer created by `createCustomer`) or from
  * the subscription's `metadata.userId`.
  */
+import { describeBodies, free, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { BillingAdapter } from "../../adapters/billing/types.ts";
 import { createStripeAdapter, StripeError } from "../../adapters/billing/stripe.adapter.ts";
@@ -323,6 +324,16 @@ export const BillingTrait = createTraitDescriptor({
           await traitApi.handleWebhook(await req.text(), req.headers.get("stripe-signature")),
       },
     ];
+
+    describeBodies(billing_routes, {
+      "POST /billing/customers": object({ userId: "string!", email: "string", name: "string" }),
+      "POST /billing/subscriptions": object({
+        customerId: "string!",
+        priceId: "string! El precio de Stripe",
+        trialDays: "integer",
+      }),
+      "POST /billing/webhook": free("El evento, tal como Stripe lo firma"),
+    });
 
     return {
       "billing-routes": billing_routes,

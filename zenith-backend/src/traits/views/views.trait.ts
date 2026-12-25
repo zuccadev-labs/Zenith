@@ -5,6 +5,14 @@
  * sorts y posición de columnas Kanban. Permite a cualquier frontend
  * reconstruir el estado exacto de una vista guardada sin lógica propia.
  */
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  results,
+  ruled,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { bodyObject, type FieldRules, pickFields } from "../../core/fields.ts";
@@ -413,6 +421,30 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    const parts = {
+      ownerId: "string Solo con la master key",
+      ...Object.fromEntries(
+        SUB_COLLECTIONS.map(([key, , rules, required]) => [key, listOf(ruled(rules, required))]),
+      ),
+    };
+    describeBodies(views_routes, {
+      "POST /zen/views": ruled(VIEW_RULES, ["name", "objectType"], parts),
+      "PUT /zen/views/:objectId": ruled(VIEW_RULES, [], parts),
+    });
+
+    const view = stored(VIEWS_SCHEMAS.ZenithView, {
+      filters: listOf(stored(VIEWS_SCHEMAS.ZenithViewFilter)),
+      sorts: listOf(stored(VIEWS_SCHEMAS.ZenithViewSort)),
+      fields: listOf(stored(VIEWS_SCHEMAS.ZenithViewField)),
+    });
+    describeAnswers(views_routes, {
+      "GET /zen/views": results(stored(VIEWS_SCHEMAS.ZenithView)),
+      "GET /zen/views/:objectId": view,
+      "POST /zen/views": { 201: view },
+      "PUT /zen/views/:objectId": view,
+      "DELETE /zen/views/:objectId": null,
+    });
 
     return { views_routes, views: api };
   },

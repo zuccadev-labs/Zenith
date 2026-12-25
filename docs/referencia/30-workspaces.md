@@ -32,17 +32,24 @@ Miembros e invitaciones de un workspace.
 | ------------- | ---- | -------- | --------- |
 | `workspaceId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo                             | Requerido |
+| ------- | -------------------------------- | --------- |
+| `email` | `string`                         | Sí        |
+| `role`  | `"admin" \| "member" \| "guest"` | No        |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `email`, `role`, `workspaceId`, `tokenHash`, `invitedBy`, `expiresAt`, `acceptedAt`, `status`, `createdAt`, `updatedAt`, `ACL`, `inviteUrl`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/workspace/<workspaceId>/invitations" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>"}'
 ```
 
 ## Lista los miembros del workspace {#get-zen-workspace-workspaceid-members}
@@ -59,7 +66,7 @@ curl -X POST "http://localhost:1409/zen/workspace/<workspaceId>/invitations" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].user`, `results[].workspaceId`, `results[].role`, `results[].status`, `results[].invitedBy`, `results[].joinedAt`, `results[].avatarUrl`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -74,17 +81,24 @@ curl "http://localhost:1409/zen/workspace/<workspaceId>/members" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                    |
+| -------- | -------- | --------- | ------------------------------ |
+| `token`  | `string` | Sí        |                                |
+| `userId` | `string` | No        | Con la master key, quien entra |
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `user`, `workspaceId`, `role`, `status`, `invitedBy`, `joinedAt`, `avatarUrl`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/workspace/invitations/accept" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"token":"<token>"}'
 ```
 
 ## Lee un miembro {#get-zen-workspace-members-objectid}
@@ -101,7 +115,7 @@ curl -X POST "http://localhost:1409/zen/workspace/invitations/accept" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `user`, `workspaceId`, `role`, `status`, `invitedBy`, `joinedAt`, `avatarUrl`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -122,17 +136,25 @@ curl "http://localhost:1409/zen/workspace/members/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                    | Requerido |
+| ----------- | --------------------------------------- | --------- |
+| `role`      | `"admin" \| "member" \| "guest"`        | No        |
+| `status`    | `"active" \| "inactive" \| "suspended"` | No        |
+| `avatarUrl` | `string`                                | No        |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `user`, `workspaceId`, `role`, `status`, `invitedBy`, `joinedAt`, `avatarUrl`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/workspace/members/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Quita un miembro del workspace {#delete-zen-workspace-members-objectid}

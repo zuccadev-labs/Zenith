@@ -25,7 +25,7 @@ Los favoritos del usuario y su orden.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].user`, `results[].targetClassName`, `results[].targetId`, `results[].position`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -40,17 +40,23 @@ curl "http://localhost:1409/zen/favorites" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo       | Requerido | Descripción                                      |
+| ------ | ---------- | --------- | ------------------------------------------------ |
+| `ids`  | `string[]` | Sí        | Los objectId de los favoritos, en su orden nuevo |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `success`, `reordered`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/favorites/reorder" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"ids":[]}'
 ```
 
 ## Añade o quita un favorito {#post-zen-favorites-toggle}
@@ -61,15 +67,22 @@ curl -X PUT "http://localhost:1409/zen/favorites/reorder" \
 
 Alterna de forma idempotente.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `targetClassName` | `string` | Sí        |
+| `targetId`        | `string` | Sí        |
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `added`, `favorite`, `favorite.objectId`, `favorite.user`, `favorite.targetClassName`, `favorite.targetId`, `favorite.position`, `favorite.createdAt`, `favorite.updatedAt`, `favorite.ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/favorites/toggle" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"targetClassName":"<targetClassName>","targetId":"<targetId>"}'
 ```

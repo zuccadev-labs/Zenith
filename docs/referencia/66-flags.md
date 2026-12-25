@@ -3,7 +3,7 @@ title: "Flags (API)"
 sidebar_label: "Flags"
 description: "Rutas de Flags."
 tipo: referencia
-sidebar_position: 65
+sidebar_position: 66
 generado: zen generate docs
 ---
 
@@ -31,7 +31,7 @@ Rutas de Flags.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `flags`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -49,7 +49,7 @@ curl "http://localhost:1409/flags" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].description`, `results[].enabled`, `results[].rolloutPercentage`, `results[].targeting`, `results[].targeting.users`, `results[].targeting.roles`, `results[].targeting.segments`, `results[].targeting.beta`, `results[].clientVisible`, `results[].createdAt`, `results[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -70,17 +70,34 @@ La master key solo se acepta desde localhost.
 
 Cuerpo: name y, opcionales, description, enabled, rolloutPercentage (0 a 100), targeting `{ users, roles, segments, beta }` y clientVisible. Nace apagado si no dices otra cosa. Un nombre que ya existe responde 409 (137).
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo       | Requerido |
+| -------------------- | ---------- | --------- |
+| `description`        | `string`   | No        |
+| `enabled`            | `boolean`  | No        |
+| `rolloutPercentage`  | `number`   | No        |
+| `targeting`          | `object`   | No        |
+| `targeting.users`    | `string[]` | No        |
+| `targeting.roles`    | `string[]` | No        |
+| `targeting.segments` | `string[]` | No        |
+| `targeting.beta`     | `boolean`  | No        |
+| `clientVisible`      | `boolean`  | No        |
+| `name`               | `string`   | Sí        |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `description`, `enabled`, `rolloutPercentage`, `targeting`, `targeting.users`, `targeting.roles`, `targeting.segments`, `targeting.beta`, `clientVisible`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/flags" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 :::info
@@ -103,7 +120,7 @@ Con sus reglas.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `enabled`, `rolloutPercentage`, `targeting`, `targeting.users`, `targeting.roles`, `targeting.segments`, `targeting.beta`, `clientVisible`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -130,17 +147,33 @@ Solo los campos que llegan: description, enabled, rolloutPercentage (0 a 100), t
 | ------ | ---- | -------- | --------- |
 | `name` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo       | Requerido |
+| -------------------- | ---------- | --------- |
+| `description`        | `string`   | No        |
+| `enabled`            | `boolean`  | No        |
+| `rolloutPercentage`  | `number`   | No        |
+| `targeting`          | `object`   | No        |
+| `targeting.users`    | `string[]` | No        |
+| `targeting.roles`    | `string[]` | No        |
+| `targeting.segments` | `string[]` | No        |
+| `targeting.beta`     | `boolean`  | No        |
+| `clientVisible`      | `boolean`  | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `enabled`, `rolloutPercentage`, `targeting`, `targeting.users`, `targeting.roles`, `targeting.segments`, `targeting.beta`, `clientVisible`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/flags/<name>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -163,7 +196,7 @@ Uno que no existe está apagado para todos.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -192,7 +225,7 @@ Con ?userId= o ?installationId=. Responde `{ name, enabled, reason }`: off, ever
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `name`, `enabled`, `reason`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

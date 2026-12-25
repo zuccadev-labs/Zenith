@@ -9,6 +9,7 @@
  * Integración con SchemaManagementTrait: delega la persistencia
  * en _SCHEMA y llama a db.upsert para aplicar el schema al driver.
  */
+import { describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonRes, NO_CONTENT, now, pathParams } from "../../core/trait-utils.ts";
@@ -487,6 +488,38 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         handler: async (_req: Request, _ctx: any) => jsonRes(api.getFieldTypes()),
       },
     ];
+
+    const labels = {
+      nameSingular: "string",
+      namePlural: "string",
+      icon: "string",
+      description: "string",
+    };
+    const field = {
+      name: "string!",
+      type: oneOf(FIELD_TYPES),
+      label: "string",
+      description: "string",
+      required: "boolean",
+      defaultValue: "any",
+      options: listOf(object({ value: "string!", label: "string!", color: "string" })),
+      targetClass: "string Pointer y Relation: la clase a la que apunta",
+      currency: "string Currency: su código ISO 4217",
+      maxRating: "integer Rating: el valor más alto",
+    };
+    describeBodies(metadata_routes, {
+      "POST /zen/metadata/objects": object({
+        name: "string! La clase, en PascalCase",
+        ...labels,
+        fields: listOf(object(field)),
+      }),
+      "PUT /zen/metadata/objects/:name": object(labels),
+      "POST /zen/metadata/objects/:name/fields": object(field, { required: ["type"] }),
+      "PUT /zen/metadata/objects/:name/fields/:fieldName": object({
+        ...field,
+        name: "string No cambia",
+      }),
+    });
 
     return { metadata_routes, metadata: api };
   },

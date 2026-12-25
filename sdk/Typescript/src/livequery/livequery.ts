@@ -8,7 +8,7 @@ import { type ChannelMessage, ZenithChannel } from "./ZenithChannel.js";
 
 export type LiveQueryEvent = "create" | "enter" | "update" | "leave" | "delete";
 export type LiveQueryErrorCallback = (code: number, message: string) => void;
-export type SubscriptionCallback<T extends ZenithObject = ZenithObject> = (object: T) => void;
+export type SubscriptionCallback<T extends ZenithObject<any> = ZenithObject> = (object: T) => void;
 
 interface LiveQueryMessage {
   op: string;
@@ -31,7 +31,7 @@ interface LiveQueryMessage {
  * sub.on("create", (msg) => console.log("New message:", msg.get("text")));
  * sub.on("error", (code, msg) => console.error(`[${code}] ${msg}`));
  */
-export class ZenithLiveQuerySubscription<T extends ZenithObject = ZenithObject> {
+export class ZenithLiveQuerySubscription<T extends ZenithObject<any> = ZenithObject> {
   private _className: string;
   private _where: any;
   readonly requestId: number;
@@ -49,6 +49,8 @@ export class ZenithLiveQuerySubscription<T extends ZenithObject = ZenithObject> 
   /**
    * Register a callback for a data event or lifecycle event.
    */
+  public on(event: LiveQueryEvent, callback: SubscriptionCallback<T>): this;
+  public on(event: LiveQueryEvent | "error" | "close" | "open", callback: Function): this;
   public on(event: LiveQueryEvent | "error" | "close" | "open", callback: Function): this {
     if (!this._eventListeners.has(event)) {
       this._eventListeners.set(event, new Set());
@@ -250,7 +252,7 @@ export class ZenithLiveQueryClient {
    * Subscribes to a query and returns a subscription object.
    * Automatically opens the connection if needed.
    */
-  public subscribe<T extends ZenithObject = ZenithObject>(
+  public subscribe<T extends ZenithObject<any> = ZenithObject>(
     query: ZenithQuery<T>
   ): ZenithLiveQuerySubscription<T> {
     const requestId = _requestIdCounter++;

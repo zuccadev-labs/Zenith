@@ -18,6 +18,13 @@
  *   - every change, and every refusal of a key, is in the audit log (audit.ts).
  *   Keys follow the access policy of policy.ts.
  */
+import {
+  describeAnswers,
+  describeBodies,
+  object,
+  oneOf,
+  results,
+} from "../../core/openapi-body.ts";
 import type { ApiKeyManager, ApiKeyStore } from "./manager.ts";
 import { parseExpiresIn } from "./manager.ts";
 import { InMemoryStore, MongoDBStore } from "./store.ts";
@@ -412,6 +419,45 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       },
     },
   ];
+
+  describeBodies(routes, {
+    "POST /zen/api-keys": object({
+      name: "string!",
+      prefix: oneOf(PREFIXES),
+      env: oneOf(ENVS),
+      scopes: "string[] Sin ellos, los de su prefix",
+      tenantId: "string El cliente dueño de la key; solo con la master key",
+      metadata: "object",
+      expiresIn: "string 90d, 24h… o una fecha ISO",
+      requestsPerMinute: "integer",
+      allowedIps: "string[] Direcciones IP o rangos CIDR",
+    }),
+    "POST /zen/api-keys/:id/revoke": object({ reason: "string" }),
+    "POST /zen/api-keys/:id/rotate": object({
+      graceHours: {
+        type: "number",
+        minimum: 0,
+        maximum: 720,
+        default: 24,
+        description: "Horas en las que la key anterior sigue valiendo",
+      },
+    }),
+  });
+
+  const created = {
+    key: "string! Solo se devuelve esta vez",
+    record: apiKeyRecord,
+  };
+  describeAnswers(routes, {
+    "GET /zen/api-keys": results(apiKeyRecord),
+    "POST /zen/api-keys": { 201: object(created, { required: ["record"] }) },
+    "POST /zen/api-keys/:id/revoke": object({ id: "string!", revoked: "boolean!" }),
+    "POST /zen/api-keys/:id/rotate": {
+      201: object({ ...created, previous: "string! El id de la key anterior" }, {
+        required: ["record"],
+      }),
+    },
+  });
   return routes.map((r) => ({
     ...r,
     access: "user" as const,
@@ -427,6 +473,33 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
     },
   }));
 }
+
+/** A key as the routes answer it: its record without the hash. */
+export const apiKeyRecord = object({
+  id: "string!",
+  prefix: "string!",
+  env: oneOf(ENVS),
+  appId: "string!",
+  scopes: "string[]!",
+  name: "string!",
+  createdAt: "date!",
+  createdBy: "string!",
+  lastUsedAt: "date",
+  expiresAt: "date",
+  revokedAt: "date",
+  revokedBy: "string",
+  revokedReason: "string",
+  rotatedFrom: "string",
+  rotationExpiresAt: "date",
+  allowedIps: "string[]",
+  rateLimit: object({ requestsPerMinute: "integer" }),
+  metadata: "object",
+  tenantId: "string El cliente dueño de la key",
+  kind: "string",
+  ownerId: "string De una clave de dispositivo, el usuario",
+  device: object({ name: "string", platform: "string" }),
+  app: "string",
+});
 
 /**
  * The /zen/api-keys routes without handlers, for the OpenAPI spec. Same list as `apiKeyRoutes`, so

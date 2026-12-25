@@ -33,7 +33,7 @@ Canales IMAP/SMTP, hilos, mensajes y envío.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].email`, `results[].provider`, `results[].status`, `results[].syncInterval`, `results[].lastSyncAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -48,17 +48,36 @@ curl "http://localhost:1409/zen/email/channels" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo                                                                             | Requerido | Descripción            |
+| -------------- | -------------------------------------------------------------------------------- | --------- | ---------------------- |
+| `name`         | `string`                                                                         | No        |                        |
+| `email`        | `string`                                                                         | Sí        |                        |
+| `provider`     | `"imap" \| "gmail" \| "outlook" \| "sendgrid" \| "ses" \| "mailgun" \| "custom"` | Sí        |                        |
+| `imapHost`     | `string \| null`                                                                 | No        |                        |
+| `imapPort`     | `integer`                                                                        | No        |                        |
+| `smtpHost`     | `string \| null`                                                                 | No        |                        |
+| `smtpPort`     | `integer`                                                                        | No        |                        |
+| `syncInterval` | `integer`                                                                        | No        |                        |
+| `credentials`  |                                                                                  | No        | JSON                   |
+| `workspaceId`  | `string \| null`                                                                 | No        |                        |
+| `ACL`          |                                                                                  | No        | JSON                   |
+| `ownerId`      | `string`                                                                         | No        | Solo con la master key |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `email`, `provider`, `status`, `syncInterval`, `lastSyncAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/email/channels" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>","provider":"imap"}'
 ```
 
 ## Actualiza un canal de email {#put-zen-email-channels-objectid}
@@ -73,17 +92,35 @@ curl -X POST "http://localhost:1409/zen/email/channels" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo                                                                             | Requerido | Descripción |
+| -------------- | -------------------------------------------------------------------------------- | --------- | ----------- |
+| `name`         | `string`                                                                         | No        |             |
+| `email`        | `string`                                                                         | No        |             |
+| `provider`     | `"imap" \| "gmail" \| "outlook" \| "sendgrid" \| "ses" \| "mailgun" \| "custom"` | No        |             |
+| `imapHost`     | `string \| null`                                                                 | No        |             |
+| `imapPort`     | `integer`                                                                        | No        |             |
+| `smtpHost`     | `string \| null`                                                                 | No        |             |
+| `smtpPort`     | `integer`                                                                        | No        |             |
+| `syncInterval` | `integer`                                                                        | No        |             |
+| `credentials`  |                                                                                  | No        | JSON        |
+| `workspaceId`  | `string \| null`                                                                 | No        |             |
+| `ACL`          |                                                                                  | No        | JSON        |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `provider`, `status`, `syncInterval`, `lastSyncAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/zen/email/channels/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra un canal de email {#delete-zen-email-channels-objectid}
@@ -121,11 +158,11 @@ curl -X DELETE "http://localhost:1409/zen/email/channels/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `synced`, `threads`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -140,17 +177,30 @@ curl -X POST "http://localhost:1409/zen/email/channels/xWMyZ4YYGX/sync" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo             | Requerido |
+| ----------- | ---------------- | --------- |
+| `channelId` | `string`         | Sí        |
+| `to`        | `string[]`       | Sí        |
+| `subject`   | `string`         | Sí        |
+| `body`      | `string`         | Sí        |
+| `html`      | `string \| null` | No        |
+| `threadId`  | `string \| null` | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `threadId`, `channelId`, `from`, `to`, `subject`, `bodyText`, `messageId`, `direction`, `sentAt`, `isRead`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/email/send" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"channelId":"<channelId>","to":[],"subject":"<subject>","body":"<body>"}'
 ```
 
 ## Lista los hilos de email {#get-zen-email-threads}
@@ -161,7 +211,7 @@ curl -X POST "http://localhost:1409/zen/email/send" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].subject`, `results[].targetClassName`, `results[].targetId`, `results[].channelId`, `results[].participants`, `results[].messageCount`, `results[].status`, `results[].isRead`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -184,7 +234,7 @@ curl "http://localhost:1409/zen/email/threads" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `subject`, `targetClassName`, `targetId`, `channelId`, `participants`, `messageCount`, `status`, `isRead`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -205,17 +255,23 @@ curl "http://localhost:1409/zen/email/threads/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `subject`, `targetClassName`, `targetId`, `channelId`, `participants`, `messageCount`, `status`, `isRead`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/email/threads/xWMyZ4YYGX/assign" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 ## Cierra un hilo {#post-zen-email-threads-objectid-close}
@@ -230,11 +286,11 @@ curl -X POST "http://localhost:1409/zen/email/threads/xWMyZ4YYGX/assign" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `subject`, `targetClassName`, `targetId`, `channelId`, `participants`, `messageCount`, `status`, `isRead`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -257,7 +313,7 @@ curl -X POST "http://localhost:1409/zen/email/threads/xWMyZ4YYGX/close" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].threadId`, `results[].channelId`, `results[].from`, `results[].to`, `results[].subject`, `results[].bodyText`, `results[].messageId`, `results[].direction`, `results[].sentAt`, `results[].isRead`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

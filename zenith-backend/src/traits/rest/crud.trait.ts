@@ -21,6 +21,16 @@
  *
  * Reads return the files they point to with fresh signed URLs (storage.trait.ts, signFileFields).
  */
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  free,
+  jsonBody,
+  listOf,
+  object,
+  oneOf,
+} from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
@@ -63,10 +73,13 @@ import {
 import { idempotencyCaller, onceRequest, requestIdOf } from "./idempotency.ts";
 import {
   INSTALLATION,
+  INSTALLATION_FIELDS,
   installationAcl,
   installationAllows,
   installationWrite,
 } from "./installations.ts";
+import { idPages } from "./id-pages.ts";
+import { createJoinIndexes } from "./join-indexes.ts";
 import {
   isOwnProfile,
   ownProfileWrite,
@@ -170,9 +183,6 @@ export interface ImportOptions {
 
 /** Server classes an import may write; the others hold the server's state or belong to engine-auth (`_User`). */
 const IMPORTABLE_SERVER_CLASSES = new Set(["_Role", "_Installation", "_Product"]);
-
-/** A 24-character hexadecimal id, which MongoDB stores apart from the other ids and sorts after them. */
-const HEX_ID = /^[0-9a-f]{24}$/i;
 
 const isPlainObject = (v: unknown): v is Doc => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -545,11 +555,8 @@ export const RestCrudTrait = createTraitDescriptor({
     /** Join collections whose indexes this process has already ensured: one row per pair, and by member. */
     const indexedJoins = new Set<string>();
     const indexJoin = async (join: string) => {
-      if (indexedJoins.has(join) || typeof db.createIndex !== "function") return;
-      if (typeof db.supports !== "function" || db.supports("createIndex")) {
-        await db.createIndex(join, { owningId: 1, relatedId: 1 }, { unique: true });
-        await db.createIndex(join, { relatedId: 1 });
-      }
+      if (indexedJoins.has(join)) return;
+      await createJoinIndexes(db, join);
       indexedJoins.add(join);
     };
 
@@ -1533,28 +1540,10 @@ export const RestCrudTrait = createTraitDescriptor({
           await whereFor(className, query.where ?? {}, caller),
           caller,
         );
-        const after = (last: string) =>
-          db.find(className, { $and: [where, { objectId: { $gt: last } }] }, {
-            limit: pageSize,
-            order: "objectId",
-          }) as Promise<Doc[]>;
         const hide = await hiddenOf(className, caller);
         const out = (rows: Doc[]) =>
           rows.map((r) => forClient(project(shown(className, def, caller, r, hide), keys)));
-        // MongoDB compares ids of one kind only: first the strings, then the hexadecimal ones (ObjectIds). A database
-        // whose ids are all strings answers both in the first round, and the second finds nothing new.
-        let sawHex = false;
-        for (const start of ["", "0".repeat(24)]) {
-          if (start && sawHex) return;
-          for (let last = start;;) {
-            const rows = await after(last);
-            if (start && rows.some((r) => !HEX_ID.test(String(r.objectId)))) return;
-            sawHex ||= rows.some((r) => HEX_ID.test(String(r.objectId)));
-            if (rows.length) yield out(rows);
-            if (rows.length < pageSize) break;
-            last = String(rows[rows.length - 1].objectId);
-          }
-        }
+        for await (const rows of idPages(db, className, where, pageSize)) yield out(rows);
       },
 
       cloudDelete: (className: string, objectId: string, caller: Caller, run: CloudRun = {}) =>
@@ -1770,9 +1759,7 @@ export const RestCrudTrait = createTraitDescriptor({
       schema: { type: "string" },
     };
     const idParam = { name: "objectId", in: "path", required: true, schema: { type: "string" } };
-    const objectBody = {
-      content: { "application/json": { schema: { type: "object", additionalProperties: true } } },
-    };
+    const objectBody = jsonBody(free("Los campos del objeto; ACL pone sus permisos"));
 
     const crud_routes = [
       // A device's own installation (Parse `/installations`, which the router rewrites to these paths): public,
@@ -2004,6 +1991,82 @@ export const RestCrudTrait = createTraitDescriptor({
       );
       return response;
     };
+
+    const installation = object({
+      ...Object.fromEntries(INSTALLATION_FIELDS.map((f) => [f, "string"])),
+      channels: "string[]",
+      badge: "integer",
+      user: "object Un puntero a _User",
+    });
+    describeBodies(crud_routes, {
+      [`POST /classes/${INSTALLATION}`]: installation,
+      [`PUT /classes/${INSTALLATION}/:objectId`]: installation,
+      "POST /classes/:className/:objectId/Increment": {
+        type: "object",
+        additionalProperties: { type: "number" },
+        description: "Un solo campo, con lo que se le suma",
+      },
+      "POST /batch": object({
+        requests: {
+          type: "array",
+          maxItems: MAX_BATCH,
+          items: object({
+            method: oneOf(["GET", "POST", "PUT", "DELETE"]),
+            path: "string! /classes/Task/abc",
+            body: "object",
+          }, { required: ["method"] }),
+        },
+      }, { required: ["requests"] }),
+    });
+
+    const record = free("El objeto, con los campos de su clase", {
+      objectId: "string!",
+      createdAt: "date",
+      updatedAt: "date",
+      ACL: "object",
+    });
+    const device = free("El dispositivo", {
+      objectId: "string!",
+      installationId: "string",
+      deviceType: "string",
+      deviceToken: "string",
+      pushType: "string",
+      channels: "string[]",
+      appVersion: "string",
+      badge: "integer",
+      user: "object Un puntero a _User",
+      createdAt: "date",
+      updatedAt: "date",
+      ACL: "object",
+    });
+    describeAnswers(crud_routes, {
+      [`POST /classes/${INSTALLATION}`]: { 201: device, 200: device },
+      [`GET /classes/${INSTALLATION}/:objectId`]: device,
+      [`PUT /classes/${INSTALLATION}/:objectId`]: device,
+      "GET /classes/:className": object({
+        results: listOf(record, "Con count=1 y limit=0 no hay ninguno"),
+        count: "integer Con count=1",
+      }),
+      "GET /classes/:className/:objectId": record,
+      "POST /classes/:className": { 201: record },
+      "PUT /classes/:className/:objectId": record,
+      "DELETE /classes/:className/:objectId": empty,
+      "POST /classes/:className/:objectId/Increment": {
+        type: "object",
+        additionalProperties: { type: "number" },
+        description: "El campo, con su valor nuevo",
+      },
+      "GET /aggregate/:className": object({ results: "array! Lo que devuelve la última etapa" }),
+      "DELETE /purge/:className": empty,
+      "POST /batch": listOf({
+        oneOf: [
+          object({ success: "object! Lo que habría respondido la operación" }),
+          object({ error: object({ code: "integer!", error: "string!" }) }, {
+            required: ["error"],
+          }),
+        ],
+      }, "Uno por operación, en su orden"),
+    });
 
     // The generic routes (/classes, /batch) are public like Parse's: a request with only the app id reaches the CRUD
     // as an anonymous caller and the ACL and CLP decide (crud.guard.ts). A dead session token is a 209, not

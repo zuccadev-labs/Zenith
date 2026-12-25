@@ -54,7 +54,7 @@ Con una key del cliente con scope tenant:admin. invitationId, email, role, expir
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].invitationId`, `results[].email`, `results[].role`, `results[].expiresAt`, `results[].invitedBy`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -79,7 +79,7 @@ Con una key del cliente con scope tenant:admin.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -103,7 +103,7 @@ Con una key del cliente con scope tenant:admin. Incluye las claves de dispositiv
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].prefix`, `results[].env`, `results[].appId`, `results[].scopes`, `results[].name`, `results[].createdAt`, `results[].createdBy`, `results[].lastUsedAt`, `results[].expiresAt`, `results[].revokedAt`, `results[].revokedBy`, `results[].revokedReason`, `results[].rotatedFrom`, `results[].rotationExpiresAt`, `results[].allowedIps`, `results[].rateLimit`, `results[].rateLimit.requestsPerMinute`, `results[].metadata`, `results[].tenantId`, `results[].kind`, `results[].ownerId`, `results[].device`, `results[].device.name`, `results[].device.platform`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -125,16 +125,25 @@ name, scopes (dentro de los de quien la crea, nunca \*), metadata y expiresIn. L
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo       | Requerido | Descripción               |
+| ----------- | ---------- | --------- | ------------------------- |
+| `name`      | `string`   | Sí        |                           |
+| `scopes`    | `string[]` | No        |                           |
+| `metadata`  | `object`   | No        |                           |
+| `expiresIn` | `string`   | No        | 90d, 24h… o una fecha ISO |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `key`, `record`, `record.id`, `record.prefix`, `record.env`, `record.appId`, `record.scopes`, `record.name`, `record.createdAt`, `record.createdBy`, `record.lastUsedAt`, `record.expiresAt`, `record.revokedAt`, `record.revokedBy`, `record.revokedReason`, `record.rotatedFrom`, `record.rotationExpiresAt`, `record.allowedIps`, `record.rateLimit`, `record.rateLimit.requestsPerMinute`, `record.metadata`, `record.tenantId`, `record.kind`, `record.ownerId`, `record.device`, `record.device.name`, `record.device.platform`, `record.app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/t/<tenantId>/keys" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 ## Revoca una API key del cliente {#delete-t-tenantid-keys-keyid}
@@ -154,7 +163,7 @@ Efecto inmediato; también una clave de dispositivo de un miembro. La última ke
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -178,7 +187,7 @@ Con una key del cliente con scope tenant:admin. userId y role; username y email 
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].userId`, `results[].role`, `results[].accepted`, `results[].createdAt`, `results[].username`, `results[].email`, `results[].missing`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -200,16 +209,25 @@ Con una key del cliente con scope tenant:admin: email y role (member por defecto
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                       |
+| -------- | -------- | --------- | --------------------------------- |
+| `email`  | `string` | No        | A quién se invita                 |
+| `userId` | `string` | No        | Con la master key, sin invitación |
+| `role`   | `string` | No        |                                   |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `userId`, `role`.
+- `202`: aceptado. Campos: `invitationId`, `role`, `expiresAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/t/<tenantId>/members" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Cambia el rol de un miembro de un cliente {#put-t-tenantid-members-userid}
@@ -227,16 +245,22 @@ Con una key del cliente con scope tenant:admin. role. El último miembro con un 
 | `tenantId` | ruta | `string` | Sí        |
 | `userId`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo     | Requerido |
+| ------ | -------- | --------- |
+| `role` | `string` | Sí        |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `userId`, `role`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/t/<tenantId>/members/<userId>" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"role":"<role>"}'
 ```
 
 ## Quita un miembro de un cliente {#delete-t-tenantid-members-userid}
@@ -256,7 +280,7 @@ Con una key del cliente con scope tenant:admin. Cierra sus conexiones de LiveQue
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -272,7 +296,7 @@ curl -X DELETE "http://localhost:1409/t/<tenantId>/members/<userId>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].tenantId`, `results[].name`, `results[].status`, `results[].oauth`, `results[].oauth.issuer`, `results[].oauth.audience`, `results[].oauth.scopes`, `results[].oauth.claims`, `results[].oauth.claims.teams`, `results[].oauth.claims.roles`, `results[].metadata`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -293,17 +317,33 @@ La master key solo se acepta desde localhost.
 
 tenantId, name, y opcionalmente status, oauth y metadata (ADR-022).
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo                      | Requerido | Descripción                           |
+| -------------------- | ------------------------- | --------- | ------------------------------------- |
+| `tenantId`           | `string`                  | Sí        |                                       |
+| `name`               | `string`                  | Sí        |                                       |
+| `status`             | `"active" \| "suspended"` | No        |                                       |
+| `oauth`              | `object`                  | No        |                                       |
+| `oauth.issuer`       | `string`                  | Sí        | El proveedor de identidad del cliente |
+| `oauth.audience`     | `string`                  | No        |                                       |
+| `oauth.scopes`       | `string[]`                | No        |                                       |
+| `oauth.claims`       | `object`                  | No        |                                       |
+| `oauth.claims.teams` | `string`                  | No        |                                       |
+| `oauth.claims.roles` | `string`                  | No        |                                       |
+| `metadata`           | `object`                  | No        |                                       |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/tenants" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>","name":"<name>"}'
 ```
 
 :::info
@@ -324,7 +364,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -351,17 +391,32 @@ name, status (active o suspended), oauth y metadata.
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo                      | Requerido | Descripción                           |
+| -------------------- | ------------------------- | --------- | ------------------------------------- |
+| `name`               | `string`                  | No        |                                       |
+| `status`             | `"active" \| "suspended"` | No        |                                       |
+| `oauth`              | `object`                  | No        |                                       |
+| `oauth.issuer`       | `string`                  | Sí        | El proveedor de identidad del cliente |
+| `oauth.audience`     | `string`                  | No        |                                       |
+| `oauth.scopes`       | `string[]`                | No        |                                       |
+| `oauth.claims`       | `object`                  | No        |                                       |
+| `oauth.claims.teams` | `string`                  | No        |                                       |
+| `oauth.claims.roles` | `string`                  | No        |                                       |
+| `metadata`           | `object`                  | No        |                                       |
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X PUT "http://localhost:1409/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -385,7 +440,7 @@ Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (R
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `tenantId`, `deleted`, `keysRevoked`, `members`, `shred`, `erased`, `remaining`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -414,7 +469,7 @@ userId, role y, si el usuario existe, username y email (missing: true si ya no e
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].userId`, `results[].role`, `results[].accepted`, `results[].createdAt`, `results[].username`, `results[].email`, `results[].missing`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -441,17 +496,24 @@ userId y role.
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
+| `role`   | `string` | No        |
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 :::info
@@ -473,7 +535,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -496,7 +558,7 @@ Las invitaciones pendientes al email del usuario, solo si lo tiene verificado (e
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].invitationId`, `results[].tenantId`, `results[].tenantName`, `results[].role`, `results[].expiresAt`, `emailVerified`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -519,11 +581,11 @@ Con la sesión del usuario invitado y su email verificado e igual al invitado. 4
 | -------------- | ---- | -------- | --------- |
 | `invitationId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `tenantId`, `tenantName`, `role`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -544,11 +606,11 @@ curl -X POST "http://localhost:1409/zen/tenant-invitations/<invitationId>/accept
 | -------------- | ---- | -------- | --------- |
 | `invitationId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `tenantId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

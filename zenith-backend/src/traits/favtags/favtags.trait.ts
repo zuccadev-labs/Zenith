@@ -15,6 +15,14 @@
  * - Writes are allowlisted (pickFields): the server sets `scope`, `owner` and `createdBy`.
  * - The master key does everything; without `workspaceId` it creates `global` tags.
  */
+import {
+  describeAnswers,
+  describeBodies,
+  object,
+  results,
+  ruled,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -543,6 +551,35 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         async (_req, ctx, p) => jsonRes(await tagApi.getByTag(p.tagId, ctx)),
       ),
     ];
+
+    const target = object({ targetClassName: "string!", targetId: "string!" });
+    describeBodies(favtags_routes, {
+      "POST /zen/favorites/toggle": target,
+      "PUT /zen/favorites/reorder": object({
+        ids: "string[]! Los objectId de los favoritos, en su orden nuevo",
+      }),
+      "POST /zen/tags": ruled(NEW_TAG_FIELDS, ["name"]),
+      "PUT /zen/tags/:objectId": ruled(TAG_FIELDS),
+      "POST /zen/tags/:tagId/assign": target,
+      "POST /zen/tags/:tagId/unassign": target,
+    });
+
+    const favorite = stored(FAVTAGS_SCHEMAS.Favorite);
+    const tag = stored(FAVTAGS_SCHEMAS.Tag);
+    const assignment = stored(FAVTAGS_SCHEMAS.TagAssignment);
+    describeAnswers(favtags_routes, {
+      "GET /zen/favorites": results(favorite),
+      "POST /zen/favorites/toggle": object({ added: "boolean!", favorite }),
+      "PUT /zen/favorites/reorder": object({ success: "boolean!", reordered: "integer!" }),
+      "GET /zen/tags": results(tag),
+      "POST /zen/tags": { 201: tag },
+      "PUT /zen/tags/:objectId": tag,
+      "DELETE /zen/tags/:objectId": object({ success: "boolean!", removedAssignments: "integer!" }),
+      "POST /zen/tags/:tagId/assign": { 201: assignment },
+      "POST /zen/tags/:tagId/unassign": object({ success: "boolean!" }),
+      "GET /zen/tags/record/:targetClassName/:targetId": results(tag),
+      "GET /zen/tags/:tagId/records": results(assignment),
+    });
 
     return { favtags_routes, favorites: favApi, tags: tagApi };
   },

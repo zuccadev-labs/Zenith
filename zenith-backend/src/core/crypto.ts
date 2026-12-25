@@ -228,24 +228,52 @@ async function aesKey(secret: string): Promise<CryptoKey> {
   ]);
 }
 
+/** AES-256-GCM with a key derived from `secret`: `iv ‖ ciphertext`. `context` is authenticated, not encrypted (AAD). */
+export async function sealBytes(
+  secret: string,
+  plaintext: Uint8Array,
+  context = "",
+): Promise<Uint8Array<ArrayBuffer>> {
+  const iv = randomBytes(12);
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: enc.encode(context) },
+      await aesKey(secret),
+      plaintext as BufferSource,
+    ),
+  );
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv);
+  out.set(ct, 12);
+  return out;
+}
+
+/** The inverse of `sealBytes`. Throws if the key, the context or the data do not match. */
+export async function unsealBytes(
+  secret: string,
+  sealed: Uint8Array,
+  context = "",
+): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(
+    await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: sealed.slice(0, 12),
+        additionalData: enc.encode(context),
+      },
+      await aesKey(secret),
+      sealed.slice(12),
+    ),
+  );
+}
+
 /**
  * Cifra `plaintext` con AES-256-GCM y una clave derivada de `secret`. Formato
  * `enc:v1:<base64url(iv ‖ texto cifrado)>`; `context` se autentica sin cifrarse (AAD), así que un valor
  * no se puede mover a otro registro.
  */
 export async function seal(secret: string, plaintext: string, context = ""): Promise<string> {
-  const iv = randomBytes(12);
-  const ct = new Uint8Array(
-    await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: enc.encode(context) },
-      await aesKey(secret),
-      enc.encode(plaintext),
-    ),
-  );
-  const out = new Uint8Array(12 + ct.length);
-  out.set(iv);
-  out.set(ct, 12);
-  return SEALED_PREFIX + toBase64Url(out);
+  return SEALED_PREFIX + toBase64Url(await sealBytes(secret, enc.encode(plaintext), context));
 }
 
 /** Si `value` salió de `seal`. */
@@ -254,11 +282,10 @@ export const isSealed = (value: string): boolean => value.startsWith(SEALED_PREF
 /** Inverso de `seal`. Lanza si la clave, el contexto o el dato no coinciden. */
 export async function unseal(secret: string, sealed: string, context = ""): Promise<string> {
   if (!isSealed(sealed)) throw new Error("unseal: not a sealed value.");
-  const b = fromBase64Url(sealed.slice(SEALED_PREFIX.length));
-  const pt = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: b.slice(0, 12), additionalData: enc.encode(context) },
-    await aesKey(secret),
-    b.slice(12),
+  const pt = await unsealBytes(
+    secret,
+    fromBase64Url(sealed.slice(SEALED_PREFIX.length)),
+    context,
   );
   return new TextDecoder().decode(pt);
 }

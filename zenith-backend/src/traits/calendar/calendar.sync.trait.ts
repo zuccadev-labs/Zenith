@@ -16,6 +16,16 @@
  *   - iCal feed público por Contact/Deal
  *   - Detección de conflictos
  */
+import {
+  content,
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  results,
+  ruled,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { checkEventFields, generateICS, validEmail } from "./ics.ts";
@@ -924,6 +934,57 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         (_r, c, p) => api.icsForChannel(p.channelId, c),
       ),
     ];
+
+    describeBodies(calendar_routes, {
+      "POST /zen/calendar/channels": ruled(CHANNEL_RULES, ["email", "provider"], {
+        ownerId: "string Solo con la master key",
+      }),
+      "POST /zen/calendar/channels/:objectId/sync": null,
+      "POST /zen/calendar/events": ruled(EVENT_RULES, ["title", "startAt", "endAt"], {
+        channelId: "string!",
+      }),
+      "PUT /zen/calendar/events/:objectId": ruled(EVENT_RULES),
+      "POST /zen/calendar/conflicts": object({
+        channelId: "string!",
+        startAt: "date!",
+        endAt: "date!",
+      }),
+      "POST /zen/calendar/channels/:channelId/slots": ruled(SLOT_RULES, ["startAt", "endAt"]),
+      "POST /zen/calendar/slots/:objectId/book": object({
+        email: "string! Quien reserva",
+        name: "string",
+      }),
+    });
+
+    const channel = stored(CALENDAR_SCHEMA.CalendarChannel);
+    const event = stored(CALENDAR_SCHEMA.CalendarEvent);
+    const slot = stored(CALENDAR_SCHEMA.CalendarSlot);
+    describeAnswers(calendar_routes, {
+      "GET /zen/calendar/channels": results(channel),
+      "POST /zen/calendar/channels": { 201: channel },
+      "DELETE /zen/calendar/channels/:objectId": null,
+      "POST /zen/calendar/channels/:objectId/sync": object({
+        synced: "integer!",
+        created: "integer!",
+        updated: "integer!",
+      }),
+      "GET /zen/calendar/events": results(event, { total: "integer!" }),
+      "GET /zen/calendar/events/:objectId": event,
+      "POST /zen/calendar/events": {
+        201: stored(CALENDAR_SCHEMA.CalendarEvent, { conflictsDetected: "boolean!" }),
+      },
+      "PUT /zen/calendar/events/:objectId": event,
+      "DELETE /zen/calendar/events/:objectId": object({ success: "boolean!" }),
+      "POST /zen/calendar/conflicts": object({
+        hasConflicts: "boolean!",
+        conflicts: listOf(event),
+      }),
+      "GET /zen/calendar/channels/:channelId/slots": results(slot),
+      "POST /zen/calendar/channels/:channelId/slots": { 201: slot },
+      "POST /zen/calendar/slots/:objectId/book": object({ slot, event }),
+      "GET /zen/calendar/ics/record/:targetClassName/:targetId": content("text/calendar"),
+      "GET /zen/calendar/ics/channel/:channelId": content("text/calendar"),
+    });
 
     return { calendar_routes, calendarSync: api };
   },

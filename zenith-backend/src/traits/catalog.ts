@@ -83,6 +83,7 @@ import { FavoritesTagsTrait } from "./favtags/favtags.trait.ts";
 import { WebhookManagerTrait } from "./webhooks/webhook.manager.trait.ts";
 import { CloudHooksTrait } from "./cloud/hooks.trait.ts";
 import { CSVTrait } from "./csv/csv.trait.ts";
+import { BackupTrait } from "./backup/backup.trait.ts";
 import { EmailSyncTrait } from "./email/email.sync.trait.ts";
 import { CalendarSyncTrait } from "./calendar/calendar.sync.trait.ts";
 import { AutomationTrait } from "./automation/automation.trait.ts";
@@ -638,6 +639,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: true,
     summary: "Importación y exportación CSV",
     traits: [CSVTrait],
+  },
+  {
+    id: "backup",
+    group: "data",
+    default: true,
+    summary: "Copia de una app entera y su restauración en otra (zen backup, zen restore)",
+    traits: [BackupTrait],
   },
   {
     id: "emailSync",

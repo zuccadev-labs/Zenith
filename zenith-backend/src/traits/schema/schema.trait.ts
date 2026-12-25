@@ -18,6 +18,7 @@ import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { sensitiveOptionError } from "../fieldencryption/field-crypto.ts";
 import { clientClassName, isImplicitDefaultClp } from "../rest/crud.guard.ts";
 import { validateClpFields } from "../rest/protected-fields.ts";
+import { describeAnswers, empty, listOf, object } from "../../core/openapi-body.ts";
 
 /** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
 const CLOSED_CLP = {
@@ -1232,6 +1233,36 @@ export const SchemaManagementTrait = createTraitDescriptor({
           json(await traitApi.deleteClass(classOf(req, ctx))),
       },
     ];
+
+    const classView = object({
+      objectId: "string",
+      className: "string!",
+      fields: "object! Cada campo con su type y, si es un puntero o una relación, su targetClass",
+      classLevelPermissions: "object",
+      clp: "object Lo mismo que classLevelPermissions",
+      indexes: "object",
+      definedBy: "string Quien la declara en el código: cloud o trait:<nombre>",
+      createdAt: "date",
+      updatedAt: "date",
+    });
+    describeAnswers(schema_routes, {
+      "GET /schemas": object({ results: listOf(classView) }, { required: ["results"] }),
+      "GET /schemas/:className": classView,
+      "POST /schemas/:className": classView,
+      "PUT /schemas/:className": classView,
+      "DELETE /schemas/:className": empty,
+      "GET /schemas/:className/indexes": object({
+        results: listOf(object({
+          name: "string!",
+          fields: "object!",
+          unique: "boolean",
+          sparse: "boolean",
+          expireAfterSeconds: "integer",
+          declared: "boolean! Está en el schema de la clase",
+        }, { additionalProperties: true })),
+        missing: "string[]! Los declarados que la base de datos no tiene",
+      }),
+    });
 
     return {
       "schema-routes": schema_routes,

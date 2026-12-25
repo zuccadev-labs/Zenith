@@ -32,7 +32,7 @@ Con acceso de solo lectura, sin `systemPrompt`.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -53,17 +53,35 @@ La master key solo se acepta desde localhost.
 
 Sustituye al que tenga el mismo nombre.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre          | Tipo       | Requerido |
+| --------------- | ---------- | --------- |
+| `name`          | `string`   | Sí        |
+| `description`   | `string`   | No        |
+| `systemPrompt`  | `string`   | Sí        |
+| `tools`         | `string[]` | No        |
+| `provider`      | `string`   | No        |
+| `model`         | `string`   | No        |
+| `temperature`   | `number`   | No        |
+| `maxTokens`     | `integer`  | No        |
+| `timeoutMs`     | `integer`  | No        |
+| `maxRunTokens`  | `integer`  | No        |
+| `maxIterations` | `integer`  | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/agents" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","systemPrompt":"<systemPrompt>"}'
 ```
 
 :::info
@@ -84,7 +102,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -118,7 +136,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

@@ -38,7 +38,7 @@ Descarga los registros que quien llama puede leer.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -63,11 +63,15 @@ Por multipart/form-data.
 | `dryRun`    | consulta | `boolean`                                                                            | No        | Validar sin insertar            |
 | `batchSize` | consulta | `integer`                                                                            | No        | Registros por lote (default 50) |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`multipart/form-data`, `text/csv`)
+
+| Nombre | Tipo     | Requerido |
+| ------ | -------- | --------- |
+| `file` | `string` | Sí        |
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -88,7 +92,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -146,17 +150,21 @@ Hasta 1000 filas en JSON, NDJSON o CSV. Responde un resultado por fila, en el mi
 | `triggers`  | consulta | `boolean`                 | No        | Correr triggers, eventos y LiveQuery (no por defecto)      |
 | `dryRun`    | consulta | `boolean`                 | No        | Comprobar sin guardar                                      |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`, `application/x-ndjson`, `text/csv`)
+
+Una lista de objetos JSON.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `className`, `dryRun`, `total`, `created`, `updated`, `failed`, `results`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/zen/import/<className>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '[]'
 ```
 
 :::info

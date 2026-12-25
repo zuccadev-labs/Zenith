@@ -93,6 +93,12 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
     async () => ({ run: (await import("./logs.ts")).runTest }),
   ),
   command(
+    "types",
+    "Desarrollo",
+    "Tipos TypeScript de las clases de tu app  [--out] [--classes A,B] [--check]",
+    () => import("./types.ts"),
+  ),
+  command(
     "deploy",
     "Operaciones",
     "Despliega el servidor  [--target local|docker|k8s] [--dry-run]",
@@ -109,6 +115,18 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
     "Operaciones",
     "Migraciones de BD  run | status | rollback | create <name>",
     async () => ({ run: (await import("./logs.ts")).runMigrate }),
+  ),
+  command(
+    "backup",
+    "Operaciones",
+    "Copia la app entera en una carpeta  [carpeta] [--resume] [--key -] [--allow-plain]",
+    () => import("./backup.ts"),
+  ),
+  command(
+    "restore",
+    "Operaciones",
+    "Restaura una copia en una app  <carpeta> [--dry-run] [--merge] [--overwrite] [--key -]",
+    () => import("./restore.ts"),
   ),
   command(
     "generate",
