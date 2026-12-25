@@ -1,0 +1,81 @@
+import { useAtomValue, useSetAtom } from "jotai";
+import { lazy, Suspense, useLayoutEffect } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router";
+import { EmptyState, Spinner } from "@zuccadev-labs/zuix/zui";
+import { sessionAtom } from "@core/state/session";
+import { appAtom, locationAtom } from "./state";
+import { texts } from "./i18n";
+import { AppShell } from "./ui/AppShell";
+import { AppLink } from "./ui/AppLink";
+
+const Apps = lazy(() => import("./screens/Apps"));
+const Browser = lazy(() => import("./screens/browser/Browser"));
+
+function LocationSync() {
+  const { pathname, search } = useLocation();
+  const set = useSetAtom(locationAtom);
+  useLayoutEffect(() => set({ pathname, search }), [pathname, search, set]);
+  return null;
+}
+
+const loading = (
+  <div className="dash-center">
+    <Spinner size="lg" />
+  </div>
+);
+
+function Home() {
+  const apps = useAtomValue(sessionAtom)?.apps ?? [];
+  return apps.length === 1
+    ? <Navigate to={`/apps/${encodeURIComponent(apps[0]!.slug)}/browser`} replace />
+    : <Navigate to="/apps" replace />;
+}
+
+function InApp() {
+  const t = texts.useText();
+  const app = useAtomValue(appAtom);
+  const { pathname } = useLocation();
+  const located = useAtomValue(locationAtom).pathname === pathname;
+  if (!app) return located ? <NotFound title={t("appNotFound")} /> : loading;
+  return (
+    <AppShell>
+      <Suspense fallback={loading}>
+        <Routes>
+          <Route path="browser/:className?" element={<Browser />} />
+          <Route path="" element={<Navigate to="browser" replace />} />
+          <Route path="*" element={<NotFound title={t("pageNotFound")} nested />} />
+        </Routes>
+      </Suspense>
+    </AppShell>
+  );
+}
+
+function NotFound({ title, nested }: { title: string; nested?: boolean }) {
+  const t = texts.useText();
+  const content = (
+    <EmptyState
+      icon="magnifying-glass"
+      title={title}
+      headingLevel={2}
+      action={<AppLink to="/apps" className="z-btn z-btn--secondary">{t("seeApps")}</AppLink>}
+    />
+  );
+  return nested ? <div className="dash-center">{content}</div> : <main className="dash-center">{content}</main>;
+}
+
+export function App() {
+  const t = texts.useText();
+  return (
+    <>
+      <LocationSync />
+      <Suspense fallback={loading}>
+        <Routes>
+          <Route index element={<Home />} />
+          <Route path="apps" element={<Apps />} />
+          <Route path="apps/:slug/*" element={<InApp />} />
+          <Route path="*" element={<NotFound title={t("pageNotFound")} />} />
+        </Routes>
+      </Suspense>
+    </>
+  );
+}

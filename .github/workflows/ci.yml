@@ -7,6 +7,8 @@
 #                registry.zucca.dev and checked by sha256: see docs/development/02-pruebas.md.
 # - cli:         typecheck and tests of zenith-cli with its lock frozen; JSR dry-run; docs coverage.
 # - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client.
+# - dashboard:   format, lint, typecheck and tests of the dashboards, the build, a real browser against a real Zenith, and
+#                the Docker build of the developer's one.
 # - image:       Docker build, Trivy scan (CRITICAL/HIGH with a fix available fail the build) and SBOM.
 # - chart:       Helm lint/render, kubeconform, promtool on the alert rules, and the rules copy in sync.
 # - terraform:   fmt -check and validate of the AWS (envs/prod) and DigitalOcean (envs/do-test) modules, no credentials.
@@ -277,6 +279,56 @@ jobs:
         run: npx tsc --noEmit -p .
       - name: Tests (build, then node --test)
         run: npm test
+
+  dashboard:
+    name: dashboards (server, interface, browser)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: zenith-dashboard-dev/package-lock.json
+      - name: "Server: format, lint, typecheck and tests"
+        working-directory: zenith-dashboard-core
+        run: |
+          deno fmt --check
+          deno lint
+          deno check --frozen server/mod.ts tests/server/*.ts
+          deno audit --lock=deno.lock
+          deno test --frozen --allow-net --allow-read --allow-env tests/server/
+      - name: "Server of the developer's dashboard: format, lint and typecheck"
+        working-directory: zenith-dashboard-dev/server
+        run: |
+          deno fmt --check
+          deno lint
+          deno check --frozen main.ts
+      - name: "Interface: install, typecheck, tests and build"
+        working-directory: zenith-dashboard-dev
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm run check
+          npm test
+          npm run build
+      - name: Start MongoDB
+        run: |
+          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
+          until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
+      # The runner's own Chrome. Without engine-auth there are no users who sign in: those cases are skipped here.
+      - name: Browser, against a real Zenith
+        working-directory: zenith-dashboard-dev
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+        run: npm run e2e
+      - name: Docker image
+        run: docker build -f zenith-dashboard-dev/Dockerfile -t zenith-dashboard-dev:ci .
 
   image:
     name: Docker image and Trivy scan

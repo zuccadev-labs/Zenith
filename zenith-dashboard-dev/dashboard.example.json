@@ -1,0 +1,21 @@
+{
+  "host": "127.0.0.1",
+  "port": 4040,
+  "cookieSessionSecret": "env:ZENITH_DASHBOARD_COOKIE_SESSION_SECRET",
+  "apps": [
+    {
+      "appId": "my-app",
+      "appName": "My app",
+      "serverURL": "http://127.0.0.1:1409",
+      "masterKey": "env:MY_APP_MASTER_KEY"
+    }
+  ],
+  "users": [
+    {
+      "user": "admin",
+      "pass": "env:ZENITH_DASHBOARD_ADMIN_PASSWORD_HASH"
+    }
+  ],
+  "useEncryptedPasswords": true,
+  "cookieSessionMaxAge": 43200
+}

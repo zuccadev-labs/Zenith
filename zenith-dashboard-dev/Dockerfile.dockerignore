@@ -1,0 +1,10 @@
+*
+!zenith-backend/src/security/internal-token.ts
+!zenith-dashboard-core/package.json
+!zenith-dashboard-core/src
+!zenith-dashboard-core/server
+!zenith-dashboard-dev
+**/node_modules
+**/dist
+zenith-dashboard-dev/e2e
+zenith-dashboard-dev/tests

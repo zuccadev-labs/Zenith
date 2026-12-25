@@ -1,0 +1,146 @@
+---
+description: "El panel para quien desarrolla: ver y cambiar tus clases, sus filas, su esquema y sus permisos desde el navegador, sin que la master key salga del servidor."
+tipo: guia
+---
+
+# ¿Cómo veo y cambio mis datos desde el navegador?
+
+Con el panel de desarrollo, `zenith-dashboard-dev`. Hace lo que Parse Dashboard con tus clases y se configura igual:
+el mismo JSON, con los mismos nombres. La diferencia está en la master key: **no llega nunca al navegador**. El panel
+trae un pequeño servidor que la guarda y la pone en cada petición a Zenith.
+
+## Arrancarlo
+
+Hacen falta Node (para construir la interfaz) y Deno (para el servidor), y una copia del repositorio:
+
+```bash
+cd zenith-dashboard-dev
+npm ci && npm run build
+cp dashboard.example.json dashboard.json   # pon aquí tus apps
+export MY_APP_MASTER_KEY=…  ZENITH_DASHBOARD_COOKIE_SESSION_SECRET="$(openssl rand -hex 32)"
+export ZENITH_DASHBOARD_ADMIN_PASSWORD_HASH='…'   # lo da --createUser
+npm start -- --config ../dashboard.json
+```
+
+Abre `http://127.0.0.1:4040`. Para una sola app en tu máquina no hace falta ni el archivo:
+
+```bash
+ZENITH_DASHBOARD_MASTER_KEY=… npm start -- --appId miapp --serverURL http://127.0.0.1:1409
+```
+
+Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté sentado en ella.
+
+## Configurarlo
+
+```json
+{
+  "apps": [
+    {
+      "appId": "miapp",
+      "appName": "Mi app",
+      "serverURL": "http://127.0.0.1:1409",
+      "masterKey": "env:MIAPP_MASTER_KEY",
+      "production": true
+    }
+  ],
+  "users": [
+    { "user": "ana", "pass": "$scrypt$…", "mfa": "env:MFA_DE_ANA" },
+    { "user": "soporte", "pass": "$scrypt$…", "readOnly": true, "apps": [{ "appId": "miapp" }] }
+  ],
+  "useEncryptedPasswords": true
+}
+```
+
+`"env:NOMBRE"` lee el valor de una variable de entorno: así el archivo no lleva secretos.
+
+| Opción                                                 | Para qué                                                                       |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `apps[].appId`, `serverURL`, `appName`                 | Qué app es y dónde responde. Dos apps con el mismo nombre: usa `appNameForURL` |
+| `apps[].masterKey`                                     | Solo si Zenith está en la misma máquina que el panel                           |
+| `apps[].internalTokenKey`, `internalTokenKeyFile`      | Si Zenith está en otra máquina (abajo)                                         |
+| `apps[].preventSchemaEdits`, `preventDataExport`       | Prohíbe cambiar esquemas o exportar. Lo aplica el servidor del panel           |
+| `apps[].columnPreference`, `classPreference`           | Columnas y filtros guardados que ve todo el equipo                             |
+| `apps[].production`, `iconName`, `iconsFolder`         | Marca de producción y logotipo                                                 |
+| `users[].readOnly`, `users[].apps`                     | Quién solo mira, y qué apps ve cada cual                                       |
+| `host`, `port`, `mountPath`                            | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
+| `sslKey`, `sslCert`, `trustProxy`, `allowInsecureHTTP` | HTTPS propio, un proxy delante, o aceptar HTTP desde fuera                     |
+| `cookieSessionSecret`, `cookieSessionMaxAge`           | Clave de las sesiones (32 caracteres; la misma en cada réplica) y cuánto duran |
+
+Las opciones de arriba del todo también van por variables (`ZENITH_DASHBOARD_PORT`, `ZENITH_DASHBOARD_HOST`…) o por
+opciones de la línea de comandos; `--help` las lista. Gana la línea de comandos, después las variables y después el
+archivo.
+
+### Contraseñas y segundo factor
+
+```bash
+npm start -- --createUser   # pide usuario y contraseña y da su entrada para users[]
+npm start -- --createMFA    # da el secreto y la dirección otpauth:// para la app de autenticación
+```
+
+Las contraseñas se guardan con scrypt. También valen los hashes bcrypt de tu Parse Dashboard y los argon2. En texto
+plano solo valen mientras el panel escucha en tu máquina.
+
+### Zenith en otra máquina
+
+Zenith no acepta la master key por la red. Dale al panel la clave privada con la que Zenith firma sus tokens internos
+(`internalTokenKeyFile`) y el panel firmará uno por petición, de cinco minutos como mucho y con el nombre de quien está
+usando el panel. Está explicado en [Seguridad](./05-seguridad.md).
+
+## Qué puedes hacer
+
+- **Ver las filas** de una clase: ordenar, filtrar, contar, pasar de página, mover y ocultar columnas. El filtro y el
+  orden están en la dirección de la página, así que un enlace lleva a otra persona a la misma vista (si tiene cuenta).
+- **Cambiar un valor** en la propia celda (Intro o doble clic) o en su editor: hay uno para cada tipo de Parse, con
+  buscador para los punteros, subida de archivos y permisos del objeto.
+- **Seguir punteros y relaciones**, y añadir o quitar objetos de una relación.
+- **Añadir, clonar y borrar** filas; cambiar un campo o borrar en todas las seleccionadas.
+- **Exportar e importar** en CSV o JSON. Una fila importada con `objectId` cambia ese objeto; sin él, crea uno.
+- **Editar el esquema**: crear y borrar clases y campos, marcar campos obligatorios y sus valores por defecto, vaciar
+  una clase.
+- **Permisos de la clase** y campos protegidos, por usuario, rol o tenant.
+- **Navegar como un usuario**: entras con su cuenta y ves y cambias solo lo que él puede. Sirve para probar permisos.
+
+El botón derecho sobre una celda (o la tecla de menú) da más: copiar, filtrar por ese valor, ver las sesiones de un
+usuario… La interfaz está en español e inglés, con tema claro y oscuro.
+
+## Seguridad
+
+- La master key, la clave de los tokens y los tokens de sesión de tus usuarios se quedan en el servidor del panel. Las
+  respuestas de Zenith pasan por un filtro que quita los tokens de sesión.
+- Quien es `readOnly` solo puede hacer las consultas de una lista cerrada. Todo lo demás se rechaza en el servidor del
+  panel, también `/batch`, `/graphql` y las funciones.
+- Tras varios intentos fallidos, la cuenta espera. Las sesiones van en una cookie cifrada que JavaScript no puede leer,
+  y cada escritura lleva un token contra peticiones de otras webs.
+- El acceso de escritura es el de la master key: **ninguna ACL lo frena**. Da `readOnly` a quien no lo necesite.
+
+## En un contenedor
+
+```bash
+docker build -f zenith-dashboard-dev/Dockerfile -t zenith-dashboard-dev .   # desde la raíz del repositorio
+docker run -p 4040:4040 -v ./dashboard.json:/config/dashboard.json:ro zenith-dashboard-dev
+```
+
+Ahí escucha en todas las interfaces, así que pide usuarios con contraseña cifrada y HTTPS: `sslKey` y `sslCert`, o un
+proxy con TLS delante y `trustProxy`.
+
+## Diferencias con Parse Dashboard
+
+- Escucha en `127.0.0.1` si no dices otra cosa; Parse Dashboard, en `0.0.0.0`.
+- Un usuario nuevo de `_User` se registra con correo y contraseña, porque las cuentas viven en engine-auth.
+- Los permisos de clase por puntero no se muestran si tu Zenith no los tiene.
+- Todavía no están los logs, los jobs, los webhooks, la configuración, el push, la consola de API, los gráficos ni los
+  scripts.
+
+## Lo que no he comprobado
+
+- El panel contra un Zenith en otra máquina: la firma del token interno está probada con el verificador del motor, no
+  por una red real.
+- `internalTokenKeyFile` con una clave leída de Vault.
+- Navegadores distintos de Chrome, y lectores de pantalla.
+
+## Relacionado
+
+- [Seguridad](./05-seguridad.md): la master key y los tokens internos.
+- [Migrar desde Parse Server](./16-migrar-desde-parse-server.md).
+- Código: `zenith-dashboard-dev/` (la interfaz) y `zenith-dashboard-core/` (el servidor y lo que compartirá con otros
+  paneles).
