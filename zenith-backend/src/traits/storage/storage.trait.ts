@@ -8,7 +8,7 @@ import { callerFields, denied } from "../../core/router.ts";
 import { aclAllows, type Caller, normalizeAcl } from "../rest/crud.guard.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
-import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import type { FileImages } from "../images/images.trait.ts";
 import { createResumableUploads, UPLOAD_CLASS } from "./resumable.ts";
@@ -135,6 +135,18 @@ export function fileAllows(file: Doc, perm: "r" | "w", caller: Caller): boolean 
 
 /** The caller of a route of this piece, with its request's customer. */
 const routeCaller = (ctx: any): Caller => callerOf({ ...ctx, ...callerFields(ctx ?? {}) });
+
+/**
+ * {@link fileAllows} for a request. An API key also reaches what it uploaded itself, which no ACL can say: a key is not a
+ * user. The customer still has to be the same.
+ */
+function reaches(file: Doc, perm: "r" | "w", ctx: any): boolean {
+  const caller = routeCaller(ctx);
+  if (fileAllows(file, perm, caller)) return true;
+  return !!ctx?.apiKey?.id && !ctx.auth?.userId && !file.metadata?.owner &&
+    file.metadata?.apiKeyId === ctx.apiKey.id &&
+    (!file.tenantId || file.tenantId === caller.requestTenant);
+}
 
 /** What the `cdn` piece plugs into file storage. */
 export interface PublicFileUrls {
@@ -522,11 +534,16 @@ export const FileStorageTrait = createTraitDescriptor({
         return body ? { data: await bytesOf(body), contentType: file.contentType } : null;
       },
 
-      delete: async (name: string): Promise<boolean> => {
+      delete: async (
+        name: string,
+        caller?: Pick<Caller, "master" | "user">,
+      ): Promise<boolean> => {
         const files = await db.find("_File", { name });
         if (files.length === 0) return false;
         const file = files[0];
-        if (cloud?.runFileTrigger) await cloud.runFileTrigger("beforeDelete", { file, user: null });
+        if (cloud?.runFileTrigger) {
+          await cloud.runFileTrigger("beforeDelete", { file, ...callerOfTrigger(caller) });
+        }
         if (isPublicFile(file)) await publicUrls?.retire(file);
         await db.delete("_File", { objectId: file.objectId });
         await storeOf(file).remove(contentId(file)).catch((e) =>
@@ -535,7 +552,9 @@ export const FileStorageTrait = createTraitDescriptor({
         await images?.forget(file).catch((e) =>
           console.warn(`[Files] The variants of a deleted file stay: ${(e as Error).message}`)
         );
-        if (cloud?.runFileTrigger) await cloud.runFileTrigger("afterDelete", { file, user: null });
+        if (cloud?.runFileTrigger) {
+          await cloud.runFileTrigger("afterDelete", { file, ...callerOfTrigger(caller) });
+        }
         return true;
       },
 
@@ -649,7 +668,8 @@ export const FileStorageTrait = createTraitDescriptor({
       deleteFile: async (ctx, name) => {
         const [file] = await db.find("_File", { name });
         if (!file) return true;
-        return fileAllows(file, "w", routeCaller(ctx)) && await traitApi.delete(name);
+        return reaches(file, "w", ctx) &&
+          await traitApi.delete(name, routeCaller(ctx));
       },
     });
     Object.assign(traitApi, {
@@ -662,6 +682,7 @@ export const FileStorageTrait = createTraitDescriptor({
           [UPLOAD_CLASS, { uploadId: 1 }, { unique: true }],
           [UPLOAD_CLASS, { quota: 1 }],
           [UPLOAD_CLASS, { expiresAt: 1 }],
+          ["_File", { "metadata.owner": 1 }],
         ]);
         uploads.start();
       },
@@ -806,6 +827,97 @@ export const FileStorageTrait = createTraitDescriptor({
       },
       {
         method: "GET" as const,
+        path: "/zen/files",
+        access: "user" as const,
+        scope: "files:read" as const,
+        // Only fixed filters, and nothing written.
+        readOnly: true,
+        _openapi: {
+          summary: "Lista tus archivos",
+          description:
+            "Los que subió quien pregunta (un usuario o una API key), del más nuevo al más antiguo; con la master key, todos. `limit` de 1 a 1000 (100 por defecto) y `skip`. Las URL son firmadas y caducan.",
+          tags: ["Files"],
+          parameters: ["limit", "skip"].map((name) => ({
+            name,
+            in: "query",
+            schema: { type: "integer" },
+          })),
+        },
+        handler: async (req: Request, ctx: any) => {
+          const query = new URL(req.url).searchParams;
+          const page = (name: string, otherwise: number, min: number, max: number) => {
+            const raw = query.get(name) ?? String(otherwise);
+            const n = /^\d{1,9}$/.test(raw) ? Number(raw) : NaN;
+            if (!(n >= min && n <= max)) {
+              throw ZenithErrors.invalidRequest(`${name}: an integer from ${min} to ${max}.`);
+            }
+            return n;
+          };
+          const limit = page("limit", 100, 1, 1000);
+          const skip = page("skip", 0, 0, 1_000_000);
+          const caller = routeCaller(ctx);
+          const mine = caller.master
+            ? {}
+            : ctx?.auth?.userId
+            ? { "metadata.owner": ctx.auth.userId }
+            : { "metadata.apiKeyId": ctx.apiKey.id };
+          // As everywhere: the request's customer, or a file without one.
+          const tenant = caller.master
+            ? {}
+            : { tenantId: { $in: [caller.requestTenant ?? null, null] } };
+          const rows: Doc[] = await db.find("_File", { ...mine, ...tenant }, {
+            order: "-createdAt",
+            limit,
+            skip,
+          });
+          const results = await Promise.all(rows.map(async (file) => ({
+            __type: "File",
+            name: file.name,
+            // Its owner may have given up reading it.
+            ...(reaches(file, "r", ctx) ? { url: await uploadedUrl(req, ctx, file) } : {}),
+            originalName: file.metadata?.originalName,
+            contentType: file.contentType,
+            size: file.size,
+            createdAt: file.createdAt,
+            ACL: file.ACL,
+          })));
+          return new Response(wireJson({ results }), {
+            headers: { "content-type": "application/json", "cache-control": PRIVATE_NO_STORE },
+          });
+        },
+      },
+      {
+        method: "DELETE" as const,
+        path: "/zen/files/:filename",
+        access: "user" as const,
+        scope: "files:write" as const,
+        _openapi: {
+          summary: "Borra un archivo que puedes escribir",
+          description:
+            "Según su ACL: por defecto, quien lo subió. 404 si no lo puedes leer y 403 si solo lo puedes leer.",
+          tags: ["Files"],
+        },
+        handler: async (_req: Request, ctx: any) => {
+          let filename: string;
+          try {
+            filename = decodeURIComponent(String(ctx?.params?.filename ?? ""));
+          } catch {
+            filename = "";
+          }
+          const caller = routeCaller(ctx);
+          const [record] = filename ? await db.find("_File", { name: filename }) : [];
+          if (!record || !reaches(record, "r", ctx) && !reaches(record, "w", ctx)) {
+            return fileError(404, 101, "file not found");
+          }
+          if (!reaches(record, "w", ctx)) {
+            return fileError(403, 119, "The file's ACL does not let you delete it.");
+          }
+          await traitApi.delete(filename, caller);
+          return new Response("{}", { headers: { "content-type": "application/json" } });
+        },
+      },
+      {
+        method: "GET" as const,
         path: "/zen/files/:filename/url",
         // It hands out a download that outlives the read-only access that asked for it.
         readOnly: false,
@@ -831,7 +943,7 @@ export const FileStorageTrait = createTraitDescriptor({
           const caller = routeCaller(ctx);
           if (!caller.master) {
             const [record] = filename ? await db.find("_File", { name: filename }) : [];
-            if (!record || !fileAllows(record, "r", caller)) {
+            if (!record || !reaches(record, "r", ctx)) {
               return new Response(JSON.stringify({ code: 101, error: "file not found" }), {
                 status: 404,
                 headers: { "content-type": "application/json" },
@@ -898,13 +1010,12 @@ export const FileStorageTrait = createTraitDescriptor({
           } catch {
             filename = "";
           }
-          const caller = routeCaller(ctx);
           const [record] = filename ? await db.find("_File", { name: filename }) : [];
           // A file the caller cannot read answers like a missing one; readable but not writable is a 403.
-          if (!record || !fileAllows(record, "r", caller)) {
+          if (!record || !reaches(record, "r", ctx)) {
             return json(404, { code: 101, error: "file not found" });
           }
-          if (!fileAllows(record, "w", caller)) {
+          if (!reaches(record, "w", ctx)) {
             return json(403, { code: 119, error: "The file's ACL does not let you change it." });
           }
           let acl;

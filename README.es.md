@@ -76,7 +76,7 @@ El recorrido completo, con lo que el servidor exige antes (clases, usuarios, key
 
 - La master key solo vale desde localhost (una dirección reenviada por un proxy nunca cuenta como localhost), y las
   rutas que operan el servidor (`/schemas`, piezas, webhooks, automatización, el catálogo del ERP…) son solo para
-  ella. Con las piezas por defecto, 128 de las 324 rutas son `master`; cuáles están abiertas a usuarios, y por qué,
+  ella. Con las piezas por defecto, 128 de las 326 rutas son `master`; cuáles están abiertas a usuarios, y por qué,
   está en [Acceso y API keys](docs/users/05-seguridad.md).
 - Los usuarios viven en engine-auth: sin `engineAuth` configurado, las rutas de usuario responden 503.
 - LiveQuery (`/livequery`) y las salas de medios del SDK de cliente (`/media/:roomId`) funcionan entre réplicas solo

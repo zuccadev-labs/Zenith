@@ -109,6 +109,18 @@ test("imageUrl adds what is asked, always in the same order", () => {
   assert.equal(ZenithFile.imageUrl(url, {}), url);
 });
 
+test("list and delete use the user's file routes", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(String(url));
+    calls.push(`${init.method} ${u.pathname}${u.search}`);
+    return new Response(init.method === "GET" ? '{"results":[{"__type":"File","name":"a.txt"}]}' : "{}", { status: 200 });
+  };
+  assert.deepEqual(await ZenithFile.list({ limit: 5 }), [{ __type: "File", name: "a.txt" }]);
+  await ZenithFile.delete("a b.txt");
+  assert.deepEqual(calls, ["GET /zen/files?limit=5", "DELETE /zen/files/a%20b.txt"]);
+});
+
 test("gives up after the failures it is told to", async () => {
   const s = serve(() => { throw new TypeError("fetch failed"); });
   await assert.rejects(new ZenithUpload("v.txt", blob("x"), { retries: 1 }).start(), TypeError);

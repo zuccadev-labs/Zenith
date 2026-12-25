@@ -12479,6 +12479,61 @@
       "name": "Files",
       "item": [
         {
+          "name": "Lista tus archivos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un archivo que puedes escribir",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/:filename",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                ":filename"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Sustituye la ACL de un archivo",
           "request": {
             "method": "PUT",

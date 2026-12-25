@@ -97,6 +97,31 @@ Deno.test({
       const records = mongo.db(appId).collection("_FileUpload");
       const keys = (await records.indexes()).flatMap((i) => Object.keys(i.key));
       assert(["uploadId", "quota", "expiresAt"].every((k) => keys.includes(k)), keys.join());
+      // An API key lists and deletes what it uploaded, on the real database.
+      const minted = await (await fetch(`${a}/zen/api-keys`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "files", scopes: ["files:read", "files:write"] }),
+      })).json();
+      const key = {
+        "X-Parse-Application-Id": appId,
+        "Authorization": `Bearer ${minted.value ?? minted.key}`,
+      };
+      const put = await fetch(`${a}/files/b.txt`, {
+        method: "POST",
+        headers: { ...key, "Content-Type": "text/plain" },
+        body: "hi",
+      });
+      const { name } = await put.json();
+      const list = async () =>
+        (await (await fetch(`${b}/zen/files`, { headers: key })).json()).results.map((f: any) =>
+          f.name
+        );
+      assertEquals(await list(), [name]);
+      const del = await fetch(`${b}/zen/files/${name}`, { method: "DELETE", headers: key });
+      assertEquals([del.status, await del.text()], [200, "{}"]);
+      assertEquals(await list(), []);
+
       // Through /classes only the master key reaches the records.
       const read = await fetch(`${a}/classes/_FileUpload`, {
         headers: { "X-Parse-Application-Id": appId },

@@ -90,6 +90,8 @@
 - **`images` piece** (off by default): `?width=`, `height`, `fit`, `quality` and `format` on any URL that downloads an
   image give it resized, cropped or as WebP, AVIF, JPEG or PNG. Made once, kept with the files and purged from the CDN with
   the original. Only listed sizes and qualities, with limits of pixels, bytes and time. In the SDK, `ZenithFile.imageUrl`.
+- **`GET /zen/files` and `DELETE /zen/files/:filename`:** a user or an API key lists what it uploaded, and deletes a file its
+  ACL lets it write. Before, only the master key could. In the SDK, `ZenithFile.list` and `ZenithFile.delete`.
 
 ### Changed
 
@@ -154,6 +156,8 @@
 - **`beforeSaveFile` and `afterSaveFile` receive who uploads** (`user`, `master`). Without them, `requireUser` in their
   validator refused every upload.
 - **SVG and XML files can be uploaded when `files.allowedTypes` lists them.** They were refused as HTML.
+- **An API key reaches the files it uploaded.** It got a 404 when it asked for their URL or changed their ACL.
+- **`beforeDeleteFile` and `afterDeleteFile` receive who deletes** (`user`, `master`).
 
 ### Security
 

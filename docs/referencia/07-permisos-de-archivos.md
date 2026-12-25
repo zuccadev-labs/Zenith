@@ -13,6 +13,8 @@ Cambiar la ACL de un archivo y crear una URL de descarga firmada.
 
 | Operación                                                                                      | Ruta                             | Acceso  |
 | ---------------------------------------------------------------------------------------------- | -------------------------------- | ------- |
+| [Lista tus archivos](#get-zen-files)                                                           | `GET /zen/files`                 | Usuario |
+| [Borra un archivo que puedes escribir](#delete-zen-files-filename)                             | `DELETE /zen/files/{filename}`   | Usuario |
 | [Sustituye la ACL de un archivo](#put-zen-files-filename-acl)                                  | `PUT /zen/files/{filename}/acl`  | Usuario |
 | [Crea una URL de descarga firmada](#get-zen-files-filename-url)                                | `GET /zen/files/{filename}/url`  | Usuario |
 | [Empieza una subida reanudable](#post-zen-uploads)                                             | `POST /zen/uploads`              | Pública |
@@ -20,6 +22,57 @@ Cambiar la ACL de un archivo y crear una URL de descarga firmada.
 | [PATCH, HEAD o DELETE de una subida para quien no puede mandarlos](#post-zen-uploads-uploadid) | `POST /zen/uploads/{uploadId}`   | Pública |
 | [Añade bytes a una subida reanudable](#patch-zen-uploads-uploadid)                             | `PATCH /zen/uploads/{uploadId}`  | Pública |
 | [Cancela una subida reanudable](#delete-zen-uploads-uploadid)                                  | `DELETE /zen/uploads/{uploadId}` | Pública |
+
+## Lista tus archivos {#get-zen-files}
+
+`GET /zen/files`
+
+**Acceso:** usuario con sesión o API key con el scope `files:read`.
+
+Los que subió quien pregunta (un usuario o una API key), del más nuevo al más antiguo; con la master key, todos. `limit` de 1 a 1000 (100 por defecto) y `skip`. Las URL son firmadas y caducan.
+
+**Parámetros**
+
+| Nombre  | En       | Tipo      | Requerido |
+| ------- | -------- | --------- | --------- |
+| `limit` | consulta | `integer` | No        |
+| `skip`  | consulta | `integer` | No        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/files" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra un archivo que puedes escribir {#delete-zen-files-filename}
+
+`DELETE /zen/files/{filename}`
+
+**Acceso:** usuario con sesión o API key con el scope `files:write`.
+
+Según su ACL: por defecto, quien lo subió. 404 si no lo puedes leer y 403 si solo lo puedes leer.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `filename` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/zen/files/<filename>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
 
 ## Sustituye la ACL de un archivo {#put-zen-files-filename-acl}
 
