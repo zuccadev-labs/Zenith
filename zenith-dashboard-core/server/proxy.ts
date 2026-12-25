@@ -1,6 +1,6 @@
 /** The way from the dashboard to Zenith: adds the credential on this side and takes every token out of the answer. */
 import { signInternalToken } from "../../zenith-backend/src/security/internal-token.ts";
-import { ConfigError, type DashboardApp, isLoopbackHost } from "./config.ts";
+import { ConfigError, type DashboardApp, isKey, isLoopbackHost, type Key } from "./config.ts";
 
 /** Headers of the browser's request that Zenith needs. Any other (cookies, credentials, proxy headers) stays here. */
 const FORWARD = ["accept", "content-type", "if-none-match", "if-modified-since", "range"];
@@ -73,17 +73,47 @@ export function honoursReadOnly(app: DashboardApp): Promise<boolean> {
   return asked;
 }
 
-/** The credential, and with master access who is behind it: Zenith keeps the name in `createdBy` and its audit log. */
-export function credentialHeaders(app: DashboardApp, c: Credential): Record<string, string> {
-  return { ...accessHeaders(app, c), ...(c.kind === "master" ? { "Zen-Operator": encodeURIComponent(c.user) } : {}) };
+/** A key's function failed: the message says which one, never why, as the reason may carry a secret. */
+export class KeyError extends Error {}
+
+const keys = new WeakMap<Exclude<Key, string>, { value: Promise<string>; until: number }>();
+/** An app's key, asked again of its function when `masterKeyTtl` is over. A failure is not kept. */
+export function keyOf(app: DashboardApp, name: "masterKey" | "readOnlyMasterKey"): Promise<string> {
+  const given = app[name]!;
+  if (typeof given === "string") return Promise.resolve(given);
+  const known = keys.get(given);
+  if (known && known.until > Date.now()) return known.value;
+  const value = (async () => {
+    const said = await Promise.resolve().then(given).catch(() => undefined);
+    const answer = typeof said === "string" ? said.trim() : "";
+    // Anything else fails as a header, and that error would write the key in the log.
+    if (!isKey(answer)) {
+      throw new KeyError(`${app.appName}: the function of ${name} gave no key.`);
+    }
+    return answer;
+  })();
+  const entry = { value, until: app.masterKeyTtl ? Date.now() + app.masterKeyTtl * 1000 : Infinity };
+  keys.set(given, entry);
+  value.catch(() => keys.get(given) === entry && keys.delete(given));
+  return value;
 }
 
-function accessHeaders(app: DashboardApp, c: Credential): Record<string, string> {
+/** The credential, and with master access who is behind it: Zenith keeps the name in `createdBy` and its audit log. */
+export async function credentialHeaders(app: DashboardApp, c: Credential): Promise<Record<string, string>> {
+  const who: Record<string, string> = c.kind === "master" ? { "Zen-Operator": encodeURIComponent(c.user) } : {};
+  return { ...await accessHeaders(app, c), ...who };
+}
+
+async function accessHeaders(app: DashboardApp, c: Credential): Promise<Record<string, string>> {
   if (c.kind === "session") return { "X-Parse-Session-Token": c.token };
   if (c.kind === "none") return {};
   // Zenith takes any master key only from its own machine.
   if (c.readOnly && app.readOnlyMasterKey && isLoopbackHost(new URL(app.serverURL).hostname)) {
-    return { "X-Parse-Master-Key": app.readOnlyMasterKey };
+    const key = await keyOf(app, "readOnlyMasterKey");
+    if (app.masterKey && typeof app.readOnlyMasterKey === "function" && key === await keyOf(app, "masterKey")) {
+      throw new ReadOnlyError(`${app.appName}: readOnlyMasterKey is the master key.`);
+    }
+    return { "X-Parse-Master-Key": key };
   }
   if (app.internalTokenKey) {
     return {
@@ -96,7 +126,7 @@ function accessHeaders(app: DashboardApp, c: Credential): Record<string, string>
     };
   }
   if (c.readOnly) throw new ReadOnlyError(`${app.appName}: no read-only credential.`);
-  return { "X-Parse-Master-Key": app.masterKey! };
+  return { "X-Parse-Master-Key": await keyOf(app, "masterKey") };
 }
 
 /** Zenith did not answer: down, a wrong serverURL or too slow. */
@@ -132,7 +162,7 @@ async function send(app: DashboardApp, path: string, credential: Credential, ini
     if (value) headers.set(name, value);
   }
   headers.set("X-Parse-Application-Id", app.appId);
-  for (const [k, v] of Object.entries(credentialHeaders(app, credential))) headers.set(k, v);
+  for (const [k, v] of Object.entries(await credentialHeaders(app, credential))) headers.set(k, v);
   if (init.clientIp) headers.set("X-Forwarded-For", init.clientIp);
   try {
     return await fetch(app.serverURL + path, {

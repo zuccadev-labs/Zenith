@@ -20,3 +20,15 @@ export function writePreference(key: string, value: unknown): void {
     // Storage is off or full: the choice lasts as long as the page.
   }
 }
+
+/** The preferences whose key starts so, by what comes after it. */
+export function preferencesUnder(prefix: string): [string, unknown][] {
+  try {
+    return Object.keys(localStorage).filter((k) => k.startsWith(PREFIX + prefix)).sort().map((k) => {
+      const key = k.slice(PREFIX.length);
+      return [key.slice(prefix.length), readPreference(key, (_v): _v is unknown => true)];
+    });
+  } catch {
+    return [];
+  }
+}

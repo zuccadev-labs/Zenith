@@ -22,7 +22,8 @@ const fail = (code: ZenithErrorCode, msg: string, status = 400) =>
   new ZenithError(code, msg, status);
 
 const INSTALLATION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-const DEVICE_TYPE = /^[a-z]{1,32}$/;
+/** Parse's Dart SDK says `Linux`, `MacOS` and `Windows`. */
+const DEVICE_TYPE = /^[a-z]{1,32}$/i;
 /** Parse channel names; "" is the broadcast channel. */
 const CHANNEL = /^([A-Za-z][A-Za-z0-9_-]{0,127})?$/;
 const MAX_CHANNELS = 100;
@@ -78,6 +79,9 @@ export function installationWrite(data: Doc, caller: Caller, creating: boolean):
   const out: Doc = {};
   for (const [k, v] of Object.entries(data)) {
     if (k === "ACL") {
+      // Parse's mobile SDKs register again an installation deleted on the server with all it had, the server's ACL
+      // too. The new one gets its own.
+      if (creating) continue;
       throw fail(
         ZenithErrorCode.OPERATION_FORBIDDEN,
         "The ACL of an installation is set by the server.",
@@ -98,7 +102,7 @@ export function installationWrite(data: Doc, caller: Caller, creating: boolean):
       if (typeof v !== "string" || !DEVICE_TYPE.test(v)) {
         throw fail(
           ZenithErrorCode.INCORRECT_TYPE,
-          "deviceType must be a lowercase name (ios, android…).",
+          "deviceType must be a name (ios, android…).",
         );
       }
     } else if (k in STRINGS) {

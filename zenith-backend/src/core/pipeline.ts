@@ -748,6 +748,9 @@ async function isMqttBroker(req: Request): Promise<boolean> {
   return !!secret && !!given && await timingSafeEqualString(given, secret);
 }
 
+/** The path of `_User`, where a `POST` of anyone but the master key is a sign-up, as `POST /users`. */
+export const SIGN_UP_CLASS_PATH = "/classes/_User";
+
 /** The sign-in paths that share the strict per-IP limit (`auth:<ip>`, 10 a minute) with `POST /users`. */
 const AUTH_PATHS: ReadonlySet<string> = new Set([
   "/login",
@@ -791,7 +794,7 @@ export function applyRateLimit(
     // Endpoints de autenticación: cuota estricta contra fuerza bruta
     // Passwordless and passkey second-factor sign-ins count with log-in (POST /users with authData is a sign-in too).
     const isSensitive = AUTH_PATHS.has(url.pathname) ||
-      (url.pathname === "/users" && req.method === "POST");
+      (req.method === "POST" && (url.pathname === "/users" || url.pathname === SIGN_UP_CLASS_PATH));
     // An API key has its own limit, except on log-in and sign-up: a publishable key (pk_) ships in every
     // client, so it must not lift the per-address limit against brute force.
     if (ctx.apiKey && !isSensitive) return ctx;

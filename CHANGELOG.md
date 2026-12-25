@@ -10,6 +10,14 @@
 
 ### Added
 
+- **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
+- **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
+  `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at
+  a time; new objects and the pointers between them; `conflict` to choose what happens with a newer version on the
+  server; `find()`, which answers with what is stored first; and `follow()`, which keeps a query stored with a live
+  query. IndexedDB, React Native's AsyncStorage, memory or a store of your own. Each user's data is separate and
+  signing out erases it.
+- **Guides for Android, iOS and Flutter** with Parse's own SDKs (`docs/users/57` to `59`).
 - **`zen types`:** the TypeScript types of the classes of a server (fields, required ones, pointers and relations with their
   class), always the same bytes for the same classes, with `--check` for a pipeline. In the SDK, `ZenithObject<Fields>` and
   `ZenithQuery<Post>` check names and values; without types both take anything, as before.
@@ -28,6 +36,39 @@
 - **Business dashboard** (`zenith-dashboard-admin/`): the team signs in with their own Zenith account (password, second
   factor, passkeys) and sees customers, licences, usage, people, opportunities, tasks and notifications according to
   their role. There is no master key in it: every request goes as that person and Zenith decides.
+- **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
+  `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
+  the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
+  views from a Cloud Code function, with a text or a file to ask for, a counter, and `Link`, `Image` and `Video` cells;
+  charts of the rows on screen, with calculated values and formulas.
+- **The dashboard's import with Parse Dashboard's options** (new ids, skip or refuse rows already there, create the
+  missing columns, stop at the first error) **and its whole information panel:** images, video, audio, buttons, nested
+  panels, styles, several rows at a time, prefetching and automatic scroll. A button calls this app's Zenith or a host of
+  `apps[].actionHosts`; none by default.
+- **The dashboard's settings in Zenith** (`apps[].config.className`, `config.editors`): views, filters and charts for the
+  whole team and each operator's columns and shortcuts, in a class closed to the app's clients and in the rows Parse
+  Dashboard writes. Each row is signed with a key made from `cookieSessionSecret`, which it needs, and one the dashboard
+  did not write is not used until an editor reviews it. Without `config.className` they stay in the browser.
+- **More of Parse Dashboard in the dashboard:** the configuration as a module, with `masterKey` as a function and
+  `masterKeyTtl`; columns fixed up to the chosen one; the field that stands for a pointer; keyboard shortcuts to change;
+  class preferences to export; and colours per app. Its `PARSE_DASHBOARD_*` variables work too. A form with changes asks before it closes.
+- **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
+  page's policy opens to them only for whoever is signed in and sees that app.
+
+### Fixed
+
+- **The client SDK installs in a project with any React 19.** It asked for 19.3.1 or later, and Expo 58 fixes 19.3.0: `npm
+  install` stopped with `ERESOLVE`.
+- **Queries and deletes of Parse's Android and Apple SDKs.** They send them as a `POST` with the real method in `_method`:
+  Zenith answered 105 (`Invalid field name: "_method"`) or 404. It now runs the method they mean.
+- **Sign-up from Parse's Flutter and Dart SDKs.** They post to `/classes/_User`, which answered 403. Without the master
+  key it is now a sign-up, under the same limits as `POST /users`. The installations of their desktop apps (`Linux`,
+  `MacOS`, `Windows`) are accepted too.
+- **A device whose installation was deleted on the server** can register again: Parse's mobile SDKs send the old `ACL`
+  with it, which was refused with 403. It is ignored, and the server sets the new one.
+- **Client SDK in React Native:** `ZenithInstallation` no longer needs `crypto.randomUUID`, which a page without HTTPS
+  does not have either.
+- **CAPTCHA:** a name in `captcha.functions` that is no function's protected nothing and nobody knew. The boot now says it.
 
 ## [0.10.0] — 2026-12-25
 

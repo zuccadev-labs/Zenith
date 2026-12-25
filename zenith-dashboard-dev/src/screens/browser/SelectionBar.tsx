@@ -12,6 +12,7 @@ import {
   dialogAtom,
   reloadRowsAtom,
   scriptsAtom,
+  scriptsFor,
   selectionAtom,
   viewAtom,
   zenithAtom,
@@ -20,11 +21,11 @@ import {
 export function SelectionBar() {
   const t = texts.useText();
   const z = zen.useText();
-  const scripts = useAtomValue(scriptsAtom);
   const c = coreTexts.useText();
   const { toast } = useToast();
   const [ids, select] = useAtom(selectionAtom);
   const className = useAtomValue(classNameAtom)!;
+  const scripts = scriptsFor(useAtomValue(scriptsAtom), className);
   const canWrite = useAtomValue(canWriteAtom);
   const app = useAtomValue(appAtom)!;
   const zenith = useAtomValue(zenithAtom)!;
@@ -72,8 +73,8 @@ export function SelectionBar() {
         ? (
           <Menu
             label={z("scripts")}
-            items={scripts.map((script) => ({ id: script.title, label: script.title, onSelect: () => open({ kind: "script", script, className, ids }) }))}
-            trigger={<Button size="sm" icon="bolt">{z("scripts")}</Button>}
+            items={scripts.map(({ script }) => ({ id: script.title, label: script.title, onSelect: () => open({ kind: "script", script, className, ids }) }))}
+            trigger={<Button id="run-scripts" size="sm" icon="bolt">{z("scripts")}</Button>}
           />
         )
         : null}

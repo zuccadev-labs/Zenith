@@ -50,6 +50,18 @@ test("batch sends Parse's requests and refuses more than 50 before sending", asy
   assert.equal(calls.length, 1);
 });
 
+test("an installation gets its id without crypto.randomUUID (React Native, a page without HTTPS)", async () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
+  try {
+    Zenith.initialize({ appId: "areas-native", serverURL: "http://zenith.invalid" });
+    assert.match(await ZenithInstallation.currentId(), /^[0-9a-f]{32}$/);
+  } finally {
+    Object.defineProperty(globalThis, "crypto", real);
+    Zenith.initialize({ appId: "areas-app", serverURL: "http://zenith.invalid" });
+  }
+});
+
 test("an installation gets a stable id, sent as Zen-Installation-Id and in the body", async () => {
   const calls = serve(() => ({ body: { objectId: "i1", installationId: "x" } }));
   const id = await ZenithInstallation.currentId();

@@ -1,5 +1,9 @@
-/** Command line of a dashboard server: configuration from file, `ZENITH_DASHBOARD_*` variables and flags. */
+/**
+ * Command line of a dashboard server: configuration from file, `ZENITH_DASHBOARD_*` variables and flags. The variables
+ * of Parse Dashboard (`PARSE_DASHBOARD_*`, `PORT`, `MOUNT_PATH`) count too, after these.
+ */
 import { parseArgs } from "@std/cli/parse-args";
+import { resolve, toFileUrl } from "@std/path";
 import { ConfigError, type DashboardConfig, type Listener, parseConfig } from "./config.ts";
 import { createDashboard, type DashboardHandler } from "./app.ts";
 import { hashPassword } from "./passwords.ts";
@@ -8,7 +12,7 @@ import { newTotpSecret, otpauthUrl } from "./totp.ts";
 
 const HELP = `Zenith Dashboard
 
-  --config <file>            JSON configuration (or ZENITH_DASHBOARD_CONFIG_FILE; ZENITH_DASHBOARD_CONFIG holds the JSON itself)
+  --config <file>            JSON configuration, or a module (.ts, .js, .mjs) that exports it by default (or ZENITH_DASHBOARD_CONFIG_FILE; ZENITH_DASHBOARD_CONFIG holds the JSON itself)
   --host, --port             Where it listens: 127.0.0.1 and 4040
   --mountPath <path>         Serve under a path
   --trustProxy               Believe X-Forwarded-* of the proxy in front
@@ -19,6 +23,7 @@ const HELP = `Zenith Dashboard
 
   A single app without a file:
   --appId, --serverURL, --masterKey, --appName, --userId, --userPassword
+  --masterKeyTtl             Seconds a masterKey given by a function is kept
 
   --createUser               Asks for a user and prints its entry for users[]
   --createMFA                Prints a second-factor secret for a user
@@ -44,12 +49,39 @@ const SINGLE: Record<string, string> = {
   serverURL: "SERVER_URL",
   masterKey: "MASTER_KEY",
   appName: "APP_NAME",
+  masterKeyTtl: "MASTER_KEY_TTL",
   userId: "USER_ID",
   userPassword: "USER_PASSWORD",
 };
 
 type Env = (name: string) => string | undefined;
 type Parse<T> = (raw: unknown, env: Env) => T;
+
+/** Parse Dashboard's own `HOST` is left out: some shells set it to the machine's name, and it would open the dashboard. */
+const variable = (env: Env, name: string): string | undefined =>
+  env(`ZENITH_DASHBOARD_${name}`) || env(`PARSE_DASHBOARD_${name}`) ||
+  (name === "PORT" || name === "MOUNT_PATH" ? env(name) : undefined) || undefined;
+
+/** A configuration written as a module: code of the operator's, run with the dashboard's permissions. */
+async function loadModule(file: string): Promise<Record<string, unknown>> {
+  const path = resolve(file);
+  if (!(await Deno.stat(path).catch(() => null))?.isFile) {
+    throw new ConfigError(`Cannot read the configuration file ${file}.`);
+  }
+  let given;
+  try {
+    given = (await import(toFileUrl(path).href)).default;
+    if (typeof given === "function") given = await given();
+  } catch {
+    // Its own message may quote the line that failed, with a key in it.
+    throw new ConfigError(`${file} failed while it was loading. To see why, on your own terminal: deno run ${file}`);
+  }
+  if (!given || typeof given !== "object" || Array.isArray(given)) {
+    throw new ConfigError(`${file} must export the configuration by default: export default { apps: [...] }.`);
+  }
+  // A copy: variables and flags are merged into it.
+  return { ...given };
+}
 
 /** Merges the sources, flags over variables over the file, and checks the result with `parse`. */
 export async function loadConfig(args: string[], env: Env): Promise<DashboardConfig>;
@@ -67,15 +99,16 @@ export async function loadConfig(args: string[], env: Env, parse: Parse<Listener
       throw new ConfigError(`Unknown option ${name}. See --help.`);
     },
   }) as Record<string, unknown>;
-  const pick = (key: string, name: string) => flags[key] ?? (env(`ZENITH_DASHBOARD_${name}`) || undefined);
+  const pick = (key: string, name: string) => flags[key] ?? variable(env, name);
 
   const file = pick("config", "CONFIG_FILE") as string | undefined;
-  const source = file
+  const module = file && /\.(ts|js|mjs)$/.test(file);
+  const source = module ? undefined : file
     ? await Deno.readTextFile(file).catch(() => {
       throw new ConfigError(`Cannot read the configuration file ${file}.`);
     })
-    : env("ZENITH_DASHBOARD_CONFIG");
-  let raw: Record<string, unknown> = {};
+    : variable(env, "CONFIG");
+  let raw: Record<string, unknown> = module ? await loadModule(file) : {};
   if (source) {
     try {
       raw = JSON.parse(source);
@@ -88,7 +121,13 @@ export async function loadConfig(args: string[], env: Env, parse: Parse<Listener
     if (raw.apps) {
       throw new ConfigError("Use either a configuration with apps[] or --appId, --serverURL and --masterKey.");
     }
-    raw.apps = [{ appId: one.appId, serverURL: one.serverURL, masterKey: one.masterKey, appName: one.appName }];
+    raw.apps = [{
+      appId: one.appId,
+      serverURL: one.serverURL,
+      masterKey: one.masterKey,
+      appName: one.appName,
+      masterKeyTtl: one.masterKeyTtl,
+    }];
   }
   if (one.userId || one.userPassword) {
     if (raw.users) throw new ConfigError("Use either users[] or --userId and --userPassword.");

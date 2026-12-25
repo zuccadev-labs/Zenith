@@ -179,6 +179,29 @@
   }
 }
 
+.app-colours {
+  flex: none;
+  display: block;
+  background: linear-gradient(to right, var(--app-first) 50%, var(--app-second) 50%);
+  border-radius: var(--z-radius-full);
+}
+.side__head .app-colours {
+  block-size: 4px;
+  margin-block-end: var(--z-space-2);
+}
+.apps__item .app-colours {
+  align-self: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  box-shadow: 0 0 0 1px var(--z-line);
+}
+.shell__alert {
+  padding: var(--z-space-3) var(--z-space-4) 0;
+}
+.page__section + .page__section {
+  margin-block-start: var(--z-space-8);
+}
+
 /* Class browser */
 .browser {
   display: flex;
@@ -236,6 +259,12 @@
 .browser__grid .z-datatable {
   block-size: 100%;
   gap: 0;
+}
+/* zuix makes a header that can be resized `relative`, and a fixed one then moves away from its column. */
+.browser__grid .z-table thead tr:first-child th[data-pinned] {
+  position: sticky;
+  /* Over the resize handles of the columns that pass below it. */
+  z-index: calc(var(--z-layer-raised) + 1);
 }
 .browser__grid .z-table-wrap {
   flex: 1;
@@ -847,6 +876,15 @@
 .page__find {
   max-inline-size: 24rem;
 }
+.nav__view .z-sidebar__link {
+  padding-inline-start: var(--z-space-10);
+}
+.keys > li > .stack {
+  flex: 1;
+}
+.keys > li > :nth-child(2) {
+  min-inline-size: 6rem;
+}
 .pieces {
   max-inline-size: 60rem;
 }
@@ -872,6 +910,60 @@
   border-block-start: 1px solid var(--z-line);
   border-inline-start: 1px solid var(--z-line);
 }
+.graphs {
+  inline-size: min(28rem, 45%);
+}
+.graphs__head {
+  display: flex;
+  gap: var(--z-space-1);
+  margin-block-end: var(--z-space-3);
+}
+.graphs__head > :first-child {
+  flex: 1;
+  min-inline-size: 0;
+}
+.dash-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--z-space-4);
+}
+.graph-group {
+  display: grid;
+  gap: var(--z-space-3);
+  justify-items: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.graph-group legend {
+  padding: 0 0 var(--z-space-2);
+  font-weight: var(--z-weight-semibold);
+}
+.graph-item {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--z-space-3);
+  inline-size: 100%;
+  padding: var(--z-space-3);
+  border: 1px solid var(--z-line);
+  border-radius: var(--z-card-radius);
+}
+.graph-item__head {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: var(--z-weight-medium);
+}
+.media {
+  max-inline-size: 100%;
+  object-fit: contain;
+}
+.media:not([height]) {
+  block-size: auto;
+}
 .info .section__title {
   margin-block-start: 0;
 }
@@ -887,13 +979,52 @@
   margin: 0;
   padding-block: var(--z-space-1);
 }
+.info[data-rows="2"] {
+  inline-size: min(36rem, 55%);
+}
+.info[data-rows="3"] {
+  inline-size: min(52rem, 65%);
+}
+.info__head,
+.info__subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--z-space-1);
+}
+.info__head {
+  margin-block-end: var(--z-space-2);
+}
+.info__rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--z-space-4);
+}
+.info__row {
+  min-inline-size: 0;
+}
 .info__pair {
   display: grid;
-  grid-template-columns: 2fr 3fr;
+  grid-template-columns: 2fr 3fr auto;
+  align-items: start;
   gap: var(--z-space-3);
+  padding-block: var(--z-space-1);
+}
+.info__action {
+  display: grid;
+  justify-items: start;
+  gap: var(--z-space-2);
+  padding-block: var(--z-space-1);
+}
+.info__action > :not(button) {
+  inline-size: 100%;
+}
+.info__sub > .info__segment {
+  margin-inline-start: var(--z-space-4);
 }
 .info a,
 .pieces a,
+.page .z-table a,
 .page__intro a {
   color: var(--z-accent-text);
 }
@@ -947,8 +1078,15 @@
 @media (max-width: 45rem) {
   .browser__main {
     flex-direction: column;
+    overflow: auto;
   }
-  .info {
+  /* The rows keep half of the height, with one panel or with two. */
+  .browser__main > .browser__grid {
+    flex: 1 0 50%;
+  }
+  .info,
+  .info[data-rows],
+  .graphs {
     inline-size: auto;
     max-block-size: 45%;
     border-inline-start: 0;

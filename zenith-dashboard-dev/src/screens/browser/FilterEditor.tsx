@@ -9,10 +9,12 @@ import {
   type KeyOperand,
   type NearOperand,
   operandOf,
+  isRelative,
+  relatedClasses,
 } from "@core/parse/filters";
 import type { Field } from "@core/parse/types";
 import { texts } from "../../i18n";
-import { appAtom, columnsAtom, filterEditorAtom, schemaAtom, viewAtom } from "../../state";
+import { appAtom, classNamesAtom, columnsAtom, fieldsOfAtom, filterEditorAtom, schemaAtom, viewAtom } from "../../state";
 import { useSetView } from "../../ui/navigation";
 import { constraintLabel } from "./filter-text";
 import { localInput } from "./editors/dates";
@@ -36,6 +38,12 @@ export function FilterEditor() {
   const top = new Set(useAtomValue(appAtom)?.columnPreference[className]?.filter((c) => c.filterSortToTop).map((c) => c.name));
   const names = columns.map((c) => c.name).filter((n) => constraintsFor(fields[n]!.type).length)
     .sort((a, b) => Number(top.has(b)) - Number(top.has(a)));
+  const fieldsOf = useAtomValue(fieldsOfAtom);
+  const related = relatedClasses(className, useAtomValue(classNamesAtom), fieldsOf);
+  const fieldOf = (f: Filter): Field | undefined => fieldsOf(f.class ?? className)?.[f.field];
+  /** `unique` is about the open class: there are no rows of another one to list. */
+  const optionsFor = (field: Field, of?: string) => constraintsFor(field.type).filter((c) => !of || c !== "unique");
+  const namesOf = (of?: string) => of ? Object.keys(fieldsOf(of) ?? {}).filter((n) => constraintsFor(fieldsOf(of)![n]!.type).length) : names;
   const blank = (): Draft => {
     const field = names.find((n) => top.has(n)) ?? names.find((n) => fields[n]!.type === "String" && n !== "objectId") ?? names[0]!;
     return draft({ field, constraint: constraintsFor(fields[field]!.type)[0]! });
@@ -44,7 +52,10 @@ export function FilterEditor() {
   const [match, setMatch] = useState(view.match);
   const change = (id: number, next: Partial<Filter>) =>
     setRows((list) => list.map((r) => (r.id === id ? { ...r, ...next } : r)));
-  const unfinished = rows.some((r) => !fields[r.field] || !isComplete(r, fields[r.field]!.type));
+  const unfinished = rows.some((r) => {
+    const field = fieldOf(r);
+    return !field || !isComplete(r, field.type);
+  });
   const apply = (e: FormEvent) => {
     e.preventDefault();
     if (unfinished) return;
@@ -54,16 +65,32 @@ export function FilterEditor() {
   return (
     <form className="filters" onSubmit={apply} aria-label={t("filter")}>
       {rows.map((row) => {
-        const field = fields[row.field];
+        const field = fieldOf(row);
+        const own = namesOf(row.class);
         return (
           <div className="filters__row" key={row.id} role="group" aria-label={t("filterOn", { field: row.field })}>
+            {related.length
+              ? (
+                <Select
+                  aria-label={t("filterClass")}
+                  searchable={related.length > 8}
+                  value={row.class ?? className}
+                  options={[className, ...related].map((n) => ({ value: n, label: n }))}
+                  onValueChange={(name) => {
+                    const of = name === className ? undefined : name;
+                    const first = namesOf(of).find((n) => fieldsOf(name)![n]!.type === "String" && n !== "objectId") ?? namesOf(of)[0]!;
+                    change(row.id, { class: of, field: first, constraint: optionsFor(fieldsOf(name)![first]!, of)[0]!, compareTo: undefined });
+                  }}
+                />
+              )
+              : null}
             <Select
               aria-label={t("field")}
               searchable
               value={field ? row.field : ""}
-              options={names.map((n) => ({ value: n, label: n }))}
+              options={own.map((n) => ({ value: n, label: n }))}
               onValueChange={(name) => {
-                const options = constraintsFor(fields[name]!.type);
+                const options = optionsFor(fieldsOf(row.class ?? className)![name]!, row.class);
                 const constraint = options.includes(row.constraint) ? row.constraint : options[0]!;
                 change(row.id, { field: name, constraint, compareTo: undefined });
               }}
@@ -74,7 +101,7 @@ export function FilterEditor() {
                   <Select
                     aria-label={t("condition")}
                     value={row.constraint}
-                    options={constraintsFor(field.type).map((c) => ({ value: c, label: constraintLabel(c, t) }))}
+                    options={optionsFor(field, row.class).map((c) => ({ value: c, label: constraintLabel(c, t) }))}
                     onValueChange={(c) => {
                       const constraint = c as Constraint;
                       const same = operandOf(constraint, field.type) === operandOf(row.constraint, field.type);
@@ -146,6 +173,18 @@ function Operand({ row, field, onChange }: { row: Filter; field: Field; onChange
         />
       );
     case "date":
+      if (isRelative(v)) {
+        return (
+          <Input
+            type="number"
+            step={1}
+            aria-label={t("secondsFromNow")}
+            title={t("secondsFromNow")}
+            value={v.value}
+            onChange={(e) => onChange({ ...v, value: number(e.target.value) ?? 0 })}
+          />
+        );
+      }
       return (
         <Input
           type="datetime-local"

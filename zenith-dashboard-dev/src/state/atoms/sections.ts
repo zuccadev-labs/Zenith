@@ -13,6 +13,7 @@ export type SectionId =
   | "push"
   | "security"
   | "views"
+  | "settings"
   | "assistant"
   | "health"
   | "pieces"
@@ -64,6 +65,7 @@ export const sectionsAtom = atom((get): { parse: SectionId[]; zenith: SectionId[
       ...when<SectionId>(ready && (f.push?.immediatePush || f.push?.pushAudiences), "push"),
       "views",
       "security",
+      "settings",
     ],
     zenith: [
       "health",

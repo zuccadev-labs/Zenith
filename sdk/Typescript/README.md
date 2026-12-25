@@ -32,6 +32,38 @@ const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find
 
 React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev-labs/zenith-client/react";`
 
+### Offline
+
+`@zuccadev-labs/zenith-client/offline` keeps objects on the device and puts writes in a queue that survives a reload and
+goes out in order, once, when the connection is back. It is apart from the main package: only who imports it loads it.
+
+```ts
+import { ZenithOffline } from "@zuccadev-labs/zenith-client/offline";
+
+const offline = new ZenithOffline(); // after Zenith.initialize(); IndexedDB in a browser
+await offline.saveEventually(new ZenithObject("Todo").set({ title: "Buy milk" }));
+await offline.pin(todos, "home");
+await offline.query(new ZenithQuery("Todo").equalTo("done", false)); // no network
+await offline.find(query, { onStored: render }); // what is stored first, then the server
+```
+
+Conflicts, several tabs and users: [the guide](https://zuccadev-labs.github.io/Zenith/docs/users/sin-conexion) (in
+Spanish).
+
+### React Native and Expo
+
+Tell the SDK where to keep the session, before `initialize`:
+
+```ts
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+ZenithStorage.setController(AsyncStorage);
+Zenith.initialize({ appId: "myapp", serverURL: "https://api.example.com" });
+```
+
+Offline, push and coming back to the app with a link: [the guide](https://zuccadev-labs.github.io/Zenith/docs/users/react-native)
+(in Spanish).
+
 ### Current user and session
 
 The session (token and current user) is kept in `localStorage` by default, like Parse. `persist: "session"` keeps it in

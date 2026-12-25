@@ -35,6 +35,10 @@ export const schemaAtom = atom((get): Schema | null => {
   const name = get(classNameAtom);
   return get(schemasAtom).data?.schemas.find((s) => s.className === name) ?? null;
 });
+export const fieldsOfAtom = atom((get) => {
+  const byName = new Map((get(schemasAtom).data?.schemas ?? []).map((s) => [s.className, s.fields]));
+  return (className: string): Schema["fields"] | undefined => byName.get(className);
+});
 /** Whether Zenith does not describe this class, so its fields are the ones Parse documents and its schema is not edited. */
 export const assumedSchemaAtom = atom((get) => get(schemasAtom).data?.assumed.has(get(classNameAtom) ?? "") ?? false);
 

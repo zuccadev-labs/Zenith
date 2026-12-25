@@ -6,7 +6,7 @@ import { parseAdminConfig } from "./config.ts";
 
 const HELP = `Zenith Admin Dashboard
 
-  --config <file>            JSON configuration (or ZENITH_DASHBOARD_CONFIG_FILE; ZENITH_DASHBOARD_CONFIG holds the JSON itself)
+  --config <file>            JSON configuration, or a module (.ts, .js, .mjs) that exports it by default (or ZENITH_DASHBOARD_CONFIG_FILE; ZENITH_DASHBOARD_CONFIG holds the JSON itself)
   --host, --port             Where it listens: 127.0.0.1 and 4041
   --mountPath <path>         Serve under a path
   --trustProxy               Believe X-Forwarded-* of the proxy in front

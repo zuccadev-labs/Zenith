@@ -73,6 +73,19 @@ describe("client", () => {
     expect(sizes).toEqual([50, 20]);
     vi.unstubAllGlobals();
   });
+  it("sends no more after the group with a failure, when asked to stop", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      asked.push(url);
+      const lines = (await (init.body as Blob).text()).split("\n");
+      return answer({ results: lines.map((_, i) => (asked.length === 2 && i === 0 ? { error: { code: 137, error: "there" } } : { success: {} })) });
+    });
+    const rows = Array.from({ length: 170 }, () => ({ data: { a: 1 } }));
+    expect(await new Zenith("app").import("A", rows, { insert: true, stop: true })).toEqual({ done: 99, failed: [{ index: 50, error: "there" }] });
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain("mode=insert");
+    vi.unstubAllGlobals();
+  });
   it("takes an answer without a body, as a deletion's", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 204 })));
     expect(await new Zenith("app").call("/zen/webhooks/1", { method: "DELETE" })).toBeUndefined();

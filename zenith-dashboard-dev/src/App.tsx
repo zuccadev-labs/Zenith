@@ -16,6 +16,7 @@ const Config = lazy(() => import("./screens/tools/Config"));
 const Console = lazy(() => import("./screens/tools/Console"));
 const Push = lazy(() => import("./screens/tools/Push"));
 const Security = lazy(() => import("./screens/tools/Security"));
+const Settings = lazy(() => import("./screens/tools/Settings"));
 const Views = lazy(() => import("./screens/views/Views"));
 const Assistant = lazy(() => import("./screens/zenith/Assistant"));
 const Health = lazy(() => import("./screens/zenith/Health"));
@@ -63,6 +64,7 @@ function InApp() {
           <Route path="console/:tab?" element={<Console />} />
           <Route path="push/:tab?" element={<Push />} />
           <Route path="security" element={<Security />} />
+          <Route path="settings" element={<Settings />} />
           <Route path="views/:name?" element={<Views />} />
           <Route path="assistant" element={<Assistant />} />
           <Route path="health" element={<Health />} />

@@ -1,9 +1,11 @@
 import { atom } from "jotai";
-import { type Filter, readFilters, toWhere } from "@core/parse/filters";
-import type { ParseObject } from "@core/parse/types";
+import { type Filter, readFilters, toWhere, uniqueField } from "@core/parse/filters";
+import type { ParseObject, Pointer } from "@core/parse/types";
+import { toText } from "@core/parse/values";
 import { resourceAtom } from "@core/state/resource";
 import { searchAtom, slugAtom, zenithAtom } from "./location";
-import { classNameAtom, schemaAtom } from "./schemas";
+import { pointerKeysAtom } from "./columns";
+import { classNameAtom, fieldsOfAtom, schemaAtom } from "./schemas";
 
 export const PAGE_SIZES = [50, 100, 200, 500];
 const DEFAULT_SIZE = 100;
@@ -61,7 +63,7 @@ export const viewAtom = atom((get) => readView(get(searchAtom)));
 /** What the query selects, without order or page: it is also what counting, exporting and purging by filter use. */
 const whereTextAtom = atom((get) => {
   const { filters, match, relation } = get(viewAtom);
-  const where = toWhere(filters, get(schemaAtom)?.fields ?? {}, match);
+  const where = toWhere(filters, get(classNameAtom) ?? "", get(fieldsOfAtom), match);
   if (!relation) return JSON.stringify(where);
   const related = {
     $relatedTo: {
@@ -78,10 +80,21 @@ const scope = (get: <V>(a: import("jotai").Atom<V>) => V) => {
   return `${get(slugAtom)}/${get(classNameAtom)}/${relation ? Object.values(relation).join(":") : ""}`;
 };
 
+/** The field whose different values are listed instead of the rows. */
+export const uniqueAtom = atom((get) => uniqueField(get(viewAtom).filters, get(classNameAtom) ?? ""));
+export const uniqueValuesAtom = resourceAtom((get, signal) => {
+  const field = get(uniqueAtom);
+  if (!field) return undefined;
+  return get(zenithAtom)?.call<{ results: unknown[] }>(`/aggregate/${get(classNameAtom)}`, {
+    signal,
+    query: { distinct: field, where: JSON.stringify(get(whereAtom)) },
+  }).then((r) => r.results);
+}, (get) => `${scope(get)}|${get(uniqueAtom)}`);
+
 const loaded = resourceAtom((get, signal) => {
   const zenith = get(zenithAtom);
   const schema = get(schemaAtom);
-  if (!zenith || !schema) return undefined;
+  if (!zenith || !schema || get(uniqueAtom)) return undefined;
   const { order, page, size } = get(viewAtom);
   return zenith.find(schema.className, {
     where: get(whereAtom),
@@ -111,6 +124,34 @@ export const rowsAtom = atom(
   },
 );
 
+/**
+ * What stands for each object the rows on screen point to, by `class id`, when a field of its class was chosen for it.
+ * It is asked apart, so that a row keeps its pointers as they are.
+ */
+export const pointerLabelsAtom = resourceAtom(async (get, signal): Promise<ReadonlyMap<string, string>> => {
+  const labels = new Map<string, string>();
+  const zenith = get(zenithAtom);
+  const keys = get(pointerKeysAtom) ?? {};
+  const wanted = new Map<string, Set<string>>();
+  for (const row of Object.keys(keys).length ? get(loaded).data ?? [] : []) {
+    for (const value of Object.values(row)) {
+      const p = value as Pointer | null;
+      if (p?.__type !== "Pointer" || !keys[p.className]) continue;
+      if (!wanted.has(p.className)) wanted.set(p.className, new Set());
+      wanted.get(p.className)!.add(p.objectId);
+    }
+  }
+  await Promise.all([...wanted].flatMap(([className, set]) => {
+    const ids = [...set];
+    return Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
+      const some = ids.slice(i * 100, (i + 1) * 100);
+      const { results } = await zenith!.find(className, { where: { objectId: { $in: some } }, keys: [keys[className]!], limit: 100 }, signal);
+      for (const row of results) labels.set(`${className} ${row.objectId}`, toText(row[keys[className]!]));
+    });
+  }));
+  return labels;
+}, scope);
+
 export const countAtom = resourceAtom((get, signal) => {
   const zenith = get(zenithAtom);
   const schema = get(schemaAtom);
@@ -122,6 +163,7 @@ export const countAtom = resourceAtom((get, signal) => {
 export const reloadRowsAtom = atom(null, (_get, set) => {
   set(loaded);
   set(countAtom);
+  set(uniqueValuesAtom);
 });
 
 const NOTHING: readonly string[] = [];
