@@ -280,8 +280,13 @@ export class Zenith {
     return `${base()}${this.path}/z/files/${encodeURIComponent(name)}`;
   }
 
+  /** The frame of the CAPTCHA that sign-in may ask for. */
+  get captchaPage(): string {
+    return `${base()}${this.path}/captcha`;
+  }
+
   /** Signs in to Zenith as one of its users. Throws an ApiError with `mfaToken` in its detail when a code is needed. */
-  browseAs(body: { username: string; password: string } | { mfaToken: string; code: string }): Promise<BrowsingAs> {
+  browseAs(body: { username: string; password: string; captcha?: string } | { mfaToken: string; code: string }): Promise<BrowsingAs> {
     return request(`${this.path}/as-user`, { method: "POST", body });
   }
 

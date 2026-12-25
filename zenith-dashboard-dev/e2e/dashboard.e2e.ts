@@ -365,6 +365,78 @@ describe("less than full access", () => {
     await page.getByRole("button", { name: /^As ana/ }).click();
     await page.getByText("230 rows").waitFor();
   });
+
+  it.runIf(inject("withUsers"))("solves the CAPTCHA that Zenith asks for, once per attempt, or says that it is not set up", async () => {
+    await open();
+    // In place of hCaptcha's script: a button that gives a new answer each time, with a challenge that opens over the page.
+    let answers = 0;
+    await context.exposeFunction("nextAnswer", () => `solved-${++answers}`);
+    await context.route("https://js.hcaptcha.com/**", (r) =>
+      r.fulfill({
+        contentType: "text/javascript",
+        body: `window.hcaptcha = { render: (id, o) => {
+          const challenge = document.createElement("iframe");
+          challenge.style.cssText = "border:0;position:absolute;top:0;left:0;width:400px;height:300px;visibility:hidden";
+          const b = document.createElement("button");
+          b.textContent = "I am human";
+          b.onclick = () => { challenge.style.visibility = "visible"; setTimeout(async () => { challenge.remove(); o.callback(await nextAnswer()); }, 2500); };
+          document.getElementById(id).append(b);
+          document.body.append(challenge);
+        } }; widgetReady();`,
+      }));
+    await enter();
+    const piece = (enabled: boolean) =>
+      page.evaluate(async (on) => {
+        const { csrf } = await (await fetch("/api/session")).json();
+        const headers = { "content-type": "application/json", "x-dashboard-csrf": csrf };
+        return (await fetch("/api/apps/test/z/zen/features/captcha", { method: "PUT", headers, body: JSON.stringify({ enabled: on }) })).status;
+      }, enabled);
+    expect(await piece(true)).toBe(200);
+    try {
+      await browse("Product");
+      await page.getByRole("button", { name: "Full access", exact: true }).click();
+      const go = dialog().getByRole("button", { name: "Browse as this user" });
+      const secret = dialog().getByLabel("Password", { exact: true });
+      await dialog().getByLabel("Username").fill("ana");
+      await secret.fill("not her password");
+      await go.click();
+      const widget = dialog().frameLocator("iframe").getByRole("button", { name: "I am human" });
+      await widget.waitFor();
+      expect(await go.isDisabled()).toBe(true);
+      expect(await dialog().getByRole("alert").count()).toBe(0);
+      const height = () => dialog().locator("iframe").evaluate((e) => e.getBoundingClientRect().height);
+      expect(await height()).toBe(78);
+      await widget.click();
+      await expect.poll(height).toBe(300);
+      await dialog().getByText("Check done").waitFor();
+      await expect.poll(height).toBe(78);
+      await go.click();
+      // The wrong password spent the answer: another is needed, and the first one is not sent again.
+      await dialog().getByRole("alert").waitFor();
+      await widget.waitFor();
+      expect(await go.isDisabled()).toBe(true);
+      await shot("captcha");
+      await secret.fill("una frase larga y fácil");
+      await widget.click();
+      await dialog().getByText("Check done").waitFor();
+      await go.click();
+      await page.getByRole("button", { name: /^As ana/ }).waitFor();
+      expect(answers).toBe(2);
+      await page.getByRole("button", { name: /^As ana/ }).click();
+      await page.getByRole("button", { name: "Full access", exact: true }).waitFor();
+
+      // The other app has no widget configured.
+      await page.goto(`${url}/apps/test/browser/Product`);
+      await page.getByRole("button", { name: "Full access", exact: true }).click();
+      await dialog().getByLabel("Username").fill("ana");
+      await dialog().getByLabel("Password", { exact: true }).fill("una frase larga y fácil");
+      await dialog().getByRole("button", { name: "Browse as this user" }).click();
+      await dialog().getByText("this dashboard has none set up").waitFor();
+      await shot("captcha-not-configured");
+    } finally {
+      await piece(false);
+    }
+  });
 });
 
 describe("the other sections", () => {

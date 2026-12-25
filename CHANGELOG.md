@@ -73,6 +73,8 @@
 - **More of Parse Dashboard in the dashboard:** the configuration as a module, with `masterKey` as a function and
   `masterKeyTtl`; columns fixed up to the chosen one; the field that stands for a pointer; keyboard shortcuts to change;
   class preferences to export; and colours per app. Its `PARSE_DASHBOARD_*` variables work too. A form with changes asks before it closes.
+- **`apps[].captcha`** in the dashboard (`provider`, `siteKey`): the widget of Turnstile, hCaptcha or reCAPTCHA when Zenith
+  asks for a CAPTCHA to browse as a user. It runs in a frame, the only page whose policy opens to the provider.
 - **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
   page's policy opens to them only for whoever is signed in and sees that app.
 

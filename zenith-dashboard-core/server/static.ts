@@ -59,7 +59,7 @@ export function securityHeaders(headers: Headers, https: boolean): void {
   if (!headers.has("content-security-policy")) headers.set("content-security-policy", CSP);
   headers.set("x-content-type-options", "nosniff");
   if (!headers.has("x-frame-options")) headers.set("x-frame-options", "DENY");
-  headers.set("referrer-policy", "no-referrer");
+  if (!headers.has("referrer-policy")) headers.set("referrer-policy", "no-referrer");
   headers.set("cross-origin-opener-policy", "same-origin");
   if (!headers.has("cross-origin-resource-policy")) headers.set("cross-origin-resource-policy", "same-origin");
   headers.set("permissions-policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()");

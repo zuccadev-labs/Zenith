@@ -128,6 +128,7 @@ export default async function setup(project: TestProject) {
             },
           ],
           infoPanel: [{ title: "Product card", classes: ["Product"], cloudCodeFunction: "productCard", prefetchObjects: 2 }],
+          captcha: { provider: "hcaptcha", siteKey: "10000000-ffff-ffff-ffff-000000000001" },
           // Another name than the one in `serverURL`: another server, for the browser and for the dashboard.
           actionHosts: [`localhost:${new URL(between.url).port}`],
         },

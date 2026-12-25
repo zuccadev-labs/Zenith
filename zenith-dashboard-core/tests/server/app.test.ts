@@ -43,9 +43,11 @@ async function withServer(
   }) => Promise<void>,
   over: Record<string, unknown> = {},
   appOver: Record<string, unknown> = {},
-  { revokedFile, limits = () => true, wait, openSettings, settingsFields, twin }: {
+  { revokedFile, limits = () => true, wait, openSettings, settingsFields, twin, captcha }: {
     revokedFile?: string;
     openSettings?: boolean;
+    /** Zenith asks for a CAPTCHA to sign in: the answers it takes, each once. */
+    captcha?: Set<string>;
     /** Another entry of the first app, without its options. */
     twin?: boolean;
     /** The class is there, closed, with these fields. */
@@ -71,6 +73,11 @@ async function withServer(
     seen.push({ method: req.method, url: url.pathname + url.search, headers, body });
     if (url.pathname === "/login") {
       const { password } = JSON.parse(body);
+      const solved = headers["zen-captcha-token"];
+      if (captcha && !(solved && captcha.delete(solved))) {
+        const reason = solved ? "rejected" : "missing";
+        return Response.json({ reason, code: 450, error: "A CAPTCHA is needed." }, { status: 400 });
+      }
       if (password !== "zenith password") return Response.json({ code: 101, error: "Invalid login." }, { status: 404 });
       return Response.json({ objectId: "u1", username: "ana", sessionToken: TOKEN });
     }
@@ -954,3 +961,78 @@ Deno.test("app: a key that does not fit in a header reaches neither the browser 
   }
   assert(said.length > 0 && !said.join("\n").includes(MASTER));
 });
+
+const CAPTCHA = { provider: "hcaptcha", siteKey: "10000000-ffff-ffff-ffff-000000000001" };
+const browseAs = (s: { cookie: string; csrf: string }, body: Record<string, unknown>): RequestInit => ({
+  method: "POST",
+  headers: { cookie: s.cookie, "x-dashboard-csrf": s.csrf, "content-type": "application/json" },
+  body: JSON.stringify({ username: "ana", password: "zenith password", ...body }),
+});
+
+Deno.test("captcha: browsing as a user takes the widget's answer to Zenith, and each one serves once", () =>
+  withServer(
+    async ({ call, signIn, seen }) => {
+      const s = await signIn();
+      const start = async (body: Record<string, unknown>) => {
+        const res = await call("/api/apps/shop/as-user", browseAs(s, body));
+        const { reason, captcha } = await res.json();
+        return [res.status, reason, captcha];
+      };
+      assertEquals(await start({}), [400, "captcha", "missing"]);
+      assertEquals(await start({ captcha: "bad" }), [400, "captcha", "rejected"]);
+      assertEquals(await start({ captcha: "one", password: "bad" }), [400, "zenith", undefined]);
+      assertEquals(await start({ captcha: "one" }), [400, "captcha", "rejected"]);
+      // What is no header value is as if it were not there, and never an error of the server.
+      assertEquals(await start({ captcha: "a\r\nb: c" }), [400, "captcha", "missing"]);
+      assertEquals(await start({ captcha: "two" }), [200, undefined, undefined]);
+      assertEquals(seen.at(-1)!.headers["zen-captcha-token"], "two");
+      assert(!seen.at(-1)!.body.includes("two"));
+    },
+    {},
+    { captcha: CAPTCHA },
+    { captcha: new Set(["one", "two"]) },
+  ));
+
+Deno.test("captcha: without the widget's configuration the refusal says so", () =>
+  withServer(
+    async ({ call, signIn }) => {
+      const s = await signIn();
+      const res = await call("/api/apps/shop/as-user", browseAs(s, {}));
+      const { reason, captcha } = await res.json();
+      assertEquals([res.status, reason, captcha], [400, "captcha", "not_configured"]);
+      assertEquals((await call("/api/apps/shop/captcha", { headers: { cookie: s.cookie } })).status, 404);
+    },
+    {},
+    {},
+    { captcha: new Set() },
+  ));
+
+Deno.test("captcha: only its frame opens to the provider, for who sees an app that has it", () =>
+  withServer(
+    async ({ call, signIn }) => {
+      const s = await signIn();
+      assertEquals((await call("/api/apps/shop/captcha")).status, 401);
+      assertEquals((await call("/api/apps/other/captcha", { headers: { cookie: s.cookie } })).status, 404);
+      const frame = await call(`/api/apps/shop/captcha?theme=dark&lang=${encodeURIComponent('"><script>')}`, {
+        headers: { cookie: s.cookie },
+      });
+      const policy = frame.headers.get("content-security-policy")!;
+      const nonce = policy.match(/script-src 'nonce-([\w-]+)' /)![1];
+      const html = await frame.text();
+      assert(
+        html.includes(CAPTCHA.siteKey) && html.includes(`<script nonce="${nonce}">`) && html.includes('lang="en"'),
+      );
+      assert(!html.includes('"><script>'));
+      // The provider's script cannot ask this server, and no other site can frame it.
+      assert(!/(connect|script|frame)-src[^;]*'self'/.test(policy) && policy.includes("frame-ancestors 'self'"));
+      assertEquals(frame.headers.get("x-frame-options"), "SAMEORIGIN");
+      const page = await call("/", { headers: { cookie: s.cookie } });
+      for (const res of [page, await call("/")]) {
+        assert(!res.headers.get("content-security-policy")!.includes("hcaptcha"));
+        assertEquals(res.headers.get("referrer-policy"), "no-referrer");
+        await res.body?.cancel();
+      }
+    },
+    {},
+    { captcha: CAPTCHA },
+  ));
