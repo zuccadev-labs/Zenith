@@ -860,7 +860,8 @@ export const FileStorageTrait = createTraitDescriptor({
             ? {}
             : ctx?.auth?.userId
             ? { "metadata.owner": ctx.auth.userId }
-            : { "metadata.apiKeyId": ctx.apiKey.id };
+            // Not what a user uploaded through it: that is the user's.
+            : { "metadata.apiKeyId": ctx.apiKey.id, "metadata.owner": null };
           // As everywhere: the request's customer, or a file without one.
           const tenant = caller.master
             ? {}
