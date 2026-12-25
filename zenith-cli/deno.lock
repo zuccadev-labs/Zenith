@@ -12,7 +12,6 @@
     "jsr:@std/path@^1.1.5": "1.1.6",
     "jsr:@std/path@^1.1.6": "1.1.6",
     "jsr:@std/streams@^1.2.0": "1.2.0",
-    "jsr:@zuccadev-labs/barrits@~0.3.1": "0.3.2",
     "jsr:@zuccadev-labs/barrits@~0.3.2": "0.3.2",
     "jsr:@zuccadev-labs/syncbin-ffi@~0.3.1": "0.3.1",
     "jsr:@zuccadev-labs/syncbin-ffi@~0.3.2": "0.3.2",
@@ -1073,7 +1072,7 @@
       "jsr:@std/fs@^1.0.24",
       "jsr:@std/path@^1.1.6",
       "jsr:@std/streams@^1.2.0",
-      "jsr:@zuccadev-labs/barrits@~0.3.1",
+      "jsr:@zuccadev-labs/barrits@~0.3.2",
       "jsr:@zuccadev-labs/zenith@0.10",
       "npm:mongodb@^7.10.0"
     ],
