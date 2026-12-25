@@ -83,7 +83,7 @@ Hiberna ya la cell :name, si está inactiva.
 | `binding` | ruta | `string` | Sí        |
 | `name`    | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

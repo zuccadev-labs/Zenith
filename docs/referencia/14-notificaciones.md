@@ -45,7 +45,19 @@ curl "http://localhost:1409/zen/notifications" \
 
 Para administradores y agentes.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `userId`          | `string` | Sí        |
+| `body`            | `string` | Sí        |
+| `title`           | `string` | No        |
+| `type`            | `string` | No        |
+| `link`            | `string` | No        |
+| `targetClassName` | `string` | No        |
+| `targetId`        | `string` | No        |
+| `source`          | `string` | No        |
+| `tenantId`        | `string` | No        |
 
 **Respuestas**
 
@@ -55,7 +67,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/notifications" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>","body":"<body>"}'
 ```
 
 :::info
@@ -97,7 +111,7 @@ curl -X DELETE "http://localhost:1409/zen/notifications/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -116,7 +130,7 @@ curl -X PUT "http://localhost:1409/zen/notifications/xWMyZ4YYGX/read" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

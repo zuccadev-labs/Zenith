@@ -25,6 +25,7 @@
  *   process's copy at once. With an external cache (`REDIS_URI`), a write also bumps a generation there that every
  *   replica checks every 2 s, so the others follow within that.
  */
+import { describeBodies, object, oneOf } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { KeyPolicy } from "../tenant/tenant.trait.ts";
@@ -942,6 +943,29 @@ export const LicensesTrait = createTraitDescriptor({
         },
       },
     ];
+
+    const limits = {
+      type: "object" as const,
+      additionalProperties: { type: ["number" as const, "null" as const] },
+      description: "Cada límite con su número; null lo quita",
+    };
+    const license = {
+      limits,
+      unlimited: "boolean",
+      status: oneOf(["active", "suspended", "revoked"]),
+      startsAt: "date",
+      expiresAt: "date",
+    };
+    describeBodies(routes, {
+      "PUT /plans/:app/:plan": object({ limits }, { required: ["limits"] }),
+      "POST /licenses": object({
+        tenantId: "string!",
+        app: "string!",
+        plan: "string!",
+        ...license,
+      }),
+      "PUT /licenses/:id": object({ plan: "string", ...license }),
+    });
 
     return { licenses: api, "licenses-gate": gate, "licenses-routes": routes };
   },

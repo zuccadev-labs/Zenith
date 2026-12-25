@@ -63,7 +63,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/agents" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","description":"<description>","systemPrompt":"<systemPrompt>","tools":[],"model":"<model>"}'
 ```
 
 :::info

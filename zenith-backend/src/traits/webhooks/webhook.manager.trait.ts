@@ -22,6 +22,7 @@
  *   mensajes. Un endpoint pausado acumula los mensajes y los entrega al reanudarse; uno sin verificar
  *   no recibe eventos, porque todavía no consta su consentimiento.
  */
+import { describeBodies, listOf, object } from "../../core/openapi-body.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -754,6 +755,40 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
             jsonRes(await api.recover(p.objectId, String((await body(req)).since ?? "")), 202),
         ),
       ];
+
+      const EVENTS = listOf(
+        { type: "string" },
+        "Tipos de evento o patrones: `Contact.created`, `Deal.*`, `*`",
+      );
+      const endpoint = {
+        description: "string",
+        headers: { type: "object" as const, additionalProperties: { type: "string" as const } },
+      };
+      describeBodies(webhook_mgmt_routes, {
+        "POST /zen/webhooks": object({
+          ...endpoint,
+          name: "string!",
+          url: "string!",
+          events: EVENTS,
+        }, {
+          required: ["events"],
+        }),
+        "PUT /zen/webhooks/:objectId": object({
+          name: "string",
+          url: "string",
+          events: EVENTS,
+          ...endpoint,
+        }),
+        "POST /zen/webhooks/:objectId/pause": null,
+        "POST /zen/webhooks/:objectId/resume": null,
+        "POST /zen/webhooks/:objectId/test": null,
+        "POST /zen/webhooks/:objectId/verify": null,
+        "POST /zen/webhooks/:objectId/rotate-secret": object({
+          graceHours: "number Horas en las que el secreto anterior sigue firmando; 24 por defecto",
+        }),
+        "POST /zen/webhooks/:objectId/messages/:messageId/redeliver": null,
+        "POST /zen/webhooks/:objectId/recover": object({ since: "date!" }),
+      });
 
       return { webhook_mgmt_routes, webhookManager: api };
     },

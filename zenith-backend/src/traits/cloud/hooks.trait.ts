@@ -29,6 +29,7 @@
  * - **Triggers after\*:** si el hook falla, se registra y no se deshace la operación ya hecha. Los
  *   before\* sí la detienen.
  */
+import { describeBodies, object, oneOf } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { randomBytes, toBase64Url } from "../../core/crypto.ts";
@@ -433,6 +434,18 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
             json(await api.putTrigger(p.className, p.triggerName, await bodyOf(req))),
         ),
       ];
+
+      const change = object({ url: "string", __op: oneOf(["Delete"], "Borra el hook") });
+      describeBodies(hooks_routes, {
+        "POST /hooks/functions": object({ functionName: "string!", url: "string!" }),
+        "PUT /hooks/functions/:functionName": change,
+        "POST /hooks/triggers": object({
+          className: "string!",
+          triggerName: "string!",
+          url: "string!",
+        }),
+        "PUT /hooks/triggers/:className/:triggerName": change,
+      });
 
       return { hooks_routes, cloudHooks: api };
     },

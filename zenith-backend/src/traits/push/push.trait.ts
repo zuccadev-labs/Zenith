@@ -9,6 +9,7 @@
  * `zenith:<app>:installation:<id>`, provider `fcm`/`apns`, the device token as target) and `push/send` to it. Without
  * engine-push a push fails, with a 503 (115) and in its `_PushStatus`: nothing is ever counted as sent that was not.
  */
+import { describeBodies, free, object } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { durableWorker, type Lease, LostLeaseError } from "../../core/durable-worker.ts";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -608,6 +609,23 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
       ),
       ...audienceRoutes(db, (query) => db.count("_Installation", query)),
     ];
+
+    describeBodies(push_routes, {
+      "POST /push": object({
+        data: free("Lo que se envía", { alert: "string", title: "string", badge: "any" }),
+        channels: "string[] Los dispositivos suscritos a alguno de estos canales",
+        where: free("Una consulta sobre _Installation"),
+        roles: "string[]",
+        segments: "string[]",
+        audience_id: "string",
+        push_time: {
+          type: ["string", "number"],
+          description: "Cuándo sale: fecha ISO o segundos desde 1970",
+        },
+        expiration_time: { type: ["string", "number"] },
+        expiration_interval: "integer Segundos desde push_time",
+      }, { required: ["data"] }),
+    });
 
     return {
       "push-routes": push_routes,

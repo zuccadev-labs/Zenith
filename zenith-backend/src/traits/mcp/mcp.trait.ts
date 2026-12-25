@@ -16,6 +16,7 @@
  *   the agent understands it and goes on.
  * - **Origin:** a request with `Origin` must name one of `mcp.allowedOrigins` (DNS rebinding from a browser).
  */
+import { describeBodies, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { CloudMcpTool, CloudValidator } from "../../core/cloud.ts";
 import type { GateContext } from "../../core/gates.ts";
@@ -394,6 +395,17 @@ export const McpTrait = createTraitDescriptor({
         },
       },
     ];
+
+    const rpc = object({
+      jsonrpc: { type: "string", enum: ["2.0"] },
+      id: { type: ["string", "integer"], description: "Sin id es una notificación" },
+      method: "string! initialize, ping, tools/list o tools/call",
+      params: "object",
+    }, { required: ["jsonrpc"] });
+    describeBodies(routes, {
+      "POST /mcp": rpc,
+      "POST /t/:tenantId/mcp": rpc,
+    });
 
     const api = {
       configure: (o: McpOptions) =>

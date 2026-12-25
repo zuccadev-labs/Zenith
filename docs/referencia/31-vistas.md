@@ -42,7 +42,38 @@ curl "http://localhost:1409/zen/views" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                   | Tipo                                                                                                                                       | Requerido | Descripción            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | --------- | ---------------------- |
+| `name`                   | `string`                                                                                                                                   | Sí        |                        |
+| `objectType`             | `string`                                                                                                                                   | Sí        |                        |
+| `type`                   | `"table" \| "kanban" \| "calendar" \| "list" \| "board"`                                                                                   | No        |                        |
+| `icon`                   | `string`                                                                                                                                   | No        |                        |
+| `isDefault`              | `boolean`                                                                                                                                  | No        |                        |
+| `isShared`               | `boolean`                                                                                                                                  | No        |                        |
+| `workspaceId`            | `string \| null`                                                                                                                           | No        |                        |
+| `kanbanFieldName`        | `string \| null`                                                                                                                           | No        |                        |
+| `position`               | `number`                                                                                                                                   | No        |                        |
+| `ownerId`                | `string`                                                                                                                                   | No        | Solo con la master key |
+| `filters`                | `object[]`                                                                                                                                 | No        |                        |
+| `filters[].fieldName`    | `string`                                                                                                                                   | Sí        |                        |
+| `filters[].operator`     | `"eq" \| "neq" \| "gt" \| "gte" \| "lt" \| "lte" \| "in" \| "notIn" \| "like" \| "ilike" \| "is" \| "isNot" \| "startsWith" \| "endsWith"` | Sí        |                        |
+| `filters[].value`        | `string \| null`                                                                                                                           | No        |                        |
+| `filters[].displayValue` | `string \| null`                                                                                                                           | No        |                        |
+| `filters[].isActive`     | `boolean`                                                                                                                                  | No        |                        |
+| `filters[].position`     | `number`                                                                                                                                   | No        |                        |
+| `sorts`                  | `object[]`                                                                                                                                 | No        |                        |
+| `sorts[].fieldName`      | `string`                                                                                                                                   | Sí        |                        |
+| `sorts[].direction`      | `"asc" \| "desc"`                                                                                                                          | No        |                        |
+| `sorts[].position`       | `number`                                                                                                                                   | No        |                        |
+| `fields`                 | `object[]`                                                                                                                                 | No        |                        |
+| `fields[].fieldName`     | `string`                                                                                                                                   | Sí        |                        |
+| `fields[].isVisible`     | `boolean`                                                                                                                                  | No        |                        |
+| `fields[].width`         | `number`                                                                                                                                   | No        |                        |
+| `fields[].position`      | `number`                                                                                                                                   | No        |                        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -52,7 +83,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/views" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","objectType":"<objectType>"}'
 ```
 
 ## Lee una vista con sus filtros, orden y campos {#get-zen-views-objectid}
@@ -92,7 +125,38 @@ Sincroniza sus filtros y su orden.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                   | Tipo                                                                                                                                       | Requerido | Descripción            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | --------- | ---------------------- |
+| `name`                   | `string`                                                                                                                                   | No        |                        |
+| `objectType`             | `string`                                                                                                                                   | No        |                        |
+| `type`                   | `"table" \| "kanban" \| "calendar" \| "list" \| "board"`                                                                                   | No        |                        |
+| `icon`                   | `string`                                                                                                                                   | No        |                        |
+| `isDefault`              | `boolean`                                                                                                                                  | No        |                        |
+| `isShared`               | `boolean`                                                                                                                                  | No        |                        |
+| `workspaceId`            | `string \| null`                                                                                                                           | No        |                        |
+| `kanbanFieldName`        | `string \| null`                                                                                                                           | No        |                        |
+| `position`               | `number`                                                                                                                                   | No        |                        |
+| `ownerId`                | `string`                                                                                                                                   | No        | Solo con la master key |
+| `filters`                | `object[]`                                                                                                                                 | No        |                        |
+| `filters[].fieldName`    | `string`                                                                                                                                   | Sí        |                        |
+| `filters[].operator`     | `"eq" \| "neq" \| "gt" \| "gte" \| "lt" \| "lte" \| "in" \| "notIn" \| "like" \| "ilike" \| "is" \| "isNot" \| "startsWith" \| "endsWith"` | Sí        |                        |
+| `filters[].value`        | `string \| null`                                                                                                                           | No        |                        |
+| `filters[].displayValue` | `string \| null`                                                                                                                           | No        |                        |
+| `filters[].isActive`     | `boolean`                                                                                                                                  | No        |                        |
+| `filters[].position`     | `number`                                                                                                                                   | No        |                        |
+| `sorts`                  | `object[]`                                                                                                                                 | No        |                        |
+| `sorts[].fieldName`      | `string`                                                                                                                                   | Sí        |                        |
+| `sorts[].direction`      | `"asc" \| "desc"`                                                                                                                          | No        |                        |
+| `sorts[].position`       | `number`                                                                                                                                   | No        |                        |
+| `fields`                 | `object[]`                                                                                                                                 | No        |                        |
+| `fields[].fieldName`     | `string`                                                                                                                                   | Sí        |                        |
+| `fields[].isVisible`     | `boolean`                                                                                                                                  | No        |                        |
+| `fields[].width`         | `number`                                                                                                                                   | No        |                        |
+| `fields[].position`      | `number`                                                                                                                                   | No        |                        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -102,7 +166,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/views/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra una vista {#delete-zen-views-objectid}

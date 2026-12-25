@@ -8,6 +8,7 @@
  *   - Product, Warehouse, Inventory, ErpOrder, Invoice, Payment, Employee → MongoDB
  *   - ERP_Audit                                                        → ScyllaDB (immutable audit log)
  */
+import { classFields, describeBodies, object } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
@@ -970,11 +971,6 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           description:
             "El número se autogenera si no se provee. Los totales se calculan automáticamente.",
           tags: ["ERP"],
-          requestBody: {
-            content: {
-              "application/json": { schema: { type: "object", required: ["customer", "lines"] } },
-            },
-          },
         },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -1023,16 +1019,6 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         _openapi: {
           summary: "Registra un empleado",
           tags: ["ERP", "HR"],
-          requestBody: {
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["name", "email", "role", "department", "salary", "startDate"],
-                },
-              },
-            },
-          },
         },
         handler: async (req: Request, ctx: any) => {
           try {
@@ -1043,6 +1029,15 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(erp_routes, {
+      "PUT /zen/erp/products/:objectId": object(classFields(ERP_SCHEMAS.Product.fields, false)),
+      "PUT /zen/erp/orders/:objectId": object(classFields(ERP_SCHEMAS.ErpOrder.fields, false)),
+      "POST /zen/erp/orders/:orderId/fulfill": null,
+      "POST /zen/erp/invoices": object(classFields(ERP_SCHEMAS.Invoice.fields)),
+      "PUT /zen/erp/invoices/:objectId": object(classFields(ERP_SCHEMAS.Invoice.fields, false)),
+      "POST /zen/erp/employees": object(classFields(ERP_SCHEMAS.Employee.fields)),
+    });
 
     return {
       "erp_routes": erp_routes,

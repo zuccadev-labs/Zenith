@@ -21,6 +21,7 @@
  *
  * Reads return the files they point to with fresh signed URLs (storage.trait.ts, signFileFields).
  */
+import { describeBodies, free, jsonBody, object, oneOf } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
@@ -63,6 +64,7 @@ import {
 import { idempotencyCaller, onceRequest, requestIdOf } from "./idempotency.ts";
 import {
   INSTALLATION,
+  INSTALLATION_FIELDS,
   installationAcl,
   installationAllows,
   installationWrite,
@@ -1763,9 +1765,7 @@ export const RestCrudTrait = createTraitDescriptor({
       schema: { type: "string" },
     };
     const idParam = { name: "objectId", in: "path", required: true, schema: { type: "string" } };
-    const objectBody = {
-      content: { "application/json": { schema: { type: "object", additionalProperties: true } } },
-    };
+    const objectBody = jsonBody(free("Los campos del objeto; ACL pone sus permisos"));
 
     const crud_routes = [
       // A device's own installation (Parse `/installations`, which the router rewrites to these paths): public,
@@ -1997,6 +1997,33 @@ export const RestCrudTrait = createTraitDescriptor({
       );
       return response;
     };
+
+    const installation = object({
+      ...Object.fromEntries(INSTALLATION_FIELDS.map((f) => [f, "string"])),
+      channels: "string[]",
+      badge: "integer",
+      user: "object Un puntero a _User",
+    });
+    describeBodies(crud_routes, {
+      [`POST /classes/${INSTALLATION}`]: installation,
+      [`PUT /classes/${INSTALLATION}/:objectId`]: installation,
+      "POST /classes/:className/:objectId/Increment": {
+        type: "object",
+        additionalProperties: { type: "number" },
+        description: "Un solo campo, con lo que se le suma",
+      },
+      "POST /batch": object({
+        requests: {
+          type: "array",
+          maxItems: MAX_BATCH,
+          items: object({
+            method: oneOf(["POST", "PUT", "DELETE"]),
+            path: "string! /classes/Task/abc",
+            body: "object",
+          }, { required: ["method"] }),
+        },
+      }, { required: ["requests"] }),
+    });
 
     // The generic routes (/classes, /batch) are public like Parse's: a request with only the app id reaches the CRUD
     // as an anonymous caller and the ACL and CLP decide (crud.guard.ts). A dead session token is a 209, not

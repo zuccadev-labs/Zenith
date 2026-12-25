@@ -1,6 +1,7 @@
 /**
  * Schema migration runner with up/down support, transaction wrapping, and tracking of applied migrations per Zenith app instance.
  */
+import { describeBodies, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
 /** A schema migration the migrations piece runs once per app and tracks. */
@@ -259,6 +260,13 @@ export const MigrationTrait = createTraitDescriptor({
           }),
       },
     ];
+
+    describeBodies(migration_routes, {
+      "POST /zen/migrations/run": null,
+      "POST /zen/migrations/rollback": object({
+        steps: { type: "integer", minimum: 1, maximum: 100, default: 1 },
+      }),
+    });
 
     return {
       "migrations": traitApi,

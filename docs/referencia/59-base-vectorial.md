@@ -146,12 +146,12 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-| Nombre     | Tipo             | Requerido | Descripción                |
-| ---------- | ---------------- | --------- | -------------------------- |
-| `query`    |                  | Sí        | Un texto o un vector       |
-| `topK`     | `integer`        | No        |                            |
-| `filter`   | `object`         | No        | Condiciones sobre metadata |
-| `tenantId` | `string \| null` | No        | Cliente dueño del vector   |
+| Nombre     | Tipo                 | Requerido | Descripción                |
+| ---------- | -------------------- | --------- | -------------------------- |
+| `query`    | `string \| number[]` | Sí        | Un texto o un vector       |
+| `topK`     | `integer`            | No        |                            |
+| `filter`   | `object`             | No        | Condiciones sobre metadata |
+| `tenantId` | `string \| null`     | No        | Cliente dueño del vector   |
 
 **Respuestas**
 

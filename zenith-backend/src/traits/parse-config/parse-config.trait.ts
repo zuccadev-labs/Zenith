@@ -12,6 +12,7 @@
  * reaches every replica within that time; the replica that changes them sees it at once. Cloud Code reads them
  * with `Zen.Config.get()`.
  */
+import { describeBodies, free, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
@@ -265,6 +266,17 @@ export const ParseConfigTrait = createTraitDescriptor({
         handler: async () => json({ report: await api.securityReport() }),
       },
     ];
+
+    describeBodies(routes, {
+      "PUT /config": object({
+        params: free('Cada parámetro con su valor nuevo, o {"__op": "Delete"}'),
+        masterKeyOnly: {
+          type: "object",
+          additionalProperties: { type: "boolean" },
+          description: "Los parámetros que solo ve la master key",
+        },
+      }, { required: ["params"] }),
+    });
 
     return { "parse-config": api, "parse-config-routes": routes };
   },

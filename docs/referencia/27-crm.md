@@ -451,7 +451,7 @@ Recalcula la puntuación; pide poder cambiar el lead.
 | -------- | ---- | -------- | --------- |
 | `leadId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

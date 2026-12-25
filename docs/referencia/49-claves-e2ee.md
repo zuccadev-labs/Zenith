@@ -29,7 +29,16 @@ Pieza opcional: estas rutas se montan con `features.e2ee_media: true` en `zen.co
 
 Cuerpo: `{ publicKey: SPKI base64 | JWK (o, para X-Wing y MLDSA65-Ed25519, la clave cruda en base64url sin relleno), algorithm, deviceId? }`. Sustituye la clave anterior de ese dispositivo.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                                                                                                   | Requerido | Descripción |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- | --------- | ----------- |
+| `publicKey` |                                                                                                                        | Sí        | JSON        |
+| `algorithm` | `"ECDH-P256" \| "ECDH-P384" \| "ECDSA-P256" \| "ECDSA-P384" \| "X25519" \| "Ed25519" \| "X-Wing" \| "MLDSA65-Ed25519"` | Sí        |             |
+| `deviceId`  | `string`                                                                                                               | No        |             |
+| `userId`    | `string`                                                                                                               | No        |             |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -39,7 +48,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/e2ee/keys" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"publicKey":"<publicKey>","algorithm":"ECDH-P256"}'
 ```
 
 ## Revoca una clave del usuario {#delete-e2ee-keys-keyid}

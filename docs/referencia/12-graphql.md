@@ -43,7 +43,13 @@ curl "http://localhost:1409/graphql" \
 
 Con los permisos de quien llama.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre          | Tipo     | Requerido |
+| --------------- | -------- | --------- |
+| `query`         | `string` | Sí        |
+| `variables`     | `object` | No        |
+| `operationName` | `string` | No        |
 
 **Respuestas**
 
@@ -53,5 +59,7 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/graphql" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"<query>"}'
 ```

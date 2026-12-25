@@ -217,7 +217,11 @@ La master key solo se acepta desde localhost.
 
 Cuerpo: `{ steps }`, 1 por defecto.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo      | Requerido |
+| ------- | --------- | --------- |
+| `steps` | `integer` | No        |
 
 **Respuestas**
 
@@ -227,7 +231,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/migrations/rollback" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -242,7 +248,7 @@ La master key solo se acepta desde localhost.
 
 Por orden de nombre.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

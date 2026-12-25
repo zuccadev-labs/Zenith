@@ -36,6 +36,32 @@ Cada operación toma su `security` del `access` de la ruta, igual que la aplica 
 
 Una ruta puede sobrescribirla con `_openapi.security`.
 
+## El cuerpo de cada ruta
+
+Toda ruta POST, PUT o PATCH dice qué lee, con una entrada en `describeBodies` (`src/core/openapi-body.ts`) junto a la
+lista de rutas de su trait:
+
+```ts
+describeBodies(thing_routes, {
+  "POST /zen/things": ruled(THING_RULES, ["title"]), // the rules pickFields checks in the handler
+  "PUT /zen/things/:objectId": ruled(THING_RULES),
+  "POST /zen/things/:objectId/share": object({ userId: "string! Con quién", role: oneOf(ROLES) }),
+  "POST /zen/things/:objectId/archive": null, // reads no body
+});
+```
+
+- **`ruled(reglas, obligatorios)`:** para una ruta que comprueba su cuerpo con `pickFields`. El esquema sale de las
+  mismas reglas, así que el documento y la comprobación no se separan.
+- **`object(campos)`:** para las demás. Un campo es su tipo, con `!` si es obligatorio y su descripción después de un
+  espacio, o un JSON Schema.
+- **`free(descripción)`:** un objeto cuyos campos elige quien llama, como los parámetros de una función.
+- **`null`:** no lee cuerpo. La spec lo dice con `x-zenith-no-body`, para no confundirlo con un cuerpo sin describir.
+- **`_openapi.sameAs`:** `"POST /tenants"` en una ruta que ejecuta otra, como las de `/admin`: hereda su cuerpo.
+
+`describeBodies` falla al arrancar si nombra una ruta que no existe, y `tests/unit/openapi-body.test.ts` falla si una
+ruta que escribe no dice qué lee, con todas las piezas del catálogo encendidas. Las respuestas todavía no tienen esa
+garantía ([Lo que falta](10-lo-que-falta.md)).
+
 ## Dónde se genera
 
 | Qué                         | Cómo                                                                | Contenido                                                                                                                            |
@@ -64,7 +90,7 @@ mismos bytes, y el Markdown sale ya con el formato de `deno fmt --config deno.do
 `zenith-cli/commands/_api-reference.ts`.
 
 Por cada operación, la página da su título (el `summary` hasta la primera frase), el método y la ruta, el acceso
-según su `security`, los parámetros, los campos del cuerpo en una tabla, las respuestas y un ejemplo con curl. Las
+según su `security`, los parámetros, los campos del cuerpo en una tabla (también los de dentro: `trigger.type`), las respuestas y un ejemplo con curl. Las
 rutas master llevan el aviso de que la master key solo vale desde localhost. Cada operación tiene un ancla fija que
 sale del método y la ruta (`#post-zen-crm-contacts`), así que no cambia si cambia el `summary`.
 

@@ -35,7 +35,22 @@ Pieza opcional: estas rutas se montan con `features.push: true` en `zen.config.t
 
 Como en Parse: channels y/o where sobre \_Installation (o audience_id), data, push_time, y expiration_time o expiration_interval. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos. Responde `{ result, pushStatusId, status, targets, sent, failed, deliveryLog }` y la cabecera X-Parse-Push-Status-Id. Sin engine-push, 503 (115).
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo               | Requerido | Descripción                                          |
+| --------------------- | ------------------ | --------- | ---------------------------------------------------- |
+| `data`                | `object`           | Sí        | Lo que se envía                                      |
+| `data.alert`          | `string`           | No        |                                                      |
+| `data.title`          | `string`           | No        |                                                      |
+| `data.badge`          |                    | No        |                                                      |
+| `channels`            | `string[]`         | No        | Los dispositivos suscritos a alguno de estos canales |
+| `where`               | `object`           | No        | Una consulta sobre \\_Installation                   |
+| `roles`               | `string[]`         | No        |                                                      |
+| `segments`            | `string[]`         | No        |                                                      |
+| `audience_id`         | `string`           | No        |                                                      |
+| `push_time`           | `string \| number` | No        | Cuándo sale: fecha ISO o segundos desde 1970         |
+| `expiration_time`     | `string \| number` | No        |                                                      |
+| `expiration_interval` | `integer`          | No        | Segundos desde push_time                             |
 
 **Respuestas**
 
@@ -45,7 +60,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/push" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"data":{}}'
 ```
 
 :::info
@@ -83,7 +100,12 @@ La master key solo se acepta desde localhost.
 
 Cuerpo: `{ name, query }`, con query como objeto o como texto JSON: una consulta sobre \_Installation. Responde `{ objectId, createdAt }`.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo     | Requerido | Descripción                                         |
+| ------- | -------- | --------- | --------------------------------------------------- |
+| `name`  | `string` | Sí        |                                                     |
+| `query` | `object` | Sí        | Una consulta sobre \\_Installation, o su texto JSON |
 
 **Respuestas**
 
@@ -93,7 +115,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/push_audiences" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","query":{}}'
 ```
 
 :::info
@@ -143,7 +167,12 @@ name y query, los que lleguen. Responde `{ updatedAt }`.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo     | Requerido | Descripción                                         |
+| ------- | -------- | --------- | --------------------------------------------------- |
+| `name`  | `string` | No        |                                                     |
+| `query` | `object` | No        | Una consulta sobre \\_Installation, o su texto JSON |
 
 **Respuestas**
 
@@ -153,7 +182,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/push_audiences/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info

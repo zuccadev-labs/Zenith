@@ -62,7 +62,18 @@ La master key solo se acepta desde localhost.
 
 tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido | Descripción                              |
+| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
+| `tenantId`  | `string`                               | Sí        |                                          |
+| `app`       | `string`                               | Sí        |                                          |
+| `plan`      | `string`                               | Sí        |                                          |
+| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
+| `unlimited` | `boolean`                              | No        |                                          |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
+| `startsAt`  | `string (date-time)`                   | No        |                                          |
+| `expiresAt` | `string (date-time)`                   | No        |                                          |
 
 **Respuestas**
 
@@ -72,7 +83,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/licenses" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>","app":"<app>","plan":"<plan>"}'
 ```
 
 :::info
@@ -93,7 +106,16 @@ plan, limits, unlimited, status (active, suspended, revoked), startsAt y expires
 | ------ | ---- | -------- | --------- |
 | `id`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido | Descripción                              |
+| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
+| `plan`      | `string`                               | No        |                                          |
+| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
+| `unlimited` | `boolean`                              | No        |                                          |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
+| `startsAt`  | `string (date-time)`                   | No        |                                          |
+| `expiresAt` | `string (date-time)`                   | No        |                                          |
 
 **Respuestas**
 
@@ -103,7 +125,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/licenses/<id>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -178,7 +202,11 @@ La master key solo se acepta desde localhost.
 | `app`  | ruta | `string` | Sí        |
 | `plan` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                              |
+| -------- | -------- | --------- | ---------------------------------------- |
+| `limits` | `object` | Sí        | Cada límite con su número; null lo quita |
 
 **Respuestas**
 
@@ -188,7 +216,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"limits":{}}'
 ```
 
 :::info

@@ -125,7 +125,14 @@ name, scopes (dentro de los de quien la crea, nunca \*), metadata y expiresIn. L
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo       | Requerido | Descripción               |
+| ----------- | ---------- | --------- | ------------------------- |
+| `name`      | `string`   | Sí        |                           |
+| `scopes`    | `string[]` | No        |                           |
+| `metadata`  | `object`   | No        |                           |
+| `expiresIn` | `string`   | No        | 90d, 24h… o una fecha ISO |
 
 **Respuestas**
 
@@ -134,7 +141,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/t/<tenantId>/keys" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 ## Revoca una API key del cliente {#delete-t-tenantid-keys-keyid}
@@ -200,7 +209,13 @@ Con una key del cliente con scope tenant:admin: email y role (member por defecto
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                       |
+| -------- | -------- | --------- | --------------------------------- |
+| `email`  | `string` | No        | A quién se invita                 |
+| `userId` | `string` | No        | Con la master key, sin invitación |
+| `role`   | `string` | No        |                                   |
 
 **Respuestas**
 
@@ -209,7 +224,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/t/<tenantId>/members" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Cambia el rol de un miembro de un cliente {#put-t-tenantid-members-userid}
@@ -227,7 +244,11 @@ Con una key del cliente con scope tenant:admin. role. El último miembro con un 
 | `tenantId` | ruta | `string` | Sí        |
 | `userId`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo     | Requerido |
+| ------ | -------- | --------- |
+| `role` | `string` | Sí        |
 
 **Respuestas**
 
@@ -236,7 +257,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X PUT "http://localhost:1409/t/<tenantId>/members/<userId>" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"role":"<role>"}'
 ```
 
 ## Quita un miembro de un cliente {#delete-t-tenantid-members-userid}
@@ -293,7 +316,21 @@ La master key solo se acepta desde localhost.
 
 tenantId, name, y opcionalmente status, oauth y metadata (ADR-022).
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo                      | Requerido | Descripción                           |
+| -------------------- | ------------------------- | --------- | ------------------------------------- |
+| `tenantId`           | `string`                  | Sí        |                                       |
+| `name`               | `string`                  | Sí        |                                       |
+| `status`             | `"active" \| "suspended"` | No        |                                       |
+| `oauth`              | `object`                  | No        |                                       |
+| `oauth.issuer`       | `string`                  | Sí        | El proveedor de identidad del cliente |
+| `oauth.audience`     | `string`                  | No        |                                       |
+| `oauth.scopes`       | `string[]`                | No        |                                       |
+| `oauth.claims`       | `object`                  | No        |                                       |
+| `oauth.claims.teams` | `string`                  | No        |                                       |
+| `oauth.claims.roles` | `string`                  | No        |                                       |
+| `metadata`           | `object`                  | No        |                                       |
 
 **Respuestas**
 
@@ -303,7 +340,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/tenants" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>","name":"<name>"}'
 ```
 
 :::info
@@ -351,7 +390,20 @@ name, status (active o suspended), oauth y metadata.
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo                      | Requerido | Descripción                           |
+| -------------------- | ------------------------- | --------- | ------------------------------------- |
+| `name`               | `string`                  | No        |                                       |
+| `status`             | `"active" \| "suspended"` | No        |                                       |
+| `oauth`              | `object`                  | No        |                                       |
+| `oauth.issuer`       | `string`                  | Sí        | El proveedor de identidad del cliente |
+| `oauth.audience`     | `string`                  | No        |                                       |
+| `oauth.scopes`       | `string[]`                | No        |                                       |
+| `oauth.claims`       | `object`                  | No        |                                       |
+| `oauth.claims.teams` | `string`                  | No        |                                       |
+| `oauth.claims.roles` | `string`                  | No        |                                       |
+| `metadata`           | `object`                  | No        |                                       |
 
 **Respuestas**
 
@@ -361,7 +413,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -441,7 +495,12 @@ userId y role.
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
+| `role`   | `string` | No        |
 
 **Respuestas**
 
@@ -451,7 +510,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 :::info
@@ -519,7 +580,7 @@ Con la sesión del usuario invitado y su email verificado e igual al invitado. 4
 | -------------- | ---- | -------- | --------- |
 | `invitationId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -544,7 +605,7 @@ curl -X POST "http://localhost:1409/zen/tenant-invitations/<invitationId>/accept
 | -------------- | ---- | -------- | --------- |
 | `invitationId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

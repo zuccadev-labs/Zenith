@@ -46,7 +46,24 @@ curl "http://localhost:1409/zen/blog/posts" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo                                   | Requerido | Descripción            |
+| -------------- | -------------------------------------- | --------- | ---------------------- |
+| `title`        | `string`                               | Sí        |                        |
+| `slug`         | `string`                               | No        |                        |
+| `excerpt`      | `string`                               | No        |                        |
+| `body`         |                                        | No        | JSON                   |
+| `bodyText`     | `string`                               | No        |                        |
+| `coverImage`   | `string \| null`                       | No        |                        |
+| `tags`         | `string[]`                             | No        |                        |
+| `status`       | `"draft" \| "published" \| "archived"` | No        |                        |
+| `seoTitle`     | `string`                               | No        |                        |
+| `seoDesc`      | `string`                               | No        |                        |
+| `canonicalUrl` | `string \| null`                       | No        |                        |
+| `isPremium`    | `boolean`                              | No        | Solo con la master key |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -56,7 +73,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/blog/posts" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"<title>"}'
 ```
 
 ## Actualiza un post del blog {#put-zen-blog-posts-objectid}
@@ -71,7 +90,24 @@ curl -X POST "http://localhost:1409/zen/blog/posts" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo                                   | Requerido | Descripción            |
+| -------------- | -------------------------------------- | --------- | ---------------------- |
+| `title`        | `string`                               | No        |                        |
+| `slug`         | `string`                               | No        |                        |
+| `excerpt`      | `string`                               | No        |                        |
+| `body`         |                                        | No        | JSON                   |
+| `bodyText`     | `string`                               | No        |                        |
+| `coverImage`   | `string \| null`                       | No        |                        |
+| `tags`         | `string[]`                             | No        |                        |
+| `status`       | `"draft" \| "published" \| "archived"` | No        |                        |
+| `seoTitle`     | `string`                               | No        |                        |
+| `seoDesc`      | `string`                               | No        |                        |
+| `canonicalUrl` | `string \| null`                       | No        |                        |
+| `isPremium`    | `boolean`                              | No        | Solo con la master key |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -81,7 +117,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/blog/posts/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra un post del blog {#delete-zen-blog-posts-objectid}
@@ -165,7 +203,14 @@ Concede acceso premium a un usuario (expiresAt y note opcionales)
 | -------- | ---- | -------- | --------- | ---------------------- |
 | `userId` | ruta | `string` | Sí        | Ejemplo: `uWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                         | Requerido |
+| ----------- | ---------------------------- | --------- |
+| `expiresAt` | `string \| null (date-time)` | No        |
+| `note`      | `string`                     | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -175,7 +220,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/blog/premium/grants/uWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -217,7 +264,13 @@ La master key solo se acepta desde localhost.
 
 Vota un contenido (post del blog, hilo del foro o respuesta)
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo                                          | Requerido |
+| ----------------- | --------------------------------------------- | --------- |
+| `targetClassName` | `"BlogPost" \| "ForumThread" \| "ForumReply"` | Sí        |
+| `targetId`        | `string`                                      | Sí        |
+| `value`           | `1 \| -1`                                     | Sí        |
 
 **Respuestas**
 
@@ -227,5 +280,7 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/content/vote" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"targetClassName":"BlogPost","targetId":"<targetId>","value":1}'
 ```

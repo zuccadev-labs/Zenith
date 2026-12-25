@@ -22,6 +22,7 @@
  * - Votes go to posts, threads and replies the caller can read, one per user and target.
  * - API keys are not accepted: a key is a service, not an author.
  */
+import { describeBodies, object, oneOf, ruled } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -1105,6 +1106,36 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       ),
     ];
+
+    const MASTER_ONLY = "boolean Solo con la master key";
+    const MODERATION = {
+      status: oneOf(THREAD_STATUS, "Solo con la master key"),
+      isPinned: MASTER_ONLY,
+      isPremium: MASTER_ONLY,
+    };
+    describeBodies(blogforum_routes, {
+      "POST /zen/blog/posts": ruled(POST_FIELDS, ["title"], { isPremium: MASTER_ONLY }),
+      "PUT /zen/blog/posts/:objectId": ruled(POST_FIELDS, [], { isPremium: MASTER_ONLY }),
+      "PUT /zen/blog/premium/grants/:userId": ruled(GRANT_FIELDS),
+      "POST /zen/forum/categories": ruled(CATEGORY_FIELDS, ["name"]),
+      "PUT /zen/forum/categories/:objectId": ruled(CATEGORY_FIELDS),
+      "POST /zen/forum/categories/:objectId/members": object({ userId: "string!" }),
+      "POST /zen/forum/threads": ruled(THREAD_FIELDS, ["title"], {
+        categoryId: "string!",
+        ...MODERATION,
+      }),
+      "PUT /zen/forum/threads/:objectId": ruled(THREAD_FIELDS, [], MODERATION),
+      "POST /zen/forum/threads/:threadId/replies": ruled(REPLY_FIELDS, ["body"], {
+        parentId: "string La respuesta a la que contesta",
+      }),
+      "PUT /zen/forum/replies/:objectId": ruled(REPLY_FIELDS),
+      "POST /zen/forum/replies/:replyId/accept": null,
+      "POST /zen/content/vote": object({
+        targetClassName: oneOf(VOTE_TARGETS),
+        targetId: "string",
+        value: { type: "integer", enum: [1, -1] },
+      }, { required: ["targetClassName", "targetId", "value"] }),
+    });
 
     return { blogforum_routes, blog, forum };
   },

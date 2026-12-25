@@ -37,7 +37,11 @@ Notas, tareas, comentarios y adjuntos vinculados a cualquier registro.
 
 Sube un adjunto (multipart/form-data)
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`multipart/form-data`)
+
+| Nombre | Tipo     | Requerido |
+| ------ | -------- | --------- |
+| `file` | `string` | Sí        |
 
 **Respuestas**
 
@@ -103,7 +107,18 @@ curl "http://localhost:1409/zen/attachments/<targetClassName>/<targetId>" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo       | Requerido |
+| --------------------- | ---------- | --------- |
+| `body`                | `string`   | Sí        |
+| `targetClassName`     | `string`   | Sí        |
+| `targetId`            | `string`   | Sí        |
+| `mentions`            | `object[]` | No        |
+| `mentions[].objectId` | `string`   | Sí        |
+| `mentions[].username` | `string`   | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -113,7 +128,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/comments" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"body":"<body>","targetClassName":"<targetClassName>","targetId":"<targetId>"}'
 ```
 
 ## Edita un comentario {#put-zen-comments-objectid}
@@ -128,7 +145,16 @@ curl -X POST "http://localhost:1409/zen/comments" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo       | Requerido |
+| --------------------- | ---------- | --------- |
+| `body`                | `string`   | Sí        |
+| `mentions`            | `object[]` | No        |
+| `mentions[].objectId` | `string`   | Sí        |
+| `mentions[].username` | `string`   | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -138,7 +164,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/comments/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"body":"<body>"}'
 ```
 
 ## Borra un comentario {#delete-zen-comments-objectid}
@@ -194,7 +222,18 @@ curl "http://localhost:1409/zen/comments/<targetClassName>/<targetId>" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo      | Requerido | Descripción |
+| ----------------- | --------- | --------- | ----------- |
+| `title`           | `string`  | No        |             |
+| `body`            |           | No        | JSON        |
+| `bodyText`        | `string`  | No        |             |
+| `isPinned`        | `boolean` | No        |             |
+| `targetClassName` | `string`  | Sí        |             |
+| `targetId`        | `string`  | Sí        |             |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -204,7 +243,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/notes" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"targetClassName":"<targetClassName>","targetId":"<targetId>"}'
 ```
 
 ## Actualiza una nota {#put-zen-notes-objectid}
@@ -219,7 +260,16 @@ curl -X POST "http://localhost:1409/zen/notes" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo      | Requerido | Descripción |
+| ---------- | --------- | --------- | ----------- |
+| `title`    | `string`  | No        |             |
+| `body`     |           | No        | JSON        |
+| `bodyText` | `string`  | No        |             |
+| `isPinned` | `boolean` | No        |             |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -229,7 +279,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/notes/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra una nota {#delete-zen-notes-objectid}
@@ -302,7 +354,21 @@ curl "http://localhost:1409/zen/tasks" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo                                      | Requerido |
+| ----------------- | ----------------------------------------- | --------- |
+| `title`           | `string`                                  | Sí        |
+| `body`            | `string`                                  | No        |
+| `status`          | `"todo" \| "in_progress" \| "done"`       | No        |
+| `priority`        | `"low" \| "medium" \| "high" \| "urgent"` | No        |
+| `dueAt`           | `string \| null (date-time)`              | No        |
+| `position`        | `number`                                  | No        |
+| `assigneeId`      | `string \| null`                          | No        |
+| `targetClassName` | `string`                                  | No        |
+| `targetId`        | `string`                                  | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -312,7 +378,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/tasks" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"<title>"}'
 ```
 
 ## Actualiza una tarea {#put-zen-tasks-objectid}
@@ -327,7 +395,19 @@ curl -X POST "http://localhost:1409/zen/tasks" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo                                      | Requerido |
+| ------------ | ----------------------------------------- | --------- |
+| `title`      | `string`                                  | No        |
+| `body`       | `string`                                  | No        |
+| `status`     | `"todo" \| "in_progress" \| "done"`       | No        |
+| `priority`   | `"low" \| "medium" \| "high" \| "urgent"` | No        |
+| `dueAt`      | `string \| null (date-time)`              | No        |
+| `position`   | `number`                                  | No        |
+| `assigneeId` | `string \| null`                          | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -337,7 +417,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/tasks/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra una tarea {#delete-zen-tasks-objectid}

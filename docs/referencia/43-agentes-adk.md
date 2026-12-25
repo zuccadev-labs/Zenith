@@ -80,7 +80,12 @@ La master key solo se acepta desde localhost.
 | --------- | ---- | -------- | --------- |
 | `agentId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo     | Requerido | Descripción                          |
+| ----------- | -------- | --------- | ------------------------------------ |
+| `input`     | `string` | Sí        |                                      |
+| `sessionId` | `string` | No        | Sigue una conversación que ya existe |
 
 **Respuestas**
 
@@ -90,7 +95,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/agents/<agentId>/run" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"<input>"}'
 ```
 
 :::info
@@ -109,7 +116,7 @@ La master key solo se acepta desde localhost.
 | --------- | ---- | -------- | --------- |
 | `agentId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -161,7 +168,11 @@ Uno a la vez por sesión, con su historial.
 | `agentId`   | ruta | `string` | Sí        |
 | `sessionId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo     | Requerido |
+| ------- | -------- | --------- |
+| `input` | `string` | Sí        |
 
 **Respuestas**
 
@@ -171,5 +182,7 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/agents/<agentId>/sessions/<sessionId>/messages" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"<input>"}'
 ```

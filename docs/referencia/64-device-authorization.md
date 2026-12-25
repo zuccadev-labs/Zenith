@@ -73,7 +73,16 @@ curl -X DELETE "http://localhost:1409/account/device-keys/<keyId>" \
 
 Con la sesión de Parse de un inicio reciente (engineAuth.reauthWindowSeconds; si no, 403, 210, reason: reauth_required). `{user_code, tenantId, scopes?, projects?, environments?, expiresInDays?}`: un cliente del que eres miembro (si no, 119); scopes dentro de las funciones de la micro-app (por defecto todas); projects y environments van a metadata.device de la clave. La clave se crea en la siguiente consulta del dispositivo. Pasa las políticas de keys y el tope de la licencia. Código desconocido, caducado o usado, 101.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre          | Tipo       | Requerido |
+| --------------- | ---------- | --------- |
+| `user_code`     | `string`   | Sí        |
+| `tenantId`      | `string`   | Sí        |
+| `scopes`        | `string[]` | No        |
+| `projects`      | `string[]` | No        |
+| `environments`  | `string[]` | No        |
+| `expiresInDays` | `integer`  | No        |
 
 **Respuestas**
 
@@ -83,7 +92,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/device/approve" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"user_code":"<user_code>","tenantId":"<tenantId>"}'
 ```
 
 ## Pide un código para autorizar un dispositivo {#post-device-code}
@@ -96,7 +107,13 @@ Pide un código para autorizar un dispositivo (RFC 8628)
 
 Sin sesión. `{app, name, platform}`: la micro-app (una de engineAuth.deviceAuthorization.apps, o cualquiera declarada), el nombre del dispositivo (1 a 64 caracteres) y su plataforma (1 a 32). Responde `{device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval}`. 10 por minuto e IP. Sin engineAuth.deviceAuthorization, 501.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `app`      | `string` | Sí        |
+| `name`     | `string` | Sí        |
+| `platform` | `string` | Sí        |
 
 **Respuestas**
 
@@ -105,7 +122,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/device/code" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"app":"<app>","name":"<name>","platform":"<platform>"}'
 ```
 
 ## Rechaza un dispositivo {#post-device-deny}
@@ -116,7 +135,11 @@ curl -X POST "http://localhost:1409/device/code" \
 
 Con la sesión de Parse. `{user_code}`: la siguiente consulta del dispositivo responde access_denied. Código desconocido, caducado o usado, 101.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo     | Requerido |
+| ----------- | -------- | --------- |
+| `user_code` | `string` | Sí        |
 
 **Respuestas**
 
@@ -126,7 +149,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/device/deny" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"user_code":"<user_code>"}'
 ```
 
 ## Recoge la clave de dispositivo {#post-device-token}
@@ -139,7 +164,12 @@ Recoge la clave de dispositivo (RFC 8628)
 
 Sin sesión. `{device_code}` en JSON o en formulario, con grant_type urn:ietf:params:oauth:grant-type:device_code opcional. Aprobado: `{apiKey, keyId, tenantId, app, expiresAt, scopes}`, una sola vez. Si no, 400 con `{code, error, error_description}`: authorization_pending (124), slow_down (155, con interval: 5 s más), access_denied (119), expired_token (101), invalid_request o unsupported_grant_type (142). 120 por minuto e IP.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`, `application/x-www-form-urlencoded`)
+
+| Nombre        | Tipo     | Requerido |
+| ------------- | -------- | --------- |
+| `device_code` | `string` | Sí        |
+| `grant_type`  | `string` | No        |
 
 **Respuestas**
 
@@ -148,7 +178,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/device/token" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"device_code":"<device_code>"}'
 ```
 
 ## Muestra qué dispositivo pide acceso {#get-device-verify}

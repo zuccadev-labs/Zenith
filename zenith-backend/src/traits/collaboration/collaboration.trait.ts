@@ -15,6 +15,7 @@
  * - A task without a record belongs to its author and its assignee. A user assigns tasks only to itself.
  * - The master key does everything. API keys are not accepted: a key is a service, not an author.
  */
+import { describeBodies, fileForm, listOf, ruled } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -635,6 +636,21 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
         return gone();
       }),
     ];
+
+    const mentions = listOf(ruled(MENTION_FIELDS, ["objectId"]));
+    describeBodies(collaboration_routes, {
+      "POST /zen/notes": ruled({ ...NOTE_FIELDS, ...TARGET }, ["targetClassName", "targetId"]),
+      "PUT /zen/notes/:objectId": ruled(NOTE_FIELDS),
+      "POST /zen/tasks": ruled({ ...TASK_FIELDS, ...TARGET }, ["title"]),
+      "PUT /zen/tasks/:objectId": ruled(TASK_FIELDS),
+      "POST /zen/comments": ruled({ ...COMMENT_FIELDS, ...TARGET }, [
+        "body",
+        "targetClassName",
+        "targetId",
+      ], { mentions }),
+      "PUT /zen/comments/:objectId": ruled(COMMENT_FIELDS, ["body"], { mentions }),
+      "POST /zen/attachments": fileForm(),
+    });
 
     return { collaboration_routes, collaboration: api };
   },

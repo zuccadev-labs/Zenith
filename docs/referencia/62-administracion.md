@@ -81,7 +81,17 @@ curl "http://localhost:1409/admin/apps" \
 
 Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                   | Requerido | Descripción      |
+| ------------- | ---------------------- | --------- | ---------------- |
+| `appId`       | `string`               | Sí        |                  |
+| `name`        | `string`               | Sí        |                  |
+| `kind`        | `string`               | Sí        |                  |
+| `description` | `string`               | No        |                  |
+| `repository`  | `string`               | No        | Una URL https:// |
+| `channels`    | `"stable" \| "beta"[]` | No        |                  |
+| `tags`        | `string[]`             | No        |                  |
 
 **Respuestas**
 
@@ -91,7 +101,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/admin/apps" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<appId>","name":"<name>","kind":"<kind>"}'
 ```
 
 ## Cambia una app del catálogo {#put-admin-apps}
@@ -104,7 +116,18 @@ Cambia una app del catálogo (appId en el cuerpo)
 
 Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                   | Requerido | Descripción      |
+| ------------- | ---------------------- | --------- | ---------------- |
+| `appId`       | `string`               | Sí        |                  |
+| `name`        | `string`               | No        |                  |
+| `kind`        | `string`               | No        |                  |
+| `description` | `string`               | No        |                  |
+| `repository`  | `string`               | No        | Una URL https:// |
+| `channels`    | `"stable" \| "beta"[]` | No        |                  |
+| `tags`        | `string[]`             | No        |                  |
+| `active`      | `boolean`              | No        |                  |
 
 **Respuestas**
 
@@ -114,7 +137,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/admin/apps" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<appId>"}'
 ```
 
 ## Crea una release {#post-admin-apps-releases}
@@ -127,7 +152,23 @@ Crea una release (borrador, o publicada con publish: true)
 
 Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre           | Tipo                 | Requerido | Descripción                   |
+| ---------------- | -------------------- | --------- | ----------------------------- |
+| `appId`          | `string`             | Sí        |                               |
+| `version`        | `string`             | Sí        | 1.2.3                         |
+| `platform`       | `string`             | Sí        | linux-x64, o any              |
+| `channel`        | `"stable" \| "beta"` | No        |                               |
+| `artifactUrl`    | `string`             | Sí        | https:// o una referencia OCI |
+| `sha256`         | `string`             | Sí        |                               |
+| `size`           | `integer`            | No        |                               |
+| `signature`      | `string`             | No        |                               |
+| `signingKeyId`   | `string`             | No        |                               |
+| `publish`        | `boolean`            | No        |                               |
+| `rolloutPercent` | `integer`            | No        |                               |
+| `minVersion`     | `string`             | No        |                               |
+| `notes`          | `string`             | No        |                               |
 
 **Respuestas**
 
@@ -137,7 +178,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/admin/apps/releases" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<appId>","version":"<version>","platform":"<platform>","artifactUrl":"<artifactUrl>","sha256":"<sha256>"}'
 ```
 
 ## Publica una release y cambia su despliegue, versión mínima o notas {#put-admin-apps-releases-releaseid}
@@ -154,7 +197,13 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 | ----------- | ---- | -------- | --------- |
 | `releaseId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre           | Tipo      | Requerido |
+| ---------------- | --------- | --------- |
+| `rolloutPercent` | `integer` | No        |
+| `minVersion`     | `string`  | No        |
+| `notes`          | `string`  | No        |
 
 **Respuestas**
 
@@ -164,7 +213,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/admin/apps/releases/<releaseId>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Retira una release {#delete-admin-apps-releases-releaseid}
@@ -227,7 +278,14 @@ Con el permiso devices:manage (RBAC). Ejecuta la pieza devices sobre los equipos
 | ---------------- | ---- | -------- | --------- |
 | `deviceObjectId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                 | Requerido |
+| ----------- | -------------------- | --------- |
+| `appId`     | `string`             | Sí        |
+| `channel`   | `"stable" \| "beta"` | No        |
+| `version`   | `string`             | No        |
+| `releaseId` | `string`             | No        |
 
 **Respuestas**
 
@@ -237,7 +295,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/admin/devices/<deviceObjectId>/update" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<appId>"}'
 ```
 
 ## Lista las licencias {#get-admin-licenses}
@@ -267,7 +327,18 @@ curl "http://localhost:1409/admin/licenses" \
 
 Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido | Descripción                              |
+| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
+| `tenantId`  | `string`                               | Sí        |                                          |
+| `app`       | `string`                               | Sí        |                                          |
+| `plan`      | `string`                               | Sí        |                                          |
+| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
+| `unlimited` | `boolean`                              | No        |                                          |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
+| `startsAt`  | `string (date-time)`                   | No        |                                          |
+| `expiresAt` | `string (date-time)`                   | No        |                                          |
 
 **Respuestas**
 
@@ -277,7 +348,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/admin/licenses" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>","app":"<app>","plan":"<plan>"}'
 ```
 
 ## Cambia, suspende o revoca una licencia {#put-admin-licenses-id}
@@ -294,7 +367,16 @@ Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 | ------ | ---- | -------- | --------- |
 | `id`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido | Descripción                              |
+| ----------- | -------------------------------------- | --------- | ---------------------------------------- |
+| `plan`      | `string`                               | No        |                                          |
+| `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
+| `unlimited` | `boolean`                              | No        |                                          |
+| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
+| `startsAt`  | `string (date-time)`                   | No        |                                          |
+| `expiresAt` | `string (date-time)`                   | No        |                                          |
 
 **Respuestas**
 
@@ -304,7 +386,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/admin/licenses/<id>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Lista las micro-apps y sus planes {#get-admin-licenses-apps}
@@ -390,7 +474,11 @@ Con el permiso plans:manage (RBAC); ejecuta PUT /plans/:app/:plan.
 | `app`  | ruta | `string` | Sí        |
 | `plan` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                              |
+| -------- | -------- | --------- | ---------------------------------------- |
+| `limits` | `object` | Sí        | Cada límite con su número; null lo quita |
 
 **Respuestas**
 
@@ -400,7 +488,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/admin/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"limits":{}}'
 ```
 
 ## Devuelve un plan a lo declarado {#delete-admin-plans-app-plan}
@@ -456,7 +546,13 @@ curl "http://localhost:1409/admin/roles" \
 
 Con el permiso roles:manage (RBAC). superadmin nunca.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo       | Requerido |
+| ------------- | ---------- | --------- |
+| `name`        | `string`   | Sí        |
+| `description` | `string`   | No        |
+| `permissions` | `string[]` | No        |
 
 **Respuestas**
 
@@ -466,7 +562,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/admin/roles" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 ## Cambia los permisos o la descripción de un rol {#put-admin-roles-role}
@@ -483,7 +581,12 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 | ------ | ---- | -------- | --------- |
 | `role` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo       | Requerido |
+| ------------- | ---------- | --------- |
+| `description` | `string`   | No        |
+| `permissions` | `string[]` | No        |
 
 **Respuestas**
 
@@ -493,7 +596,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/admin/roles/<role>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra un rol personalizado {#delete-admin-roles-role}
@@ -535,7 +640,11 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 | ------ | ---- | -------- | --------- |
 | `role` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
 
 **Respuestas**
 
@@ -545,7 +654,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/admin/roles/<role>/users" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 ## Quita un rol a un usuario {#delete-admin-roles-role-users-userid}
@@ -601,7 +712,21 @@ curl "http://localhost:1409/admin/tenants" \
 
 Con el permiso tenants:manage (RBAC); ejecuta POST /tenants.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo                      | Requerido | Descripción                           |
+| -------------------- | ------------------------- | --------- | ------------------------------------- |
+| `tenantId`           | `string`                  | Sí        |                                       |
+| `name`               | `string`                  | Sí        |                                       |
+| `status`             | `"active" \| "suspended"` | No        |                                       |
+| `oauth`              | `object`                  | No        |                                       |
+| `oauth.issuer`       | `string`                  | Sí        | El proveedor de identidad del cliente |
+| `oauth.audience`     | `string`                  | No        |                                       |
+| `oauth.scopes`       | `string[]`                | No        |                                       |
+| `oauth.claims`       | `object`                  | No        |                                       |
+| `oauth.claims.teams` | `string`                  | No        |                                       |
+| `oauth.claims.roles` | `string`                  | No        |                                       |
+| `metadata`           | `object`                  | No        |                                       |
 
 **Respuestas**
 
@@ -611,7 +736,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/admin/tenants" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>","name":"<name>"}'
 ```
 
 ## Lee un cliente {#get-admin-tenants-tenantid}
@@ -653,7 +780,20 @@ Con el permiso tenants:manage (RBAC); ejecuta PUT /tenants/:tenantId.
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo                      | Requerido | Descripción                           |
+| -------------------- | ------------------------- | --------- | ------------------------------------- |
+| `name`               | `string`                  | No        |                                       |
+| `status`             | `"active" \| "suspended"` | No        |                                       |
+| `oauth`              | `object`                  | No        |                                       |
+| `oauth.issuer`       | `string`                  | Sí        | El proveedor de identidad del cliente |
+| `oauth.audience`     | `string`                  | No        |                                       |
+| `oauth.scopes`       | `string[]`                | No        |                                       |
+| `oauth.claims`       | `object`                  | No        |                                       |
+| `oauth.claims.teams` | `string`                  | No        |                                       |
+| `oauth.claims.roles` | `string`                  | No        |                                       |
+| `metadata`           | `object`                  | No        |                                       |
 
 **Respuestas**
 
@@ -663,7 +803,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/admin/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Lista los usuarios de un cliente {#get-admin-tenants-tenantid-members}
@@ -705,7 +847,12 @@ Con el permiso tenants:manage (RBAC); ejecuta POST /tenants/:tenantId/members.
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
+| `role`   | `string` | No        |
 
 **Respuestas**
 
@@ -715,7 +862,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/admin/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 ## Quita un usuario de un cliente {#delete-admin-tenants-tenantid-members-userid}
@@ -891,7 +1040,7 @@ Con el permiso users:manage (RBAC); ejecuta POST /account/users/:objectId/sessio
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

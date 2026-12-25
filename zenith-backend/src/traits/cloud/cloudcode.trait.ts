@@ -1,6 +1,7 @@
 /**
  * Parse Server-compatible Cloud Code: define/register functions, before/after triggers on collections, custom REST routes with security policies (Parse Server master key replacement via API keys).
  */
+import { describeBodies, free } from "../../core/openapi-body.ts";
 import { audit as apiKeyAudit } from "../../security/api-keys/audit.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -820,6 +821,11 @@ export const CloudCodeTrait = createTraitDescriptor({
         startJob: (name, params, origin) => traitApi.startJob(name, params, origin),
       }),
     ];
+
+    describeBodies(cloudcode_routes, {
+      "POST /functions/:functionName": free("Los parámetros de la función"),
+      "POST /jobs/:jobName": free("Los parámetros del job"),
+    });
 
     return {
       "cloudcode-routes": cloudcode_routes,

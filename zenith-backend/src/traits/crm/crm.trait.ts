@@ -10,6 +10,7 @@
  *   - Activity                                         → ScyllaDB (stream de eventos)
  *   - CRM_Insight                                      → VectorDB (embeddings IA / RAG)
  */
+import { describeBodies } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
@@ -888,6 +889,10 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    describeBodies(crm_routes, {
+      "POST /zen/crm/leads/:leadId/qualify": null,
+    });
 
     return {
       "crm_routes": crm_routes,

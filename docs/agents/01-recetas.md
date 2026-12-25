@@ -52,10 +52,12 @@ están en la [guía de agentes](./README.md#reglas).
    u `order` sin comprobar y no devuelve un secreto con otro nombre; si dudas, `false`.
 5. Para un registro de otra clase, usa `canReadRecord` (`traits/rest/record-access.ts`) en lugar de leerlo sin
    comprobar el CLP y el ACL.
-6. Prueba la ruta por el router real con `routerFor`, `memDb`, `user`, `master`, `anon` y `keyOnly` de
+6. Si es POST, PUT o PATCH, describe su cuerpo en el `describeBodies` del trait, o `null` si no lee ninguno
+   ([El cuerpo de cada ruta](../development/03-openapi.md#el-cuerpo-de-cada-ruta)).
+7. Prueba la ruta por el router real con `routerFor`, `memDb`, `user`, `master`, `anon` y `keyOnly` de
    `tests/unit/_route_harness.ts`.
 
-**Comprueba:** 1, 2, 3 (incluye `openapi-parity.test.ts`), 5, 7 con `--write` antes, 8, 9. Si la ruta toca la base
+**Comprueba:** 1, 2, 3 (incluye `openapi-parity.test.ts` y `openapi-body.test.ts`), 5, 7 con `--write` antes, 8, 9. Si la ruta toca la base
 de datos de verdad, 4.
 
 ## Cambiar el acceso de una ruta

@@ -17,6 +17,7 @@
  *   4. Crea o actualiza MessageThreads y Messages
  *   5. Emite eventos para Webhooks y Notificaciones
  */
+import { describeBodies, object, ruled } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -913,6 +914,17 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         async (r, c) => jsonRes(await api.send(await r.json(), c), 201),
       ),
     ];
+
+    describeBodies(email_routes, {
+      "POST /zen/email/channels": ruled(CHANNEL_RULES, ["email", "provider"], {
+        ownerId: "string Solo con la master key",
+      }),
+      "PUT /zen/email/channels/:objectId": ruled(CHANNEL_RULES),
+      "POST /zen/email/channels/:objectId/sync": null,
+      "POST /zen/email/threads/:objectId/close": null,
+      "POST /zen/email/threads/:objectId/assign": object({ userId: "string!" }),
+      "POST /zen/email/send": ruled(SEND_RULES, ["channelId", "to", "subject", "body"]),
+    });
 
     return { email_routes, emailSync: api };
   },

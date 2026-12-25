@@ -72,7 +72,12 @@ curl "http://localhost:1409/account/mfa" \
 
 `{code | recoveryCode}`. Responde `{disabled}`. Un usuario al que la política se lo exige recibe 403 (119).
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo     | Requerido |
+| -------------- | -------- | --------- |
+| `code`         | `string` | No        |
+| `recoveryCode` | `string` | No        |
 
 **Respuestas**
 
@@ -82,7 +87,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/account/mfa/disable" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Genera códigos de recuperación nuevos {#post-account-mfa-recovery}
@@ -93,7 +100,12 @@ curl -X POST "http://localhost:1409/account/mfa/disable" \
 
 `{code | recoveryCode}`. Responde `{recoveryCodes}`; los anteriores dejan de valer.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo     | Requerido |
+| -------------- | -------- | --------- |
+| `code`         | `string` | No        |
+| `recoveryCode` | `string` | No        |
 
 **Respuestas**
 
@@ -103,7 +115,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/account/mfa/recovery" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Confirma el segundo factor con el primer código {#post-account-mfa-totp-confirm}
@@ -114,7 +128,11 @@ curl -X POST "http://localhost:1409/account/mfa/recovery" \
 
 `{code}`. Responde `{recoveryCodes}`: 10 códigos de recuperación que se muestran solo esta vez. Esta sesión no pasa a tener segundo factor: hay que iniciar sesión otra vez.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo     | Requerido |
+| ------ | -------- | --------- |
+| `code` | `string` | Sí        |
 
 **Respuestas**
 
@@ -124,7 +142,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/account/mfa/totp/confirm" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"code":"<code>"}'
 ```
 
 ## Empieza a activar el segundo factor {#post-account-mfa-totp-enroll}
@@ -137,7 +157,7 @@ Empieza a activar el segundo factor (TOTP)
 
 Responde `{secret, otpauthUri}` para la app de autenticación. No vale hasta confirmarlo con su primer código.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -183,7 +203,11 @@ curl "http://localhost:1409/account/passkeys" \
 | ------ | ---- | -------- | --------- |
 | `id`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo     | Requerido |
+| ------ | -------- | --------- |
+| `name` | `string` | Sí        |
 
 **Respuestas**
 
@@ -193,7 +217,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/account/passkeys/<id>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 ## Borra una passkey {#delete-account-passkeys-id}
@@ -229,7 +255,7 @@ curl -X DELETE "http://localhost:1409/account/passkeys/<id>" \
 
 Responde `{ceremony, options}`: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Pide un inicio de sesión reciente (engineAuth.reauthWindowSeconds, 600 s por defecto): si no, 403 (210) con reason: reauth_required. Sin engineAuth.passkeys, 501.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -250,7 +276,13 @@ curl -X POST "http://localhost:1409/account/passkeys/register/options" \
 
 `{ceremony, response, name?}`: response es el toJSON() de la credencial creada. Responde `{passkey}`. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired. Pide un inicio de sesión reciente, como las opciones, y avisa por correo a la cuenta si los correos de cuenta están encendidos.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `ceremony` | `string` | Sí        |
+| `response` | `object` | Sí        |
+| `name`     | `string` | No        |
 
 **Respuestas**
 
@@ -260,7 +292,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/account/passkeys/register/verify" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"ceremony":"<ceremony>","response":{}}'
 ```
 
 ## Sesiones abiertas del usuario de la sesión {#get-account-sessions}
@@ -315,7 +349,7 @@ curl -X DELETE "http://localhost:1409/account/sessions/<sid>" \
 
 Cierra en engine-auth todas las sesiones de la cuenta menos esta (y las traspasadas desde esta), y sus \_Session aquí. Responde `{revoked}`: cuántas sesiones de engine-auth se cerraron.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -355,7 +389,11 @@ curl "http://localhost:1409/account/socials" \
 
 `{username}`. Responde `{available, username}`: si está libre y la forma en que se guardaría (RFC 8265). Un nombre no válido responde 400 (142) con reason: username_length, username_character o username_mixed_script. 30 por minuto por IP. Sin engineAuth.accountSocket, 501.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `username` | `string` | Sí        |
 
 **Respuestas**
 
@@ -364,7 +402,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/account/username/check" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"<username>"}'
 ```
 
 ## Sesiones abiertas de un usuario {#get-account-users-objectid-sessions}
@@ -446,7 +486,7 @@ Cierra en engine-auth todas las sesiones del usuario objectId y sus \_Session aq
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -489,7 +529,13 @@ curl "http://localhost:1409/login" \
 
 Con username o email y password.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `username` | `string` | No        |
+| `email`    | `string` | No        |
+| `password` | `string` | Sí        |
 
 **Respuestas**
 
@@ -498,7 +544,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/login" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"password":"<password>"}'
 ```
 
 ## Completa un inicio de sesión con segundo factor {#post-login-mfa}
@@ -509,7 +557,16 @@ curl -X POST "http://localhost:1409/login" \
 
 `{mfaToken, code | recoveryCode | webauthn}`: el mfaToken de la respuesta 401 (código 210) de POST /login (o de POST /users con authData) y el código de la app de autenticación, uno de recuperación o, con engineAuth.passkeys, una passkey (webauthn: `{ceremony, response}`, con las opciones de POST /login/mfa/webauthn/options). Responde como POST /login. Un código erróneo responde 400 (210) y se puede reintentar con el mismo mfaToken; uno caducado, usado o agotado (5 intentos), 400 (101).
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre              | Tipo     | Requerido |
+| ------------------- | -------- | --------- |
+| `mfaToken`          | `string` | Sí        |
+| `code`              | `string` | No        |
+| `recoveryCode`      | `string` | No        |
+| `webauthn`          | `object` | No        |
+| `webauthn.ceremony` | `string` | Sí        |
+| `webauthn.response` | `object` | Sí        |
 
 **Respuestas**
 
@@ -518,7 +575,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/login/mfa" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"mfaToken":"<mfaToken>"}'
 ```
 
 ## Opciones de WebAuthn para una passkey como segundo factor {#post-login-mfa-webauthn-options}
@@ -529,7 +588,11 @@ curl -X POST "http://localhost:1409/login/mfa" \
 
 `{mfaToken}`: el de la respuesta 401 (código 210). Responde `{ceremony, options}`: options va a navigator.credentials.get() y su respuesta, con ceremony, a POST /login/mfa como webauthn. Sin engineAuth.passkeys, o si engine-auth no ofrece passkeys, 501.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `mfaToken` | `string` | Sí        |
 
 **Respuestas**
 
@@ -538,7 +601,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/login/mfa/webauthn/options" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"mfaToken":"<mfaToken>"}'
 ```
 
 ## Inicia sesión con una passkey, sin contraseña {#post-login-passkey}
@@ -549,7 +614,12 @@ curl -X POST "http://localhost:1409/login/mfa/webauthn/options" \
 
 `{ceremony, response}`: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor si hubo verificación de usuario (amr con hwk y user). Una passkey que no vale (también sin verificación de usuario) responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `ceremony` | `string` | Sí        |
+| `response` | `object` | Sí        |
 
 **Respuestas**
 
@@ -558,7 +628,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/login/passkey" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"ceremony":"<ceremony>","response":{}}'
 ```
 
 ## Opciones de WebAuthn para iniciar sesión con una passkey {#post-login-passkey-options}
@@ -569,7 +641,7 @@ curl -X POST "http://localhost:1409/login/passkey" \
 
 Sin cuerpo. Responde `{ceremony, options}` para navigator.credentials.get(): siempre la misma forma (credencial detectable), sin nombrar ninguna cuenta. El ceremony vale 5 minutos y un solo uso. Sin engineAuth.passkeys, o si engine-auth no ofrece passkeys, 501.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -589,7 +661,7 @@ curl -X POST "http://localhost:1409/login/passkey/options" \
 
 Cierra también la sesión de engine-auth.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -609,7 +681,7 @@ curl -X POST "http://localhost:1409/logout" \
 
 Con la cookie de la sesión: la cierra (también en engine-auth) y borra la cookie. Responde `{}` aunque la cookie no exista. Solo desde los orígenes de engineAuth.cookieSessions; sin configurar, 501.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -629,7 +701,7 @@ curl -X POST "http://localhost:1409/session/logout" \
 
 Con la cookie de la sesión y la cabecera Zen-Session-Proof (la prueba firmada con la clave del navegador). Responde como POST /login, con un sessionToken nuevo, accessExpiresAt y sessionExpiresAt, y una cookie nueva; la anterior deja de valer. Una cookie desconocida, una prueba que no vale o una cookie ya usada (que revoca la sesión) responden 400 (209) y borran la cookie; una carrera con otra pestaña, 409 (reason: refresh_raced): reintenta. Solo desde los orígenes de engineAuth.cookieSessions; sin configurar, 501.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -667,7 +739,16 @@ curl "http://localhost:1409/sessions/me" \
 
 Crea la cuenta de engine-auth y el perfil de Parse. Con authData.&lt;proveedor> (engineAuth.social) inicia sesión con ese proveedor, o crea la cuenta si el proveedor da el correo por verificado: 201 si la creó, 200 si ya existía; un token que el proveedor no acepta, 101; un proveedor que no está en engineAuth.social, 252.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido | Descripción                               |
+| ---------- | -------- | --------- | ----------------------------------------- |
+| `username` | `string` | No        |                                           |
+| `password` | `string` | No        |                                           |
+| `email`    | `string` | No        |                                           |
+| `authData` | `object` | No        | Por proveedor: `{ google: { id_token } }` |
+
+Los campos del perfil.
 
 **Respuestas**
 
@@ -676,7 +757,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/users" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Usuario actual {#get-users-me}

@@ -48,7 +48,24 @@ curl "http://localhost:1409/zen/email/channels" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo                                                                             | Requerido | Descripción            |
+| -------------- | -------------------------------------------------------------------------------- | --------- | ---------------------- |
+| `name`         | `string`                                                                         | No        |                        |
+| `email`        | `string`                                                                         | Sí        |                        |
+| `provider`     | `"imap" \| "gmail" \| "outlook" \| "sendgrid" \| "ses" \| "mailgun" \| "custom"` | Sí        |                        |
+| `imapHost`     | `string \| null`                                                                 | No        |                        |
+| `imapPort`     | `integer`                                                                        | No        |                        |
+| `smtpHost`     | `string \| null`                                                                 | No        |                        |
+| `smtpPort`     | `integer`                                                                        | No        |                        |
+| `syncInterval` | `integer`                                                                        | No        |                        |
+| `credentials`  |                                                                                  | No        | JSON                   |
+| `workspaceId`  | `string \| null`                                                                 | No        |                        |
+| `ACL`          |                                                                                  | No        | JSON                   |
+| `ownerId`      | `string`                                                                         | No        | Solo con la master key |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -58,7 +75,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/email/channels" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>","provider":"imap"}'
 ```
 
 ## Actualiza un canal de email {#put-zen-email-channels-objectid}
@@ -73,7 +92,23 @@ curl -X POST "http://localhost:1409/zen/email/channels" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo                                                                             | Requerido | Descripción |
+| -------------- | -------------------------------------------------------------------------------- | --------- | ----------- |
+| `name`         | `string`                                                                         | No        |             |
+| `email`        | `string`                                                                         | No        |             |
+| `provider`     | `"imap" \| "gmail" \| "outlook" \| "sendgrid" \| "ses" \| "mailgun" \| "custom"` | No        |             |
+| `imapHost`     | `string \| null`                                                                 | No        |             |
+| `imapPort`     | `integer`                                                                        | No        |             |
+| `smtpHost`     | `string \| null`                                                                 | No        |             |
+| `smtpPort`     | `integer`                                                                        | No        |             |
+| `syncInterval` | `integer`                                                                        | No        |             |
+| `credentials`  |                                                                                  | No        | JSON        |
+| `workspaceId`  | `string \| null`                                                                 | No        |             |
+| `ACL`          |                                                                                  | No        | JSON        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -83,7 +118,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/email/channels/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra un canal de email {#delete-zen-email-channels-objectid}
@@ -121,7 +158,7 @@ curl -X DELETE "http://localhost:1409/zen/email/channels/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -140,7 +177,18 @@ curl -X POST "http://localhost:1409/zen/email/channels/xWMyZ4YYGX/sync" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo             | Requerido |
+| ----------- | ---------------- | --------- |
+| `channelId` | `string`         | Sí        |
+| `to`        | `string[]`       | Sí        |
+| `subject`   | `string`         | Sí        |
+| `body`      | `string`         | Sí        |
+| `html`      | `string \| null` | No        |
+| `threadId`  | `string \| null` | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -150,7 +198,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/email/send" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"channelId":"<channelId>","to":[],"subject":"<subject>","body":"<body>"}'
 ```
 
 ## Lista los hilos de email {#get-zen-email-threads}
@@ -205,7 +255,11 @@ curl "http://localhost:1409/zen/email/threads/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
 
 **Respuestas**
 
@@ -215,7 +269,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/email/threads/xWMyZ4YYGX/assign" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 ## Cierra un hilo {#post-zen-email-threads-objectid-close}
@@ -230,7 +286,7 @@ curl -X POST "http://localhost:1409/zen/email/threads/xWMyZ4YYGX/assign" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

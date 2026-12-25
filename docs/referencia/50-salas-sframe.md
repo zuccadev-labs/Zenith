@@ -27,7 +27,13 @@ Pieza opcional: estas rutas se montan con `features.e2ee_media: true` en `zen.co
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo      | Requerido |
+| ----------------- | --------- | --------- |
+| `roomId`          | `string`  | Sí        |
+| `maxParticipants` | `integer` | No        |
+| `keyRotationSec`  | `integer` | No        |
 
 **Respuestas**
 
@@ -37,7 +43,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/sframe/rooms" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"roomId":"<roomId>"}'
 ```
 
 :::info
@@ -56,7 +64,11 @@ La master key solo se acepta desde localhost.
 | -------- | ---- | -------- | --------- |
 | `roomId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
 
 **Respuestas**
 
@@ -66,7 +78,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/sframe/rooms/<roomId>/join" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 :::info
@@ -85,7 +99,7 @@ La master key solo se acepta desde localhost.
 | -------- | ---- | -------- | --------- |
 | `roomId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

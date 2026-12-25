@@ -40,7 +40,11 @@ curl "http://localhost:1409/zen/favorites" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo       | Requerido | Descripción                                      |
+| ------ | ---------- | --------- | ------------------------------------------------ |
+| `ids`  | `string[]` | Sí        | Los objectId de los favoritos, en su orden nuevo |
 
 **Respuestas**
 
@@ -50,7 +54,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/favorites/reorder" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"ids":[]}'
 ```
 
 ## Añade o quita un favorito {#post-zen-favorites-toggle}
@@ -61,7 +67,12 @@ curl -X PUT "http://localhost:1409/zen/favorites/reorder" \
 
 Alterna de forma idempotente.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `targetClassName` | `string` | Sí        |
+| `targetId`        | `string` | Sí        |
 
 **Respuestas**
 
@@ -71,5 +82,7 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/favorites/toggle" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"targetClassName":"<targetClassName>","targetId":"<targetId>"}'
 ```

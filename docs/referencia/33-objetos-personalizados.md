@@ -73,7 +73,29 @@ La master key solo se acepta desde localhost.
 
 Genera su clase y su esquema.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                     | Tipo                                                                                                                                                                                                                                                               | Requerido | Descripción                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- | -------------------------------------------- |
+| `name`                     | `string`                                                                                                                                                                                                                                                           | Sí        | La clase, en PascalCase                      |
+| `nameSingular`             | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `namePlural`               | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `icon`                     | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `description`              | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `fields`                   | `object[]`                                                                                                                                                                                                                                                         | No        |                                              |
+| `fields[].name`            | `string`                                                                                                                                                                                                                                                           | Sí        |                                              |
+| `fields[].type`            | `"String" \| "Text" \| "RichText" \| "Number" \| "Boolean" \| "Date" \| "DateTime" \| "Email" \| "Phone" \| "URL" \| "JSON" \| "Select" \| "MultiSelect" \| "Rating" \| "Currency" \| "Address" \| "FullName" \| "Pointer" \| "Relation" \| "Array" \| "Position"` | No        |                                              |
+| `fields[].label`           | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `fields[].description`     | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `fields[].required`        | `boolean`                                                                                                                                                                                                                                                          | No        |                                              |
+| `fields[].defaultValue`    |                                                                                                                                                                                                                                                                    | No        |                                              |
+| `fields[].options`         | `object[]`                                                                                                                                                                                                                                                         | No        |                                              |
+| `fields[].options[].value` | `string`                                                                                                                                                                                                                                                           | Sí        |                                              |
+| `fields[].options[].label` | `string`                                                                                                                                                                                                                                                           | Sí        |                                              |
+| `fields[].options[].color` | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `fields[].targetClass`     | `string`                                                                                                                                                                                                                                                           | No        | Pointer y Relation: la clase a la que apunta |
+| `fields[].currency`        | `string`                                                                                                                                                                                                                                                           | No        | Currency: su código ISO 4217                 |
+| `fields[].maxRating`       | `integer`                                                                                                                                                                                                                                                          | No        | Rating: el valor más alto                    |
 
 **Respuestas**
 
@@ -83,7 +105,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/metadata/objects" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 :::info
@@ -129,7 +153,14 @@ La master key solo se acepta desde localhost.
 | ------ | ---- | -------- | --------- |
 | `name` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo     | Requerido |
+| -------------- | -------- | --------- |
+| `nameSingular` | `string` | No        |
+| `namePlural`   | `string` | No        |
+| `icon`         | `string` | No        |
+| `description`  | `string` | No        |
 
 **Respuestas**
 
@@ -139,7 +170,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/metadata/objects/<name>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -185,7 +218,23 @@ La master key solo se acepta desde localhost.
 | ------ | ---- | -------- | --------- |
 | `name` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo                                                                                                                                                                                                                                                               | Requerido | Descripción                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- | -------------------------------------------- |
+| `name`            | `string`                                                                                                                                                                                                                                                           | Sí        |                                              |
+| `type`            | `"String" \| "Text" \| "RichText" \| "Number" \| "Boolean" \| "Date" \| "DateTime" \| "Email" \| "Phone" \| "URL" \| "JSON" \| "Select" \| "MultiSelect" \| "Rating" \| "Currency" \| "Address" \| "FullName" \| "Pointer" \| "Relation" \| "Array" \| "Position"` | Sí        |                                              |
+| `label`           | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `description`     | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `required`        | `boolean`                                                                                                                                                                                                                                                          | No        |                                              |
+| `defaultValue`    |                                                                                                                                                                                                                                                                    | No        |                                              |
+| `options`         | `object[]`                                                                                                                                                                                                                                                         | No        |                                              |
+| `options[].value` | `string`                                                                                                                                                                                                                                                           | Sí        |                                              |
+| `options[].label` | `string`                                                                                                                                                                                                                                                           | Sí        |                                              |
+| `options[].color` | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `targetClass`     | `string`                                                                                                                                                                                                                                                           | No        | Pointer y Relation: la clase a la que apunta |
+| `currency`        | `string`                                                                                                                                                                                                                                                           | No        | Currency: su código ISO 4217                 |
+| `maxRating`       | `integer`                                                                                                                                                                                                                                                          | No        | Rating: el valor más alto                    |
 
 **Respuestas**
 
@@ -195,7 +244,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/metadata/objects/<name>/fields" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","type":"String"}'
 ```
 
 :::info
@@ -215,7 +266,23 @@ La master key solo se acepta desde localhost.
 | `name`      | ruta | `string` | Sí        |
 | `fieldName` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo                                                                                                                                                                                                                                                               | Requerido | Descripción                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- | -------------------------------------------- |
+| `name`            | `string`                                                                                                                                                                                                                                                           | No        | No cambia                                    |
+| `type`            | `"String" \| "Text" \| "RichText" \| "Number" \| "Boolean" \| "Date" \| "DateTime" \| "Email" \| "Phone" \| "URL" \| "JSON" \| "Select" \| "MultiSelect" \| "Rating" \| "Currency" \| "Address" \| "FullName" \| "Pointer" \| "Relation" \| "Array" \| "Position"` | No        |                                              |
+| `label`           | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `description`     | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `required`        | `boolean`                                                                                                                                                                                                                                                          | No        |                                              |
+| `defaultValue`    |                                                                                                                                                                                                                                                                    | No        |                                              |
+| `options`         | `object[]`                                                                                                                                                                                                                                                         | No        |                                              |
+| `options[].value` | `string`                                                                                                                                                                                                                                                           | Sí        |                                              |
+| `options[].label` | `string`                                                                                                                                                                                                                                                           | Sí        |                                              |
+| `options[].color` | `string`                                                                                                                                                                                                                                                           | No        |                                              |
+| `targetClass`     | `string`                                                                                                                                                                                                                                                           | No        | Pointer y Relation: la clase a la que apunta |
+| `currency`        | `string`                                                                                                                                                                                                                                                           | No        | Currency: su código ISO 4217                 |
+| `maxRating`       | `integer`                                                                                                                                                                                                                                                          | No        | Rating: el valor más alto                    |
 
 **Respuestas**
 
@@ -225,7 +292,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/metadata/objects/<name>/fields/<fieldName>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info

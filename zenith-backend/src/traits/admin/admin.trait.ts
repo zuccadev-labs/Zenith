@@ -29,6 +29,7 @@
  *
  * Each target piece must be on: a route whose piece is off answers 404.
  */
+import { describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { ipAllowed } from "../../core/net.ts";
@@ -302,6 +303,7 @@ export const AdminTrait = createTraitDescriptor({
       _openapi: {
         tag: "Admin",
         summary: r.summary,
+        sameAs: `${r.target.method} ${r.target.path}`,
         description: `Con el permiso ${
           permissionOf(r)
         } (RBAC); ejecuta ${r.target.method} ${r.target.path}.`,
@@ -875,6 +877,53 @@ export const AdminTrait = createTraitDescriptor({
         devicesDetail,
       ),
     ];
+
+    const channel = oneOf(["stable", "beta"]);
+    const app = {
+      kind: "string",
+      description: "string",
+      repository: "string Una URL https://",
+      channels: listOf(channel),
+      tags: "string[]",
+    };
+    const rollout = {
+      rolloutPercent: { type: "integer" as const, minimum: 0, maximum: 100 },
+      minVersion: "string",
+      notes: "string",
+    };
+    describeBodies([...roleRoutes, ...appRoutes, ...deviceRoutes], {
+      "POST /admin/roles": object({
+        name: "string!",
+        description: "string",
+        permissions: "string[]",
+      }),
+      "PUT /admin/roles/:role": object({ description: "string", permissions: "string[]" }),
+      "POST /admin/roles/:role/users": object({ userId: "string!" }),
+      "POST /admin/apps": object({ appId: "string!", name: "string!", ...app }, {
+        required: ["kind"],
+      }),
+      "PUT /admin/apps": object({ appId: "string!", name: "string", ...app, active: "boolean" }),
+      "POST /admin/apps/releases": object({
+        appId: "string!",
+        version: "string! 1.2.3",
+        platform: "string! linux-x64, o any",
+        channel,
+        artifactUrl: "string! https:// o una referencia OCI",
+        sha256: "string!",
+        size: "integer",
+        signature: "string",
+        signingKeyId: "string",
+        publish: "boolean",
+        ...rollout,
+      }),
+      "PUT /admin/apps/releases/:releaseId": object(rollout),
+      "POST /admin/devices/:deviceObjectId/update": object({
+        appId: "string!",
+        channel,
+        version: "string",
+        releaseId: "string",
+      }),
+    });
 
     return {
       admin: {

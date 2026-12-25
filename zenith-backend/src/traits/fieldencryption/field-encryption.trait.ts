@@ -10,6 +10,7 @@
  * current key, shred a tenant's keys (GDPR art. 17) and change the piece's settings; `zen fields` drives them. A
  * shred and a settings change write an audit line (`event.dataset: zenith.field_encryption`), never key material.
  */
+import { describeBodies } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
@@ -529,6 +530,10 @@ export const FieldEncryptionTrait = createTraitDescriptor({
           json(await api.changeSettings(await bodyOf(req), actorOf(ctx))),
       },
     ];
+
+    describeBodies(routes, {
+      "POST /field-encryption/keys/rewrap": null,
+    });
 
     return { "field-encryption-routes": routes, "field-encryption": api };
   },

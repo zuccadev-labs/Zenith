@@ -70,7 +70,22 @@ La master key solo se acepta desde localhost.
 
 Cuerpo: name y, opcionales, description, enabled, rolloutPercentage (0 a 100), targeting `{ users, roles, segments, beta }` y clientVisible. Nace apagado si no dices otra cosa. Un nombre que ya existe responde 409 (137).
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo       | Requerido |
+| -------------------- | ---------- | --------- |
+| `description`        | `string`   | No        |
+| `enabled`            | `boolean`  | No        |
+| `rolloutPercentage`  | `number`   | No        |
+| `targeting`          | `object`   | No        |
+| `targeting.users`    | `string[]` | No        |
+| `targeting.roles`    | `string[]` | No        |
+| `targeting.segments` | `string[]` | No        |
+| `targeting.beta`     | `boolean`  | No        |
+| `clientVisible`      | `boolean`  | No        |
+| `name`               | `string`   | Sí        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -80,7 +95,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/flags" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 :::info
@@ -130,7 +147,21 @@ Solo los campos que llegan: description, enabled, rolloutPercentage (0 a 100), t
 | ------ | ---- | -------- | --------- |
 | `name` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo       | Requerido |
+| -------------------- | ---------- | --------- |
+| `description`        | `string`   | No        |
+| `enabled`            | `boolean`  | No        |
+| `rolloutPercentage`  | `number`   | No        |
+| `targeting`          | `object`   | No        |
+| `targeting.users`    | `string[]` | No        |
+| `targeting.roles`    | `string[]` | No        |
+| `targeting.segments` | `string[]` | No        |
+| `targeting.beta`     | `boolean`  | No        |
+| `clientVisible`      | `boolean`  | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -140,7 +171,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/flags/<name>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info

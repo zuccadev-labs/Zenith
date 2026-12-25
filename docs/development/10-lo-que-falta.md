@@ -100,6 +100,12 @@ con lo que hay detrás en el código:
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
   no hay usuarios anónimos; `authData` va por los proveedores de engine-auth 0.2.3.
 
+## Respuestas sin describir en la OpenAPI
+
+196 operaciones responden con un objeto que la especificación no describe: un cliente generado recibe un
+`object` sin campos. Los cuerpos de las que escriben sí están todos, con una prueba que lo exige
+([El cuerpo de cada ruta](03-openapi.md#el-cuerpo-de-cada-ruta)).
+
 ## Lo que la guía de uso no ha comprobado
 
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
@@ -162,6 +168,12 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
 `zen generate sdk` da los tipos de la API, no los de tus clases. `zen types` escribe estos últimos y el SDK los usa
 ([Tipos de tu app](../users/49-tipos-de-tu-app.md)).
+
+### Los cuerpos en la OpenAPI (2026-12-25)
+
+De las 235 operaciones POST, PUT o PATCH, 193 no decían qué cuerpo leen: 183 callaban y 10 decían solo `object`. Ahora lo
+dicen todas (35 no leen ninguno, y también lo dicen), y las que comprueban su cuerpo con `pickFields` toman el
+esquema de esas mismas reglas.
 
 ### Canales y presencia (2026-12-25)
 

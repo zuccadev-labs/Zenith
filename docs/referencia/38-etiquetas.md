@@ -47,7 +47,17 @@ curl "http://localhost:1409/zen/tags" \
 
 Crea una etiqueta. Personal, o de un workspace si quien la crea es su administrador
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo     | Requerido |
+| ------------- | -------- | --------- |
+| `name`        | `string` | Sí        |
+| `color`       | `string` | No        |
+| `icon`        | `string` | No        |
+| `description` | `string` | No        |
+| `workspaceId` | `string` | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -57,7 +67,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/tags" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 ## Actualiza una etiqueta {#put-zen-tags-objectid}
@@ -74,7 +86,16 @@ Actualiza una etiqueta. Su dueño o el administrador del workspace
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo     | Requerido |
+| ------------- | -------- | --------- |
+| `name`        | `string` | No        |
+| `color`       | `string` | No        |
+| `icon`        | `string` | No        |
+| `description` | `string` | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -84,7 +105,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/tags/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra una etiqueta y sus asignaciones {#delete-zen-tags-objectid}
@@ -126,7 +149,12 @@ Asigna una etiqueta a un registro. Un registro que quien llama puede leer
 | ------- | ---- | -------- | --------- |
 | `tagId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `targetClassName` | `string` | Sí        |
+| `targetId`        | `string` | Sí        |
 
 **Respuestas**
 
@@ -136,7 +164,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/tags/<tagId>/assign" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"targetClassName":"<targetClassName>","targetId":"<targetId>"}'
 ```
 
 ## Registros con una etiqueta {#get-zen-tags-tagid-records}
@@ -178,7 +208,12 @@ Quita una etiqueta de un registro. Un registro que quien llama puede leer
 | ------- | ---- | -------- | --------- |
 | `tagId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `targetClassName` | `string` | Sí        |
+| `targetId`        | `string` | Sí        |
 
 **Respuestas**
 
@@ -188,7 +223,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/tags/<tagId>/unassign" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"targetClassName":"<targetClassName>","targetId":"<targetId>"}'
 ```
 
 ## Etiquetas de un registro {#get-zen-tags-record-targetclassname-targetid}

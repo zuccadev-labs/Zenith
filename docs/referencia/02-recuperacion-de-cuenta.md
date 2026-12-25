@@ -31,7 +31,12 @@ Restablecer la contraseña y verificar el email. Todavía responden 501.
 
 `{email, currentPassword}`. El nuevo queda sin verificar y recibe el enlace; el anterior, un aviso.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `email`           | `string` | Sí        |
+| `currentPassword` | `string` | Sí        |
 
 **Respuestas**
 
@@ -40,7 +45,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/account/email" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>","currentPassword":"<currentPassword>"}'
 ```
 
 ## Pide un código de un solo uso para pasar la sesión a otra web {#post-account-handoff}
@@ -51,7 +58,13 @@ curl -X POST "http://localhost:1409/account/email" \
 
 Con la sesión de Parse y `{codeChallenge}` (S256 del codeVerifier de la web que recibe) y, opcional, `{app}`: una micro-app declarada, a la que queda limitada la sesión nueva (desconocida, 142). Responde `{code, expiresIn}`: 60 s, un solo uso, ligado al usuario, a esta sesión y al reto. Una sesión limitada a una app recibe 403 (119). Sin engineAuth.handoff, 501.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo     | Requerido | Descripción |
+| --------------------- | -------- | --------- | ----------- |
+| `codeChallenge`       | `string` | Sí        | PKCE        |
+| `codeChallengeMethod` | `"S256"` | No        |             |
+| `app`                 | `string` | No        |             |
 
 **Respuestas**
 
@@ -60,7 +73,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/account/handoff" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"codeChallenge":"<codeChallenge>"}'
 ```
 
 ## Canjea un código de traspaso por una sesión nueva {#post-account-handoff-redeem}
@@ -71,7 +86,12 @@ curl -X POST "http://localhost:1409/account/handoff" \
 
 `{code, codeVerifier}`. Responde como POST /login (el usuario y un sessionToken nuevo; con sessionApp si el código nombraba una app). Un código erróneo, caducado o usado, o un codeVerifier que no corresponde, responde 101.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo     | Requerido |
+| -------------- | -------- | --------- |
+| `code`         | `string` | Sí        |
+| `codeVerifier` | `string` | Sí        |
 
 **Respuestas**
 
@@ -80,7 +100,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/account/handoff/redeem" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"code":"<code>","codeVerifier":"<codeVerifier>"}'
 ```
 
 ## Cambia la contraseña del usuario de la sesión {#post-account-password}
@@ -91,7 +113,12 @@ curl -X POST "http://localhost:1409/account/handoff/redeem" \
 
 `{currentPassword, password}`. Mantiene esta sesión y cierra las demás.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `currentPassword` | `string` | Sí        |
+| `password`        | `string` | Sí        |
 
 **Respuestas**
 
@@ -100,7 +127,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/account/password" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"currentPassword":"<currentPassword>","password":"<password>"}'
 ```
 
 ## Restablece la contraseña con el código del correo {#post-account-resetpassword}
@@ -111,7 +140,13 @@ curl -X POST "http://localhost:1409/account/password" \
 
 `{email, token, password}`. Cierra todas las sesiones de la cuenta.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `email`    | `string` | Sí        |
+| `token`    | `string` | Sí        |
+| `password` | `string` | Sí        |
 
 **Respuestas**
 
@@ -120,7 +155,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/account/resetPassword" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>","token":"<token>","password":"<password>"}'
 ```
 
 ## Cambia el nombre de usuario del usuario de la sesión {#post-account-username}
@@ -131,7 +168,11 @@ curl -X POST "http://localhost:1409/account/resetPassword" \
 
 `{username}`.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `username` | `string` | Sí        |
 
 **Respuestas**
 
@@ -140,7 +181,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/account/username" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"<username>"}'
 ```
 
 ## Verifica el correo con el código del enlace {#post-account-verifyemail}
@@ -151,7 +194,12 @@ curl -X POST "http://localhost:1409/account/username" \
 
 `{email, token}`.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo     | Requerido |
+| ------- | -------- | --------- |
+| `email` | `string` | Sí        |
+| `token` | `string` | Sí        |
 
 **Respuestas**
 
@@ -160,7 +208,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/account/verifyEmail" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>","token":"<token>"}'
 ```
 
 ## Pide el correo para restablecer la contraseña {#post-requestpasswordreset}
@@ -171,7 +221,11 @@ curl -X POST "http://localhost:1409/account/verifyEmail" \
 
 Responde `{}` exista o no la cuenta. Sin las cuentas configuradas (engineAuth.accountSocket, email, accountLinks), 501.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo     | Requerido |
+| ------- | -------- | --------- |
+| `email` | `string` | Sí        |
 
 **Respuestas**
 
@@ -180,7 +234,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/requestPasswordReset" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>"}'
 ```
 
 ## Pide de nuevo el correo de verificación {#post-verificationemailrequest}
@@ -191,7 +247,11 @@ curl -X POST "http://localhost:1409/requestPasswordReset" \
 
 Responde `{}` exista o no la cuenta.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo     | Requerido |
+| ------- | -------- | --------- |
+| `email` | `string` | Sí        |
 
 **Respuestas**
 
@@ -200,5 +260,7 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/verificationEmailRequest" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>"}'
 ```

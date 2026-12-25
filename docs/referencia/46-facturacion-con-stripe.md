@@ -27,7 +27,13 @@ Pieza opcional: estas rutas se montan con `features.saas: true` en `zen.config.t
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `userId` | `string` | Sí        |
+| `email`  | `string` | No        |
+| `name`   | `string` | No        |
 
 **Respuestas**
 
@@ -37,7 +43,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/billing/customers" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>"}'
 ```
 
 :::info
@@ -50,7 +58,13 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo      | Requerido | Descripción         |
+| ------------ | --------- | --------- | ------------------- |
+| `customerId` | `string`  | Sí        |                     |
+| `priceId`    | `string`  | Sí        | El precio de Stripe |
+| `trialDays`  | `integer` | No        |                     |
 
 **Respuestas**
 
@@ -60,7 +74,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/billing/subscriptions" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"customerId":"<customerId>","priceId":"<priceId>"}'
 ```
 
 :::info
@@ -75,7 +91,9 @@ La master key solo se acepta desde localhost.
 
 Comprueba la cabecera Stripe-Signature.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+El evento, tal como Stripe lo firma.
 
 **Respuestas**
 
@@ -84,5 +102,7 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/billing/webhook" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```

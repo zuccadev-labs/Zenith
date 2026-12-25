@@ -53,7 +53,12 @@ La master key solo se acepta desde localhost.
 
 Crea un hook de función: `{ functionName, url }`
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo     | Requerido |
+| -------------- | -------- | --------- |
+| `functionName` | `string` | Sí        |
+| `url`          | `string` | Sí        |
 
 **Respuestas**
 
@@ -63,7 +68,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/hooks/functions" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"functionName":"<functionName>","url":"<url>"}'
 ```
 
 :::info
@@ -111,7 +118,12 @@ Actualiza un hook de función: cambia su url, o lo borra con `{ __op: "Delete" }
 | -------------- | ---- | -------- | --------- | ---------------------- |
 | `functionName` | ruta | `string` | Sí        | Ejemplo: `helloWorld`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo       | Requerido | Descripción   |
+| ------ | ---------- | --------- | ------------- |
+| `url`  | `string`   | No        |               |
+| `__op` | `"Delete"` | No        | Borra el hook |
 
 **Respuestas**
 
@@ -121,7 +133,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/hooks/functions/helloWorld" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -159,7 +173,13 @@ La master key solo se acepta desde localhost.
 
 Crea un hook de trigger: `{ className, triggerName, url }`
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo     | Requerido |
+| ------------- | -------- | --------- |
+| `className`   | `string` | Sí        |
+| `triggerName` | `string` | Sí        |
+| `url`         | `string` | Sí        |
 
 **Respuestas**
 
@@ -169,7 +189,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/hooks/triggers" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"className":"<className>","triggerName":"<triggerName>","url":"<url>"}'
 ```
 
 :::info
@@ -219,7 +241,12 @@ Actualiza un hook de trigger: cambia su url, o lo borra con `{ __op: "Delete" }`
 | `className`   | ruta | `string` | Sí        | Ejemplo: `GameScore`. |
 | `triggerName` | ruta | `string` | Sí        |                       |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo       | Requerido | Descripción   |
+| ------ | ---------- | --------- | ------------- |
+| `url`  | `string`   | No        |               |
+| `__op` | `"Delete"` | No        | Borra el hook |
 
 **Respuestas**
 
@@ -229,7 +256,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/hooks/triggers/GameScore/<triggerName>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info

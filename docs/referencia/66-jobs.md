@@ -53,7 +53,21 @@ La master key solo se acepta desde localhost.
 
 Cuerpo: `{ job_schedule: { jobName, description?, params?, startAfter?, repeatMinutes?, daysOfWeek?, timeOfDay?, cron?, timezone?, enabled? } }`. Con cron, a esas horas (en timezone, UTC por defecto). Si no, desde startAfter (ahora por defecto): una vez, o cada repeatMinutes, solo los días de daysOfWeek (siete marcas, domingo primero) y desde la hora UTC de timeOfDay.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                       | Tipo                 | Requerido | Descripción                                 |
+| ---------------------------- | -------------------- | --------- | ------------------------------------------- |
+| `job_schedule`               | `object`             | No        | También valen sus campos sin envolver       |
+| `job_schedule.jobName`       | `string`             | Sí        |                                             |
+| `job_schedule.description`   | `string`             | No        |                                             |
+| `job_schedule.startAfter`    | `string (date-time)` | No        |                                             |
+| `job_schedule.cron`          | `string \| null`     | No        |                                             |
+| `job_schedule.timezone`      | `string \| null`     | No        |                                             |
+| `job_schedule.timeOfDay`     | `string \| null`     | No        |                                             |
+| `job_schedule.enabled`       | `boolean`            | No        |                                             |
+| `job_schedule.params`        | `object`             | No        |                                             |
+| `job_schedule.repeatMinutes` | `integer \| null`    | No        |                                             |
+| `job_schedule.daysOfWeek`    | `array \| null`      | No        | Siete marcas (0 o 1), la primera el domingo |
 
 **Respuestas**
 
@@ -63,7 +77,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/cloud_code/jobs" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -84,7 +100,21 @@ Cuerpo: `{ job_schedule: { jobName, description?, params?, startAfter?, repeatMi
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                       | Tipo                 | Requerido | Descripción                                 |
+| ---------------------------- | -------------------- | --------- | ------------------------------------------- |
+| `job_schedule`               | `object`             | No        |                                             |
+| `job_schedule.jobName`       | `string`             | No        |                                             |
+| `job_schedule.description`   | `string`             | No        |                                             |
+| `job_schedule.startAfter`    | `string (date-time)` | No        |                                             |
+| `job_schedule.cron`          | `string \| null`     | No        |                                             |
+| `job_schedule.timezone`      | `string \| null`     | No        |                                             |
+| `job_schedule.timeOfDay`     | `string \| null`     | No        |                                             |
+| `job_schedule.enabled`       | `boolean`            | No        |                                             |
+| `job_schedule.params`        | `object`             | No        |                                             |
+| `job_schedule.repeatMinutes` | `integer \| null`    | No        |                                             |
+| `job_schedule.daysOfWeek`    | `array \| null`      | No        | Siete marcas (0 o 1), la primera el domingo |
 
 **Respuestas**
 
@@ -94,7 +124,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/cloud_code/jobs/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -144,7 +176,7 @@ Con los params del horario, sin mover su próxima ejecución. Responde `{ jobSta
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

@@ -55,7 +55,7 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Los parámetros de la función.
 
 **Respuestas**
 
@@ -85,7 +85,7 @@ Un job de Zen.Cloud.job. El id de su \_JobStatus llega en las cabeceras Zen-Job-
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Los parámetros del job.
 
 **Respuestas**
 

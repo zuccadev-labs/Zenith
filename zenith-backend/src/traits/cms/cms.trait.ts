@@ -24,6 +24,7 @@
  * - **Events.** `CmsEntry.published` and `CmsEntry.unpublished` on the event bus (webhooks, automations), stored with
  *   the change and sent again if the process dies in between: at least once.
  */
+import { describeBodies, free, listOf, object } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { parseSchedule } from "../../core/cloud-schedule.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -1797,6 +1798,48 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       ),
     ];
+
+    const rev = "integer La revisión que leíste: 409 si alguien la cambió después";
+    const fields = free("Los campos del tipo; uno localized, por idioma");
+    const slug = { description: "Texto, o un objeto por idioma" };
+    const when = { type: ["string" as const, "null" as const], format: "date-time" };
+    const type = {
+      label: "string",
+      description: "string",
+      fields: listOf(object({
+        name: "string!",
+        type: "string!",
+        label: "string",
+        description: "string",
+        required: "boolean",
+        localized: "boolean",
+        private: "boolean",
+        maxLength: "integer",
+        targetClass: "string",
+        options: listOf(object({ value: "string!", label: "string!", color: "string" })),
+      })),
+      locales: "string[]",
+      defaultLocale: "string",
+      public: "boolean",
+      singleton: "boolean",
+      slug: "boolean",
+      slugFrom: "string",
+    };
+    describeBodies(cms_routes, {
+      "POST /zen/cms/types": object({ name: "string! blog-post", ...type }, {
+        required: ["fields"],
+      }),
+      "PUT /zen/cms/types/:type": object({ name: "string", ...type }, { required: ["fields"] }),
+      "POST /zen/cms/entries": object({ type: "string!", fields, slug }, { required: ["fields"] }),
+      [`PUT ${E}`]: object({ fields, slug, rev }),
+      [`POST ${E}/publish`]: object({ rev }),
+      [`POST ${E}/unpublish`]: object({ rev }),
+      [`POST ${E}/schedule`]: object({ publishAt: when, unpublishAt: when, rev }),
+      [`POST ${E}/preview-link`]: object({
+        expiresIn: { type: "integer", minimum: 60, maximum: 2_592_000, description: "Segundos" },
+      }),
+      [`POST ${E}/versions/:version/restore`]: object({ rev }),
+    });
 
     // ── Capability ─────────────────────────────────────────────────────────────
     const CLOUD = "cloud";

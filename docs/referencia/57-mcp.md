@@ -77,7 +77,14 @@ Servidor MCP (Streamable HTTP, sin estado)
 
 JSON-RPC 2.0: initialize, ping, tools/list y tools/call. Con una API key con functions:invoke o una sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre    | Tipo                | Requerido | Descripción                               |
+| --------- | ------------------- | --------- | ----------------------------------------- |
+| `jsonrpc` | `"2.0"`             | Sí        |                                           |
+| `id`      | `string \| integer` | No        | Sin id es una notificación                |
+| `method`  | `string`            | Sí        | initialize, ping, tools/list o tools/call |
+| `params`  | `object`            | No        |                                           |
 
 **Respuestas**
 
@@ -86,7 +93,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/mcp" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"method":"<method>","jsonrpc":"2.0"}'
 ```
 
 ## Responde 405 {#get-t-tenantid-mcp}
@@ -127,7 +136,14 @@ Como /mcp, y además acepta tokens OAuth del proveedor de identidad del cliente 
 | ---------- | ---- | -------- | --------- |
 | `tenantId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre    | Tipo                | Requerido | Descripción                               |
+| --------- | ------------------- | --------- | ----------------------------------------- |
+| `jsonrpc` | `"2.0"`             | Sí        |                                           |
+| `id`      | `string \| integer` | No        | Sin id es una notificación                |
+| `method`  | `string`            | Sí        | initialize, ping, tools/list o tools/call |
+| `params`  | `object`            | No        |                                           |
 
 **Respuestas**
 
@@ -136,5 +152,7 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/t/<tenantId>/mcp" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"method":"<method>","jsonrpc":"2.0"}'
 ```

@@ -32,7 +32,12 @@ Miembros e invitaciones de un workspace.
 | ------------- | ---- | -------- | --------- |
 | `workspaceId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo                             | Requerido |
+| ------- | -------------------------------- | --------- |
+| `email` | `string`                         | Sí        |
+| `role`  | `"admin" \| "member" \| "guest"` | No        |
 
 **Respuestas**
 
@@ -42,7 +47,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/workspace/<workspaceId>/invitations" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>"}'
 ```
 
 ## Lista los miembros del workspace {#get-zen-workspace-workspaceid-members}
@@ -74,7 +81,12 @@ curl "http://localhost:1409/zen/workspace/<workspaceId>/members" \
 
 **Acceso:** usuario con sesión.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                    |
+| -------- | -------- | --------- | ------------------------------ |
+| `token`  | `string` | Sí        |                                |
+| `userId` | `string` | No        | Con la master key, quien entra |
 
 **Respuestas**
 
@@ -84,7 +96,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/workspace/invitations/accept" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"token":"<token>"}'
 ```
 
 ## Lee un miembro {#get-zen-workspace-members-objectid}
@@ -122,7 +136,13 @@ curl "http://localhost:1409/zen/workspace/members/xWMyZ4YYGX" \
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                    | Requerido |
+| ----------- | --------------------------------------- | --------- |
+| `role`      | `"admin" \| "member" \| "guest"`        | No        |
+| `status`    | `"active" \| "inactive" \| "suspended"` | No        |
+| `avatarUrl` | `string`                                | No        |
 
 **Respuestas**
 
@@ -132,7 +152,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/workspace/members/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Quita un miembro del workspace {#delete-zen-workspace-members-objectid}

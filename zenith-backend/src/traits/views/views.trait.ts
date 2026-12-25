@@ -5,6 +5,7 @@
  * sorts y posición de columnas Kanban. Permite a cualquier frontend
  * reconstruir el estado exacto de una vista guardada sin lógica propia.
  */
+import { describeBodies, listOf, ruled } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { bodyObject, type FieldRules, pickFields } from "../../core/fields.ts";
@@ -413,6 +414,17 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    const parts = {
+      ownerId: "string Solo con la master key",
+      ...Object.fromEntries(
+        SUB_COLLECTIONS.map(([key, , rules, required]) => [key, listOf(ruled(rules, required))]),
+      ),
+    };
+    describeBodies(views_routes, {
+      "POST /zen/views": ruled(VIEW_RULES, ["name", "objectType"], parts),
+      "PUT /zen/views/:objectId": ruled(VIEW_RULES, [], parts),
+    });
 
     return { views_routes, views: api };
   },

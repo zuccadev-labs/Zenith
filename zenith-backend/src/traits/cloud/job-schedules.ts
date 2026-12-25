@@ -11,6 +11,7 @@
  * Parse Server only stores schedules and leaves running them to another process; the engine runs these itself
  * (traits/cloud/scheduler.ts).
  */
+import { describeBodies, object, ruled } from "../../core/openapi-body.ts";
 import {
   type CloudSchedule,
   cronTiming,
@@ -276,7 +277,7 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
   const SCHEDULE_BODY =
     "Cuerpo: { job_schedule: { jobName, description?, params?, startAfter?, repeatMinutes?, daysOfWeek?, timeOfDay?, cron?, timezone?, enabled? } }.";
 
-  return [
+  const routes = [
     route(
       "GET",
       "/cloud_code/jobs",
@@ -416,4 +417,28 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
       },
     ),
   ];
+
+  const schedule = ruled(FIELDS, [], {
+    params: "object",
+    repeatMinutes: { type: ["integer", "null"], minimum: 0, maximum: 10_080 },
+    daysOfWeek: {
+      type: ["array", "null"],
+      items: { type: "integer" },
+      minItems: 7,
+      maxItems: 7,
+      description: "Siete marcas (0 o 1), la primera el domingo",
+    },
+  });
+  describeBodies(routes, {
+    "POST /cloud_code/jobs": object({
+      job_schedule: {
+        ...schedule,
+        required: ["jobName"],
+        description: "También valen sus campos sin envolver",
+      },
+    }),
+    "PUT /cloud_code/jobs/:objectId": object({ job_schedule: schedule }),
+    "POST /cloud_code/jobs/:objectId/run": null,
+  });
+  return routes;
 }

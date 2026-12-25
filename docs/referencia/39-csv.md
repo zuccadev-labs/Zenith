@@ -63,7 +63,11 @@ Por multipart/form-data.
 | `dryRun`    | consulta | `boolean`                                                                            | No        | Validar sin insertar            |
 | `batchSize` | consulta | `integer`                                                                            | No        | Registros por lote (default 50) |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`multipart/form-data`, `text/csv`)
+
+| Nombre | Tipo     | Requerido |
+| ------ | -------- | --------- |
+| `file` | `string` | Sí        |
 
 **Respuestas**
 
@@ -146,7 +150,9 @@ Hasta 1000 filas en JSON, NDJSON o CSV. Responde un resultado por fila, en el mi
 | `triggers`  | consulta | `boolean`                 | No        | Correr triggers, eventos y LiveQuery (no por defecto)      |
 | `dryRun`    | consulta | `boolean`                 | No        | Comprobar sin guardar                                      |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`, `application/x-ndjson`, `text/csv`)
+
+Una lista de objetos JSON.
 
 **Respuestas**
 
@@ -156,7 +162,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/import/<className>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '[]'
 ```
 
 :::info

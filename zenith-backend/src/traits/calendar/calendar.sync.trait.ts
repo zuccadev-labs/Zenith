@@ -16,6 +16,7 @@
  *   - iCal feed público por Contact/Deal
  *   - Detección de conflictos
  */
+import { describeBodies, object, ruled } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { checkEventFields, generateICS, validEmail } from "./ics.ts";
@@ -924,6 +925,27 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         (_r, c, p) => api.icsForChannel(p.channelId, c),
       ),
     ];
+
+    describeBodies(calendar_routes, {
+      "POST /zen/calendar/channels": ruled(CHANNEL_RULES, ["email", "provider"], {
+        ownerId: "string Solo con la master key",
+      }),
+      "POST /zen/calendar/channels/:objectId/sync": null,
+      "POST /zen/calendar/events": ruled(EVENT_RULES, ["title", "startAt", "endAt"], {
+        channelId: "string!",
+      }),
+      "PUT /zen/calendar/events/:objectId": ruled(EVENT_RULES),
+      "POST /zen/calendar/conflicts": object({
+        channelId: "string!",
+        startAt: "date!",
+        endAt: "date!",
+      }),
+      "POST /zen/calendar/channels/:channelId/slots": ruled(SLOT_RULES, ["startAt", "endAt"]),
+      "POST /zen/calendar/slots/:objectId/book": object({
+        email: "string! Quien reserva",
+        name: "string",
+      }),
+    });
 
     return { calendar_routes, calendarSync: api };
   },

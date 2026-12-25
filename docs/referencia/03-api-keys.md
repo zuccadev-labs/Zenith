@@ -45,7 +45,19 @@ curl "http://localhost:1409/zen/api-keys" \
 
 La clave en claro se devuelve una sola vez. Los scopes \* y keys:manage piden allowedIps y un expiresIn de 90 días como máximo (ADR-015, ADR-024). Con tenantId, la key es de ese cliente y no admite \* (ADR-022). Una key con keys:manage crea keys dentro de sus scopes, de su lista de IP y de su caducidad, nunca \*, keys:\* ni keys:manage.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre              | Tipo                   | Requerido | Descripción                                        |
+| ------------------- | ---------------------- | --------- | -------------------------------------------------- |
+| `name`              | `string`               | Sí        |                                                    |
+| `prefix`            | `"sk" \| "pk" \| "rk"` | No        |                                                    |
+| `env`               | `"live" \| "test"`     | No        |                                                    |
+| `scopes`            | `string[]`             | No        | Sin ellos, los de su prefix                        |
+| `tenantId`          | `string`               | No        | El cliente dueño de la key; solo con la master key |
+| `metadata`          | `object`               | No        |                                                    |
+| `expiresIn`         | `string`               | No        | 90d, 24h… o una fecha ISO                          |
+| `requestsPerMinute` | `integer`              | No        |                                                    |
+| `allowedIps`        | `string[]`             | No        | Direcciones IP o rangos CIDR                       |
 
 **Respuestas**
 
@@ -55,7 +67,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/api-keys" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
 ```
 
 ## Revoca una API key {#post-zen-api-keys-id-revoke}
@@ -72,7 +86,11 @@ Revoca también las keys que ella creó con keys:manage. Una key con keys:manage
 | ------ | ---- | -------- | --------- |
 | `id`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido |
+| -------- | -------- | --------- |
+| `reason` | `string` | No        |
 
 **Respuestas**
 
@@ -82,7 +100,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/api-keys/<id>/revoke" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Rota una API key con un periodo de gracia {#post-zen-api-keys-id-rotate}
@@ -99,7 +119,11 @@ Una key con keys:manage rota solo las que creó, nunca a sí misma, y la nueva n
 | ------ | ---- | -------- | --------- |
 | `id`   | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo     | Requerido | Descripción                                     |
+| ------------ | -------- | --------- | ----------------------------------------------- |
+| `graceHours` | `number` | No        | Horas en las que la key anterior sigue valiendo |
 
 **Respuestas**
 
@@ -109,5 +133,7 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/api-keys/<id>/rotate" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```

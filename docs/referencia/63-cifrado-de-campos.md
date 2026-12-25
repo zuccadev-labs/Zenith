@@ -67,7 +67,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

@@ -39,6 +39,7 @@
  * signed-in user manages them under `/account/passkeys` (account-identities.ts).
  */
 
+import { describeBodies, free, object, oneOf } from "../../core/openapi-body.ts";
 import { type Feature, openFeature } from "@zuccadev-labs/syncbin-ffi";
 import {
   fromBase64Url as unb64u,
@@ -2384,7 +2385,7 @@ export function userRoutes(
   ) => (ctx.clientIp && /^[0-9A-Fa-f:.]+$/.test(ctx.clientIp) ? ctx.clientIp : "0.0.0.0");
   // The per-IP limits of the account flows and the handoff: refused when clients cannot be told apart.
   const limitIp = (ctx: Ctx) => limitAddress(ctx.clientIp, ctx.clientIpSource);
-  return [
+  const routes = [
     {
       access: "public" as const,
       method: "POST" as const,
@@ -3178,4 +3179,75 @@ export function userRoutes(
       ),
     },
   ];
+
+  const secondFactor = object({ code: "string", recoveryCode: "string" });
+  const deviceToken = object({ device_code: "string!", grant_type: "string" });
+  describeBodies(routes, {
+    "POST /users": free("Los campos del perfil", {
+      username: "string",
+      password: "string",
+      email: "string",
+      authData: "object Por proveedor: { google: { id_token } }",
+    }),
+    "POST /login": object({ username: "string", email: "string", password: "string!" }),
+    "POST /login/mfa": object({
+      mfaToken: "string!",
+      code: "string",
+      recoveryCode: "string",
+      webauthn: object({ ceremony: "string!", response: "object!" }),
+    }),
+    "POST /login/mfa/webauthn/options": object({ mfaToken: "string!" }),
+    "POST /login/passkey/options": null,
+    "POST /login/passkey": object({ ceremony: "string!", response: "object!" }),
+    "POST /logout": null,
+    "POST /requestPasswordReset": object({ email: "string!" }),
+    "POST /verificationEmailRequest": object({ email: "string!" }),
+    "POST /account/resetPassword": object({
+      email: "string!",
+      token: "string!",
+      password: "string!",
+    }),
+    "POST /account/verifyEmail": object({ email: "string!", token: "string!" }),
+    "POST /account/username": object({ username: "string!" }),
+    "POST /account/username/check": object({ username: "string!" }),
+    "POST /account/password": object({ currentPassword: "string!", password: "string!" }),
+    "POST /account/email": object({ email: "string!", currentPassword: "string!" }),
+    "POST /account/mfa/totp/enroll": null,
+    "POST /account/mfa/totp/confirm": object({ code: "string!" }),
+    "POST /account/mfa/recovery": secondFactor,
+    "POST /account/mfa/disable": secondFactor,
+    "POST /account/passkeys/register/options": null,
+    "POST /account/passkeys/register/verify": object({
+      ceremony: "string!",
+      response: "object!",
+      name: "string",
+    }),
+    "PUT /account/passkeys/:id": object({ name: "string!" }),
+    "POST /account/sessions/revoke-others": null,
+    "POST /account/users/:objectId/sessions/revoke": null,
+    "POST /account/handoff": object({
+      codeChallenge: "string! PKCE",
+      codeChallengeMethod: oneOf(["S256"]),
+      app: "string",
+    }),
+    "POST /account/handoff/redeem": object({ code: "string!", codeVerifier: "string!" }),
+    "POST /device/code": object({ app: "string!", name: "string!", platform: "string!" }),
+    "POST /device/token": {
+      required: true,
+      content: {
+        "application/json": { schema: deviceToken },
+        "application/x-www-form-urlencoded": { schema: deviceToken },
+      },
+    },
+    "POST /device/approve": object({
+      user_code: "string!",
+      tenantId: "string!",
+      scopes: "string[]",
+      projects: "string[]",
+      environments: "string[]",
+      expiresInDays: "integer",
+    }),
+    "POST /device/deny": object({ user_code: "string!" }),
+  });
+  return routes;
 }

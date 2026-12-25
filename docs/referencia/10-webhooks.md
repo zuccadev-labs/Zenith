@@ -59,7 +59,15 @@ La master key solo se acepta desde localhost.
 
 Crea un endpoint. El secreto de firma se devuelve una sola vez
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo       | Requerido | Descripción                                                  |
+| ------------- | ---------- | --------- | ------------------------------------------------------------ |
+| `description` | `string`   | No        |                                                              |
+| `headers`     | `object`   | No        |                                                              |
+| `name`        | `string`   | Sí        |                                                              |
+| `url`         | `string`   | Sí        |                                                              |
+| `events`      | `string[]` | Sí        | Tipos de evento o patrones: `Contact.created`, `Deal.*`, `*` |
 
 **Respuestas**
 
@@ -69,7 +77,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/webhooks" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","url":"<url>","events":[]}'
 ```
 
 :::info
@@ -117,7 +127,15 @@ Actualiza un endpoint. Su name, url, events, description o headers
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo       | Requerido | Descripción                                                  |
+| ------------- | ---------- | --------- | ------------------------------------------------------------ |
+| `name`        | `string`   | No        |                                                              |
+| `url`         | `string`   | No        |                                                              |
+| `events`      | `string[]` | No        | Tipos de evento o patrones: `Contact.created`, `Deal.*`, `*` |
+| `description` | `string`   | No        |                                                              |
+| `headers`     | `object`   | No        |                                                              |
 
 **Respuestas**
 
@@ -127,7 +145,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/webhooks/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -233,7 +253,7 @@ Entrega de nuevo un mensaje. Con el mismo webhook-id
 | `objectId`  | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 | `messageId` | ruta | `string` | Sí        |                        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -264,7 +284,7 @@ Pausa las entregas. Los mensajes esperan hasta que se reanudan
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -295,7 +315,11 @@ Vuelve a encolar los mensajes fallidos. Los creados desde una fecha: `{ since }`
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre  | Tipo                 | Requerido |
+| ------- | -------------------- | --------- |
+| `since` | `string (date-time)` | Sí        |
 
 **Respuestas**
 
@@ -305,7 +329,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/webhooks/xWMyZ4YYGX/recover" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"since":"<since>"}'
 ```
 
 :::info
@@ -326,7 +352,7 @@ Reanuda un endpoint. O vuelve a activar uno desactivado
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -357,7 +383,11 @@ Rota el secreto de un endpoint. El nuevo se devuelve una sola vez. El anterior s
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo     | Requerido | Descripción                                                         |
+| ------------ | -------- | --------- | ------------------------------------------------------------------- |
+| `graceHours` | `number` | No        | Horas en las que el secreto anterior sigue firmando; 24 por defecto |
 
 **Respuestas**
 
@@ -367,7 +397,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/webhooks/xWMyZ4YYGX/rotate-secret" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -386,7 +418,7 @@ La master key solo se acepta desde localhost.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -417,7 +449,7 @@ Verifica un endpoint (Standard Webhooks). Envía un challenge; una respuesta cor
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

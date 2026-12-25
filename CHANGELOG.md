@@ -110,6 +110,10 @@
   Both indexes follow the database by themselves, whoever writes, and the results are read again as the caller. Master
   routes: `GET /zen/search/indexes` and `POST /zen/search/indexes/rebuild`.
   A user or API key may search by meaning 20 times a minute (`search.semantic.perUserPerMinute`), 429 past it.
+- **OpenAPI: the body of every route that writes.** 193 of the 235 POST and PUT routes said nothing about the body they
+  read; now each one describes its fields, taken from the rules that check it where there are such rules, or says it
+  reads none (`x-zenith-no-body`). A test refuses a new route that does neither. The reference shows inner fields and
+  curl examples with what each route requires.
 
 ### Changed
 

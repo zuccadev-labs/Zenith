@@ -10,6 +10,7 @@
  *   step by what happened before (core/durable-worker.ts, at least once).
  * - **HTTP trigger:** `POST /workflow-hooks/:path` with the workflow's own token, kept as a hash.
  */
+import { describeBodies, free, listOf, object, oneOf, ruled } from "../../core/openapi-body.ts";
 import { clientClassName } from "../rest/crud.guard.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -18,7 +19,7 @@ import { zenithContext } from "../../core/context.ts";
 import { randomBytes, sha256Hex, timingSafeEqualString, toBase64Url } from "../../core/crypto.ts";
 import { durableWorker, type Lease } from "../../core/durable-worker.ts";
 import { ZenithErrors } from "../../core/errors.ts";
-import { bodyObject, pickFields } from "../../core/fields.ts";
+import { bodyObject, type FieldRules, pickFields } from "../../core/fields.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import type { OutboxRecord } from "../../core/outbox.ts";
 import { productionMode } from "../../core/pipeline.ts";
@@ -196,14 +197,16 @@ function checkAction(value: unknown, i: number): WorkflowAction {
   };
 }
 
+const TRIGGER_RULES: FieldRules = {
+  type: { type: "enum", values: ["event", "schedule", "http", "manual"] },
+  eventName: { type: "string", max: 200 },
+  schedule: { type: "string", max: 200 },
+  timezone: { type: "string", max: 64 },
+  path: { type: "string", max: 129 },
+};
+
 function checkTrigger(value: unknown, name: string): WorkflowTrigger {
-  const t = pickFields(value, {
-    type: { type: "enum", values: ["event", "schedule", "http", "manual"] },
-    eventName: { type: "string", max: 200 },
-    schedule: { type: "string", max: 200 },
-    timezone: { type: "string", max: 64 },
-    path: { type: "string", max: 129 },
-  }, ["type"]) as WorkflowTrigger;
+  const t = pickFields(value, TRIGGER_RULES, ["type"]) as WorkflowTrigger;
   switch (t.type) {
     case "event":
       if (!t.eventName) throw invalid("trigger.eventName: the name of an event.");
@@ -882,6 +885,46 @@ export const WorkflowTrait = createTraitDescriptor({
         "public",
       ),
     ];
+
+    const config = {
+      description: "string",
+      trigger: ruled(TRIGGER_RULES, ["type"]),
+      actions: listOf(object({
+        type: oneOf(["cloud-function", "http", "db-write", "send-webhook"]),
+        config: free("Lo que pide cada tipo", {
+          function: "string",
+          params: "object",
+          url: "string",
+          method: "string",
+          headers: "object",
+          body: "any",
+          payload: "object",
+          className: "string",
+          data: "object",
+        }),
+        when: free(
+          "Condiciones sobre { input, results }, como las de las reglas de automatización",
+        ),
+        continueOnError: "boolean",
+      }, { required: ["type"] })),
+      enabled: "boolean",
+      retry: object({ maxAttempts: { type: "integer", minimum: 1, maximum: 20, default: 5 } }),
+      token: {
+        type: "string" as const,
+        minLength: 32,
+        description: "Disparador http: un token tuyo",
+      },
+    };
+    describeBodies(workflow_routes, {
+      "POST /workflows": object({ name: "string!", ...config }, {
+        required: ["trigger", "actions"],
+      }),
+      "PUT /workflows/:name": object(config),
+      "POST /workflows/:name/execute": free("La entrada del workflow"),
+      "POST /workflows/:name/executions/:executionId/retry": null,
+      "POST /workflows/:name/rotate-token": null,
+      "POST /workflow-hooks/:path": free("La entrada del workflow"),
+    });
 
     return {
       "workflow-routes": workflow_routes,

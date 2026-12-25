@@ -98,7 +98,16 @@ La master key solo se acepta desde localhost.
 
 La respuesta trae `deviceToken`, la contraseña MQTT del dispositivo, solo esta vez: Zenith guarda su hash.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido | Descripción |
+| ---------- | -------- | --------- | ----------- |
+| `deviceId` | `string` | Sí        |             |
+| `name`     | `string` | Sí        |             |
+| `type`     | `string` | Sí        |             |
+| `metadata` |          | No        | JSON        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -108,7 +117,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/iot/devices" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"deviceId":"<deviceId>","name":"<name>","type":"<type>"}'
 ```
 
 :::info
@@ -129,7 +140,7 @@ El token anterior deja de valer. El nuevo se devuelve solo esta vez.
 | ---------- | ---- | -------- | --------- |
 | `deviceId` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 
@@ -384,7 +395,12 @@ Recibe telemetría (SenML o JSON)
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+| Nombre         | Tipo      | Requerido | Descripción                                |
+| -------------- | --------- | --------- | ------------------------------------------ |
+| `timestamp`    | `integer` | No        | Milisegundos desde 1970; ahora por defecto |
+| `measurements` | `object`  | Sí        |                                            |
+
+O `object[]` (SenML).
 
 **Respuestas**
 
@@ -396,7 +412,7 @@ curl -X POST "http://localhost:1409/iot/telemetry/<deviceId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
-  -d '{}'
+  -d '{"measurements":{}}'
 ```
 
 :::info

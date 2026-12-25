@@ -79,14 +79,24 @@ export interface OpenApiOptions {
   extraRoutes?: RouteEntry[];
 }
 
+type JsonType = "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
+
 export interface OpenApiSchema {
-  type?: "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
+  /** One type, or several (`["string", "null"]`). */
+  type?: JsonType | JsonType[];
   format?: string;
   description?: string;
   properties?: Record<string, OpenApiSchema>;
   additionalProperties?: boolean | OpenApiSchema;
   required?: string[];
   items?: OpenApiSchema;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  pattern?: string;
   enum?: unknown[];
   example?: unknown;
   examples?: Record<string, unknown>;
@@ -156,6 +166,8 @@ export interface OpenApiOperation {
   deprecated?: boolean;
   /** Which API key scope a route needs when it checks per operation (OpenAPI extension). */
   "x-api-key-scope"?: string;
+  /** The route writes and reads no body (OpenAPI extension): not the same as a body nobody described. */
+  "x-zenith-no-body"?: true;
 }
 
 /** Metadata opcional adjuntable a un route. */
@@ -165,7 +177,10 @@ export interface RouteOpenApiMeta {
   tags?: string[];
   operationId?: string;
   deprecated?: boolean;
-  requestBody?: OpenApiOperation["requestBody"];
+  /** What the route reads; `null` says it reads no body (openapi-body.ts). */
+  requestBody?: OpenApiOperation["requestBody"] | null;
+  /** `"METHOD /path"` of the route this one runs: its body and its answers are described there. */
+  sameAs?: string;
   responses?: OpenApiOperation["responses"];
   parameters?: OpenApiParameter[];
   security?: OpenApiOperation["security"];
@@ -593,13 +608,20 @@ export function generateOpenApiFromState(
   //    route metadata; barrits builds the document and fails closed on a duplicated
   //    method+path or operationId, which the router would otherwise serve only once.
   const routes: BarritsCollectedRoute[] = [];
-  for (const { provider, route } of collectTraitRoutes(state)) {
+  const collected = collectTraitRoutes(state);
+  const described = new Map(
+    collected.map(({ route }) => [
+      `${route.method} ${route.path}`,
+      (route as RouteEntry)._openapi,
+    ]),
+  );
+  for (const { provider, route } of collected) {
     routes.push({
       capability: provider,
-      route: toContract(withZenithDefaults(route as RouteEntry)),
+      route: toContract(withZenithDefaults(route as RouteEntry, described)),
     });
   }
-  const extraRoutes = (options.extraRoutes ?? []).map(withZenithDefaults);
+  const extraRoutes = (options.extraRoutes ?? []).map((r) => withZenithDefaults(r));
 
   // 2. Schemas, security schemes and tag descriptions.
   const stateSchemas = (state._openapi_schemas as Record<string, OpenApiSchema> | undefined) ?? {};
@@ -636,11 +658,12 @@ export function generateOpenApiFromState(
       method: string;
       path: string;
       scope?: unknown;
+      noBody?: unknown;
     }[]
   ) {
-    if (route.scope !== "per-operation") continue;
     const op = spec.paths[toOpenApiPath(route.path)]?.[route.method.toLowerCase()];
-    if (op) op["x-api-key-scope"] = PER_OPERATION_SCOPE;
+    if (op && route.scope === "per-operation") op["x-api-key-scope"] = PER_OPERATION_SCOPE;
+    if (op && route.noBody) op["x-zenith-no-body"] = true;
   }
   return spec;
 }
@@ -657,18 +680,25 @@ const PER_OPERATION_SCOPE =
  * responses); what the trait declares wins. The operationId is barrits' (`get_users_By_id`): the
  * old format dropped punctuation, so `/zen/apikeys` and `/zen/api-keys` shared one id.
  */
-function withZenithDefaults(route: RouteEntry): RouteEntry {
+function withZenithDefaults(
+  route: RouteEntry,
+  described?: Map<string, RouteOpenApiMeta | undefined>,
+): RouteEntry {
   const method = route.method.toLowerCase();
   if (!HTTP_METHODS.has(method)) return route;
-  const meta = route._openapi ?? {};
+  const { sameAs, requestBody: own, ...meta } = route._openapi ?? {};
+  const target = sameAs ? described?.get(sameAs) : undefined;
+  const requestBody = own === undefined ? target?.requestBody : own;
   const params = new Map<string, OpenApiParameter>();
   for (const p of extractPathParams(route.path)) params.set(p.name, p);
   for (const p of meta.parameters ?? []) params.set(p.name, p);
   return {
     ...route,
+    ...(requestBody === null ? { noBody: true } : {}),
     _openapi: {
       ...meta,
-      responses: meta.responses ?? defaultResponses(method),
+      ...(requestBody ? { requestBody } : {}),
+      responses: meta.responses ?? target?.responses ?? defaultResponses(method),
       ...(params.size > 0 ? { parameters: [...params.values()] } : {}),
     },
   };

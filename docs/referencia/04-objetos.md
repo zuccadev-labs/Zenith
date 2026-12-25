@@ -66,7 +66,14 @@ La master key solo se acepta desde localhost.
 
 No es una transacción: cada operación se aplica por su cuenta.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre              | Tipo                          | Requerido | Descripción       |
+| ------------------- | ----------------------------- | --------- | ----------------- |
+| `requests`          | `object[]`                    | Sí        |                   |
+| `requests[].method` | `"POST" \| "PUT" \| "DELETE"` | Sí        |                   |
+| `requests[].path`   | `string`                      | Sí        | /classes/Task/abc |
+| `requests[].body`   | `object`                      | No        |                   |
 
 **Respuestas**
 
@@ -75,7 +82,9 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/batch" \
-  -H "X-Parse-Application-Id: miapp"
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"requests":[]}'
 ```
 
 ## Registra la instalación de este dispositivo {#post-classes-installation}
@@ -88,7 +97,22 @@ Si ya existe, la actualiza.
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+| Nombre             | Tipo       | Requerido | Descripción          |
+| ------------------ | ---------- | --------- | -------------------- |
+| `installationId`   | `string`   | No        |                      |
+| `deviceType`       | `string`   | No        |                      |
+| `deviceToken`      | `string`   | No        |                      |
+| `pushType`         | `string`   | No        |                      |
+| `GCMSenderId`      | `string`   | No        |                      |
+| `appVersion`       | `string`   | No        |                      |
+| `appName`          | `string`   | No        |                      |
+| `appIdentifier`    | `string`   | No        |                      |
+| `parseVersion`     | `string`   | No        |                      |
+| `timeZone`         | `string`   | No        |                      |
+| `localeIdentifier` | `string`   | No        |                      |
+| `channels`         | `string[]` | No        |                      |
+| `badge`            | `integer`  | No        |                      |
+| `user`             | `object`   | No        | Un puntero a \\_User |
 
 **Respuestas**
 
@@ -138,7 +162,22 @@ curl "http://localhost:1409/classes/_Installation/<objectId>" \
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+| Nombre             | Tipo       | Requerido | Descripción          |
+| ------------------ | ---------- | --------- | -------------------- |
+| `installationId`   | `string`   | No        |                      |
+| `deviceType`       | `string`   | No        |                      |
+| `deviceToken`      | `string`   | No        |                      |
+| `pushType`         | `string`   | No        |                      |
+| `GCMSenderId`      | `string`   | No        |                      |
+| `appVersion`       | `string`   | No        |                      |
+| `appName`          | `string`   | No        |                      |
+| `appIdentifier`    | `string`   | No        |                      |
+| `parseVersion`     | `string`   | No        |                      |
+| `timeZone`         | `string`   | No        |                      |
+| `localeIdentifier` | `string`   | No        |                      |
+| `channels`         | `string[]` | No        |                      |
+| `badge`            | `integer`  | No        |                      |
+| `user`             | `object`   | No        | Un puntero a \\_User |
 
 **Respuestas**
 
@@ -195,7 +234,7 @@ curl "http://localhost:1409/classes/<className>" \
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Los campos del objeto; ACL pone sus permisos.
 
 **Respuestas**
 
@@ -248,7 +287,7 @@ curl "http://localhost:1409/classes/<className>/<objectId>" \
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Los campos del objeto; ACL pone sus permisos.
 
 **Respuestas**
 
@@ -300,7 +339,7 @@ curl -X DELETE "http://localhost:1409/classes/<className>/<objectId>" \
 
 **Cuerpo** (`application/json`)
 
-Un objeto JSON con los campos que quieras.
+Un solo campo, con lo que se le suma.
 
 **Respuestas**
 

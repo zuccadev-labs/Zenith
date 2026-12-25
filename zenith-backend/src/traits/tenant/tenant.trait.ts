@@ -28,6 +28,7 @@
  *   invitations and `_Tenant` row deleted. Rows of tenant-scoped classes stay: their sensitive fields read as null.
  *   A shredded customer's id cannot be used again.
  */
+import { describeBodies, object, oneOf } from "../../core/openapi-body.ts";
 import { definedSchemaNames, isTenantScoped } from "../../core/cloud-schema.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
@@ -1804,6 +1805,33 @@ export const TenantTrait = createTraitDescriptor({
       },
       ...memberRoutes(),
     ];
+
+    const oauth = object({
+      issuer: "string! El proveedor de identidad del cliente",
+      audience: "string",
+      scopes: "string[]",
+      claims: object({ teams: "string", roles: "string" }),
+    });
+    const tenant = { status: oneOf(["active", "suspended"]), oauth, metadata: "object" };
+    describeBodies(tenant_routes, {
+      "POST /tenants": object({ tenantId: "string!", name: "string!", ...tenant }),
+      "PUT /tenants/:tenantId": object({ name: "string", ...tenant }),
+      "POST /tenants/:tenantId/members": object({ userId: "string!", role: "string" }),
+      "POST /t/:tenantId/members": object({
+        email: "string A quién se invita",
+        userId: "string Con la master key, sin invitación",
+        role: "string",
+      }),
+      "PUT /t/:tenantId/members/:userId": object({ role: "string!" }),
+      "POST /t/:tenantId/keys": object({
+        name: "string!",
+        scopes: "string[]",
+        metadata: "object",
+        expiresIn: "string 90d, 24h… o una fecha ISO",
+      }),
+      "POST /zen/tenant-invitations/:invitationId/accept": null,
+      "POST /zen/tenant-invitations/:invitationId/decline": null,
+    });
 
     return {
       "tenant-routes": tenant_routes,

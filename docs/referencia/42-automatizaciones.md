@@ -71,7 +71,22 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo       | Requerido | Descripción                                                                 |
+| -------------------- | ---------- | --------- | --------------------------------------------------------------------------- |
+| `name`               | `string`   | Sí        |                                                                             |
+| `description`        | `string`   | No        |                                                                             |
+| `isActive`           | `boolean`  | No        |                                                                             |
+| `trigger`            | `object`   | Sí        |                                                                             |
+| `trigger.event`      | `string`   | Sí        | El evento que la dispara: Contact.created                                   |
+| `trigger.className`  | `string`   | No        |                                                                             |
+| `trigger.conditions` | `object`   | No        | Un grupo `{ and: [...] }` u `{ or: [...] }` de `{ field, operator, value }` |
+| `actions`            | `object[]` | Sí        | Los pasos, en orden                                                         |
+| `actions[].type`     | `string`   | Sí        |                                                                             |
+| `actions[].params`   | `object`   | No        |                                                                             |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -81,7 +96,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/automation/rules" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","trigger":{"event":"<event>"},"actions":[]}'
 ```
 
 :::info
@@ -127,7 +144,22 @@ La master key solo se acepta desde localhost.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre               | Tipo       | Requerido | Descripción                                                                 |
+| -------------------- | ---------- | --------- | --------------------------------------------------------------------------- |
+| `name`               | `string`   | No        |                                                                             |
+| `description`        | `string`   | No        |                                                                             |
+| `isActive`           | `boolean`  | No        |                                                                             |
+| `trigger`            | `object`   | No        |                                                                             |
+| `trigger.event`      | `string`   | Sí        | El evento que la dispara: Contact.created                                   |
+| `trigger.className`  | `string`   | No        |                                                                             |
+| `trigger.conditions` | `object`   | No        | Un grupo `{ and: [...] }` u `{ or: [...] }` de `{ field, operator, value }` |
+| `actions`            | `object[]` | No        | Los pasos, en orden                                                         |
+| `actions[].type`     | `string`   | Sí        |                                                                             |
+| `actions[].params`   | `object`   | No        |                                                                             |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -137,7 +169,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/automation/rules/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -212,7 +246,9 @@ El cuerpo hace de registro. No evalúa las condiciones y ejecuta de verdad las a
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+El registro de muestra: sus campos.
 
 **Respuestas**
 
@@ -222,7 +258,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/automation/rules/xWMyZ4YYGX/test" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
@@ -241,7 +279,7 @@ La master key solo se acepta desde localhost.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+No lee cuerpo.
 
 **Respuestas**
 

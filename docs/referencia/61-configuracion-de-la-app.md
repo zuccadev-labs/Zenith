@@ -46,7 +46,12 @@ curl "http://localhost:1409/config" \
 
 Cada parámetro se pone o se borra con `{"__op": "Delete"}`; los demás se quedan.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre          | Tipo     | Requerido | Descripción                                               |
+| --------------- | -------- | --------- | --------------------------------------------------------- |
+| `params`        | `object` | Sí        | Cada parámetro con su valor nuevo, o `{"__op": "Delete"}` |
+| `masterKeyOnly` | `object` | No        | Los parámetros que solo ve la master key                  |
 
 **Respuestas**
 
@@ -56,7 +61,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/config" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"params":{}}'
 ```
 
 :::info

@@ -202,7 +202,13 @@ curl "http://localhost:1409/zen/cms/entries" \
 
 Permiso cms:edit. Cuerpo: `{ type, fields, slug? }`.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo     | Requerido | Descripción                                    |
+| -------- | -------- | --------- | ---------------------------------------------- |
+| `type`   | `string` | Sí        |                                                |
+| `fields` | `object` | Sí        | Los campos del tipo; uno localized, por idioma |
+| `slug`   |          | No        | Texto, o un objeto por idioma                  |
 
 **Respuestas**
 
@@ -212,7 +218,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/cms/entries" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"<type>","fields":{}}'
 ```
 
 ## Lee una entrada con su borrador {#get-zen-cms-entries-objectid}
@@ -254,7 +262,13 @@ Permiso cms:edit. Lo publicado no cambia. Cuerpo: `{ fields?, slug?, rev? }`; co
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo      | Requerido | Descripción                                              |
+| -------- | --------- | --------- | -------------------------------------------------------- |
+| `fields` | `object`  | No        | Los campos del tipo; uno localized, por idioma           |
+| `slug`   |           | No        | Texto, o un objeto por idioma                            |
+| `rev`    | `integer` | No        | La revisión que leíste: 409 si alguien la cambió después |
 
 **Respuestas**
 
@@ -264,7 +278,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Borra una entrada y sus versiones {#delete-zen-cms-entries-objectid}
@@ -333,7 +349,11 @@ Permiso cms:edit. Cuerpo opcional: `{ expiresIn? }` en segundos, de 60 a 30 día
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo      | Requerido | Descripción |
+| ----------- | --------- | --------- | ----------- |
+| `expiresIn` | `integer` | No        | Segundos    |
 
 **Respuestas**
 
@@ -343,7 +363,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/preview-link" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Anula los enlaces de vista previa de una entrada {#delete-zen-cms-entries-objectid-preview-link}
@@ -385,7 +407,11 @@ Permiso cms:publish. Cuerpo opcional: `{ rev }`.
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo      | Requerido | Descripción                                              |
+| ------ | --------- | --------- | -------------------------------------------------------- |
+| `rev`  | `integer` | No        | La revisión que leíste: 409 si alguien la cambió después |
 
 **Respuestas**
 
@@ -395,7 +421,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/publish" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Programa la publicación o la retirada {#post-zen-cms-entries-objectid-schedule}
@@ -412,7 +440,13 @@ Permiso cms:publish. Cuerpo: `{ publishAt?, unpublishAt?, rev? }`; null quita la
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                         | Requerido | Descripción                                              |
+| ------------- | ---------------------------- | --------- | -------------------------------------------------------- |
+| `publishAt`   | `string \| null (date-time)` | No        |                                                          |
+| `unpublishAt` | `string \| null (date-time)` | No        |                                                          |
+| `rev`         | `integer`                    | No        | La revisión que leíste: 409 si alguien la cambió después |
 
 **Respuestas**
 
@@ -422,7 +456,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/schedule" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Retira una entrada publicada {#post-zen-cms-entries-objectid-unpublish}
@@ -439,7 +475,11 @@ Permiso cms:publish. El borrador y las versiones se quedan. Cuerpo opcional: `{ 
 | ---------- | ---- | -------- | --------- | ---------------------- |
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo      | Requerido | Descripción                                              |
+| ------ | --------- | --------- | -------------------------------------------------------- |
+| `rev`  | `integer` | No        | La revisión que leíste: 409 si alguien la cambió después |
 
 **Respuestas**
 
@@ -449,7 +489,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/unpublish" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Lista las versiones publicadas de una entrada {#get-zen-cms-entries-objectid-versions}
@@ -518,7 +560,11 @@ Permiso cms:edit. Sustituye el borrador; no publica nada. Cuerpo opcional: `{ re
 | `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
 | `version`  | ruta | `string` | Sí        |                        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre | Tipo      | Requerido | Descripción                                              |
+| ------ | --------- | --------- | -------------------------------------------------------- |
+| `rev`  | `integer` | No        | La revisión que leíste: 409 si alguien la cambió después |
 
 **Respuestas**
 
@@ -528,7 +574,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/versions/<version>/restore" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ## Lo que puede hacer quien llama en el CMS {#get-zen-cms-me}
@@ -621,7 +669,33 @@ curl "http://localhost:1409/zen/cms/types" \
 
 Permiso cms:types. name, fields, locales, defaultLocale, public, singleton, slug y slugFrom.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                     | Tipo       | Requerido | Descripción |
+| -------------------------- | ---------- | --------- | ----------- |
+| `name`                     | `string`   | Sí        | blog-post   |
+| `label`                    | `string`   | No        |             |
+| `description`              | `string`   | No        |             |
+| `fields`                   | `object[]` | Sí        |             |
+| `fields[].name`            | `string`   | Sí        |             |
+| `fields[].type`            | `string`   | Sí        |             |
+| `fields[].label`           | `string`   | No        |             |
+| `fields[].description`     | `string`   | No        |             |
+| `fields[].required`        | `boolean`  | No        |             |
+| `fields[].localized`       | `boolean`  | No        |             |
+| `fields[].private`         | `boolean`  | No        |             |
+| `fields[].maxLength`       | `integer`  | No        |             |
+| `fields[].targetClass`     | `string`   | No        |             |
+| `fields[].options`         | `object[]` | No        |             |
+| `fields[].options[].value` | `string`   | Sí        |             |
+| `fields[].options[].label` | `string`   | Sí        |             |
+| `fields[].options[].color` | `string`   | No        |             |
+| `locales`                  | `string[]` | No        |             |
+| `defaultLocale`            | `string`   | No        |             |
+| `public`                   | `boolean`  | No        |             |
+| `singleton`                | `boolean`  | No        |             |
+| `slug`                     | `boolean`  | No        |             |
+| `slugFrom`                 | `string`   | No        |             |
 
 **Respuestas**
 
@@ -631,7 +705,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/zen/cms/types" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","fields":[]}'
 ```
 
 ## Lee un tipo de contenido {#get-zen-cms-types-type}
@@ -673,7 +749,33 @@ Permiso cms:types. Con entradas, no cambian el tipo de un campo, localized, sing
 | ------ | ---- | -------- | --------- |
 | `type` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                     | Tipo       | Requerido |
+| -------------------------- | ---------- | --------- |
+| `name`                     | `string`   | No        |
+| `label`                    | `string`   | No        |
+| `description`              | `string`   | No        |
+| `fields`                   | `object[]` | Sí        |
+| `fields[].name`            | `string`   | Sí        |
+| `fields[].type`            | `string`   | Sí        |
+| `fields[].label`           | `string`   | No        |
+| `fields[].description`     | `string`   | No        |
+| `fields[].required`        | `boolean`  | No        |
+| `fields[].localized`       | `boolean`  | No        |
+| `fields[].private`         | `boolean`  | No        |
+| `fields[].maxLength`       | `integer`  | No        |
+| `fields[].targetClass`     | `string`   | No        |
+| `fields[].options`         | `object[]` | No        |
+| `fields[].options[].value` | `string`   | Sí        |
+| `fields[].options[].label` | `string`   | Sí        |
+| `fields[].options[].color` | `string`   | No        |
+| `locales`                  | `string[]` | No        |
+| `defaultLocale`            | `string`   | No        |
+| `public`                   | `boolean`  | No        |
+| `singleton`                | `boolean`  | No        |
+| `slug`                     | `boolean`  | No        |
+| `slugFrom`                 | `string`   | No        |
 
 **Respuestas**
 
@@ -683,7 +785,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1409/zen/cms/types/<type>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"fields":[]}'
 ```
 
 ## Borra un tipo de contenido sin entradas {#delete-zen-cms-types-type}
