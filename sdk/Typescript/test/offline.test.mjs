@@ -508,3 +508,21 @@ test("matches and sortBy: the server's meaning", () => {
   }
   assert.deepEqual(sortBy([{ n: 2, k: "b" }, { n: 2, k: "a" }, {}, { n: 3 }], "-n,k").map((r) => [r.n, r.k]), [[3, undefined], [2, "a"], [2, "b"], [undefined, undefined]]);
 });
+
+test("a user's session token and password are never stored with the offline data", async () => {
+  const off = tab();
+  const stored = async () => JSON.stringify([...await store.read([""])]);
+  const user = await ZenithUser.logIn("ana", "x");
+  api.down = true;
+  await off.pin(user);
+  // The one read back after a reload has the token set again, as a change.
+  ZenithUser._currentUser = null;
+  const back = await ZenithUser.currentAsync();
+  back.set("city", "Mérida");
+  await off.saveEventually(back);
+  assert.match(await stored(), /Mérida/);
+  back.set("password", "a long new phrase");
+  await off.pin(back);
+  await assert.rejects(off.saveEventually(back), /never stored/);
+  assert.doesNotMatch(await stored(), /sessionToken|r:ana|long new phrase/);
+});

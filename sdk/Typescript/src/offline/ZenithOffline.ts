@@ -926,15 +926,22 @@ function encode(v: any, onNew?: (o: ZenithObject) => void): any {
   return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, encode(x, onNew)]));
 }
 
-/** What `save()` would send. */
+/** What `save()` would send, without the session token that the SDK keeps in a user. */
 function changesOf(o: ZenithObject, onNew: (o: ZenithObject) => void): Doc {
   const fields: Doc = o.objectId ? {} : { ...o.attributes };
   for (const k of o["_dirty"]) fields[k] = o["_pendingOps"][k] ?? o.get(k);
+  if (o.className === "_User") delete fields.sessionToken;
   return encode(fields, onNew);
 }
 
+/** What is stored of an object: of a user, neither the session token nor a password just set. */
 function snapshot(o: ZenithObject): Doc {
-  return encode({ ...stripped(o.attributes), objectId: o.objectId, createdAt: iso(o.createdAt), updatedAt: iso(o.updatedAt) });
+  const data = stripped(o.attributes);
+  if (o.className === "_User") {
+    delete data.sessionToken;
+    delete data.password;
+  }
+  return encode({ ...data, objectId: o.objectId, createdAt: iso(o.createdAt), updatedAt: iso(o.updatedAt) });
 }
 
 /** Local pointers as real ones where `real` knows them; `missing` has the local ids it does not. */
