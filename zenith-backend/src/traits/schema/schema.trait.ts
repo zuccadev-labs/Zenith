@@ -15,7 +15,7 @@ import {
 } from "../../core/cloud-schema.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { sensitiveOptionError } from "../fieldencryption/field-crypto.ts";
-import { isImplicitDefaultClp } from "../rest/crud.guard.ts";
+import { clientClassName, isImplicitDefaultClp } from "../rest/crud.guard.ts";
 import { validateProtectedFields } from "../rest/protected-fields.ts";
 
 /** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
@@ -1020,6 +1020,8 @@ export const SchemaManagementTrait = createTraitDescriptor({
       }
       return name;
     };
+    /** The class a request defines or changes: not one that the engine reserves. */
+    const writtenClass = (req: Request, ctx: any): string => clientClassName(classOf(req, ctx));
     const bodyOf = async (req: Request): Promise<Record<string, any>> => {
       try {
         const b = await req.json();
@@ -1063,7 +1065,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           requestBody: schemaBody,
         },
         handler: async (req: Request, ctx: any) => {
-          const className = classOf(req, ctx);
+          const className = writtenClass(req, ctx);
           const body = await bodyOf(req);
           if (await db.findOne("_SCHEMA", { className })) {
             throw schemaError(
@@ -1115,7 +1117,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           requestBody: schemaBody,
         },
         handler: async (req: Request, ctx: any) => {
-          const className = classOf(req, ctx);
+          const className = writtenClass(req, ctx);
           const body = await bodyOf(req);
           await traitApi.resolve(className);
           if (!traitApi.own(className)) {

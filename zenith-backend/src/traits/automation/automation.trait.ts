@@ -17,6 +17,7 @@
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
  */
+import { clientClassName } from "../rest/crud.guard.ts";
 import type { LiveQueryFanout } from "../realtime/fanout.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -242,7 +243,7 @@ function targetOf(className: unknown, id: unknown, ctx: { record?: Record<string
   if (typeof cls !== "string" || !cls || typeof objectId !== "string" || !objectId) {
     throw new Error("the action needs a class and an objectId: the event does not give them.");
   }
-  return { cls, objectId };
+  return { cls: clientClassName(cls), objectId };
 }
 
 interface ActionCtx {

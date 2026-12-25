@@ -69,22 +69,97 @@ const MAX_REGEX = 256;
 const MAX_IN = 1000;
 const MAX_DEPTH = 6;
 
-/** A class name a client may use: a Parse identifier that is not a server class. */
+/**
+ * The collections only their piece touches: not even the master key reads or writes them as a class. They hold keys and
+ * one-use codes, or what a write by hand would switch off: the checks of `/schemas`, a migration that runs once, the
+ * replay guard, the rate limits. The engine's own code goes through `db`, which does not ask.
+ */
+const RESERVED_CLASSES = new Map([
+  // It can hold the private key that signs Zen-Internal-Token (security/app-keys.ts).
+  ["_GlobalConfig", "the app's parameters are in /config"],
+  ["_SCHEMA", "classes are defined in /schemas"],
+  ...[
+    ...["_AuditKey", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
+    ...["_FieldEncryptionSettings", "_SessionHandoff", "_DeviceAuthorization", "_AuthPurgeSync"],
+    ...["_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest", "_RateLimit"],
+  ].map((name) => [name, "only the engine uses it"] as const),
+]);
+
+/** Reserves the collection of a piece whose name the configuration chooses, as the API keys'. */
+export function reserveClass(name: string, why = "only the engine uses it"): void {
+  RESERVED_CLASSES.set(name, why);
+}
+
+/** A class name a client may use, the master key included: a Parse identifier that the engine does not reserve. */
 export function clientClassName(name: unknown): string {
   if (typeof name !== "string" || !CLASS_NAME.test(name)) {
     throw fail(ZenithErrorCode.INVALID_CLASS_NAME, `Invalid class name: ${JSON.stringify(name)}.`);
   }
-  // It can hold the private key that signs Zen-Internal-Token (security/app-keys.ts).
-  if (name === "_GlobalConfig") {
-    throw fail(
-      ZenithErrorCode.OPERATION_FORBIDDEN,
-      "_GlobalConfig is internal: the app's parameters are in /config.",
-    );
-  }
+  const why = RESERVED_CLASSES.get(name);
+  if (why) throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, `${name} is internal: ${why}.`, 403);
   return name;
 }
 
 export const isServerClass = (name: string) => name.startsWith("_");
+
+// ─── Aggregations ────────────────────────────────────────────────────────────
+
+/** The stages `/aggregate` runs: they read classes, and nothing of the server. */
+const STAGES = new Set([
+  ...["$match", "$project", "$addFields", "$set", "$unset", "$replaceRoot", "$replaceWith"],
+  ...["$group", "$bucket", "$bucketAuto", "$sortByCount", "$count", "$facet", "$setWindowFields"],
+  ...["$sort", "$limit", "$skip", "$sample", "$unwind", "$redact", "$densify", "$fill", "$geoNear"],
+  ...["$lookup", "$graphLookup", "$unionWith", "$search", "$searchMeta", "$vectorSearch"],
+]);
+/** Operators that run JavaScript in the database. */
+const SCRIPTS = new Set(["$function", "$accumulator", "$where"]);
+/** Nested pipelines, one inside another. */
+const MAX_PIPELINE_DEPTH = 5;
+
+const isObject = (v: unknown): v is Doc => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Refuses the operators that run code, wherever they are. */
+function refuseScripts(v: unknown): void {
+  if (Array.isArray(v)) return v.forEach(refuseScripts);
+  if (!isObject(v)) return;
+  for (const [k, sub] of Object.entries(v)) {
+    if (SCRIPTS.has(k)) throw fail(ZenithErrorCode.INVALID_QUERY, `${k} is not allowed.`);
+    refuseScripts(sub);
+  }
+}
+
+/**
+ * Checks an aggregation of the master key, nested pipelines included: only the stages above, no code, and every class
+ * it names passes {@link clientClassName}, as the class of the route does.
+ */
+export function checkPipeline(pipeline: unknown, depth = 0): void {
+  const bad = (msg: string) => fail(ZenithErrorCode.INVALID_QUERY, msg);
+  if (!Array.isArray(pipeline)) throw bad("A pipeline is a list of stages.");
+  if (depth > MAX_PIPELINE_DEPTH) throw bad("Pipelines nested too deeply.");
+  if (!depth) refuseScripts(pipeline);
+  for (const stage of pipeline) {
+    const entries = isObject(stage) ? Object.entries(stage) : [];
+    if (entries.length !== 1) throw bad("Each pipeline stage has exactly one operator.");
+    const [op, arg] = entries[0];
+    if (!STAGES.has(op)) {
+      throw bad(`The stage ${op} is not allowed: aggregate only reads the app's classes.`);
+    }
+    if (op === "$facet") {
+      if (!isObject(arg)) throw bad("$facet takes an object of pipelines.");
+      for (const sub of Object.values(arg)) checkPipeline(sub, depth + 1);
+    } else if (op === "$lookup" || op === "$graphLookup") {
+      // A `from` that is not a name could point at another database.
+      clientClassName(isObject(arg) ? arg.from : undefined);
+      if (arg.pipeline !== undefined) checkPipeline(arg.pipeline, depth + 1);
+    } else if (op === "$unionWith") {
+      if (isObject(arg) && Object.keys(arg).some((k) => k !== "coll" && k !== "pipeline")) {
+        throw bad("$unionWith takes a class, or { coll, pipeline }.");
+      }
+      clientClassName(isObject(arg) ? arg.coll : arg);
+      if (isObject(arg) && arg.pipeline !== undefined) checkPipeline(arg.pipeline, depth + 1);
+    }
+  }
+}
 
 // ─── Queries ─────────────────────────────────────────────────────────────────
 

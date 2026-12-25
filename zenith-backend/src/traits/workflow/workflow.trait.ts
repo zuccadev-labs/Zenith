@@ -10,6 +10,7 @@
  *   step by what happened before (core/durable-worker.ts, at least once).
  * - **HTTP trigger:** `POST /workflow-hooks/:path` with the workflow's own token, kept as a hash.
  */
+import { clientClassName } from "../rest/crud.guard.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { cronTiming, nextRun } from "../../core/cloud-schedule.ts";
@@ -171,6 +172,7 @@ function checkAction(value: unknown, i: number): WorkflowAction {
       if (typeof c.className !== "string" || !/^_?[A-Za-z][A-Za-z0-9_]*$/.test(c.className)) {
         throw invalid(`${at}.config.className: a class name.`);
       }
+      clientClassName(c.className);
       bodyObject(c.data);
       break;
     default:
@@ -326,6 +328,8 @@ export const WorkflowTrait = createTraitDescriptor({
             timestamp: iso(Date.now()),
           });
         case "db-write":
+          // Also here: a workflow stored before a class was reserved.
+          clientClassName(c.className);
           return { id: (await db.create(c.className, structuredClone(c.data))).objectId };
       }
     }
