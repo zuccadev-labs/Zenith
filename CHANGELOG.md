@@ -16,6 +16,7 @@
   server; `find()`, which answers with what is stored first; and `follow()`, which keeps a query stored with a live
   query. IndexedDB, React Native's AsyncStorage, memory or a store of your own. Each user's data is separate and
   signing out erases it.
+- **Guides for Android, iOS and Flutter** with Parse's own SDKs (`docs/users/57` to `59`).
 - **`zen types`:** the TypeScript types of the classes of a server (fields, required ones, pointers and relations with their
   class), always the same bytes for the same classes, with `--check` for a pipeline. In the SDK, `ZenithObject<Fields>` and
   `ZenithQuery<Post>` check names and values; without types both take anything, as before.
@@ -36,6 +37,13 @@
 
 - **The client SDK installs in a project with any React 19.** It asked for 19.3.1 or later, and Expo 58 fixes 19.3.0: `npm
   install` stopped with `ERESOLVE`.
+- **Queries and deletes of Parse's Android and Apple SDKs.** They send them as a `POST` with the real method in `_method`:
+  Zenith answered 105 (`Invalid field name: "_method"`) or 404. It now runs the method they mean.
+- **Sign-up from Parse's Flutter and Dart SDKs.** They post to `/classes/_User`, which answered 403. Without the master
+  key it is now a sign-up, under the same limits as `POST /users`. The installations of their desktop apps (`Linux`,
+  `MacOS`, `Windows`) are accepted too.
+- **A device whose installation was deleted on the server** can register again: Parse's mobile SDKs send the old `ACL`
+  with it, which was refused with 403. It is ignored, and the server sets the new one.
 
 ## [0.10.0] — 2026-12-25
 

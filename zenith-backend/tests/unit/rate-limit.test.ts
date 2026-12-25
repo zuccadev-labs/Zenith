@@ -69,6 +69,19 @@ Deno.test("rate limit: a working primary store is used as is", async () => {
   assertEquals(await primary.peek("k", 60_000), 1);
 });
 
+Deno.test("rate limit: signing up on /classes/_User shares the strict limit of POST /users", async () => {
+  const step = applyRateLimit(storeLimiter(memoryRateLimitStore()), 1000);
+  const ask = (method: string, path: string) =>
+    // deno-lint-ignore no-explicit-any
+    step(
+      new Request(`http://x${path}`, { method }),
+      { appId: "a", clientIp: "203.0.113.9" } as any,
+    );
+  for (let i = 0; i < 10; i++) await ask("POST", i % 2 ? "/users" : "/classes/_User");
+  await assertRejects(() => Promise.resolve(ask("POST", "/classes/_User")));
+  await ask("GET", "/classes/_User");
+});
+
 const record = (rpm: number): ApiKeyRecord => ({
   id: "KEY00001",
   prefix: "sk",

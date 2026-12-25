@@ -143,6 +143,34 @@ Deno.test("ZenithRouter - /users/me is NOT aliased (handled separately)", async 
   assertEquals(await res.text(), "me-endpoint");
 });
 
+Deno.test("ZenithRouter - POST /classes/_User is a sign-up, except for the master key and API keys", async () => {
+  const router = new ZenithRouter();
+  router.on("POST", "/users", () => new Response("sign-up"), "public");
+  router.on("POST", "/classes/:className", () => new Response("class"), "public");
+  router.on("GET", "/classes/:className", () => new Response("list"), "public");
+  const dispatch = router.dispatch();
+  const ask = async (method: string, ctx: Record<string, unknown> = {}) =>
+    // deno-lint-ignore no-explicit-any
+    await (await dispatch(
+      new Request("http://x/classes/_User", { method }),
+      { appId: "a", ...ctx } as any,
+    )).text();
+  assertEquals(await ask("POST"), "sign-up");
+  assertEquals(await ask("GET"), "list");
+  assertEquals(await ask("POST", { masterKey: true }), "class");
+  assertEquals(await ask("POST", { apiKey: { scopes: ["data:create"] } }), "class");
+  // Without engine-auth there is no sign-up: the class answers, and refuses.
+  const bare = new ZenithRouter();
+  bare.on("POST", "/classes/:className", () => new Response("class"), "public");
+  assertEquals(
+    await (await bare.dispatch()(
+      new Request("http://x/classes/_User", { method: "POST" }),
+      { appId: "a" },
+    )).text(),
+    "class",
+  );
+});
+
 // ─── buildDynamicRouter ──────────────────────────────────────────────────────
 
 Deno.test("buildDynamicRouter - mounts /health by default", async () => {
