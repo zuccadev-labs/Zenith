@@ -385,6 +385,7 @@ describe("the other sections", () => {
     await page.getByRole("button", { name: "Send notification" }).click();
     await asked().getByRole("button").last().click();
     await page.locator("tbody tr").filter({ hasText: "Hello from the panel" }).filter({ hasText: "Succeeded" }).waitFor();
+    await page.getByRole("tab", { name: "Sent", selected: true }).waitFor();
     await shot("push-sent");
     await section("Push", "push/send");
     await page.getByLabel("Text", { exact: true }).fill("Later one");
