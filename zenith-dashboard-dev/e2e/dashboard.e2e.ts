@@ -225,6 +225,17 @@ describe("the class browser", () => {
     await dialog.getByRole("button", { name: "Save changes" }).click();
     await page.getByText("Permissions saved").waitFor();
 
+    await more("Indexes");
+    await dialog.getByText("No indexes of its own").waitFor();
+    await dialog.getByRole("combobox", { name: "Fields" }).click();
+    await page.getByRole("option", { name: "units" }).click();
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Add index" }).click();
+    await dialog.getByRole("listitem").getByText("units_asc").waitFor();
+    await dialog.getByRole("button", { name: "Delete the index units_asc" }).click();
+    await expect.poll(() => dialog.getByText("units_asc", { exact: true }).count()).toBe(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
     await more("Import data");
     const file = (text: string) => ({ name: "rows.csv", mimeType: "text/csv", buffer: Buffer.from(text) });
     await dialog.locator("input[type=file]").setInputFiles(file("title,units\none,x\n"));
@@ -341,6 +352,47 @@ describe("the other sections", () => {
     await page.getByRole("log").or(page.locator(".logs")).first().waitFor();
   });
 
+  it("shows what Cloud Code registers, and its source", async () => {
+    await open();
+    await enter();
+    await section("Cloud Code", "cloud/code");
+    await page.getByText("Supplier.afterSave").waitFor();
+    await page.getByText("Nothing to clean").waitFor();
+    await shot("cloud-code");
+  });
+
+  it("sends a push to an audience, schedules another and cancels it", async () => {
+    await open();
+    await enter();
+    const asked = () => page.getByRole("dialog").or(page.getByRole("alertdialog"));
+    await section("Push", "push/audiences");
+    await page.getByRole("button", { name: "New audience" }).click();
+    await dialog().getByLabel("Name").fill("Android");
+    await dialog().getByLabel("Query").fill('{"deviceType":"android"}');
+    await dialog().getByRole("button", { name: /audience/i }).last().click();
+    await page.getByText("Android").first().waitFor();
+    await section("Push", "push/send");
+    await page.getByRole("combobox").first().click();
+    await page.getByRole("option", { name: /audience/i }).click();
+    await page.getByRole("combobox", { name: "Audience" }).click();
+    await page.getByRole("option", { name: "Android" }).click();
+    await page.getByText("1 device").first().waitFor();
+    await page.getByLabel("Text", { exact: true }).fill("Hello from the panel");
+    await page.getByRole("button", { name: "Send notification" }).click();
+    await asked().getByRole("button").last().click();
+    await page.locator("tbody tr").filter({ hasText: "Hello from the panel" }).filter({ hasText: "Succeeded" }).waitFor();
+    await shot("push-sent");
+    await section("Push", "push/send");
+    await page.getByLabel("Text", { exact: true }).fill("Later one");
+    await page.locator('input[type="datetime-local"]').first().fill(`${new Date().getFullYear() + 1}-01-02T10:00`);
+    await page.getByRole("button", { name: /notification|schedule/i }).last().click();
+    await asked().getByRole("button").last().click();
+    const later = page.locator("tbody tr").filter({ hasText: "Later one" });
+    await later.filter({ hasText: "Scheduled" }).waitFor();
+    await later.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => later.filter({ hasText: "Scheduled" }).count()).toBe(0);
+  });
+
   it("schedules a job, runs it, pauses it and deletes it", async () => {
     await open();
     await enter();
@@ -447,6 +499,9 @@ describe("the other sections", () => {
     await section("Security", "security");
     await page.getByRole("heading", { name: "Anyone can write in Product" }).waitFor();
     expect(await page.getByRole("heading", { name: /in _User/ }).count()).toBe(0);
+    await page.getByRole("heading", { name: "Zenith's report" }).waitFor();
+    await page.getByText(/\d+ checks pass/).waitFor();
+    await shot("security-report");
   });
 
   it("works the same with tokens signed per request instead of the master key", async () => {

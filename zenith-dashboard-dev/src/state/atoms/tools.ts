@@ -1,5 +1,5 @@
 import { atom } from "jotai";
-import { Zenith } from "@core/api/zenith";
+import { isMissing, Zenith } from "@core/api/zenith";
 import type { Field } from "@core/parse/types";
 import { typeOf } from "@core/parse/values";
 import { resourceAtom } from "@core/state/resource";
@@ -40,7 +40,44 @@ export const sectionsAtom = atom((get): SectionId[] => {
 
 // Cloud Code
 
-export const functionsAtom = list("/functions", (d) => ((d as { functions?: string[] }).functions ?? []).toSorted());
+export interface CloudFunction {
+  name: string;
+  access?: "public" | "user" | "master";
+  roles?: string[];
+  params?: { name: string; type?: string; required?: boolean }[];
+}
+/** What Cloud Code registered. An engine without `/zen/cloud-code` only tells the names of the functions. */
+export interface CloudListing {
+  functions: CloudFunction[];
+  triggers?: { type: string; className?: string }[];
+  routes?: { method: string; path: string; access?: string }[];
+  source?: { available: boolean; reason?: "disabled" | "compiled" | "not-found" };
+}
+export const cloudAtom = resourceAtom(async (get, signal): Promise<CloudListing> => {
+  const zenith = get(operatorAtom);
+  if (!zenith) return { functions: [] };
+  const listing = await zenith.call<CloudListing>("/zen/cloud-code", { signal }).catch(async (e) => {
+    if (!isMissing(e)) throw e;
+    const { functions = [] } = await zenith.call<{ functions?: string[] }>("/functions", { signal });
+    return { functions: functions.map((name) => ({ name })) };
+  });
+  return { ...listing, functions: listing.functions.toSorted((a, b) => a.name.localeCompare(b.name)) };
+}, key);
+
+export const cloudFilesAtom = list("/zen/cloud-code/files", (d) => results<{ path: string; size: number }>(d));
+const chosenFileAtom = atom<string>();
+/** The file being read: the one chosen, or the first. */
+export const cloudFileAtom = atom((get) => {
+  const files = get(cloudFilesAtom).data ?? [];
+  const chosen = get(chosenFileAtom);
+  return files.find((f) => f.path === chosen)?.path ?? files[0]?.path;
+}, (_get, set, path: string) => set(chosenFileAtom, path));
+export const cloudSourceAtom = resourceAtom((get, signal) => {
+  const path = get(cloudFileAtom);
+  return path
+    ? get(operatorAtom)?.call<{ path: string; content: string }>("/zen/cloud-code/file", { signal, query: { path } })
+    : undefined;
+}, (get) => `${key(get)}|${get(cloudFileAtom)}`);
 
 export interface Hook {
   functionName?: string;

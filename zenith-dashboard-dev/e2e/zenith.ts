@@ -7,7 +7,8 @@
  *
  * Prints `ready <json>` with its address, and drops its database when it ends.
  */
-import { createZenithApp, Zen } from "../../zenith-backend/src/mod.ts";
+import { createZenithApp } from "../../zenith-backend/src/mod.ts";
+import { fakeEnginePush } from "../../zenith-backend/tests/unit/_fake_engine_push.ts";
 import { AUD, BIN, EngineAuth, LIB_DIR } from "../../zenith-backend/tests/integration/_engine_auth_lab.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO") ?? "mongodb://127.0.0.1:27017";
@@ -18,6 +19,9 @@ const readOnlyMasterKey = crypto.randomUUID();
 const databaseURI = `${MONGO}/${appId}?directConnection=true`;
 
 const ea = BIN && LIB_DIR ? await EngineAuth.start({}, { socket: true }) : null;
+// The shape of engine-push, without sending anything.
+const push = await fakeEnginePush();
+Deno.env.set("ENGINE_PUSH_SOCKET", push.path);
 // deno-lint-ignore no-explicit-any
 const { handler } = await createZenithApp({
   appId,
@@ -26,7 +30,10 @@ const { handler } = await createZenithApp({
   serverURL: `http://127.0.0.1:${port}`,
   port,
   databaseURI,
-  features: JSON.parse(Deno.env.get("E2E_FEATURES") ?? '{"admin":true}'),
+  cloudCodePath: new URL("./cloud/main.ts", import.meta.url).pathname,
+  cloudCodeSource: true,
+  security: { enableCheck: true },
+  features: JSON.parse(Deno.env.get("E2E_FEATURES") ?? '{"admin":true,"push":true}'),
   ...(ea
     ? {
       engineAuth: {
@@ -40,14 +47,6 @@ const { handler } = await createZenithApp({
     }
     : {}),
 } as any);
-
-Zen.Cloud.define("greet", (req) => {
-  console.log(`greeting ${req.params.name}`);
-  return { text: `Hello, ${req.params.name ?? "world"}` };
-});
-Zen.Cloud.job("cleanup", (req) => {
-  req.message("Nothing to clean");
-});
 
 const server = Deno.serve({ hostname: "127.0.0.1", port, onListen: () => {} }, (req, info) => {
   // deno-lint-ignore no-explicit-any
@@ -132,6 +131,7 @@ async function seed() {
     }
   }
   await call("PUT", "/config", { params: { welcome: "Hello", maxItems: 20 }, masterKeyOnly: { maxItems: true } });
+  await call("POST", "/classes/_Installation", { deviceType: "android", deviceToken: "t".repeat(64), installationId: crypto.randomUUID() });
   if (ea) {
     for (const username of ["ana", "luis"]) {
       await call("POST", "/users", { username, email: `${username}@example.test`, password: "una frase larga y fácil" }, false);

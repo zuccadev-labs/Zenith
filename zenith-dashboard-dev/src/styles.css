@@ -754,7 +754,7 @@
 .findings li > :first-child {
   justify-self: start;
 }
-.findings h2 {
+.findings h3 {
   margin: 0;
   font-size: var(--z-text-body);
   font-weight: var(--z-weight-medium);
@@ -763,6 +763,20 @@
   max-inline-size: 65ch;
   margin: var(--z-space-1) 0;
   color: var(--z-fg-muted);
+}
+.findings__title,
+.code-tab h2 {
+  margin: var(--z-space-4) 0 var(--z-space-2);
+  font-size: var(--z-text-body);
+  font-weight: var(--z-weight-semibold);
+}
+.code-tab > :first-child > h2,
+.findings__title:first-child {
+  margin-block-start: 0;
+}
+.stack--wide {
+  gap: var(--z-space-3);
+  justify-items: stretch;
 }
 .findings a {
   color: var(--z-accent-text);

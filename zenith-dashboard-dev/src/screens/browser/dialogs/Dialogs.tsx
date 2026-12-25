@@ -4,6 +4,7 @@ import { dialogAtom } from "../../../state";
 import { BrowseAsDialog } from "./BrowseAsDialog";
 import { DeleteClassDialog, FieldsDialog, NewClassDialog, PurgeDialog } from "./class-dialogs";
 import { ColumnsDialog } from "./ColumnsDialog";
+import { IndexesDialog } from "./IndexesDialog";
 import { ObjectDialog } from "./ObjectDialog";
 import { PermissionsDialog } from "./PermissionsDialog";
 import { DeleteRowsDialog, RelateDialog, SaveFilterDialog, SetFieldDialog, ValueDialog } from "./row-dialogs";
@@ -35,6 +36,8 @@ export default function Dialogs() {
       return <FieldsDialog />;
     case "permissions":
       return <PermissionsDialog />;
+    case "indexes":
+      return <IndexesDialog />;
     case "export":
       return <ExportDialog dialog={dialog} />;
     case "import":

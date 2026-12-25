@@ -15,6 +15,7 @@ export type Dialog =
   | { kind: "newClass" }
   | { kind: "fields" }
   | { kind: "permissions" }
+  | { kind: "indexes" }
   | { kind: "export"; ids?: readonly string[] }
   | { kind: "import" }
   | { kind: "purge" }

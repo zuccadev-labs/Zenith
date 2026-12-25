@@ -1,6 +1,9 @@
 import { atom } from "jotai";
+import { resourceAtom } from "@core/state/resource";
 import type { ClassLevelPermissions, Schema } from "@core/parse/types";
-import { serverInfoAtom, schemasAtom } from "./schemas";
+import { slugAtom } from "./location";
+import { schemasAtom, serverFeaturesAtom, serverInfoAtom } from "./schemas";
+import { operatorAtom } from "./tools";
 
 export type FindingId =
   | "openWrite"
@@ -54,3 +57,15 @@ export const findingsAtom = atom((get) => {
   const schemas = get(schemasAtom).data?.schemas;
   return schemas ? review(schemas, get(serverInfoAtom).data?.zenith) : undefined;
 });
+
+export interface SecurityGroup {
+  name: string;
+  state: "success" | "fail";
+  checks: { title: string; state: "success" | "fail"; warning?: string; solution?: string }[];
+}
+/** Zenith's own report, as Parse Server's. Empty when it is off, or this Zenith has none. */
+export const securityReportAtom = resourceAtom(async (get, signal): Promise<SecurityGroup[]> => {
+  const zenith = get(operatorAtom);
+  if (!zenith || get(serverFeaturesAtom).settings?.securityCheck !== true) return [];
+  return (await zenith.call<{ report: { groups: SecurityGroup[] } }>("/security", { signal })).report.groups;
+}, (get) => get(slugAtom) ?? "");

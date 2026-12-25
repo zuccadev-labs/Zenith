@@ -111,6 +111,7 @@ no lo hace, y entonces esos usuarios no ven nada. Quien solo mira no abre archiv
   aún no tiene `POST /zen/import`, y siempre en `_User`, las filas se guardan una a una y las fechas no se conservan.
 - **Editar el esquema**: crear y borrar clases y campos, marcar campos obligatorios y sus valores por defecto, vaciar
   una clase.
+- **Índices** de una clase: los que tiene de verdad en la base de datos, crear uno y borrar los tuyos.
 - **Permisos de la clase** y campos protegidos, por usuario, rol o tenant.
 - **Navegar como un usuario**: entras con su cuenta y ves y cambias solo lo que él puede. Sirve para probar permisos.
 
@@ -121,7 +122,8 @@ usuario… La interfaz está en español e inglés, con tema claro y oscuro.
 
 El menú solo enseña lo que tu Zenith tiene, según su `/serverInfo`.
 
-- **Cloud Code**: ejecutar funciones y jobs con sus parámetros, ponerles horario (cada tantos minutos, una vez o con
+- **Cloud Code**: quién puede llamar a cada función y con qué parámetros, los triggers y rutas de tu código, y el propio
+  código si pones `cloudCodeSource` en `zen.config.ts`; ejecutar funciones y jobs con sus parámetros, ponerles horario (cada tantos minutos, una vez o con
   cron), pausarlo, ver el resultado de cada ejecución, y crear, cambiar y borrar los hooks.
 - **Registros**: por nivel y periodo, con búsqueda, en vivo y con descarga.
 - **Config**: los parámetros con su tipo y si son solo para la master key. Guarda los valores anteriores que cambiaste
@@ -130,7 +132,8 @@ El menú solo enseña lo que tu Zenith tiene, según su `/serverInfo`.
   sesión.
 - **Push**: enviar a todos, a una audiencia, a unos canales o a una consulta, ahora o más tarde; lo enviado, con cuántos
   llegaron, y las audiencias. Sale con la pieza `push` encendida.
-- **Seguridad**: qué clases están abiertas a cualquiera y qué ajustes conviene cerrar. Solo lee; no prueba ataques.
+- **Seguridad**: qué clases están abiertas a cualquiera y qué ajustes conviene cerrar. Con `security.enableCheck` en
+  `zen.config.ts` añade el informe del propio Zenith. Solo lee; no prueba ataques.
 
 En `_User`, «Ver sesiones» lista las de un usuario y las cierra. Necesita `engineAuth.accountSocket`.
 
@@ -173,14 +176,13 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 - Un usuario nuevo de `_User` se registra con correo y contraseña, porque las cuentas viven en engine-auth.
 - Los permisos de clase por puntero no se muestran si tu Zenith no los tiene.
 - La consola de JavaScript no sube archivos: hazlo desde la clase.
-- El informe de seguridad se calcula con los permisos y ajustes que lee; no llama a `/security` de Parse, que Zenith no
-  tiene.
+- La sección de seguridad añade a `/security` un repaso propio de los permisos de tus clases, con un enlace a cada una.
 - Todavía no están los gráficos ni los scripts.
 
 ## Lo que no he comprobado
 
 - El panel contra un Zenith en otra máquina: los tokens firmados están probados con un Zenith real, pero en la misma.
-- Un envío push de verdad: con un Zenith sin engine-push solo se ha visto su error.
+- Un envío push a un teléfono de verdad: se ha probado con un doble de engine-push, que no manda nada.
 - `internalTokenKeyFile` con una clave leída de Vault.
 - Navegadores distintos de Chrome, y lectores de pantalla.
 

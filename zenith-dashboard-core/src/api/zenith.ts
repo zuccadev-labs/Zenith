@@ -237,6 +237,18 @@ export class Zenith {
     return this.call(`/schemas/${className}`, { method: "PUT", body: { classLevelPermissions } });
   }
 
+  /** The indexes the database has, and the names of those the schema has and it does not. */
+  indexes(className: string, signal?: AbortSignal): Promise<{
+    results: { name: string; fields: Record<string, unknown>; unique?: boolean; expireAfterSeconds?: number; declared: boolean }[];
+    missing: string[];
+  }> {
+    return this.call(`/schemas/${className}/indexes`, { signal });
+  }
+
+  editIndexes(className: string, indexes: Record<string, Record<string, unknown>>): Promise<Schema> {
+    return this.call(`/schemas/${className}`, { method: "PUT", body: { indexes } });
+  }
+
   purge(className: string): Promise<unknown> {
     return this.call(`/purge/${className}`, { method: "DELETE" });
   }

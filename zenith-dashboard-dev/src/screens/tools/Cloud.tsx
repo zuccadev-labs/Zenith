@@ -1,11 +1,15 @@
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { useNavigate, useParams } from "react-router";
-import { Badge, Button, DataTable, EmptyState, Menu, type MenuEntry, IconButton, useToast } from "@zuccadev-labs/zuix/zui";
+import { Badge, Button, CodeViewer, DataTable, EmptyState, Field, Select, Menu, type MenuEntry, IconButton, useToast } from "@zuccadev-labs/zuix/zui";
 import { coreTexts, describeError } from "@core/i18n/core";
 import {
   canWriteAtom,
   dialogAtom,
-  functionsAtom,
+  cloudAtom,
+  type CloudFunction,
+  cloudFileAtom,
+  cloudFilesAtom,
+  cloudSourceAtom,
   hooksAtom,
   jobNamesAtom,
   type JobRun,
@@ -20,7 +24,7 @@ import { useSlug } from "../../ui/navigation";
 import { Loaded, Page, Refresh } from "../../ui/Page";
 import { useDates } from "./format";
 
-type Tab = "functions" | "hooks" | "schedules" | "runs";
+type Tab = "functions" | "code" | "hooks" | "schedules" | "runs";
 
 export default function Cloud() {
   const t = tools.useText();
@@ -31,13 +35,18 @@ export default function Cloud() {
   const canWrite = useAtomValue(canWriteAtom);
   const store = useStore();
   const open = useSetAtom(dialogAtom);
+  const listing = useAtomValue(cloudAtom).data;
   const tabs: Tab[] = [
     "functions",
+    ...(listing?.source ? ["code" as const] : []),
     ...(features.hooks?.read ? ["hooks" as const] : []),
     ...(features.cloudCode?.jobs ? ["schedules" as const, "runs" as const] : []),
   ];
   const refresh = () => {
-    if (tab === "functions") store.set(functionsAtom);
+    if (tab === "functions" || tab === "code") {
+      store.set(cloudAtom);
+      if (tab === "code" && canWrite && listing?.source?.available) store.set(cloudFilesAtom);
+    }
     else if (tab === "hooks") store.set(hooksAtom);
     else if (tab === "schedules") {
       store.set(schedulesAtom);
@@ -60,7 +69,7 @@ export default function Cloud() {
         </>
       }
     >
-      {tab === "hooks" ? <Hooks /> : tab === "schedules" ? <Schedules /> : tab === "runs" ? <Runs /> : <Functions />}
+      {tab === "code" ? <Code /> : tab === "hooks" ? <Hooks /> : tab === "schedules" ? <Schedules /> : tab === "runs" ? <Runs /> : <Functions />}
     </Page>
   );
 }
@@ -79,21 +88,21 @@ function JobActions() {
 
 function Functions() {
   const t = tools.useText();
-  const [functions, reload] = useAtom(functionsAtom);
+  const [functions, reload] = useAtom(cloudAtom);
   const canWrite = useAtomValue(canWriteAtom);
   const open = useSetAtom(dialogAtom);
   return (
     <Loaded of={functions} reload={reload}>
-      {(names) =>
-        names.length
+      {({ functions: rows }) =>
+        rows.length
           ? (
             <ul className="plain">
-              {names.map((name) => (
-                <li key={name}>
-                  <code translate="no">{name}</code>
+              {rows.map((f) => (
+                <li key={f.name}>
+                  <Signature of={f} />
                   {canWrite
                     ? (
-                      <Button size="sm" icon="play" aria-label={t("runFunction", { name })} onClick={() => open({ kind: "runFunction", name })}>
+                      <Button size="sm" icon="play" aria-label={t("runFunction", { name: f.name })} onClick={() => open({ kind: "runFunction", name: f.name })}>
                         {t("run")}
                       </Button>
                     )
@@ -111,6 +120,94 @@ function RowMenu({ name, items }: { name: string; items: MenuEntry[] }) {
   const t = tools.useText();
   const label = t("actionsOf", { name });
   return <Menu label={label} items={items} trigger={<IconButton className="browser__more" size="sm" icon="ellipsis-horizontal" label={label} />} />;
+}
+
+function Signature({ of: f }: { of: CloudFunction }) {
+  const t = tools.useText();
+  return (
+    <span className="stack">
+      <code translate="no">{f.name}({(f.params ?? []).map((p) => `${p.name}${p.required ? "" : "?"}${p.type ? `: ${p.type}` : ""}`).join(", ")})</code>
+      {f.access
+        ? (
+          <span className="muted">
+            {[t(`access_${f.access}`), f.roles?.length ? t("onlyRoles", { roles: f.roles.join(", ") }) : ""].filter(Boolean).join(". ")}
+          </span>
+        )
+        : null}
+    </span>
+  );
+}
+
+/** What the code registers besides functions and jobs, and the code itself when Zenith lets it be read. */
+function Code() {
+  const t = tools.useText();
+  const [listing, reload] = useAtom(cloudAtom);
+  const canWrite = useAtomValue(canWriteAtom);
+  return (
+    <Loaded of={listing} reload={reload}>
+      {({ triggers = [], routes = [], source }) => (
+        <div className="code-tab">
+          {triggers.length
+            ? (
+              <section>
+                <h2>{t("codeTriggers")}</h2>
+                <ul className="plain">
+                  {triggers.map((x) => (
+                    <li key={`${x.className}.${x.type}`}><code translate="no">{x.className ? `${x.className}.${x.type}` : x.type}</code></li>
+                  ))}
+                </ul>
+              </section>
+            )
+            : null}
+          {routes.length
+            ? (
+              <section>
+                <h2>{t("codeRoutes")}</h2>
+                <ul className="plain">
+                  {routes.map((r) => (
+                    <li key={`${r.method} ${r.path}`}>
+                      <code translate="no">{r.method} {r.path}</code>
+                      {r.access ? <span className="muted">{t(`access_${r.access}` as ToolsKey)}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+            : null}
+          {triggers.length || routes.length ? null : <p className="muted">{t("codeEmpty")}</p>}
+          <section>
+            <h2>{t("codeSource")}</h2>
+            {!source?.available
+              ? <p className="muted">{t(`source_${source?.reason ?? "not-found"}` as ToolsKey)}</p>
+              : canWrite
+              ? <Source />
+              : <p className="muted">{t("source_readOnly")}</p>}
+          </section>
+        </div>
+      )}
+    </Loaded>
+  );
+}
+
+function Source() {
+  const t = tools.useText();
+  const [files, reloadFiles] = useAtom(cloudFilesAtom);
+  const [path, choose] = useAtom(cloudFileAtom);
+  const [source, reload] = useAtom(cloudSourceAtom);
+  return (
+    <Loaded of={files} reload={reloadFiles}>
+      {(all) => (
+        <div className="stack stack--wide">
+          <Field label={t("file")}>
+            <Select value={path ?? ""} options={all.map((f) => ({ value: f.path, label: f.path }))} onValueChange={choose} />
+          </Field>
+          <Loaded of={source} reload={reload}>
+            {(file) => <CodeViewer code={file.content} title={file.path} language="ts" maxHeight="60vh" labels={{ copy: t("copy"), copied: t("copied") }} />}
+          </Loaded>
+        </div>
+      )}
+    </Loaded>
+  );
 }
 
 function Hooks() {

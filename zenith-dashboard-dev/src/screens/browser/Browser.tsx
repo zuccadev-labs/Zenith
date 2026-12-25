@@ -164,6 +164,7 @@ function Head() {
       { type: "separator" },
       { id: "fields", label: t("editFields"), icon: "table-cells", onSelect: () => open({ kind: "fields" }) },
       { id: "clp", label: t("permissions"), icon: "lock-closed", onSelect: () => open({ kind: "permissions" }) },
+      { id: "indexes", label: t("indexes"), icon: "bars-3", onSelect: () => open({ kind: "indexes" }) },
     );
   }
   more.push({ type: "separator" });
