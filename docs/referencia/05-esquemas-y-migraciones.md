@@ -15,7 +15,7 @@ Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
 | --------------------------------------------------------------------------- | ------------------------------- | ------ |
 | [Lista los esquemas](#get-schemas)                                          | `GET /schemas`                  | Master |
 | [Lee el esquema de una clase](#get-schemas-classname)                       | `GET /schemas/{className}`      | Master |
-| [Crea o sustituye el esquema de una clase](#post-schemas-classname)         | `POST /schemas/{className}`     | Master |
+| [Crea el esquema de una clase](#post-schemas-classname)                     | `POST /schemas/{className}`     | Master |
 | [Actualiza un esquema](#put-schemas-classname)                              | `PUT /schemas/{className}`      | Master |
 | [Borra una clase vacía](#delete-schemas-classname)                          | `DELETE /schemas/{className}`   | Master |
 | [Revierte las últimas migraciones aplicadas](#post-zen-migrations-rollback) | `POST /zen/migrations/rollback` | Master |
@@ -70,13 +70,13 @@ curl "http://localhost:1409/schemas/<className>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Crea o sustituye el esquema de una clase {#post-schemas-classname}
+## Crea el esquema de una clase {#post-schemas-classname}
 
 `POST /schemas/{className}`
 
 **Acceso:** master key.
 
-Campos, classLevelPermissions e índices.
+Campos, classLevelPermissions e índices. Responde 103 si la clase ya tiene esquema: se cambia con PUT.
 
 **Parámetros**
 

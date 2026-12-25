@@ -17,6 +17,20 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. En l
 `marketplace` solo apuntaba instalaciones (el market del ecosistema es syncbin), `edge` corría WebAssembly sin límite
 de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir sesión. Esto es lo que sigue faltando:
 
+- **Piezas que no hacen lo que anuncian** (revisión del 2026-12-25, leyendo el código; las voy a arreglar):
+
+  | Pieza                                     | Qué pasa hoy                                                                                                                    |
+  | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+  | `agents`                                  | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
+  | `ai`                                      | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
+  | `vectordb`                                | Los vectores viven en la memoria del proceso y se pierden al reiniciar. El adaptador de Qdrant no se usa                        |
+  | `workflow`                                | Las definiciones se pierden al reiniciar y el cron se interpreta mal                                                            |
+  | `timeseries`                              | Las consultas leen solo lo que escribió ese proceso                                                                             |
+  | `events`                                  | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
+  | `grpc`                                    | No escucha en ningún puerto                                                                                                     |
+  | `push` sin engine-push                    | Responde que ha enviado sin enviar                                                                                              |
+  | Interruptores de función (`featureflags`) | Lista fija en el código, sin ruta para cambiarla. No son los de `/zen/features`, que sí van                                     |
+
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora

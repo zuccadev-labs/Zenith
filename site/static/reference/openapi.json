@@ -16207,8 +16207,8 @@
     "/schemas/{className}": {
       "post": {
         "operationId": "post_schemas_By_className",
-        "summary": "Crea o sustituye el esquema de una clase",
-        "description": "Campos, classLevelPermissions e índices.",
+        "summary": "Crea el esquema de una clase",
+        "description": "Campos, classLevelPermissions e índices. Responde 103 si la clase ya tiene esquema: se cambia con PUT.",
         "tags": [
           "Schema"
         ],

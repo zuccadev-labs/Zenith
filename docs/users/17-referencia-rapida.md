@@ -57,13 +57,13 @@ para `/login/mfa`. Las demás rutas de cuenta (`/account/*`) y la guía:
 
 ## Esquemas
 
-| Método y ruta             | Acceso | Qué hace                                                      |
-| ------------------------- | ------ | ------------------------------------------------------------- |
-| `GET /schemas`            | master | Lista las clases                                              |
-| `POST /schemas/<Clase>`   | master | Define una clase: campos, `classLevelPermissions` e `indexes` |
-| `GET /schemas/<Clase>`    | master | Lee una clase                                                 |
-| `PUT /schemas/<Clase>`    | master | Añade o quita campos, cambia los permisos o los índices       |
-| `DELETE /schemas/<Clase>` | master | Borra una clase vacía y su colección; con objetos, código 255 |
+| Método y ruta             | Acceso | Qué hace                                                                      |
+| ------------------------- | ------ | ----------------------------------------------------------------------------- |
+| `GET /schemas`            | master | Lista las clases                                                              |
+| `POST /schemas/<Clase>`   | master | Crea una clase: campos, `classLevelPermissions` e `indexes`. 103 si ya existe |
+| `GET /schemas/<Clase>`    | master | Lee una clase                                                                 |
+| `PUT /schemas/<Clase>`    | master | Añade o quita campos, cambia los permisos o los índices                       |
+| `DELETE /schemas/<Clase>` | master | Borra una clase vacía y su colección; con objetos, código 255                 |
 
 `clp` sigue valiendo como nombre de `classLevelPermissions`, y las respuestas traen los dos.
 

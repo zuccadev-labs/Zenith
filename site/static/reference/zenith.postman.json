@@ -5387,7 +5387,7 @@
           "response": []
         },
         {
-          "name": "Crea o sustituye el esquema de una clase",
+          "name": "Crea el esquema de una clase",
           "request": {
             "method": "POST",
             "header": [

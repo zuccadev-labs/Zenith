@@ -236,6 +236,7 @@ export interface CrudAdapter {
   listClasses?(): Promise<string[]>;
   createIndex?(collection: string, spec: Doc, options?: Doc): Promise<string>;
   dropClass?(collection: string): Promise<void>;
+  unsetField?(collection: string, field: string): Promise<void>;
   [other: string]: unknown;
 }
 
@@ -1222,6 +1223,12 @@ export class FieldCrypto {
       wrapped.dropClass = async (c: string) => {
         if (hidden(c)) throw reserved(c);
         return await inner.dropClass!(c);
+      };
+    }
+    if (inner.unsetField) {
+      wrapped.unsetField = async (c: string, field: string) => {
+        if (hidden(c)) throw reserved(c);
+        await inner.unsetField!(c, field);
       };
     }
     return wrapped as T;
