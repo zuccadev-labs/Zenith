@@ -18,7 +18,7 @@
  * `authFunctions` piece that do the same. Only master access skips the check. API keys and
  * MCP clients do not: a protected function stays protected on every way in. Without an answer from the provider, `onUnavailable` decides: `refuse` (default, 503) or `allow` (logged).
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import type { GateContext, RequestGate } from "../../core/gates.ts";
 import { sha256Hex } from "../../core/crypto.ts";
@@ -169,7 +169,7 @@ const refuse = (reason: string, message: string, status = 400) =>
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-export const CaptchaTrait = createTraitDescriptor({
+export const CaptchaTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCaptcha",
   provides: ["captcha", "captcha-gate"],
   consumes: ["db"],
