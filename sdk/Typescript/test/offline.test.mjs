@@ -418,8 +418,16 @@ test("find: what is kept first, then the server; without a connection, what is k
   await assert.rejects(() => off.find(Notes()), TypeError);
   api.down = false;
   await settle(off);
-  await off.find(Notes());
+  // The one just used stays, whatever the clock says.
+  const now = Date.now;
+  Date.now = () => 1000;
+  try {
+    await off.find(Notes());
+  } finally {
+    Date.now = now;
+  }
   api.down = true;
+  assert.deepEqual(titles(await off.find(Notes())).length, 3);
   await assert.rejects(() => off.find(open()), TypeError);
 });
 
