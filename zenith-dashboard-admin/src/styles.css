@@ -313,7 +313,9 @@
   align-items: center;
   gap: var(--z-space-3) var(--z-space-5);
 }
-.filters label {
+/* As wide as its words, not a share of the row. */
+.filters .z-field label.z-field__label {
+  flex: none;
   white-space: nowrap;
 }
 .filters > :first-child {
@@ -381,6 +383,7 @@
   border: 0;
 }
 .lines legend {
+  margin-block-end: var(--z-space-3);
   padding: 0;
   font-weight: var(--z-weight-medium);
 }
