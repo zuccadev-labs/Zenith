@@ -45,6 +45,7 @@ estado dice cuánto se sostienen hoy.
 | [023](./adr/23-admin-role-over-the-network.md)       | Administrar con una sesión de administrador                         | Aceptada                                                                                                                                                      |
 | [024](./adr/24-api-keys-that-manage-keys.md)         | API keys que gestionan keys (`keys:manage`)                         | Aceptada; en Zenith 0.3.6                                                                                                                                     |
 | [025](./adr/25-cells-on-workerd.md)                  | Las celdas distribuidas corren en workerd, no en celld              | Aceptada                                                                                                                                                      |
+| [026](./adr/26-large-calls-livekit.md)               | Las llamadas grandes pasan por un LiveKit del cliente               | Aceptada                                                                                                                                                      |
 
 ## Investigaciones previas
 

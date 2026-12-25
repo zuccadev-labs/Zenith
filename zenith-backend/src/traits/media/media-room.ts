@@ -31,11 +31,27 @@
  * answer relayed), with `{event, roomId, participantId, participants, target?, type?, user, master}`. It only
  * observes: it does not hold the socket, and what it throws is only logged.
  *
+ * With the `mediaSfu` piece on, the room has a media server (sfu.trait.ts) and there are no signals to relay:
+ * - `join` also takes `tenantId`, the customer whose room it is, checked against the caller's membership.
+ * - `joined` carries `transport: "sfu"` and `sfu: {provider, url, token, publish, moderate}`; the client sends its
+ *   media there. `strict_sframe` is refused: end-to-end encryption does not go through the media server.
+ * - `beforeWatch` gets `transport: "sfu"`, `tenantId` and `permissions: {publish: ["audio", "video"], moderate:
+ *   false}`, which it may change. `beforePublish` runs once, at the door, with `type: "media"`: if it throws, the
+ *   member enters and only listens.
+ * - A member who may moderate sends `{type: "remove" | "mute" | "close", id?, target?, kinds?, muted?, forSeconds?}`
+ *   and gets `{type: "done", id}` or `{type: "error", id, code, error}`.
+ * - `{type: "session", sessionToken}` gives the token that renews the member's (cookie sessions, whose token lasts
+ *   minutes): the session is checked again and again while they are inside. Another user's is an error.
+ * - `{type: "permissions", publish}` tells a member what they may send from now on. A socket closed with 4001, 4003 or
+ *   4006 (session ended, taken out, room closed) is final.
+ *
  * Rooms belong to one app. Who is in them is kept by a registry (room-registry.ts): in this process by default, or in
  * the app's MongoDB (`useRegistry`), and then members connected to different replicas meet in the same room.
  */
-import { ZenithErrorCode } from "../../core/errors.ts";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import type { IceServer } from "./ice-servers.ts";
+import type { MediaParticipant } from "./sfu.trait.ts";
+import type { SfuKind } from "./sfu-providers.ts";
 import {
   localRoomRegistry,
   type MediaRoomRegistry,
@@ -73,6 +89,52 @@ export const DEFAULT_MEDIA_ROOM_LIMITS: MediaRoomLimits = {
 /** Room ids: what fits in a URL path segment without escaping. */
 export const ROOM_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SIGNALS = new Set(["offer", "answer", "candidate"]);
+const MODERATION = new Set(["remove", "mute", "close"]);
+
+/** What a member may do in a room with a media server. Cloud Code's `beforeWatch` may change it. */
+export interface MediaPermissions {
+  /** `audio` (microphone) and `video` (camera and screen); empty, only listen. */
+  publish: SfuKind[];
+  /** Whether they may take others out, mute them and close the room. */
+  moderate: boolean;
+}
+
+/** A member's place in the media server. */
+export interface MediaServerSeat {
+  provider: string;
+  url: string;
+  token: string;
+  publish: SfuKind[];
+  moderate: boolean;
+  /** Takes the token that renews theirs; false when it is not a session of the same user. */
+  renew(sessionToken: string): Promise<boolean>;
+  /** Takes them out. Calling it again does nothing. */
+  end(): Promise<void>;
+}
+
+/** A room in the media server. Its methods throw `ZenithError`. */
+export interface MediaServerRoom {
+  /** The room's name in the registry: never one of a mesh room. */
+  key: string;
+  max: number;
+  open(): Promise<void>;
+  admit(
+    who: MediaPermissions & { participantId: string; conn: string; username?: string },
+  ): Promise<MediaServerSeat>;
+  participants(): Promise<MediaParticipant[]>;
+  remove(participantId: unknown, forSeconds?: number): Promise<{ removed: number }>;
+  mute(participantId: unknown, kinds?: unknown, muted?: boolean): Promise<{ publish: SfuKind[] }>;
+  close(): Promise<{ removed: number }>;
+}
+
+/** Where a room's media goes instead of the mesh (the `mediaSfu` piece). */
+export interface MediaServerTransport {
+  enabled(): boolean;
+  /** The room for this caller, once their customer is checked; throws `ZenithError` when it is not theirs. */
+  room(
+    ask: { roomId: string; tenantId?: unknown; caller: SocketCaller; sessionToken?: string },
+  ): Promise<{ room: MediaServerRoom; tenantId?: string }>;
+}
 
 export interface MediaRoomDeps {
   authenticate: (token: string) => Promise<SocketCaller | null>;
@@ -90,10 +152,16 @@ interface Member {
   e2ee: boolean;
   guard: ReturnType<typeof socketGuard>;
   caller: SocketCaller;
+  /** With a media server. */
+  seat?: MediaServerSeat;
+  /** Leaves the room now, whether or not the client answers the close. */
+  drop: () => void;
 }
 
 /** What this replica knows of a room in which it has members. */
 interface Room {
+  /** People it takes. */
+  max: number;
   /** Members connected here. */
   local: Map<string, Member>;
   /** Connections waiting for the registry, with the signals that arrived for them meanwhile. */
@@ -115,6 +183,14 @@ export interface MediaRoomServer {
   closeAll(): void;
   /** Replaces the registry; call it before any socket opens. */
   useRegistry(next: MediaRoomRegistry): Promise<void>;
+  /** Sends the media of the rooms opened from now on through a media server (sfu.trait.ts). */
+  useTransport(next: MediaServerTransport): void;
+  /** The caller of a session token, or null. */
+  authenticate(token: string): Promise<SocketCaller | null>;
+  /** Closes a connection to a room, on whichever replica it is. */
+  evict(room: string, conn: string, code: number, reason: string): Promise<void>;
+  /** Sends a message to a member, on whichever replica they are. */
+  tell(room: string, participantId: string, payload: Record<string, unknown>): Promise<void>;
   /** Gives these STUN and TURN servers to everyone who enters a room (ice-servers.ts). */
   useIceServers(of: (userId: string) => Promise<IceServer[]>): void;
   registryKind(): MediaRoomRegistry["kind"];
@@ -125,6 +201,31 @@ export interface MediaRoomServer {
   stopBackground(): Promise<void>;
 }
 
+/** `permissions` for a trigger, which works on a copy that keeps the accessors: replacing it whole works too. */
+const withPermissions = (request: Record<string, unknown>, permissions: MediaPermissions) =>
+  Object.defineProperty(request, "permissions", {
+    enumerable: true,
+    get: () => permissions,
+    // Something that is not a permission has to refuse the entry (checkPermissions), not leave the defaults.
+    set: (v: MediaPermissions) => Object.assign(permissions, v ?? { publish: undefined }),
+  });
+
+/** What `beforeWatch` left: anything that is not exactly a permission refuses the entry. */
+function checkPermissions(p: MediaPermissions): void {
+  if (!Array.isArray(p.publish) || p.publish.some((k) => k !== "audio" && k !== "video")) {
+    throw new Error('permissions.publish: a list with "audio", "video", both or none.');
+  }
+  if (typeof p.moderate !== "boolean") throw new Error("permissions.moderate: true or false.");
+}
+
+const seatOf = ({ provider, url, token, publish, moderate }: MediaServerSeat) => ({
+  provider,
+  url,
+  token,
+  publish,
+  moderate,
+});
+
 const cleanName = (v: unknown): string | undefined =>
   typeof v === "string" && v.trim() ? v.trim().slice(0, 64) : undefined;
 
@@ -134,6 +235,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
   const log = deps.log ?? ((m: string, e?: unknown) => console.error(`[MediaRoom] ${m}`, e ?? ""));
   const rooms = new Map<string, Room>();
   let registry: MediaRoomRegistry = localRoomRegistry();
+  let transport: MediaServerTransport | undefined;
   let iceServersOf: ((userId: string) => Promise<IceServer[]>) | undefined;
   let renewing: ReturnType<typeof setInterval> | undefined;
   const inFlight = new Set<Promise<unknown>>();
@@ -200,15 +302,24 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     if (!room) return;
     if (msg.k === "joined") entered(room, msg.entry);
     else if (msg.k === "left") exited(room, msg.participantId, msg.seq);
+    else if (msg.k === "evict") expel(room, msg.conn, msg.code, msg.reason);
     else deliver(room, msg.to, msg.payload);
   };
 
-  const enter = (roomId: string, m: Member) =>
+  const expel = (room: Room | undefined, conn: string, code: number, reason: string) => {
+    const m = [...room?.local.values() ?? []].find((x) => x.conn === conn);
+    if (!m) return false;
+    m.guard.close(code, reason);
+    m.drop();
+    return true;
+  };
+
+  const enter = (roomId: string, m: Member, max: number) =>
     registry.join(roomId, {
       participantId: m.participantId,
       conn: m.conn,
       username: m.username,
-    }, limits.maxParticipantsPerRoom);
+    }, max);
 
   /** Those whose replica stopped renewing them. */
   const announceGone = async (roomId: string, room: Room, gone: RoomEntry[]) => {
@@ -240,7 +351,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         continue;
       }
       // The lease of a member still connected here ran out (the database was away): it enters again.
-      const again = await enter(roomId, mine);
+      const again = await enter(roomId, mine, room.max);
       const entry = again?.members.find((x) => x.conn === mine.conn);
       if (!entry) mine.guard.close(1013, "The room is full.");
       else if (room.local.get(mine.participantId) !== mine) await registry.leave(roomId, mine.conn);
@@ -257,12 +368,23 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     guard.close(close, error.slice(0, 120));
   };
 
+  const refuseWith = (guard: Member["guard"], e: unknown) => {
+    if (!(e instanceof ZenithError)) log("joining a room failed", e);
+    const known = e instanceof ZenithError ? e : new ZenithError(
+      ZenithErrorCode.INTERNAL_SERVER_ERROR,
+      "The room is not available now. Try again.",
+      503,
+    );
+    refuse(guard, known.code, known.message, known.httpStatus >= 500 ? 1013 : 4003);
+  };
+
   const hookCaller = (m: Member) => ({ user: m.caller.user ?? undefined, master: m.caller.master });
 
   /** `onStreamEvent`: observes after the fact; it never holds the socket and what it throws is only logged. */
   const notify = (
     event: "join" | "leave" | "publish",
     roomId: string,
+    key: string,
     member: Member,
     extra: Record<string, unknown> = {},
   ) => {
@@ -270,7 +392,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       event,
       roomId,
       participantId: member.participantId,
-      participants: live(rooms.get(roomId)).length,
+      participants: live(rooms.get(key)).length,
       ...hookCaller(member),
       ...extra,
     };
@@ -304,12 +426,15 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     });
     const guard = socketGuard(socket, limits);
     let me: Member | undefined;
+    /** The room's name in the registry; with a media server it is another. */
+    let key = roomId;
+    let server: MediaServerRoom | undefined;
     let joining = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const leave = () => {
       if (!me) return;
-      const room = rooms.get(roomId);
+      const room = rooms.get(key);
       // Only if this socket is still the member's: a replaced socket leaves nothing behind.
       const left = me;
       me = undefined;
@@ -317,18 +442,19 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       if (room && wasHere) {
         room.local.delete(left.participantId);
         exited(room, left.participantId, left.seq);
-        forgetIfEmpty(roomId, room);
-        notify("leave", roomId, left);
+        forgetIfEmpty(key, room);
+        notify("leave", roomId, key, left);
       }
       background("leaving a room", withdraw(left));
     };
 
     /** Takes the connection out of the registry and tells the other replicas. */
     const withdraw = async (m: Member) => {
-      if (await registry.leave(roomId, m.conn)) {
+      if (m.seat) background("taking a member out of the media server", m.seat.end());
+      if (await registry.leave(key, m.conn)) {
         await registry.publish({
           k: "left",
-          room: roomId,
+          room: key,
           participantId: m.participantId,
           seq: m.seq,
         });
@@ -359,12 +485,42 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           4001,
         );
       }
+      let tenantId: string | undefined;
+      const permissions: MediaPermissions = { publish: ["audio", "video"], moderate: false };
+      if (transport?.enabled()) {
+        if (msg.e2eeMode === "strict_sframe") {
+          return refuse(
+            guard,
+            ZenithErrorCode.MEDIA_UNAUTHORIZED,
+            "End-to-end encryption does not go through the media server: this room does not have it.",
+            4003,
+          );
+        }
+        try {
+          ({ room: server, tenantId } = await transport.room({
+            roomId,
+            tenantId: msg.tenantId ?? ctx.tenantId,
+            caller,
+            sessionToken: token || ctx.sessionToken,
+          }));
+        } catch (e) {
+          return refuseWith(guard, e);
+        }
+        key = server.key;
+      }
+      const hook = {
+        user: caller.user ?? undefined,
+        master: caller.master,
+        ...(tenantId ? { tenantId } : {}),
+      };
       try {
-        await runTrigger("beforeWatch", "MediaStream", {
-          roomId,
-          user: caller.user ?? undefined,
-          master: caller.master,
-        });
+        const request = { roomId, ...hook, ...(server ? { transport: "sfu" } : {}) };
+        await runTrigger(
+          "beforeWatch",
+          "MediaStream",
+          server ? withPermissions(request, permissions) : request,
+        );
+        if (server) checkPermissions(permissions);
       } catch (e) {
         return refuse(
           guard,
@@ -375,7 +531,28 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       }
       if (socket.readyState !== WebSocket.OPEN) return;
       const participantId = caller.user?.objectId ?? `master-${crypto.randomUUID()}`;
-      let room = rooms.get(roomId);
+      if (server) {
+        if (permissions.publish.length) {
+          await runTrigger("beforePublish", "MediaStream", {
+            roomId,
+            participantId,
+            target: "*",
+            type: "media",
+            sdp: undefined,
+            ...hook,
+          }).catch(() => {
+            permissions.publish = [];
+          });
+        }
+        // Before entering: with the media server away nobody is told of somebody who cannot be heard.
+        try {
+          await server.open();
+        } catch (e) {
+          return refuseWith(guard, e);
+        }
+        if (socket.readyState !== WebSocket.OPEN) return;
+      }
+      let room = rooms.get(key);
       if (!room) {
         if (rooms.size >= limits.maxRooms) {
           return refuse(
@@ -385,8 +562,13 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
             1013,
           );
         }
-        room = { local: new Map(), pending: new Map(), view: new Map() };
-        rooms.set(roomId, room);
+        room = {
+          max: server?.max ?? limits.maxParticipantsPerRoom,
+          local: new Map(),
+          pending: new Map(),
+          view: new Map(),
+        };
+        rooms.set(key, room);
       }
       const member: Member = {
         participantId,
@@ -396,17 +578,18 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         e2ee: msg.e2eeMode === "strict_sframe",
         guard,
         caller,
+        drop: leave,
       };
       const iceServers = await iceServersOf?.(participantId);
       const waiting: Record<string, unknown>[] = [];
       room.pending.set(member, waiting);
       let state: Awaited<ReturnType<typeof enter>>;
       try {
-        state = await enter(roomId, member);
+        state = await enter(key, member, room.max);
       } catch (e) {
         log("joining a room failed", e);
         room.pending.delete(member);
-        forgetIfEmpty(roomId, room);
+        forgetIfEmpty(key, room);
         return refuse(
           guard,
           ZenithErrorCode.INTERNAL_SERVER_ERROR,
@@ -414,10 +597,25 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           1013,
         );
       }
-      room.pending.delete(member);
       const mine = state?.members.find((e) => e.conn === member.conn);
+      if (mine && server) {
+        try {
+          member.seat = await server.admit({
+            ...permissions,
+            participantId,
+            conn: member.conn,
+            username: member.username,
+          });
+        } catch (e) {
+          room.pending.delete(member);
+          forgetIfEmpty(key, room);
+          await withdraw(member);
+          return refuseWith(guard, e);
+        }
+      }
+      room.pending.delete(member);
       if (!state || !mine) {
-        forgetIfEmpty(roomId, room);
+        forgetIfEmpty(key, room);
         return refuse(guard, ZenithErrorCode.STREAM_QUOTA_EXCEEDED, "The room is full.", 1013);
       }
       member.seq = mine.seq;
@@ -425,7 +623,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       const newer = (room.view.get(participantId)?.seq ?? 0) > mine.seq;
       if (newer || socket.readyState !== WebSocket.OPEN) {
         // Replaced, or gone, while the registry answered.
-        forgetIfEmpty(roomId, room);
+        forgetIfEmpty(key, room);
         if (newer) guard.close(4002, "Joined from another connection.");
         return await withdraw(member);
       }
@@ -438,15 +636,16 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         type: "joined",
         participantId,
         participants: others.filter((e) => e.seq < mine.seq).map(show),
-        ...(iceServers ? { iceServers } : {}),
+        ...(iceServers && !member.seat ? { iceServers } : {}),
+        ...(member.seat ? { transport: "sfu", sfu: seatOf(member.seat) } : {}),
       });
       for (const e of others) {
         if (e.seq > mine.seq) guard.send({ type: "peer_joined", ...show(e) });
       }
       for (const payload of waiting) guard.send(payload);
-      notify("join", roomId, member);
-      await registry.publish({ k: "joined", room: roomId, entry: mine });
-      await announceGone(roomId, room, state.gone);
+      notify("join", roomId, key, member);
+      await registry.publish({ k: "joined", room: key, entry: mine });
+      await announceGone(key, room, state.gone);
     };
 
     const unknownTarget = () =>
@@ -458,7 +657,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     /** The other member a signal is for, here or on another replica. */
     const targetOf = (msg: Record<string, unknown>): string | undefined => {
       const known = typeof msg.target === "string"
-        ? rooms.get(roomId)?.view.get(msg.target)
+        ? rooms.get(key)?.view.get(msg.target)
         : undefined;
       return me && known && known.goneAt === undefined && known.participantId !== me.participantId
         ? known.participantId
@@ -477,7 +676,13 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           participantId: sender.participantId,
           target,
           type: msg.type,
-          sdp,
+          // What the trigger sets lands here: it works on a copy that keeps the accessors.
+          get sdp() {
+            return sdp;
+          },
+          set sdp(v: unknown) {
+            sdp = v;
+          },
           ...hookCaller(sender),
         };
         try {
@@ -489,7 +694,6 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
             error: (e as Error)?.message ?? "Refused by beforePublish.",
           });
         }
-        sdp = request.sdp;
         // The trigger ran asynchronously: the sender or the target may have left meanwhile.
         if (me !== sender) return;
         target = targetOf(msg);
@@ -507,10 +711,41 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         },
       };
       const sender = me;
-      const room = rooms.get(roomId)!;
+      const room = rooms.get(key)!;
       if (room.local.has(target)) deliver(room, target, payload);
-      else await registry.publish({ k: "signal", room: roomId, to: target, payload });
-      if (publishes) notify("publish", roomId, sender, { target, type: msg.type });
+      else await registry.publish({ k: "signal", room: key, to: target, payload });
+      if (publishes) notify("publish", roomId, key, sender, { target, type: msg.type });
+    };
+
+    /** What a member who may moderate asks. */
+    const moderate = async (msg: Record<string, unknown>) => {
+      const id = typeof msg.id === "string" || typeof msg.id === "number" ? { id: msg.id } : {};
+      try {
+        if (!me?.seat?.moderate || !server) {
+          throw new ZenithError(
+            ZenithErrorCode.MEDIA_UNAUTHORIZED,
+            "You do not moderate this room.",
+          );
+        }
+        // Answered first: closing the room also closes this socket.
+        if (msg.type === "close") {
+          guard.send({ type: "done", ...id });
+          return void await server.close();
+        }
+        const result = msg.type === "remove"
+          ? await server.remove(msg.target, msg.forSeconds as number | undefined)
+          : await server.mute(msg.target, msg.kinds, msg.muted !== false);
+        guard.send({ type: "done", ...id, ...result });
+      } catch (e) {
+        const known = e instanceof ZenithError;
+        if (!known) log("moderating a room failed", e);
+        guard.send({
+          type: "error",
+          ...id,
+          code: known ? e.code : ZenithErrorCode.INTERNAL_SERVER_ERROR,
+          error: known ? e.message : "It could not be done. Try again.",
+        });
+      }
     };
 
     const onMessage = async (data: unknown) => {
@@ -540,7 +775,18 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       if (!me) {
         return refuse(guard, ZenithErrorCode.MEDIA_UNAUTHORIZED, "Send join first.", 4001);
       }
-      if (typeof msg.type === "string" && SIGNALS.has(msg.type)) return await relay(msg);
+      if (typeof msg.type === "string") {
+        if (SIGNALS.has(msg.type) && !server) return await relay(msg);
+        if (MODERATION.has(msg.type) && server) return await moderate(msg);
+        if (msg.type === "session" && me.seat) {
+          if (typeof msg.sessionToken === "string" && await me.seat.renew(msg.sessionToken)) return;
+          return void guard.send({
+            type: "error",
+            code: ZenithErrorCode.INVALID_SESSION_TOKEN,
+            error: "Invalid session token.",
+          });
+        }
+      }
       guard.send({
         type: "error",
         code: ZenithErrorCode.INVALID_JSON,
@@ -590,6 +836,19 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     }),
     closeAll,
     registryKind: () => registry.kind,
+    useTransport: (next) => {
+      transport = next;
+    },
+    authenticate: (token) => deps.authenticate(token),
+    evict: async (key, conn, code, reason) => {
+      if (expel(rooms.get(key), conn, code, reason)) return;
+      await registry.publish({ k: "evict", room: key, conn, code, reason });
+    },
+    tell: async (key, to, payload) => {
+      const room = rooms.get(key);
+      if (room?.local.has(to)) deliver(room, to, payload);
+      else await registry.publish({ k: "signal", room: key, to, payload });
+    },
     useIceServers: (of) => {
       iceServersOf = of;
     },

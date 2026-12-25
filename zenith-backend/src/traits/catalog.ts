@@ -25,6 +25,7 @@ import { OpenSearchTrait } from "../adapters/database/opensearch.adapter.ts";
 import { CryptoTrait } from "./auth/crypto.trait.ts";
 import { UserManagementTrait } from "./auth/user.trait.ts";
 import { MediaStreamTrait } from "./media/mediastream.trait.ts";
+import { MediaSfuTrait } from "./media/sfu.trait.ts";
 import { RealtimeTrait } from "./realtime/realtime.trait.ts";
 import { SchemaManagementTrait } from "./schema/schema.trait.ts";
 import { ObservabilityTrait } from "./observability/observability.trait.ts";
@@ -487,6 +488,15 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: false,
     summary: "Notificaciones push como en Parse (FCM y APNs, por enginePush)",
     traits: [PushTrait],
+  },
+  {
+    id: "mediaSfu",
+    group: "integrations",
+    default: false,
+    summary:
+      "Llamadas de más de 16 personas con un servidor de medios (LiveKit) del proyecto o de cada cliente",
+    requires: ["mediaStream"],
+    traits: [MediaSfuTrait],
   },
   {
     id: "sms",

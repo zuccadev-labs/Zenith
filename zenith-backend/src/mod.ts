@@ -304,6 +304,8 @@ export type {
   CloudHttpResponse,
   CloudLiveQueryEventRequest,
   CloudMediaPublishRequest,
+  CloudMediaWatchHandler,
+  CloudMediaWatchRequest,
   CloudStreamEventRequest,
   CloudValidator,
   ZenCloudRequest,
@@ -459,6 +461,21 @@ export type {
   SmsProvider,
   TwilioConfig,
 } from "./traits/sms/providers.ts";
+export { MediaSfuTrait } from "./traits/media/sfu.trait.ts";
+export type {
+  MediaApi,
+  MediaParticipant,
+  MediaRoomRef,
+  SfuConfig,
+} from "./traits/media/sfu.trait.ts";
+export { SfuError } from "./traits/media/sfu-providers.ts";
+export type {
+  LiveKitEndpoint,
+  SfuEvent,
+  SfuGrant,
+  SfuKind,
+  SfuProvider,
+} from "./traits/media/sfu-providers.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -1216,6 +1233,16 @@ export async function createZenithApp(
     >)["sms"];
     sms?.configure?.(config.sms, {
       appId: config.appId,
+      policy: webhookOutboundPolicy(isProductionMode()),
+    });
+
+    // The media server (features.mediaSfu): a bad address or a missing secret stops the boot here.
+    await (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, d: unknown) => Promise<void> }
+    >)["media-sfu"]?.configure?.(config.sfu, {
+      appId: config.appId,
+      production: isProductionMode(),
       policy: webhookOutboundPolicy(isProductionMode()),
     });
 

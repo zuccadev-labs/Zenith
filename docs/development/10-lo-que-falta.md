@@ -140,6 +140,8 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
 - **Medios:** Safari, redes distintas y las salas SFrame con la pieza encendida. Las
   llamadas entre Chrome y Firefox en una máquina, sí ([Medios](../users/12-medios-en-tiempo-real.md#límites)).
+- **Llamadas grandes con LiveKit (`mediaSfu`):** redes distintas, TURN tras un NAT real, teléfonos, Safari, Firefox,
+  LiveKit Cloud y varios nodos de LiveKit. Faltan por hacer la grabación y el cifrado de extremo a extremo.
 - **`zen`:** `zen deploy --target docker` y `--target k8s` contra un registro y un clúster reales; la instalación con
   el nombre `zenith` desde JSR (`zenith-cli/mod.ts` es la entrada `.` y se presenta como `zenith`).
 - **Stripe y ScyllaDB:** ver [arriba](#probar-contra-servicios-reales).
