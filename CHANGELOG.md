@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.11.0] — 2026-12-25
+
 ### Added
 
 - **`Zen.Queue`, `Zen.Email` and `Zen.Calendar`** in Cloud Code: register the workers of the queue and the adapters of mail
