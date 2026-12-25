@@ -9,22 +9,25 @@
 import { assert, assertEquals } from "@std/assert";
 import { type Db, MongoClient } from "mongodb";
 import { createZenithApp } from "../../src/mod.ts";
+import { dropApp } from "./_drop_app.ts";
 import { erpOn, failingOn, WRITES } from "./_erp_shipper.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const URI = `${MONGO}/?directConnection=true`;
 const ana = { master: true, user: { objectId: "ana" } };
 
-const inDb = (prefix: string, run: (database: Db, name: string) => Promise<void>) => async () => {
-  const client = await new MongoClient(URI).connect();
-  const name = `${prefix}${Date.now()}`;
-  try {
-    await run(client.db(name), name);
-  } finally {
-    await client.db(name).dropDatabase();
-    await client.close();
-  }
-};
+const inDb =
+  (prefix: string, run: (database: Db, name: string, client: MongoClient) => Promise<void>) =>
+  async () => {
+    const client = await new MongoClient(URI).connect();
+    const name = `${prefix}${Date.now()}`;
+    try {
+      await run(client.db(name), name, client);
+    } finally {
+      await client.db(name).dropDatabase();
+      await client.close();
+    }
+  };
 
 /** An approved order of three products of its own: 5 of each, 2 asked. */
 async function approved(erp: any, type: string, warehouseId?: string) {
@@ -238,7 +241,7 @@ Deno.test({
   ignore: !MONGO,
   sanitizeOps: false,
   sanitizeResources: false,
-  fn: inDb("erpboot", async (database, name) => {
+  fn: inDb("erpboot", async (database, name, client) => {
     const erp = erpOn(database);
     const o = await approved(erp, "sale");
     let n = 0;
@@ -248,7 +251,7 @@ Deno.test({
     void dead.team.orders.fulfill(o.id, ana);
     while (n <= 6) await new Promise((r) => setTimeout(r, 5));
     await later(database, o.id);
-    await createZenithApp({
+    const app = await createZenithApp({
       appId: name,
       masterKey: crypto.randomUUID() + crypto.randomUUID(),
       serverURL: "http://localhost:1/parse",
@@ -265,5 +268,6 @@ Deno.test({
         .explain(),
     );
     assert(plan.includes('"IXSCAN"'), "what a warehouse has is found by an index");
+    await dropApp(client, name, app);
   }),
 });
