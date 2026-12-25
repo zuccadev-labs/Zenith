@@ -116,6 +116,8 @@ a web page.
 
 ```ts
 await ZenithAppConfig.get(); // GET /config: the app's parameters (Parse Config)
+await ZenithFlags.isEnabled("new-checkout"); // GET /flags: a feature flag, for this user
+await ZenithFlags.all(); // {"new-checkout": true, …}
 await ZenithTenantInvitations.list(); // invitations to your verified e-mail
 await ZenithTenantInvitations.accept(invitationId);
 await ZenithTenantInvitations.decline(invitationId);

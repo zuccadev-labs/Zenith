@@ -22,6 +22,10 @@
 - **`workflow`: an HTTP trigger that works** (`POST /workflow-hooks/:path`, with the workflow's own token and
   `Idempotency-Key`), conditions per step (`when`), `continueOnError`, and routes to list, change, delete and read the
   history of the workflows.
+- **Feature flags** (`/zen/flags`), stored per app and changed at runtime: on or off, a percentage that is stable per
+  user, and targeting by user, role, segment or beta channel. `GET /flags` (public) and `ZenithFlags` in the SDK answer
+  the caller's, never the rules; `Zen.Flags` reads them in Cloud Code. The fixed list of the `featureflags` piece
+  (`FEATURE_FLAGS`, `isEnabled`, `setOverride`) stays exported and is deprecated.
 
 ### Changed
 

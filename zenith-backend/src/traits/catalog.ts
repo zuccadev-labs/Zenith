@@ -322,7 +322,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "featureFlags",
     group: "platform",
     required: true,
-    summary: "Flags por plan y kill switches",
+    summary: "Interruptores de función: por porcentaje, rol, segmento o canal beta",
     traits: [FeatureFlagsTrait],
   },
   {

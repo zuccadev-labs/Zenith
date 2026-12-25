@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 459 rutas con todas las piezas: 302 se montan con las piezas por defecto y 157 son de piezas opcionales, marcadas en su página.
+Documenta 466 rutas con todas las piezas: 309 se montan con las piezas por defecto y 157 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 179 son master, 208 son de usuario y 72 son públicas.
+De ellas, 185 son master, 208 son de usuario y 73 son públicas.
 
 ## Errores
 
@@ -106,7 +106,8 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Administración](./62-administracion.md)                   | 36    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
 | [Cifrado de campos](./63-cifrado-de-campos.md)             | 8     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
 | [Device Authorization](./64-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
-| [Jobs](./65-jobs.md)                                       | 8     | Rutas de Jobs.                                                                                                     |
+| [Flags](./65-flags.md)                                     | 7     | Rutas de Flags.                                                                                                    |
+| [Jobs](./66-jobs.md)                                       | 8     | Rutas de Jobs.                                                                                                     |
 
 ## Piezas opcionales
 
