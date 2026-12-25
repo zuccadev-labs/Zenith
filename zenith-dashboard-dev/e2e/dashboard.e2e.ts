@@ -109,7 +109,7 @@ describe("the class browser", () => {
     await page.goto(`${url}/apps/test/browser/Product`);
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     await page.getByRole("combobox", { name: "Field" }).click();
-    expect(await page.getByRole("option").first().textContent()).toContain("price");
+    expect(await page.getByRole("listbox").getByRole("option").first().textContent()).toContain("price");
   });
 
   it("sorts, pages and filters, all of it in the address", async () => {
@@ -793,7 +793,10 @@ describe("views, scripts and the assistant", () => {
     await page.getByRole("button", { name: "Decline" }).click();
     await page.getByText("declined this change").waitFor();
     expect(await tags()).toBe(5);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
     await ask();
+    await shot("agent-390-dark");
     await page.getByRole("button", { name: "Delete 5 rows of Tag" }).click();
     await page.locator(".change").getByText("Done", { exact: true }).waitFor();
     expect(await tags()).toBe(0);
