@@ -2,6 +2,19 @@ import { RESTController } from "../rest/RESTController.js";
 import { Zenith } from "../core/Zenith.js";
 import type { RequestOptions } from "../rest/RESTController.js";
 
+/** A file of `ZenithFile.list()`. */
+export interface ZenithFileInfo {
+  __type: "File";
+  name: string;
+  /** Signed, it expires; absent if the caller may no longer read the file. */
+  url?: string;
+  originalName?: string;
+  contentType?: string;
+  size?: number;
+  createdAt?: string;
+  ACL?: Record<string, { read?: boolean; write?: boolean }>;
+}
+
 /**
  * @class ZenithFile
  * Handles file upload to the Zenith storage backend (RustFS/S3).
@@ -56,6 +69,19 @@ export class ZenithFile {
    */
   public static async signedUrl(name: string, expiresIn?: number): Promise<{ url: string; expiresIn: number }> {
     return await RESTController.request("GET", `/zen/files/${encodeURIComponent(name)}/url`, expiresIn ? { expiresIn } : undefined);
+  }
+
+  /** The files the caller uploaded, newest first (`GET /zen/files`). `limit` is 100 by default and 1000 at most. */
+  public static async list(page: { limit?: number; skip?: number } = {}): Promise<ZenithFileInfo[]> {
+    return (await RESTController.request("GET", "/zen/files", page)).results;
+  }
+
+  /**
+   * Deletes a file the caller may write under its ACL, by default the ones they uploaded (`DELETE /zen/files/:name`).
+   * Code 101 if they cannot see it, 119 if they may only read it.
+   */
+  public static async delete(name: string): Promise<void> {
+    await RESTController.request("DELETE", `/zen/files/${encodeURIComponent(name)}`);
   }
 
   /**

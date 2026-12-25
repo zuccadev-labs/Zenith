@@ -190,15 +190,17 @@ Responde `{"name": "…", "ACL": {…}}`. Desde ahí Bob pide su propia URL firm
 
 ## Descargar y borrar
 
-| Ruta                                             | Quién                                  |
-| ------------------------------------------------ | -------------------------------------- |
-| `GET /files/:objectId/:filename?expires=…&sig=…` | Quien tenga una URL firmada válida     |
-| `GET /files/:filename`                           | La master key                          |
-| `DELETE /files/:filename`                        | La master key                          |
-| `GET /zen/files/:filename/url`                   | Quien puede leer el archivo por su ACL |
-| `PUT /zen/files/:filename/acl`                   | Quien puede escribirlo por su ACL      |
+| Ruta                                             | Quién                                   |
+| ------------------------------------------------ | --------------------------------------- |
+| `GET /files/:objectId/:filename?expires=…&sig=…` | Quien tenga una URL firmada válida      |
+| `GET /files/:filename`                           | La master key                           |
+| `DELETE /files/:filename`                        | La master key                           |
+| `GET /zen/files/:filename/url`                   | Quien puede leer el archivo por su ACL  |
+| `PUT /zen/files/:filename/acl`                   | Quien puede escribirlo por su ACL       |
+| `GET /zen/files`                                 | Un usuario o una API key: los que subió |
+| `DELETE /zen/files/:filename`                    | Quien puede escribirlo por su ACL       |
 
-Una API key necesita `files:read` para pedir una URL y `files:write` para subir o cambiar el ACL.
+Una API key necesita `files:read` para listar o pedir una URL y `files:write` para subir, borrar o cambiar el ACL.
 
 :::note[Diferente de Parse]
 
@@ -209,8 +211,32 @@ URL que no caduca, en tu CDN.
 
 :::
 
-Para que un usuario borre sus propios archivos, escribe una función de Cloud Code con `requireUser: true` que
-compruebe el ACL del archivo y lo borre con la master key. No hay cuotas por usuario: el límite es por archivo.
+### Los archivos de cada usuario
+
+```ts title="SDK"
+const files = await ZenithFile.list({ limit: 50 }); // los que subió, del más nuevo al más antiguo
+await ZenithFile.delete(files[0].name);
+```
+
+`GET /zen/files` da los que subió quien pregunta, un usuario o una API key; con la master key, todos. `limit` va de 1 a 1000
+(100 por defecto) y `skip` salta los primeros. `DELETE /zen/files/:filename` borra uno que la ACL te deja escribir: responde
+404 si no lo ves y 403 con el código 119 si solo lo puedes leer. Corren los mismos triggers que con la master key.
+
+Una API key llega siempre a lo que subió ella, aunque no esté en la ACL, y no a lo de otra key. No hay cuotas por usuario: el
+límite es por archivo.
+
+### Si vienes de Firebase o de Supabase
+
+| Allí                                    | Aquí                                                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Bucket privado                          | Lo normal: un archivo solo lo lee quien lo subió                                                        |
+| Bucket público                          | `files.publicRead: true`, o `*` en la ACL del archivo                                                   |
+| Reglas por usuario (`request.auth.uid`) | La ACL de cada archivo: usuarios y roles                                                                |
+| Reglas por ruta o carpeta               | No hay carpetas. Las condiciones propias al subir o borrar van en `beforeSaveFile` y `beforeDeleteFile` |
+| Archivos por organización               | La pieza `multiTenant` ([Archivos de un cliente](#archivos-de-un-cliente))                              |
+| `createSignedUrl`                       | `ZenithFile.signedUrl`, 7 días como máximo                                                              |
+
+Una URL firmada no se puede retirar antes de que caduque, salvo borrando el archivo. Para algo delicado, pídela corta.
 
 ## Archivos de un cliente
 

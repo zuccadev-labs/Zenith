@@ -19,6 +19,8 @@
 - **Files in any S3 server** (`files.s3`, or `ZENITH_FILES_S3_*`): AWS S3, Cloudflare R2, MinIO, RustFS. Path style or
   virtual host, region, a prefix per app and credentials from the environment. Files uploaded before are still read from
   the directory. If the bucket fails, uploads and downloads answer 503 with code 130.
+- **`GET /zen/files` and `DELETE /zen/files/:filename`:** a user or an API key lists what it uploaded, and deletes a file its
+  ACL lets it write. Before, only the master key could. In the SDK, `ZenithFile.list` and `ZenithFile.delete`.
 - **`images` piece** (off by default): `?width=`, `height`, `fit`, `quality` and `format` on any URL that downloads an
   image give it resized, cropped or as WebP, AVIF, JPEG or PNG. Made once, kept with the files and purged from the CDN with
   the original. Only listed sizes and qualities, with limits of pixels, bytes and time. In the SDK, `ZenithFile.imageUrl`.
@@ -109,6 +111,8 @@
   `max` of no points are `null`. The points copied to `_TimeSeriesPoint` by earlier versions are not moved.
 - `createScyllaTimeSeriesAdapter` works on current ScyllaDB (`NetworkTopologyStrategy`), deletes a
   device's readings for real and reports the errors, and takes `ttlSeconds` and `replicationFactor`. New `scanDay`.
+- **An API key reaches the files it uploaded.** It got a 404 when it asked for their URL or changed their ACL.
+- **`beforeDeleteFile` and `afterDeleteFile` receive who deletes** (`user`, `master`).
 - **SVG and XML files can be uploaded when `files.allowedTypes` lists them.** They were refused as HTML.
 - **Files are streamed both ways.** An upload or a download held the whole file in memory. A base64 upload from the
   Parse JavaScript SDK still does, up to 100 MiB.
