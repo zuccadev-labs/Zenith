@@ -1,0 +1,287 @@
+/* The business dashboard. Only zuix tokens and logical properties. */
+.quiet {
+  margin: 0;
+  color: var(--z-fg-muted);
+  font-size: var(--z-text-small);
+}
+
+.z-auth-layout {
+  min-block-size: 100dvh;
+  border-radius: 0;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--z-space-2);
+}
+
+/* Whose dashboard it is: the business's own name leads, on the brand's colour. */
+.cover {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--z-space-4);
+  block-size: 100%;
+  padding: var(--z-space-10);
+  background: var(--z-accent-solid);
+  color: var(--z-fg-on-accent);
+}
+.cover p {
+  margin: 0;
+}
+.cover__name {
+  font-family: var(--z-font-display);
+  font-size: var(--z-text-hero);
+  font-weight: var(--z-weight-display);
+  letter-spacing: var(--z-tracking-display);
+  line-height: var(--z-leading-tight);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.cover__line {
+  max-inline-size: 36ch;
+  font-size: var(--z-text-lead);
+}
+.ways {
+  display: grid;
+  gap: var(--z-space-1);
+}
+
+/* Apps */
+.apps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.apps__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--z-space-3);
+  padding: var(--z-space-3);
+  border-radius: var(--z-item-radius);
+}
+.apps__item img {
+  border-radius: var(--z-control-radius);
+  object-fit: cover;
+}
+.apps__name {
+  flex: 1;
+  min-inline-size: 0;
+  color: var(--z-fg);
+  font-weight: var(--z-weight-medium);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+/* The whole row opens the app. */
+.apps__name::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+}
+.apps__name:focus-visible {
+  outline: none;
+}
+.apps__name:focus-visible::after {
+  border-radius: var(--z-item-radius);
+  outline: var(--z-focus-width) solid var(--z-accent-ring);
+}
+@media (hover: hover) {
+  .apps__item:hover {
+    background: var(--z-row-hover);
+  }
+}
+
+/* Shell */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--z-space-2);
+  block-size: 100%;
+  min-block-size: 0;
+}
+.brand,
+.brand.z-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--z-space-2);
+  inline-size: calc(100% - var(--z-space-4));
+  block-size: auto;
+  min-block-size: 72px;
+  margin: var(--z-space-2) var(--z-space-2) 0;
+  padding: var(--z-space-3);
+  border-radius: var(--z-radius-md);
+  background: var(--z-accent-solid);
+  color: var(--z-fg-on-accent);
+  text-align: start;
+}
+.brand.z-btn:hover {
+  background: var(--z-accent-solid-hover);
+}
+.brand__face {
+  display: grid;
+  gap: var(--z-space-0-5);
+  min-inline-size: 0;
+}
+.brand__name {
+  font-size: var(--z-text-heading);
+  font-weight: var(--z-weight-semibold);
+  letter-spacing: var(--z-tracking-snug);
+  line-height: var(--z-leading-snug);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.brand__note {
+  font-size: var(--z-text-small);
+  font-weight: var(--z-weight-regular);
+}
+.side__nav {
+  flex: 1;
+  min-block-size: 0;
+}
+.side__foot {
+  padding: var(--z-space-2);
+  border-block-start: 1px solid var(--z-line);
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--z-space-2);
+  min-inline-size: 0;
+  padding: var(--z-space-2) var(--z-space-3);
+  font-weight: var(--z-weight-semibold);
+}
+
+/* An area */
+.screen {
+  display: grid;
+  align-content: start;
+  gap: var(--z-space-6);
+  block-size: 100%;
+  overflow: auto;
+  padding: var(--z-space-8) clamp(var(--z-space-4), 4vw, var(--z-space-12)) var(--z-space-12);
+}
+.screen > * {
+  inline-size: 100%;
+  max-inline-size: 960px;
+  min-inline-size: 0;
+}
+.screen > .z-segmented {
+  inline-size: fit-content;
+}
+.screen__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--z-space-3);
+}
+.screen__head h1 {
+  margin: 0;
+  font-family: var(--z-font-display);
+  font-size: var(--z-text-display-sm);
+  font-weight: var(--z-weight-display);
+  letter-spacing: var(--z-tracking-tight);
+  line-height: var(--z-leading-snug);
+  overflow-wrap: anywhere;
+}
+
+/* Home: the figures as the lines of an account book, aligned by their last digit. */
+.ledger {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-start: 2px solid var(--z-fg);
+}
+.ledger__line {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  column-gap: var(--z-space-5);
+  padding-block: var(--z-space-3);
+  border-block-end: 1px solid var(--z-line);
+}
+.ledger__figure {
+  font-size: var(--z-text-display);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--z-weight-display);
+  letter-spacing: var(--z-tracking-tight);
+  line-height: var(--z-leading-tight);
+  text-align: end;
+}
+.ledger__label {
+  color: var(--z-fg-muted);
+  font-size: var(--z-text-lead);
+}
+.failed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--z-space-2);
+  color: var(--z-danger-text);
+}
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--z-space-8) var(--z-space-10);
+}
+.panel {
+  display: grid;
+  align-content: start;
+  gap: var(--z-space-3);
+  min-inline-size: 0;
+}
+.panel h2 {
+  margin: 0;
+  font-size: var(--z-text-title);
+  font-weight: var(--z-weight-semibold);
+}
+
+/* My account */
+.account {
+  display: grid;
+  gap: var(--z-space-8);
+}
+.screen > :has(> .account),
+.account {
+  max-inline-size: 720px;
+}
+.form {
+  max-inline-size: 360px;
+  padding-block: var(--z-space-4);
+}
+.empty {
+  padding-block: var(--z-space-4);
+}
+.step {
+  margin: 0;
+  font-size: var(--z-text-heading);
+  font-weight: var(--z-weight-semibold);
+}
+.qr {
+  display: grid;
+  place-items: center;
+}
+.secret {
+  font-family: var(--z-font-mono);
+  overflow-wrap: anywhere;
+}
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11ch, 1fr));
+  gap: var(--z-space-2) var(--z-space-4);
+  margin: 0;
+  padding: var(--z-space-4);
+  list-style: none;
+  border-radius: var(--z-control-radius);
+  background: var(--z-inset);
+  font-family: var(--z-font-mono);
+}

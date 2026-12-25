@@ -6,7 +6,7 @@ version: 2
 
 updates:
   - package-ecosystem: deno
-    directories: ["/zenith-backend", "/zenith-cli", "/zenith-dashboard-core", "/zenith-dashboard-dev/server"]
+    directories: ["/zenith-backend", "/zenith-cli", "/zenith-dashboard-core", "/zenith-dashboard-dev/server", "/zenith-dashboard-admin/server"]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 1 }
     open-pull-requests-limit: 10
@@ -14,7 +14,7 @@ updates:
       deno-minor-patch: { update-types: [minor, patch] }
 
   - package-ecosystem: npm
-    directories: ["/sdk/Typescript", "/sdk/Typescript/example/vite-react-app", "/create-zenith", "/zenith-dashboard-dev"]
+    directories: ["/sdk/Typescript", "/sdk/Typescript/example/vite-react-app", "/create-zenith", "/zenith-dashboard-dev", "/zenith-dashboard-admin"]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 1 }
     open-pull-requests-limit: 10
@@ -25,7 +25,7 @@ updates:
   # The images of the workflows' `docker run` lines are not covered by any ecosystem: they are bumped by hand
   # (tools/supply-chain/image-pins.sh --latest lists the ones whose tag moved).
   - package-ecosystem: docker
-    directories: ["/zenith-backend", "/zenith-dashboard-dev"]
+    directories: ["/zenith-backend", "/zenith-dashboard-dev", "/zenith-dashboard-admin"]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 1 }
 

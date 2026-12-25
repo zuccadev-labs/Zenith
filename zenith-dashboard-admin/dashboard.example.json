@@ -1,0 +1,13 @@
+{
+  "host": "127.0.0.1",
+  "port": 4041,
+  "cookieSessionSecret": "env:ZENITH_DASHBOARD_COOKIE_SESSION_SECRET",
+  "apps": [
+    {
+      "appId": "my-app",
+      "appName": "My app",
+      "serverURL": "http://127.0.0.1:1409"
+    }
+  ],
+  "cookieSessionMaxAge": 43200
+}
