@@ -203,6 +203,9 @@ Una consulta que filtra, ordena o recoge con `select` un campo que el CLP (`prot
 
 - **Clases:** `/classes/Todo` solo acepta clases definidas antes con `POST /schemas/Todo` y la master key, salvo
   que la app active `allowClientClassCreation` (ADR-014).
+- **CAPTCHA:** donde el servidor lo pide (código 450), pasa la respuesta del widget: `ZenithUser.logIn(nombre, clave, {
+  captchaToken })`. También en `signUp`, `logInWith`, `requestPasswordReset`, `requestEmailVerification` y
+  `ZenithCloud.run`. Cada respuesta vale una vez.
 - **Usuarios:** el inicio de sesión y el registro necesitan engine-auth configurado en el servidor
   (`engineAuth`); sin él responden 503, y el registro necesita un correo. El restablecimiento de contraseña, la
   verificación de correo y los cambios de cuenta responden 501 hasta que el servidor configura sus correos de cuenta

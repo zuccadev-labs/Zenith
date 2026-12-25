@@ -16,6 +16,11 @@
   configuration changes it or turns it off.
 - **`Zen-If-Updated-At`:** a `PUT` or `DELETE` over an object that changed since is refused with 409 and code 650
   (`OBJECT_CHANGED`) instead of overwriting it.
+- **`captcha`: Turnstile, hCaptcha or reCAPTCHA** (off by default) on sign-up, sign-in, password reset, the verification
+  e-mail and the Cloud Code functions the project names. The answer travels in `Zen-Captcha-Token` and is checked on the
+  server: site, action, score and single use across replicas. `onUnavailable` says what happens when the provider does
+  not respond. A refusal is the new code 450 (`CAPTCHA_FAILED`). In the SDK, `captchaToken` on `signUp`, `logIn`,
+  `logInWith`, `requestPasswordReset`, `requestEmailVerification` and `ZenithCloud.run`.
 - **`push`: scheduled and expiring pushes** (`push_time`, `expiration_time`, `expiration_interval`), kept in
   `_PushStatus` with their counts and reasons, sent once across replicas and resumed after a restart; `badge` and
   languages (`alert-es`) as Parse; `/push_audiences` as Parse; and `/push_statuses` to list, read and cancel them.
@@ -215,6 +220,8 @@
   `password` it was given in the profile, in clear, and any master access could read it. It is refused now (501, naming
   `POST /users`), as `passwordHash` and `sessionToken` are, and migration `003_no_stored_passwords` deletes at boot the
   ones already stored. Sign-up and sign-in never went that way.
+- **Request gates see the function name decoded, as the handler does.** Before, the gates (licences, metering, sessions
+  limited to a micro-app) compared the name as it was spelled in the URL.
 - **`POST /shell/exec` checks the options of each command, not only its name,** and no longer runs `env`. Commands that
   read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
 - **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default

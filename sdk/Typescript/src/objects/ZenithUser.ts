@@ -1,5 +1,5 @@
 import { Zenith } from "../core/Zenith.js";
-import { RESTController } from "../rest/RESTController.js";
+import { type CaptchaOptions, RESTController } from "../rest/RESTController.js";
 import { ZenithObject } from "./ZenithObject.js";
 import {
   ZenithError,
@@ -8,6 +8,10 @@ import {
   ZenithReauthRequiredError,
 } from "../core/ZenithError.js";
 import { validateUsername } from "../core/username.js";
+
+/** Only the CAPTCHA answer: these calls ignored any other option before, and still do. */
+const captcha = (o: CaptchaOptions | undefined): CaptchaOptions =>
+  o?.captchaToken ? { captchaToken: o.captchaToken } : {};
 
 /** The second factor of a step that needs one: the authenticator's `code` or a `recoveryCode`. */
 export type ZenithMfaFactor = { code: string; recoveryCode?: never } | { recoveryCode: string; code?: never };
@@ -184,8 +188,9 @@ export class ZenithUser extends ZenithObject {
 
   // ─── Registration ─────────────────────────────────────────────────────────
 
-  public async signUp(): Promise<this> {
-    const res = await RESTController.request("POST", "/users", this.toJSON());
+  /** Creates the account. `captchaToken`: the widget's answer, when the server asks for one (code 450). */
+  public async signUp(options: CaptchaOptions = {}): Promise<this> {
+    const res = await RESTController.request("POST", "/users", this.toJSON(), captcha(options));
     // The password is sent once and never kept: before, it stayed in the attributes and was written in
     // plain text to localStorage with the current user.
     this._forget("password");
@@ -199,9 +204,9 @@ export class ZenithUser extends ZenithObject {
   /**
    * Logs in with username and password. Returns the authenticated user.
    */
-  public static async logIn(username: string, password: string): Promise<ZenithUser> {
+  public static async logIn(username: string, password: string, options: CaptchaOptions = {}): Promise<ZenithUser> {
     // POST: the server answers 405 to GET /login, and credentials must not travel in a URL.
-    return await ZenithUser._signIn("/login", { username, password });
+    return await ZenithUser._signIn("/login", { username, password }, options);
   }
 
   /**
@@ -213,15 +218,23 @@ export class ZenithUser extends ZenithObject {
    * two-factor sign-in throws {@link ZenithMfaRequiredError}, finished with {@link ZenithUser.logInWithMfa}.
    * A provider the server does not take is code 252; a proof the provider refuses, code 101.
    */
-  public static async logInWith(provider: string, authData: Record<string, any>): Promise<ZenithUser> {
-    return await ZenithUser._signIn("/users", { authData: { [provider]: authData } });
+  public static async logInWith(
+    provider: string,
+    authData: Record<string, any>,
+    options: CaptchaOptions = {},
+  ): Promise<ZenithUser> {
+    return await ZenithUser._signIn("/users", { authData: { [provider]: authData } }, options);
   }
 
   /** `POST` a sign-in, keeping the user as the current one; a second factor owed throws ZenithMfaRequiredError. */
-  private static async _signIn(path: string, body: Record<string, any>): Promise<ZenithUser> {
+  private static async _signIn(
+    path: string,
+    body: Record<string, any>,
+    options: CaptchaOptions = {},
+  ): Promise<ZenithUser> {
     let res: any;
     try {
-      res = await RESTController.request("POST", path, body);
+      res = await RESTController.request("POST", path, body, captcha(options));
     } catch (e) {
       // An account with two-factor sign-in: the server waits for the second step (logInWithMfa).
       if (e instanceof ZenithError && e.code === ZenithErrorCode.MFA_REQUIRED && typeof e.data?.mfaToken === "string") {
@@ -563,16 +576,16 @@ export class ZenithUser extends ZenithObject {
    * Sends a password reset email to the given address.
    * Silent success even if email doesn't exist (prevents enumeration).
    */
-  public static async requestPasswordReset(email: string): Promise<void> {
-    await RESTController.request("POST", "/requestPasswordReset", { email });
+  public static async requestPasswordReset(email: string, options: CaptchaOptions = {}): Promise<void> {
+    await RESTController.request("POST", "/requestPasswordReset", { email }, captcha(options));
   }
 
   /**
    * Asks the server to send the verification email again (`POST /verificationEmailRequest`).
    * Silent success whatever the address. The server answers 501 until its account e-mails are configured.
    */
-  public static async requestEmailVerification(email: string): Promise<void> {
-    await RESTController.request("POST", "/verificationEmailRequest", { email });
+  public static async requestEmailVerification(email: string, options: CaptchaOptions = {}): Promise<void> {
+    await RESTController.request("POST", "/verificationEmailRequest", { email }, captcha(options));
   }
 
   /**

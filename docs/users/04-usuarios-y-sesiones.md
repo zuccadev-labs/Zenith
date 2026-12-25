@@ -1229,22 +1229,24 @@ responde 141 «not available», que estos clientes leen como «aquí no hay rest
 
 ## Límites
 
-| Qué                                                                                                       | Qué pasa                    |
-| --------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `POST /requestPasswordReset` y `POST /verificationEmailRequest` sin configurar las cuentas en el servidor | 501                         |
-| `ZenithUser.verifyEmail(token)` sin correo                                                                | Falla en el cliente con 108 |
-| Usuarios anónimos ([Usuarios anónimos](#usuarios-anónimos))                                               | No existen                  |
-| `authData` sin `engineAuth.social` (o sin `accountSocket`)                                                | 400, 252                    |
-| `authData` de un proveedor que engine-auth no tiene                                                       | 501                         |
-| Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`       |
-| La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                         |
-| `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                         |
-| `/account/sessions…` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.13                | 501                         |
-| `POST /account/username/check` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.14      | 501                         |
-| Una sesión limitada a una micro-app fuera de esa app                                                      | 403, código 119             |
-| Una sesión restringida por `engineAuth.mfa` fuera de su sesión y del segundo factor                       | 403, código 210             |
-| Llaves de acceso sin `engineAuth.passkeys` o con un engine-auth sin `passkeys`                            | 501                         |
-| Segundo factor por SMS                                                                                    | No existe                   |
+| Qué                                                                                                       | Qué pasa                                                                                         |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `POST /requestPasswordReset` y `POST /verificationEmailRequest` sin configurar las cuentas en el servidor | 501                                                                                              |
+| `ZenithUser.verifyEmail(token)` sin correo                                                                | Falla en el cliente con 108                                                                      |
+| Usuarios anónimos ([Usuarios anónimos](#usuarios-anónimos))                                               | No existen                                                                                       |
+| `authData` sin `engineAuth.social` (o sin `accountSocket`)                                                | 400, 252                                                                                         |
+| `authData` de un proveedor que engine-auth no tiene                                                       | 501                                                                                              |
+| Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`                                                                            |
+| La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                                                                                              |
+| `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                                                                                              |
+| `/account/sessions…` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.13                | 501                                                                                              |
+| `POST /account/username/check` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.14      | 501                                                                                              |
+| Una sesión limitada a una micro-app fuera de esa app                                                      | 403, código 119                                                                                  |
+| Una sesión restringida por `engineAuth.mfa` fuera de su sesión y del segundo factor                       | 403, código 210                                                                                  |
+| Llaves de acceso sin `engineAuth.passkeys` o con un engine-auth sin `passkeys`                            | 501                                                                                              |
+| Entrar con un enlace o un código por correo, o con SAML                                                   | No existe: [espera a engine-auth](../development/10-lo-que-falta.md#lo-que-espera-a-engine-auth) |
+| Una ruta protegida con la pieza [`captcha`](./51-captcha.md), sin su respuesta                            | 400, código 450                                                                                  |
+| Segundo factor por SMS                                                                                    | No existe                                                                                        |
 
 `verifyEmail(token)` con un solo argumento sigue en el SDK, marcado como obsoleto, para que el código que ya lo usa
 compile; falla al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición. Para verificar

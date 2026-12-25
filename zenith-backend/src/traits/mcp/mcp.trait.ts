@@ -61,7 +61,7 @@ const toolText = (text: string, isError: boolean, structured?: unknown) => ({
  * @barrits-summary ZenithMcp
  * @barrits-provides mcp, mcp-routes
  * @barrits-consumes cloud
- * @barrits-tags uses:tenant, uses:licenses, uses:metering
+ * @barrits-tags uses:tenant, uses:licenses, uses:metering, uses:captcha
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
@@ -69,7 +69,7 @@ export const McpTrait = createTraitDescriptor({
   name: "ZenithMcp",
   provides: ["mcp", "mcp-routes"],
   consumes: ["cloud"],
-  tags: ["uses:tenant", "uses:licenses", "uses:metering"],
+  tags: ["uses:tenant", "uses:licenses", "uses:metering", "uses:captcha"],
   runtimes: ["deno"],
   summary:
     "MCP server (Streamable HTTP, stateless): Cloud Code functions that declare mcp are tools, with the same access, licenses and metering as /functions.",
@@ -185,7 +185,7 @@ export const McpTrait = createTraitDescriptor({
       };
       const why = accessRefusal(ctx, name, found.validator);
       if (why) return done("denied", toolText(`forbidden: ${why}`, true));
-      for (const gate of [deps.traits["licenses"], metering]) {
+      for (const gate of [deps.traits["licenses"], metering, deps.traits["captcha"]]) {
         const cut = gate?.check ? await gate.check(g) : undefined;
         if (cut instanceof Response) {
           const prefix = cut.status === 429 ? "rate_limited" : "forbidden";

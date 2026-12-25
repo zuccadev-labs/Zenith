@@ -10,7 +10,15 @@ export interface RequestOptions {
   anonymous?: boolean;
   /** EN: An API key for this call (`sk_…`, a tenant's `tenant:admin` key…), sent instead of the session. */
   apiKey?: string;
+  /**
+   * EN: The CAPTCHA widget's answer, for a route or function the project protects (captcha piece). It works once: ask
+   * the widget for a new one before trying again.
+   */
+  captchaToken?: string;
 }
+
+/** EN: What the sign-in calls take besides their data. */
+export type CaptchaOptions = Pick<RequestOptions, "captchaToken">;
 
 /** The sign-in routes that answer with a cookie session when asked (`persist: "cookie"`). */
 const COOKIE_SIGN_IN = new Set(["POST /users", "POST /login", "POST /login/mfa", "POST /login/passkey"]);
@@ -69,6 +77,7 @@ export class RESTController {
     // Customer: per call, then Zenith.setTenant() (null = none), then initialize({ tenantId }).
     const tenantId = options.tenantId ?? (context.tenantId === null ? undefined : context.tenantId ?? config.tenantId);
     if (tenantId) headers["Zen-Tenant-Id"] = tenantId;
+    if (options.captchaToken) headers["Zen-Captcha-Token"] = options.captchaToken;
     return headers;
   }
 
