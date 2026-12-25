@@ -165,6 +165,7 @@ bundler deja fuera los que no uses.
 await ZenithBatch.run([{ method: "POST", path: "/classes/Todo", body: { title: "x" } }]); // hasta 50; no es transacción
 await ZenithInstallation.save({ deviceType: "web", channels: ["news"] }); // id estable en Zen-Installation-Id
 await ZenithFile.signedUrl("informe.pdf", 600); // URL firmada; setACL(nombre, acl) para compartir
+await new ZenithUpload("video.mp4", blob, { onProgress }).start(); // un archivo grande que aguanta cortes: pause(), resume(), cancel()
 await ZenithSearch.search("ana", { types: ["Contact"], limit: 10 });
 await ZenithGraphQL.query("{ objects { edges { node { objectId } } } }");
 await ZenithWorkspaces.members(workspaceId); // invite, accept, updateMember, removeMember

@@ -89,6 +89,8 @@ export class ZenithError extends Error {
    * `mfaSetupRequired` on a 210). `undefined` otherwise.
    */
   public data?: Record<string, any>;
+  /** The HTTP status of the server's answer; `undefined` when the error did not come from one. */
+  public status?: number;
 
   constructor(code: number, message: string, data?: Record<string, any>) {
     super(message);

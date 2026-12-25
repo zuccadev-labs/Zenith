@@ -163,7 +163,7 @@ Deno.test("files - the triggers know who uploads, so a validator can ask for a u
   Object.assign(traits, (CloudCodeTrait as any).create({ traits }));
   Object.assign(traits, (FileStorageTrait as any).create({ traits }));
   traits.storage.configure({ allowAnonymous: true });
-  const route = traits["storage-routes"].find((r: any) => r.method === "POST");
+  const route = traits["storage-routes"].find((r: any) => r.path === "/files/:filename");
   const send = (ctx: any) =>
     route.handler(
       new Request("http://localhost/files/a.txt", { method: "POST", body: "hola" }),
@@ -250,6 +250,21 @@ Deno.test("files - a key with a path reaches nothing outside the storage", async
           ContentStoreError,
           "plain name",
         );
+        await store.pieces.abort(key, {});
+        for (
+          const reach of [
+            () => store.pieces.start(key, "text/plain", 1),
+            () =>
+              store.pieces.append(
+                key,
+                { offset: 0, state: {} },
+                1,
+                new Blob(["x"]).stream(),
+                () => Promise.resolve(),
+              ),
+            () => store.pieces.finish(key, {}, 1),
+          ]
+        ) await assertRejects(reach, ContentStoreError, "plain name");
       }
     }
     assertEquals(await Deno.readTextFile(`${dir}/secret`), "not a content");

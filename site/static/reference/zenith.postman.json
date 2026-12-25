@@ -12548,6 +12548,125 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Empieza una subida reanudable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Dice por dónde va una subida reanudable",
+          "request": {
+            "method": "HEAD",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads",
+                ":uploadId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Añade bytes a una subida reanudable",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads",
+                ":uploadId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancela una subida reanudable",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads",
+                ":uploadId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH, HEAD o DELETE de una subida para quien no puede mandarlos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads",
+                ":uploadId"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },

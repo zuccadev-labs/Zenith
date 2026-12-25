@@ -484,6 +484,7 @@ ellas los workflows ni las reglas de automatización. En `/schemas` no se crean 
 | `_FieldEncryptionState`, `_FieldEncryptionSettings`                                                                  | Cómo se cifran los campos                           |
 | `_SessionHandoff`, `_DeviceAuthorization`                                                                            | Códigos de un solo uso para iniciar sesión          |
 | `_SCHEMA`                                                                                                            | Las clases: se leen y se cambian en `/schemas`      |
+| `_FileUpload`                                                                                                        | Por dónde va cada subida por partes                 |
 | `_Migration`, `_ZenithFeature`, `_InboundDelivery`, `_IdempotencyRequest`, `_RateLimit`, `_AuthPurgeSync`, `_Join:*` | Estado del motor                                    |
 
 ### Detrás de un proxy
@@ -830,7 +831,7 @@ a las peticiones previas del navegador y pone CORS en cada respuesta:
 | Cabecera                        | Valor                                                                                      |
 | ------------------------------- | ------------------------------------------------------------------------------------------ |
 | `Access-Control-Allow-Origin`   | `*`                                                                                        |
-| `Access-Control-Allow-Methods`  | `GET, POST, PUT, DELETE, OPTIONS`                                                          |
+| `Access-Control-Allow-Methods`  | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`                                             |
 | `Access-Control-Allow-Headers`  | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente |
 | `Access-Control-Expose-Headers` | `Zen-Job-Status-Id`, `X-Parse-Job-Status-Id`, `Zen-Max-Records` y `Retry-After`            |
 

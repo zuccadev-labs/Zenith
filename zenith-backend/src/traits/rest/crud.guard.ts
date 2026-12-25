@@ -82,6 +82,7 @@ const RESERVED_CLASSES = new Map([
     ...["_AuditKey", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
     ...["_FieldEncryptionSettings", "_SessionHandoff", "_DeviceAuthorization", "_AuthPurgeSync"],
     ...["_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest", "_RateLimit"],
+    ...["_FileUpload"],
   ].map((name) => [name, "only the engine uses it"] as const),
 ]);
 

@@ -19,6 +19,10 @@
 - **Files in any S3 server** (`files.s3`, or `ZENITH_FILES_S3_*`): AWS S3, Cloudflare R2, MinIO, RustFS. Path style or
   virtual host, region, a prefix per app and credentials from the environment. Files uploaded before are still read from
   the directory. If the bucket fails, uploads and downloads answer 503 with code 130.
+- **Resumable uploads** (`/zen/uploads`, tus 1.0.0 with creation, expiration and termination; `files.resumable`): a large
+  file goes on from the last byte after a cut, a restart or on another replica, on disk or S3. Same policy, permissions and
+  file triggers as an ordinary upload, with a limit of unfinished uploads and cleaning of abandoned ones. In the SDK,
+  `ZenithUpload` with progress, pause, resume and cancel; `ZenithError.status` gives the HTTP status.
 - **`request.stream()` in `beforeSaveFile`**, with `fileSize`: the content of a file of any size without loading it.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE
   /cloud_code/jobs`, and `GET /cloud_code/jobs/data`, over `_JobSchedule`. The engine runs them itself, once across

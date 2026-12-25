@@ -26,6 +26,37 @@ export interface ContentStore {
   read(key: string, start: number, length: number): Promise<ReadableStream<Uint8Array> | null>;
   /** Deletes `key`; one that does not exist is not an error. */
   remove(key: string): Promise<void>;
+  /** Contents that arrive in several requests (resumable.ts). */
+  readonly pieces: PieceStore;
+}
+
+/** How far a content that arrives in pieces got: what the database keeps, so that any replica goes on with it. */
+export interface Progress {
+  readonly offset: number;
+  /** What the store needs to go on; only the store reads it. */
+  // deno-lint-ignore no-explicit-any
+  readonly state: Record<string, any>;
+}
+
+/** Contents written in several requests, maybe by several replicas, one at a time. */
+export interface PieceStore {
+  /** Prepares a content of exactly `length` bytes. */
+  start(key: string, contentType: string, length: number): Promise<Progress>;
+  /**
+   * Adds `body` after `from.offset`. `save` runs after each block is safe in the store. If `body` fails, what arrived
+   * is stored and saved first, and then the error is thrown.
+   */
+  append(
+    key: string,
+    from: Progress,
+    length: number,
+    body: ReadableStream<Uint8Array>,
+    save: (p: Progress) => Promise<void>,
+  ): Promise<void>;
+  /** Makes a content whose bytes have all arrived readable under `key`. Repeating it does no harm. */
+  finish(key: string, state: Progress["state"], length: number): Promise<void>;
+  /** Drops an unfinished content. Repeating it does no harm. */
+  abort(key: string, state: Progress["state"]): Promise<void>;
 }
 
 /** The storage did not do what was asked. The message is for the log: it names no credential. */
@@ -37,15 +68,21 @@ export class ContentStoreError extends Error {}
  */
 export function plainKeys(store: ContentStore): ContentStore {
   const plain = (key: string) => /^[A-Za-z0-9_-]+$/.test(key);
+  const no = () =>
+    Promise.reject(new ContentStoreError("the key of a content is not a plain name"));
+  const { pieces } = store;
   return {
     kind: store.kind,
-    put(key, ...rest) {
-      if (plain(key)) return store.put(key, ...rest);
-      return Promise.reject(new ContentStoreError("the key of a content is not a plain name"));
-    },
+    put: (key, ...rest) => plain(key) ? store.put(key, ...rest) : no(),
     size: (key) => plain(key) ? store.size(key) : Promise.resolve(null),
     read: (key, ...rest) => plain(key) ? store.read(key, ...rest) : Promise.resolve(null),
     remove: (key) => plain(key) ? store.remove(key) : Promise.resolve(),
+    pieces: {
+      start: (key, ...rest) => plain(key) ? pieces.start(key, ...rest) : no(),
+      append: (key, ...rest) => plain(key) ? pieces.append(key, ...rest) : no(),
+      finish: (key, ...rest) => plain(key) ? pieces.finish(key, ...rest) : no(),
+      abort: (key, ...rest) => plain(key) ? pieces.abort(key, ...rest) : Promise.resolve(),
+    },
   };
 }
 
@@ -59,6 +96,19 @@ const WRITE_BYTES = 4 * 1024 * 1024;
 /** Contents as files of a directory, read again on each call (`ZENITH_FILES_DIR` may change between tests). */
 export function diskStore(dir: () => string): ContentStore {
   const path = (key: string) => `${dir()}/${key}`;
+  const sizeOf = async (key: string): Promise<number | null> => {
+    try {
+      const info = await Deno.stat(path(key));
+      return info.isFile ? info.size : null;
+    } catch {
+      return null;
+    }
+  };
+  const remove = async (key: string): Promise<void> => {
+    await Deno.remove(path(key)).catch((e) => {
+      if (!(e instanceof Deno.errors.NotFound)) throw e;
+    });
+  };
   return plainKeys({
     kind: "disk",
     async put(key, body) {
@@ -78,16 +128,9 @@ export function diskStore(dir: () => string): ContentStore {
       }
       return size;
     },
-    async size(key) {
-      try {
-        const info = await Deno.stat(path(key));
-        return info.isFile ? info.size : null;
-      } catch {
-        return null;
-      }
-    },
+    size: sizeOf,
     async read(key, start, length) {
-      if (await this.size(key) === null) return null;
+      if (await sizeOf(key) === null) return null;
       // Opened by the first pull: a response nobody reads leaves no open file.
       let file: Deno.FsFile | undefined;
       let left = length;
@@ -121,12 +164,68 @@ export function diskStore(dir: () => string): ContentStore {
         cancel: close,
       }, { highWaterMark: 0 });
     },
-    async remove(key) {
-      await Deno.remove(path(key)).catch((e) => {
-        if (!(e instanceof Deno.errors.NotFound)) throw e;
-      });
+    remove,
+    pieces: {
+      async start(key) {
+        await Deno.mkdir(dir(), { recursive: true });
+        (await Deno.open(path(key), { write: true, createNew: true })).close();
+        return { offset: 0, state: {} };
+      },
+      async append(key, from, _length, body, save) {
+        // Shorter than what was saved: another replica wrote it to a directory of its own.
+        if ((await sizeOf(key) ?? -1) < from.offset) {
+          throw new ContentStoreError("part of an upload is not in this replica's directory");
+        }
+        using file = await Deno.open(path(key), { write: true });
+        await file.seek(from.offset, Deno.SeekMode.Start);
+        let offset = from.offset;
+        const { blocks, failure } = blocksUntilCut(body, WRITE_BYTES);
+        for await (const block of blocks) {
+          for (let at = 0; at < block.byteLength;) at += await file.write(block.subarray(at));
+          // The database must never count bytes a power cut could still take away.
+          await file.syncData();
+          offset += block.byteLength;
+          await save({ offset, state: {} });
+        }
+        failure();
+      },
+      async finish(key, _state, length) {
+        if ((await sizeOf(key) ?? -1) < length) {
+          throw new ContentStoreError("part of an upload is not in this replica's directory");
+        }
+        await Deno.truncate(path(key), length);
+      },
+      abort: remove,
     },
   });
+}
+
+/** `blocksOf` that, when `body` fails, still gives what arrived before; `failure()` then throws the error. */
+export function blocksUntilCut(
+  body: ReadableStream<Uint8Array>,
+  size: number,
+): { blocks: AsyncGenerator<Uint8Array>; failure: () => void } {
+  let cut: { error: unknown } | undefined;
+  const reader = body.getReader();
+  const tolerant = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) c.close();
+        else c.enqueue(value);
+      } catch (error) {
+        cut = { error };
+        c.close();
+      }
+    },
+    cancel: (why) => reader.cancel(why),
+  }, { highWaterMark: 0 });
+  return {
+    blocks: blocksOf(tolerant, size),
+    failure: () => {
+      if (cut) throw cut.error;
+    },
+  };
 }
 
 /** Bytes already in memory, as a stream. */
