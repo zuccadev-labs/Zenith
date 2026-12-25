@@ -53,7 +53,23 @@ La master key solo se acepta desde localhost.
 
 Sustituye al que tenga el mismo nombre.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre          | Tipo       | Requerido |
+| --------------- | ---------- | --------- |
+| `name`          | `string`   | Sí        |
+| `description`   | `string`   | No        |
+| `systemPrompt`  | `string`   | Sí        |
+| `tools`         | `string[]` | No        |
+| `provider`      | `string`   | No        |
+| `model`         | `string`   | No        |
+| `temperature`   | `number`   | No        |
+| `maxTokens`     | `integer`  | No        |
+| `timeoutMs`     | `integer`  | No        |
+| `maxRunTokens`  | `integer`  | No        |
+| `maxIterations` | `integer`  | No        |
+
+No admite otros campos.
 
 **Respuestas**
 
@@ -65,7 +81,7 @@ curl -X POST "http://localhost:1409/agents" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"name":"<name>","description":"<description>","systemPrompt":"<systemPrompt>","tools":[],"model":"<model>"}'
+  -d '{"name":"<name>","systemPrompt":"<systemPrompt>"}'
 ```
 
 :::info

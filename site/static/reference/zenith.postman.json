@@ -15285,8 +15285,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/zen/search/indexes/rebuild",
               "host": [

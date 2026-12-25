@@ -949,12 +949,17 @@ export const LicensesTrait = createTraitDescriptor({
       additionalProperties: { type: ["number" as const, "null" as const] },
       description: "Cada límite con su número; null lo quita",
     };
+    const when = {
+      type: ["string" as const, "null" as const],
+      format: "date-time",
+      description: "null la quita",
+    };
     const license = {
       limits,
       unlimited: "boolean",
       status: oneOf(["active", "suspended", "revoked"]),
-      startsAt: "date",
-      expiresAt: "date",
+      startsAt: when,
+      expiresAt: when,
     };
     describeBodies(routes, {
       "PUT /plans/:app/:plan": object({ limits }, { required: ["limits"] }),

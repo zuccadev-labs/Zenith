@@ -2,7 +2,7 @@
  * Agent orchestrator: agents defined through the API (a prompt, a model and the names of their tools), kept in the
  * database, and run until they answer. The tools are code: `registerTool`, on every server.
  */
-import { describeBodies, object } from "../../core/openapi-body.ts";
+import { describeBodies, ruled } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -283,15 +283,7 @@ export const AgentOrchestratorTrait = createTraitDescriptor({
     ];
 
     describeBodies(agent_orchestrator_routes, {
-      "POST /agents": object({
-        name: "string!",
-        description: "string!",
-        systemPrompt: "string!",
-        tools: "string[]! Nombres de herramientas registradas",
-        model: "string!",
-        temperature: "number",
-        maxIterations: "integer",
-      }),
+      "POST /agents": ruled(FIELDS, ["name", "systemPrompt"]),
     });
 
     return {

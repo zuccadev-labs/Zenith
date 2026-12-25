@@ -68,12 +68,12 @@ No es una transacción: cada operación se aplica por su cuenta.
 
 **Cuerpo** (`application/json`)
 
-| Nombre              | Tipo                          | Requerido | Descripción       |
-| ------------------- | ----------------------------- | --------- | ----------------- |
-| `requests`          | `object[]`                    | Sí        |                   |
-| `requests[].method` | `"POST" \| "PUT" \| "DELETE"` | Sí        |                   |
-| `requests[].path`   | `string`                      | Sí        | /classes/Task/abc |
-| `requests[].body`   | `object`                      | No        |                   |
+| Nombre              | Tipo                                   | Requerido | Descripción       |
+| ------------------- | -------------------------------------- | --------- | ----------------- |
+| `requests`          | `object[]`                             | Sí        |                   |
+| `requests[].method` | `"GET" \| "POST" \| "PUT" \| "DELETE"` | Sí        |                   |
+| `requests[].path`   | `string`                               | Sí        | /classes/Task/abc |
+| `requests[].body`   | `object`                               | No        |                   |
 
 **Respuestas**
 

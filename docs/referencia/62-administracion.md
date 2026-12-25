@@ -337,8 +337,8 @@ Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 | `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
 | `unlimited` | `boolean`                              | No        |                                          |
 | `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
-| `startsAt`  | `string (date-time)`                   | No        |                                          |
-| `expiresAt` | `string (date-time)`                   | No        |                                          |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
 
 **Respuestas**
 
@@ -375,8 +375,8 @@ Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 | `limits`    | `object`                               | No        | Cada límite con su número; null lo quita |
 | `unlimited` | `boolean`                              | No        |                                          |
 | `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                          |
-| `startsAt`  | `string (date-time)`                   | No        |                                          |
-| `expiresAt` | `string (date-time)`                   | No        |                                          |
+| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                            |
+| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                            |
 
 **Respuestas**
 

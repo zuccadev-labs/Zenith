@@ -2017,7 +2017,7 @@ export const RestCrudTrait = createTraitDescriptor({
           type: "array",
           maxItems: MAX_BATCH,
           items: object({
-            method: oneOf(["POST", "PUT", "DELETE"]),
+            method: oneOf(["GET", "POST", "PUT", "DELETE"]),
             path: "string! /classes/Task/abc",
             body: "object",
           }, { required: ["method"] }),
