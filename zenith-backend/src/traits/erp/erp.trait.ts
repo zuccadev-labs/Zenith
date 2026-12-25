@@ -12,7 +12,6 @@ import {
   classFields,
   describeAnswers,
   describeBodies,
-  listOf,
   object,
   results,
   ruled,
@@ -46,10 +45,14 @@ import { erpMoney, withSums } from "./erp-money.ts";
 import {
   ADJUST_RULES,
   erpStock,
+  FULFILLING,
   MOVEMENT_CLASS,
+  RUN_FIELDS,
+  STOCK_ANSWERS,
   TRANSFER_RULES,
   WAREHOUSE_RULES,
 } from "./erp-stock.ts";
+import { ensureIndexes } from "../../core/gates.ts";
 import { defineTraitClasses, errRes, wireJson } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
@@ -127,7 +130,11 @@ export const ERP_SCHEMAS = {
   ErpOrder: {
     fields: {
       type: { type: "String", required: true }, // purchase | sale
-      status: { type: "String", defaultValue: "draft" }, // draft|approved|fulfilled|cancelled
+      status: { type: "String", defaultValue: "draft" }, // draft|approved|fulfilling|fulfilled|cancelled
+      stockRun: { type: "String" }, // while it is fulfilling: its run, until when nobody else takes it (erp-stock.ts),
+      stockRunAt: { type: "Number" },
+      stockUndo: { type: "Boolean" }, // whether what moved goes back
+      stockBy: { type: "String" }, // and who asked for it
       customer: { type: "Pointer", targetClass: "_User" },
       supplier: { type: "Pointer", targetClass: "_User" },
       number: { type: "String" }, // the server gives one when it does not come (erp-numbers.ts)
@@ -224,6 +231,9 @@ export const ERP_SCHEMAS = {
     options: { "x-database": "scylla" }, // Smart Routing → ScyllaDB
   },
 } as const;
+
+/** How often each replica looks for orders that another left half way. */
+const RESUME_MS = 30_000;
 
 // ─── Helpers (mismos que CRMTrait, copiados para evitar dependencias circulares) ───
 
@@ -353,11 +363,14 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS, {
+      Product: ["name"],
       Inventory: ["product.objectId"],
+      [ERP_ORDER_CLASS]: ["status,stockRunAt"],
       Payment: ["invoice.objectId,-createdAt"],
       [MOVEMENT_CLASS]: [
         "-createdAt",
         "status,-createdAt",
+        "type,-createdAt",
         "product.objectId,-createdAt",
         "order.objectId",
         "from.objectId,-createdAt",
@@ -428,10 +441,28 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       audit: (...args) => auditLog(db, obs, ...args),
     });
 
-    /** Saves a change. One of the team's only applies to the state it was read in: not once it was approved or sent. */
+    /** An order without what only its run and the team read. */
+    const withoutRun = <T extends Record<string, any>>(ctx: any, order: T): T =>
+      ctx.master ? order : Object.fromEntries(
+        Object.entries(order).filter(([k]) => !(RUN_FIELDS as readonly string[]).includes(k)),
+      ) as T;
+    /** What a client writes in an order: its run is the server's. */
+    const orderData = (data: Record<string, any>) => {
+      if (data.status === FULFILLING) {
+        throw ZenithErrors.validationFailed("status: use POST /zen/erp/orders/:orderId/fulfill.");
+      }
+      return Object.fromEntries(
+        Object.entries(data).filter(([k]) => !(RUN_FIELDS as readonly string[]).includes(k)),
+      );
+    };
+
+    /**
+     * Saves a change. One of the team's, or of an order, only applies to the state it was read in: not once it was
+     * approved, sent or on its way.
+     */
     const saveAsRead = async (cls: string, existing: any, ctx: any, patch: any) => {
       const { objectId, status } = existing;
-      if (!isTeam(ctx)) return await db.update(cls, { objectId }, patch);
+      if (!isTeam(ctx) && cls !== ERP_ORDER_CLASS) return await db.update(cls, { objectId }, patch);
       const updated = await db.updateIf(cls, objectId, { status }, patch);
       if (!updated) {
         throw new ZenithError(
@@ -471,45 +502,10 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // 3. Cloud Functions
     if (cloud?.define) {
-      /**
-       * Fulfill Order: reduce el inventario verificando stock previamente.
-       * Transaccional: si no hay stock suficiente para UN item, aborta todo.
-       */
+      /** Fulfill Order: ships a sale or takes in a purchase, all of it or nothing (erp-stock.ts). */
       cloud.define("erp_fulfillOrder", async (request: any) => {
         const { orderId } = request.params;
-        const order = await db.read(ERP_ORDER_CLASS, orderId);
-        if (!order) throw ZenithErrors.notFound(ERP_ORDER_CLASS, orderId);
-        if (order.status !== "approved") {
-          throw ZenithErrors.invalidRequest(
-            `La orden ${orderId} no está en estado 'approved'. Estado actual: '${order.status}'.`,
-          );
-        }
-
-        let taken = false;
-        try {
-          await stock.fulfill({ ...order, objectId: orderId }, async () => {
-            // The order is taken in one step: of two requests at once, only one ships it.
-            taken = !!await db.updateIf(ERP_ORDER_CLASS, orderId, { status: "approved" }, {
-              status: "fulfilled",
-              updatedAt: new Date().toISOString(),
-            });
-            if (!taken) {
-              throw ZenithErrors.invalidRequest(`La orden ${orderId} ya se está cumpliendo.`);
-            }
-          }, request.user);
-        } catch (e) {
-          if (taken) {
-            await db.update(ERP_ORDER_CLASS, { objectId: orderId }, { status: "approved" });
-          }
-          throw e;
-        }
-
-        const prev = { status: order.status };
-        auditLog(db, obs, "ORDER_FULFILLED", orderId, ERP_ORDER_CLASS, request.user, prev, {
-          status: "fulfilled",
-        });
-        if (events) events.emit("ERP.orderFulfilled", { orderId });
-
+        await stock.fulfill(orderId, request.user);
         return { success: true, message: `Orden ${orderId} cumplida e inventario actualizado.` };
       });
     }
@@ -624,7 +620,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           ? await db.find(ERP_ORDER_CLASS, seen, { limit, skip, order })
           : [];
         return {
-          results: shownTo(rules, results),
+          results: shownTo(rules, results).map((o: any) => withoutRun(ctx, o)),
           ...(await counted(query, ERP_ORDER_CLASS, seen)),
         };
       },
@@ -632,7 +628,10 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       getOrder: async (objectId: string, ctx: any) =>
         shownTo(
           await rulesFor(ERP_ORDER_CLASS, ctx),
-          await recordFor(db, ERP_ORDER_CLASS, objectId, await accessOf(db, ctx)),
+          withoutRun(
+            ctx,
+            await recordFor(db, ERP_ORDER_CLASS, objectId, await accessOf(db, ctx)),
+          ),
         ),
 
       createOrder: async (data: Record<string, any>, ctx: any) => {
@@ -641,6 +640,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
             "type e items son obligatorios para crear una Orden.",
           );
         }
+        data = orderData(data);
         if (data.warehouse !== undefined) {
           data = { ...data, warehouse: await stock.ofOrder(data.warehouse) };
         }
@@ -680,7 +680,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       updateOrder: async (objectId: string, data: Record<string, any>, ctx: any) => {
         const existing = await db.read(ERP_ORDER_CLASS, objectId);
         if (!existing) throw ZenithErrors.notFound(ERP_ORDER_CLASS, objectId);
-        if (existing.status === "fulfilled" || existing.status === "cancelled") {
+        data = orderData(data);
+        if (["fulfilled", "cancelled", FULFILLING].includes(existing.status)) {
           throw ZenithErrors.invalidRequest(
             `No se puede modificar una orden en estado '${existing.status}'.`,
           );
@@ -1330,9 +1331,11 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     ];
 
     const { stockElsewhere: _s, lastMovement: _m, ...ofProduct } = ERP_SCHEMAS.Product.fields;
+    const { stockRun: _r, stockRunAt: _a, stockUndo: _u, stockBy: _b, ...ofOrder } =
+      ERP_SCHEMAS.ErpOrder.fields;
     describeBodies(erp_routes, {
       "PUT /zen/erp/products/:objectId": object(classFields(ofProduct, false)),
-      "PUT /zen/erp/orders/:objectId": object(classFields(ERP_SCHEMAS.ErpOrder.fields, false)),
+      "PUT /zen/erp/orders/:objectId": object(classFields(ofOrder, false)),
       "POST /zen/erp/orders/:orderId/fulfill": null,
       "POST /zen/erp/products/:objectId/stock": ruled(ADJUST_RULES, ["change", "reason"]),
       "POST /zen/erp/products/:objectId/transfer": ruled(
@@ -1347,24 +1350,14 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     });
 
     const product = stored(ERP_SCHEMAS.Product.fields);
-    const order = stored(ERP_SCHEMAS.ErpOrder.fields);
+    const order = stored(ofOrder);
     const invoice = stored(ERP_SCHEMAS.Invoice.fields, {
       pendingAmount: "number Lo que falta por cobrar",
     });
     const employee = stored(ERP_SCHEMAS.Employee.fields);
     const warehouse = stored(ERP_SCHEMAS.Warehouse.fields);
-    const { status: _status, ...movement } = ERP_SCHEMAS.ErpStockMovement.fields;
-    const breakdown = listOf(
-      object({
-        product: "object! Un puntero a Product",
-        warehouse: "object! Un puntero a Warehouse",
-        warehouseName: "string?",
-        status: "string",
-        isDefault: "boolean",
-        quantity: "number!",
-      }),
-      "Lo que hay en cada almacén, el principal primero; vacía sin almacenes",
-    );
+    const { breakdown, content } = STOCK_ANSWERS;
+    const movement = STOCK_ANSWERS.movement(ERP_SCHEMAS.ErpStockMovement.fields);
     describeAnswers(erp_routes, {
       "GET /zen/erp/products": results(product, { count: "integer Con count=1" }),
       "GET /zen/erp/products/:objectId": product,
@@ -1391,20 +1384,10 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       "GET /zen/erp/warehouses/:objectId": warehouse,
       "POST /zen/erp/warehouses": { 201: warehouse },
       "PUT /zen/erp/warehouses/:objectId": warehouse,
-      "GET /zen/erp/warehouses/:objectId/stock": results(
-        object({
-          productId: "string!",
-          sku: "string",
-          name: "string",
-          unit: "string",
-          quantity: "number! En este almacén",
-          total: "number! En todos",
-        }),
-        { count: "integer Con count=1" },
-      ),
-      "GET /zen/erp/inventory/movements": results(stored(movement), {
+      "GET /zen/erp/warehouses/:objectId/stock": results(content, {
         count: "integer Con count=1",
       }),
+      "GET /zen/erp/inventory/movements": results(movement, { count: "integer Con count=1" }),
       "GET /zen/erp/inventory/:productId/stock": object({
         productId: "string!",
         productName: "string",
@@ -1416,6 +1399,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/erp/orders/:orderId/fulfill": object({ success: "boolean!", message: "string" }),
     });
 
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let resuming: Promise<void> | undefined;
     return {
       "erp_routes": erp_routes,
       "erp": {
@@ -1434,6 +1419,26 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
             auditLog(db, obs, action, id, cls, user, prev, next),
           api: traitApi,
         }),
+        /** Ends the orders that a server left half way; how many. */
+        resume: stock.resume,
+        /** Does it now and every half a minute, on every replica. */
+        startBackground: () => {
+          const look = () =>
+            resuming ??= stock.resume().then(
+              () => {},
+              (e: Error) => obs?.warn?.(`[ERPTrait] Cut orders: ${e.message}`),
+            ).finally(() => resuming = undefined);
+          timer ??= setInterval(look, RESUME_MS);
+          Deno.unrefTimer(timer as unknown as number);
+          void look();
+          // What a warehouse has, whichever warehouse: one index over all the keys of `stockElsewhere`.
+          return ensureIndexes(db, "erp", [["Product", { "stockElsewhere.$**": 1 }]]);
+        },
+        stopBackground: async () => {
+          clearInterval(timer);
+          timer = undefined;
+          await resuming;
+        },
       },
     };
   },

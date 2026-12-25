@@ -40,9 +40,13 @@
   without warehouses changes nothing; with the first one, all the stock there was is in the main one.
 - **Stock movements** (`GET /zen/erp/inventory/movements`): what came in and went out, from where to where, who, when and why,
   with the counts by hand (`POST /zen/erp/products/:objectId/stock`), which had no route of their own.
+- **Warehouses for the operator's team:** `/admin/erp/warehouses`, what each one has, transfers and `/admin/erp/movements`, with
+  the permissions `erp:read` and `erp:manage`.
 
 ### Changed
 
+- **An order is `fulfilling` while its products move**, and cannot be changed meanwhile. A change of an order that somebody
+  moved at the same time is a 409, also with the master key.
 - **Signature of the audit trail:** over the fields in a fixed order, so that a database that changes it does not spoil
   them. The entries signed before are still valid.
 - **Dashboards:** Zenith knows a session opened from a dashboard by the person's browser.
@@ -69,6 +73,8 @@
 - **Calls through a media server:** a failure of engine-auth, or a cookie session whose token had just expired, could take a
   member out with their session still alive.
 - **`_Session` has indexes.** Every request with a session looked for its token through all the sessions of the app.
+- **An order whose server died half way** stayed `fulfilled` with some of its products not moved. Now another replica, or the
+  same server when it is back, ends it by itself, forwards or giving back, and no product moves twice.
 - **An order with not enough stock** is refused before any product is touched, instead of taking units and giving them back.
 - **`wonAt` and `lostAt`** are set on the deals that a CSV brings already won or lost: the date of the file, its
   `closeDate` if it has passed, or the moment of the import.
