@@ -5569,8 +5569,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/runner/execute",
               "host": [
@@ -7360,9 +7373,9 @@
       "name": "Vectordb",
       "item": [
         {
-          "name": "Crea una colección de vectores",
+          "name": "Lista las colecciones de vectores",
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [
               {
                 "key": "X-Parse-Application-Id",
@@ -7381,6 +7394,104 @@
               "path": [
                 "vectordb",
                 "collections"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea una colección de vectores",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/vectordb/collections",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "vectordb",
+                "collections"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra una colección con sus vectores",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/vectordb/collections/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "vectordb",
+                "collections",
+                ":name"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un vector de una colección",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/vectordb/collections/:name/points/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "vectordb",
+                "collections",
+                ":name",
+                "points",
+                ":id"
               ]
             }
           },

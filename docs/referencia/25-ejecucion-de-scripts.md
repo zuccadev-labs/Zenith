@@ -43,7 +43,13 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo      | Requerido |
+| ---------- | --------- | --------- |
+| `code`     | `string`  | Sí        |
+| `timeout`  | `integer` | No        |
+| `memoryMb` | `integer` | No        |
 
 **Respuestas**
 
@@ -53,7 +59,9 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/runner/execute" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"code":"<code>"}'
 ```
 
 :::info
