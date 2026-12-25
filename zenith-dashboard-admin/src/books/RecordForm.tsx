@@ -2,7 +2,7 @@
 import { useAtomValue } from "jotai";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Alert, Button, DateInput, Drawer, Field, Input, NativeSelect, NumberInput, Textarea, useToast } from "@zuccadev-labs/zuix/zui";
+import { Alert, Button, ConfirmDialog, DateInput, Drawer, Field, Input, NativeSelect, NumberInput, Textarea, useToast } from "@zuccadev-labs/zuix/zui";
 import { useFormat } from "../format";
 import { texts } from "../i18n";
 import { permissionsAtom, sessionAtom, zenithAtom } from "../state";
@@ -54,6 +54,7 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
     setForm((now) => ({ ...now, [name]: value }));
     if (problems[name]) setProblems(({ [name]: _gone, ...rest }) => rest);
   };
+  const [leaving, setLeaving] = useState(false);
   const save = useTask(async () => {
     const body = bodyOf(book, form, creating ? undefined : before);
     if (!creating && !Object.keys(body).length) return onClose();
@@ -157,17 +158,19 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
     asksFor(book, x, creating) && (!x.when || form[x.when[0]] === x.when[1]) &&
     (x.kind !== "link" || mayRead(permissions, BOOKS[x.to!])) && (x.kind !== "owner" || mayManage(permissions, book))
   );
+  // Escape, or a click beside the panel, must not throw away what was written.
+  const leave = () => form === before ? onClose() : setLeaving(true);
   const wide = shown.some((x) => x.kind === "items" || x.kind === "lines");
   return (
     <Drawer
       open
-      onOpenChange={(open) => open || save.busy || onClose()}
+      onOpenChange={(open) => open || save.busy || leave()}
       size={wide ? "lg" : "md"}
       title={creating ? t(`new_${book.id}`) : t("editNamed", { name: recordName(book, row, names) })}
       footer={
         <div className="dash-row">
           <Button type="submit" form={id} variant="primary" loading={save.busy}>{t(creating ? "create" : "save")}</Button>
-          <Button variant="ghost" disabled={save.busy} onClick={onClose}>{c("cancel")}</Button>
+          <Button variant="ghost" disabled={save.busy} onClick={leave}>{c("cancel")}</Button>
         </div>
       }
     >
@@ -202,6 +205,16 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
             )
         )}
       </form>
+      <ConfirmDialog
+        open={leaving}
+        onOpenChange={setLeaving}
+        intent="danger"
+        title={t("discardTitle")}
+        description={t("discardHint")}
+        confirmLabel={t("discard")}
+        cancelLabel={t("keepEditing")}
+        onConfirm={onClose}
+      />
     </Drawer>
   );
 }

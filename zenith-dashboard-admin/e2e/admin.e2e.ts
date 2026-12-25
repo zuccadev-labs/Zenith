@@ -310,6 +310,10 @@ describe("sales and operations", () => {
     await panel.locator("input[name=email]").fill("lucia@hoteldelta.test");
     await choose("Company", "Hotel Delta");
     await shot("contact-form-1440");
+    // Escape does not throw away what was written.
+    await page.keyboard.press("Escape");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Keep editing" }).click();
+    expect(await panel.locator("input[name=name]").inputValue()).toBe("Lucía Mora");
     await panel.getByRole("button", { name: "Create" }).click();
     await page.getByRole("heading", { level: 1, name: "Lucía Mora" }).waitFor();
     await page.getByRole("link", { name: "Hotel Delta" }).waitFor();
