@@ -151,8 +151,33 @@ Bajo «Zenith» están las secciones que Parse Dashboard no tiene. Cada una sale
 - **Automatizaciones**: reglas, sus ejecuciones y una prueba. La prueba **ejecuta las acciones de verdad**.
 - **Motor**: la cola, las migraciones, las células, los límites de peticiones, el cifrado de campos y la auditoría.
 - **Clientes**: tenants y sus miembros, licencias de tus micro-apps y el uso medido.
+- **Asistente**: preguntas a un modelo que conoce los nombres y tipos de tus clases, no tus datos ni tus ajustes, y que
+  no cambia nada. Sale si la pieza `ai` tiene un proveedor; lo que escribes le llega a él.
 
-Quien solo mira no tiene Registros ni API keys, porque Zenith no se los abre.
+Quien solo mira no tiene Registros, API keys ni Asistente.
+
+### Vistas y gráficos
+
+Una vista es una pregunta sobre una clase: cuántos, la suma, la media, el mínimo o el máximo de un campo, por cada valor
+de otro o por día, mes o año. También puedes escribir el pipeline de agregación. Se ve como tabla, barras o línea y se
+guarda en tu navegador, no en Zenith. No se puede agrupar por un puntero: Zenith pierde a qué objeto apunta.
+
+### Scripts y panel de información
+
+Se declaran como en Parse Dashboard, en `apps[].scripts` y `apps[].infoPanel`, y llaman a tus funciones de Cloud Code con
+el puntero de la fila en `params.object`:
+
+```json
+{
+  "scripts": [
+    { "title": "Devolver", "classes": ["Order"], "cloudCodeFunction": "refund", "showConfirmationDialog": true }
+  ],
+  "infoPanel": [{ "title": "Cliente", "classes": ["_User"], "cloudCodeFunction": "customerSummary" }]
+}
+```
+
+La función del panel responde `{ panel: { segments: [{ title, items }] } }`. Corren con acceso master y no salen para
+quien solo mira.
 
 ## Seguridad
 
@@ -194,7 +219,6 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 - Los permisos de clase por puntero no se muestran si tu Zenith no los tiene.
 - La consola de JavaScript no sube archivos: hazlo desde la clase.
 - La sección de seguridad añade a `/security` un repaso propio de los permisos de tus clases, con un enlace a cada una.
-- Todavía no están los gráficos ni los scripts.
 
 ## Lo que no he comprobado
 

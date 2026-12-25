@@ -22,6 +22,18 @@ const ea = BIN && LIB_DIR ? await EngineAuth.start({}, { socket: true }) : null;
 // The shape of engine-push, without sending anything.
 const push = await fakeEnginePush();
 Deno.env.set("ENGINE_PUSH_SOCKET", push.path);
+/** A model of our own with OpenAI's API: it says what it was told, so a test can read it. */
+const model = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
+  const { messages } = await req.json();
+  const told = messages.map((m: { role: string; content: unknown }) => `${m.role}: ${JSON.stringify(m.content)}`).join("\n");
+  return Response.json({
+    id: "1",
+    object: "chat.completion",
+    model: "echo",
+    choices: [{ index: 0, message: { role: "assistant", content: `I was told\n${told}` }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  });
+});
 // deno-lint-ignore no-explicit-any
 const { handler } = await createZenithApp({
   appId,
@@ -33,9 +45,14 @@ const { handler } = await createZenithApp({
   cloudCodePath: new URL("./cloud/main.ts", import.meta.url).pathname,
   cloudCodeSource: true,
   security: { enableCheck: true },
+  aiConfig: {
+    providers: {
+      echo: { kind: "openai-compatible", baseURL: `http://127.0.0.1:${model.addr.port}/v1`, model: "echo" },
+    },
+  },
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"push":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true}',
+      '{"admin":true,"push":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"ai":true}',
   ),
   ...(ea
     ? {
@@ -182,9 +199,13 @@ async function close() {
 }
 for (const s of ["SIGINT", "SIGTERM"] as const) Deno.addSignalListener(s, close);
 
+/** Whether this engine talks to the model above: engines without provider configuration do not list it. */
+const assistant = () =>
+  call("GET", "/ai/providers").then((r) => r.results?.some((p: { name: string }) => p.name === "echo") ?? false, () => false);
+
 try {
   await seed();
-  console.log(`ready ${JSON.stringify({ url, appId, masterKey, readOnlyMasterKey, signingKey: await signingKey(), users: !!ea, sessions: await sessions() })}`);
+  console.log(`ready ${JSON.stringify({ url, appId, masterKey, readOnlyMasterKey, signingKey: await signingKey(), users: !!ea, sessions: await sessions(), assistant: await assistant() })}`);
 } catch (e) {
   console.error(e);
   await close();

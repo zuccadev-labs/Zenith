@@ -1,6 +1,7 @@
 import { atom } from "jotai";
 import { canWriteAtom } from "./location";
 import { serverFeaturesAtom, serverInfoAtom } from "./schemas";
+import { providersAtom } from "./assistant";
 import { hasPieceAtom, piecesAtom } from "./zenith";
 
 export type SectionId =
@@ -11,6 +12,8 @@ export type SectionId =
   | "console"
   | "push"
   | "security"
+  | "views"
+  | "assistant"
   | "health"
   | "pieces"
   | "keys"
@@ -59,10 +62,12 @@ export const sectionsAtom = atom((get): { parse: SectionId[]; zenith: SectionId[
       ...when<SectionId>(ready && f.globalConfig?.read, "config"),
       "console",
       ...when<SectionId>(ready && (f.push?.immediatePush || f.push?.pushAudiences), "push"),
+      "views",
       "security",
     ],
     zenith: [
       "health",
+      ...when<SectionId>(canWrite && get(providersAtom).data?.length, "assistant"),
       ...when<SectionId>(get(piecesAtom).data?.length, "pieces"),
       ...when<SectionId>(canWrite && get(piecesAtom).data?.length, "keys"),
       ...when<SectionId>(has("webhooks"), "webhooks"),

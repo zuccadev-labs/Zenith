@@ -14,6 +14,8 @@ const ICONS: Record<SectionId, ComponentProps<typeof SidebarItem>["icon"]> = {
   console: "command-line",
   push: "bell",
   security: "shield-check",
+  views: "chart-bar",
+  assistant: "chat-bubble-left-right",
   health: "signal",
   pieces: "puzzle-piece",
   keys: "key",
@@ -39,7 +41,7 @@ export function Nav() {
   };
   return (
     <Sidebar aria-label={t("sections")} className="side__sections">
-      {sections.parse.map((id) => item(id, t(`section_${id}` as ToolsKey)))}
+      {sections.parse.map((id) => item(id, id === "views" ? z("section_views") : t(`section_${id}` as ToolsKey)))}
       <SidebarSection title={z("groupZenith")}>
         {sections.zenith.map((id) => item(id, z(`section_${id}` as ZenKey)))}
       </SidebarSection>

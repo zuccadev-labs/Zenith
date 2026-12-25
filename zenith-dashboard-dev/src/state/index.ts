@@ -9,5 +9,8 @@ export * from "./atoms/tools";
 export * from "./atoms/security";
 export * from "./atoms/zenith";
 export * from "./atoms/sections";
+export * from "./atoms/scripts";
+export * from "./atoms/views";
+export * from "./atoms/assistant";
 export * from "./metrics";
 export * from "./atoms/config-history";
