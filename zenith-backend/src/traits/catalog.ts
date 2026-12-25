@@ -351,7 +351,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "timeseries",
     group: "data",
     default: false,
-    summary: "Series temporales (ScyllaDB y Grafana)",
+    summary: "Series temporales en MongoDB o ScyllaDB, con consulta para Grafana",
     traits: [TimeSeriesTrait],
   },
   {

@@ -7056,8 +7056,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/timeseries/grafana",
               "host": [
@@ -7066,6 +7079,33 @@
               "path": [
                 "timeseries",
                 "grafana"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las métricas que tienen puntos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/timeseries/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "timeseries",
+                "metrics"
               ]
             }
           },
@@ -7083,8 +7123,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/timeseries/query",
               "host": [
@@ -7099,7 +7152,7 @@
           "response": []
         },
         {
-          "name": "Escribe un punto de una serie temporal",
+          "name": "Escribe puntos de series temporales",
           "request": {
             "method": "POST",
             "header": [
@@ -7110,8 +7163,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/timeseries/write",
               "host": [

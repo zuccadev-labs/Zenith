@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 439 rutas con todas las piezas: 294 se montan con las piezas por defecto y 145 son de piezas opcionales, marcadas en su página.
+Documenta 440 rutas con todas las piezas: 294 se montan con las piezas por defecto y 146 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 160 son master, 208 son de usuario y 71 son públicas.
+De ellas, 161 son master, 208 son de usuario y 71 son públicas.
 
 ## Errores
 
@@ -99,7 +99,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Licencias](./55-licencias.md)                             | 8     | Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.                                  |
 | [Consumo](./56-consumo.md)                                 | 2     | El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar.                       |
 | [MCP](./57-mcp.md)                                         | 5     | El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente.    |
-| [Series temporales](./58-series-temporales.md)             | 3     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                    |
+| [Series temporales](./58-series-temporales.md)             | 4     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                    |
 | [Base vectorial](./59-base-vectorial.md)                   | 3     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                     |
 | [Workflows](./60-workflows.md)                             | 2     | Definir workflows y lanzarlos a mano.                                                                              |
 | [Configuración de la app](./61-configuracion-de-la-app.md) | 3     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
@@ -130,6 +130,6 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `multiTenant`     | 20    | [Clientes](./54-clientes.md)                                             |
 | `push`            | 1     | [Push](./53-push.md)                                                     |
 | `saas`            | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md)                 |
-| `timeseries`      | 3     | [Series temporales](./58-series-temporales.md)                           |
+| `timeseries`      | 4     | [Series temporales](./58-series-temporales.md)                           |
 | `vectordb`        | 3     | [Base vectorial](./59-base-vectorial.md)                                 |
 | `workflow`        | 2     | [Workflows](./60-workflows.md)                                           |

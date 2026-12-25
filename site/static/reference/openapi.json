@@ -19837,9 +19837,61 @@
       "post": {
         "operationId": "post_timeseries_grafana",
         "summary": "Fuente de datos para Grafana",
+        "description": "La consulta de las fuentes JSON de Grafana. Con `intervalMs` devuelve la media de cada intervalo, o el `aggregator` del target.",
         "tags": [
           "Timeseries"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "targets",
+                  "range"
+                ],
+                "properties": {
+                  "range": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "intervalMs": {
+                    "type": "integer"
+                  },
+                  "targets": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "type": "string"
+                        },
+                        "aggregator": {
+                          "type": "string",
+                          "enum": [
+                            "avg",
+                            "sum",
+                            "min",
+                            "max",
+                            "count"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created",
@@ -19920,13 +19972,152 @@
         "x-zenith-feature": "timeseries"
       }
     },
+    "/timeseries/metrics": {
+      "get": {
+        "operationId": "get_timeseries_metrics",
+        "summary": "Lista las métricas que tienen puntos",
+        "tags": [
+          "Timeseries"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "timeseries"
+      }
+    },
     "/timeseries/query": {
       "post": {
         "operationId": "post_timeseries_query",
         "summary": "Consulta series temporales",
+        "description": "Sin `aggregator`, los puntos en orden de tiempo. Con él, un valor para todo el rango, o uno por `interval` en `buckets`.",
         "tags": [
           "Timeseries"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "metric"
+                ],
+                "properties": {
+                  "metric": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "integer",
+                    "description": "Milisegundos Unix, o una fecha ISO 8601"
+                  },
+                  "to": {
+                    "type": "integer",
+                    "description": "Milisegundos Unix, o una fecha ISO 8601"
+                  },
+                  "tags": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "aggregator": {
+                    "type": "string",
+                    "enum": [
+                      "avg",
+                      "sum",
+                      "min",
+                      "max",
+                      "count"
+                    ]
+                  },
+                  "interval": {
+                    "type": "string",
+                    "example": "5m"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "maximum": 50000,
+                    "default": 10000
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created",
@@ -20010,10 +20201,64 @@
     "/timeseries/write": {
       "post": {
         "operationId": "post_timeseries_write",
-        "summary": "Escribe un punto de una serie temporal",
+        "summary": "Escribe puntos de series temporales",
+        "description": "Un punto, o hasta 5000 en `points`. Responde cuando la base de datos los tiene.",
         "tags": [
           "Timeseries"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "metric": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "timestamp": {
+                    "type": "integer",
+                    "description": "Milisegundos Unix, o una fecha ISO 8601; por defecto, ahora"
+                  },
+                  "tags": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "metric": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "timestamp": {
+                          "type": "integer",
+                          "description": "Milisegundos Unix, o una fecha ISO 8601; por defecto, ahora"
+                        },
+                        "tags": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created",

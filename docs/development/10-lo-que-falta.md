@@ -25,7 +25,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | `ai`                                      | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
   | `vectordb`                                | Los vectores viven en la memoria del proceso y se pierden al reiniciar. El adaptador de Qdrant no se usa                        |
   | `workflow`                                | Las definiciones se pierden al reiniciar y el cron se interpreta mal                                                            |
-  | `timeseries`                              | Las consultas leen solo lo que escribió ese proceso                                                                             |
   | `events`                                  | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
   | `grpc`                                    | No escucha en ningún puerto                                                                                                     |
   | `push` sin engine-push                    | Responde que ha enviado sin enviar                                                                                              |
@@ -175,6 +174,14 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepcio
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### Series temporales (2026-12-25)
+
+- **`timeseries`** consultaba solo la memoria del proceso, y el adaptador de ScyllaDB no lo usaba nadie. Los puntos van
+  ahora a una colección de series temporales de MongoDB, o a ScyllaDB si `timeseries.uri` la nombra
+  ([Series temporales](../users/37-series-temporales.md)).
+- **El adaptador de ScyllaDB** fallaba en un nodo actual (`SimpleStrategy` no vale con tablets) y su
+  `deleteDevice` no borraba nada y callaba el error.
 
 ### Revisión del 2026-12-14
 

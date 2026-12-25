@@ -1,164 +1,396 @@
-// deno-lint-ignore-file no-unused-vars
 /**
- * Time-series data store: high-cardinality metric ingestion, downsampling, retention policies, Grafana datasource API, Prometheus remote_write compatibility.
+ * Time series: points of a metric with tags, read raw or aggregated by interval, and a query for Grafana.
+ *
+ * They live in a MongoDB time-series collection of the app's database, or in ScyllaDB when `timeseries.uri` names one
+ * (store.ts). Nothing is kept in the process: every replica reads the same points.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import type { Db } from "mongodb";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
+import type { Aggregator, SeriesPoint, SeriesRange, TimeSeriesStore } from "./store.ts";
+
+/** Where the points live and for how long (`timeseries` in the configuration). */
+export interface TimeSeriesConfig {
+  /**
+   * ScyllaDB or Cassandra: `scylla://[user:password@]host[:port][,host…]/keyspace[?datacenter=<name>&tls=true]`.
+   * Without it, the app's MongoDB.
+   */
+  readonly uri?: string;
+  /** Points older than this are deleted. Without it they stay. */
+  readonly retentionDays?: number;
+  /** Copies of each row, when Zenith creates the ScyllaDB keyspace (default 1). */
+  readonly replicationFactor?: number;
+}
+
+const MAX_POINTS = 5000;
+const MAX_TAGS = 32;
+const DEFAULT_LIMIT = 10_000;
+/** Points or intervals in one answer. */
+const MAX_RESULTS = 50_000;
+const MAX_TARGETS = 50;
+const AGGREGATORS: readonly Aggregator[] = ["avg", "sum", "min", "max", "count"];
+const UNIT_MS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+/** The last instant ISO 8601 writes with four digits for the year. */
+const MAX_TIME = Date.UTC(10_000, 0, 1) - 1;
+
+const bad = (detail: string) => ZenithErrors.invalidRequest(detail);
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
+function metricName(v: unknown): string {
+  if (typeof v !== "string" || !v || v.length > 256) {
+    throw bad("metric must be a text of 1 to 256 characters.");
+  }
+  return v;
+}
+
+/** Unix milliseconds, or an ISO 8601 date. */
+function time(v: unknown, name: string, fallback: number): number {
+  if (v === undefined || v === null) return fallback;
+  const ms = typeof v === "string" ? Date.parse(v) : v;
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0 || ms > MAX_TIME) {
+    throw bad(`${name} must be Unix milliseconds or an ISO 8601 date.`);
+  }
+  return Math.floor(ms);
+}
+
+function tagsOf(v: unknown): Record<string, string> {
+  if (v === undefined || v === null) return {};
+  const entries = isObject(v) ? Object.entries(v) : undefined;
+  if (
+    !entries || entries.length > MAX_TAGS ||
+    entries.some(([k, x]) => !/^[\w:-]{1,64}$/.test(k) || typeof x !== "string" || x.length > 256)
+  ) {
+    throw bad(
+      `tags must be an object of up to ${MAX_TAGS} texts of 256 characters, with names of letters, digits, "_", "-" and ":".`,
+    );
+  }
+  return Object.fromEntries(entries) as Record<string, string>;
+}
+
+function pointOf(v: unknown): SeriesPoint {
+  if (!isObject(v)) throw bad("Each point must be an object.");
+  if (typeof v.value !== "number" || !Number.isFinite(v.value)) {
+    throw bad("value must be a number.");
+  }
+  return {
+    metric: metricName(v.metric),
+    value: v.value,
+    timestamp: time(v.timestamp, "timestamp", Date.now()),
+    tags: tagsOf(v.tags),
+  };
+}
+
+/** `"30s"`, `"5m"`, `"1h"`, `"1d"` or milliseconds. */
+function intervalMs(v: unknown): number {
+  const m = typeof v === "string" ? /^(\d{1,6})([smhd])$/.exec(v) : null;
+  const ms = m ? Number(m[1]) * UNIT_MS[m[2]] : v;
+  if (typeof ms !== "number" || !Number.isInteger(ms) || ms < 1) {
+    throw bad('interval must be like "30s", "5m", "1h" or "1d", or milliseconds.');
+  }
+  return ms;
+}
+
+function aggregatorOf(v: unknown): Aggregator {
+  if (!AGGREGATORS.includes(v as Aggregator)) {
+    throw bad(`aggregator must be one of ${AGGREGATORS.join(", ")}.`);
+  }
+  return v as Aggregator;
+}
+
+/** Every interval from one end to the other must fit in an answer, whatever points there are. */
+function checkBuckets(from: number, to: number, every: number) {
+  if ((to - from) / every > MAX_RESULTS) {
+    throw bad(`The range has more than ${MAX_RESULTS} intervals: use a longer interval.`);
+  }
+}
 
 /**
  * @barrits-trait ZenithTimeSeries
  * @barrits-summary ZenithTimeSeries
  * @barrits-provides timeseries-routes, timeseries, timeSeriesManager
- * @barrits-consumes db
- * @barrits-state activeSeries, aggregationCache
+ * @barrits-consumes
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
 export const TimeSeriesTrait = createTraitDescriptor({
   name: "ZenithTimeSeries",
   provides: ["timeseries-routes", "timeseries", "timeSeriesManager"],
-  consumes: ["db"],
-  state: ["activeSeries", "aggregationCache"],
+  consumes: [],
   runtimes: ["deno"],
   summary:
-    "Time-series data store: high-cardinality metric ingestion, downsampling, retention policies, Grafana datasource API, Prometheus remote_write compatibility.",
-  create: (deps: Record<string, any>) => {
-    const db = deps.traits["db"];
+    "Time series in MongoDB or ScyllaDB: metrics with tags, aggregation by interval, retention and a query for Grafana.",
+  create: () => {
+    let active: TimeSeriesStore | undefined;
+    const store = (): TimeSeriesStore => {
+      if (!active) {
+        throw new ZenithError(
+          ZenithErrorCode.MISSING_PROVIDER,
+          "The time-series store is not connected.",
+          501,
+        );
+      }
+      return active;
+    };
 
-    const traitApi: any = {
-      activeSeries: new Map<
-        string,
-        Array<{ timestamp: number; value: number; tags: Record<string, string> }>
-      >(),
-      aggregationCache: new Map<string, { value: number; computedAt: number }>(),
+    const api = {
+      /** Connects the store. A bad configuration or a server that does not answer throws: it stops the boot. */
+      configure: async (config: TimeSeriesConfig, deps: { mongo: Db }): Promise<void> => {
+        const { uri, retentionDays, replicationFactor } = config;
+        for (const [name, n] of Object.entries({ retentionDays, replicationFactor })) {
+          if (n !== undefined && (!Number.isInteger(n) || n < 1 || n > 36_500)) {
+            throw new Error(`timeseries.${name} must be a whole number from 1.`);
+          }
+        }
+        if (uri) {
+          const { scyllaTimeSeriesStore } = await import("./scylla-store.ts");
+          active = await scyllaTimeSeriesStore({ uri, retentionDays, replicationFactor });
+        } else {
+          const { mongoTimeSeriesStore } = await import("./mongo-store.ts");
+          active = await mongoTimeSeriesStore(deps.mongo, { retentionDays });
+        }
+      },
+
+      closeConnections: async (): Promise<void> => await active?.close?.(),
+
+      /** Writes checked points; it ends when the database has them. */
+      write: async (points: unknown): Promise<number> => {
+        if (!Array.isArray(points) || !points.length || points.length > MAX_POINTS) {
+          throw bad(`points must be a list of 1 to ${MAX_POINTS}.`);
+        }
+        await store().write(points.map(pointOf));
+        return points.length;
+      },
 
       writePoint: async (
         metric: string,
         value: number,
         options: { timestamp?: number; tags?: Record<string, string> } = {},
       ) => {
-        const ts = options.timestamp || Date.now();
-        const tags = options.tags || {};
-        if (!traitApi.activeSeries.has(metric)) traitApi.activeSeries.set(metric, []);
-        traitApi.activeSeries.get(metric)!.push({ timestamp: ts, value, tags });
-        await db.create("_TimeSeriesPoint", { metric, value, timestamp: ts, tags }).catch(() => {});
-        return { written: true, metric, timestamp: ts };
+        const point = pointOf({ metric, value, ...options });
+        await store().write([point]);
+        return { written: true, metric, timestamp: point.timestamp };
       },
 
-      query: async (
-        metric: string,
-        options: {
-          from?: number;
-          to?: number;
-          aggregator?: "avg" | "sum" | "min" | "max" | "count";
-          interval?: string;
-          tags?: Record<string, string>;
-        } = {},
-      ) => {
-        const series = traitApi.activeSeries.get(metric) || [];
-        const from = options.from || 0;
-        const to = options.to || Date.now();
-        const filtered = series.filter((p: { timestamp: number; tags: Record<string, string> }) =>
-          p.timestamp >= from && p.timestamp <= to &&
-          Object.entries(options.tags || {}).every(([k, v]) => p.tags[k] === v)
-        );
-        if (options.aggregator) {
-          const values = filtered.map((p: { value: number }) => p.value);
-          let value: number;
-          if (options.aggregator === "avg") {
-            value = values.reduce((a: number, b: number) => a + b, 0) / values.length;
-          } else if (options.aggregator === "sum") {
-            value = values.reduce((a: number, b: number) => a + b, 0);
-          } else if (options.aggregator === "min") value = Math.min(...values);
-          else if (options.aggregator === "max") value = Math.max(...values);
-          else value = values.length;
-          return { metric, aggregator: options.aggregator, value, from, to, count: values.length };
+      /** The points of a metric, their aggregate, or their aggregate by interval. */
+      query: async (metric: string, options: Record<string, unknown> = {}) => {
+        const range: SeriesRange = {
+          metric: metricName(metric),
+          from: time(options.from, "from", 0),
+          to: time(options.to, "to", Date.now()),
+          tags: tagsOf(options.tags),
+        };
+        const { from, to } = range;
+        if (from > to) throw bad("from must not be after to.");
+        if (options.aggregator === undefined) {
+          if (options.interval !== undefined) throw bad("interval needs an aggregator.");
+          const limit = options.limit ?? DEFAULT_LIMIT;
+          if (
+            !Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_RESULTS
+          ) {
+            throw bad(`limit must be a whole number from 1 to ${MAX_RESULTS}.`);
+          }
+          // One more than asked tells whether there are more.
+          const points = await store().read(range, (limit as number) + 1);
+          const truncated = points.length > (limit as number);
+          return {
+            metric,
+            points: truncated ? points.slice(0, limit as number) : points,
+            from,
+            to,
+            ...(truncated ? { truncated } : {}),
+          };
         }
-        return { metric, points: filtered, from, to };
+        const aggregator = aggregatorOf(options.aggregator);
+        if (options.interval === undefined) {
+          const [all] = await store().aggregate(range, aggregator);
+          return {
+            metric,
+            aggregator,
+            value: all?.value ?? (aggregator === "count" || aggregator === "sum" ? 0 : null),
+            from,
+            to,
+            count: all?.count ?? 0,
+          };
+        }
+        const every = intervalMs(options.interval);
+        // Without `from` the range starts where the points do, so only an explicit one is checked beforehand.
+        if (options.from !== undefined) checkBuckets(from, to, every);
+        const buckets = await store().aggregate(range, aggregator, every);
+        if (buckets.length > MAX_RESULTS) checkBuckets(buckets[0].start, to, every);
+        return {
+          metric,
+          aggregator,
+          interval: options.interval,
+          buckets: buckets.map((b) => ({ timestamp: b.start, value: b.value, count: b.count })),
+          from,
+          to,
+        };
       },
 
+      metrics: async (): Promise<string[]> => await store().metrics(),
+
+      /** One target as Grafana's JSON data sources read it: `[value, time]`, averaged by the panel's interval. */
       grafanaQuery: async (
         target: string,
         from: number,
         to: number,
-        intervalMs: number = 60000,
+        everyMs?: number,
+        aggregator: Aggregator = "avg",
       ) => {
-        const result = await traitApi.query(target, { from, to });
-        return [{
-          target,
-          datapoints: (result.points || []).map((p: any) => [p.value, p.timestamp]),
-        }];
+        const r = await api.query(target, {
+          from,
+          to,
+          ...(everyMs ? { aggregator, interval: everyMs } : { limit: MAX_RESULTS }),
+        });
+        const datapoints = r.buckets
+          ? r.buckets.map((b) => [b.value, b.timestamp])
+          : "points" in r && r.points
+          ? r.points.map((p) => [p.value, p.timestamp])
+          : [];
+        return [{ target, datapoints }];
       },
     };
 
-    const timeseries_routes = [
-      {
-        method: "POST" as const,
-        path: "/timeseries/write",
-        _openapi: { summary: "Escribe un punto de una serie temporal" },
-        handler: async (req: Request) => {
-          const body = await req.json() as {
-            metric: string;
-            value: number;
-            timestamp?: number;
-            tags?: Record<string, string>;
-          };
-          const result = await traitApi.writePoint(body.metric, body.value, {
-            timestamp: body.timestamp,
-            tags: body.tags,
-          });
-          return new Response(JSON.stringify(result), {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          });
-        },
+    const handler =
+      (run: (body: Record<string, any>) => Promise<Response>) => async (req: Request) => {
+        try {
+          return await run(await jsonObject(req));
+        } catch (e) {
+          return errRes(e);
+        }
+      };
+
+    const jsonBody = (properties: Record<string, unknown>, required: string[]) => ({
+      required: true,
+      content: { "application/json": { schema: { type: "object", required, properties } } },
+    });
+    const TAGS = { type: "object", additionalProperties: { type: "string" } };
+    const TIME = { type: "integer", description: "Milisegundos Unix, o una fecha ISO 8601" };
+    const POINT = {
+      metric: { type: "string" },
+      value: { type: "number" },
+      timestamp: {
+        ...TIME,
+        description: "Milisegundos Unix, o una fecha ISO 8601; por defecto, ahora",
       },
-      {
-        method: "POST" as const,
-        path: "/timeseries/query",
-        _openapi: { summary: "Consulta series temporales" },
-        handler: async (req: Request) => {
-          const body = await req.json() as {
-            metric: string;
-            from?: number;
-            to?: number;
-            aggregator?: "avg" | "sum" | "min" | "max" | "count";
-            tags?: Record<string, string>;
-          };
-          const result = await traitApi.query(body.metric, body);
-          return new Response(JSON.stringify(result), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/timeseries/grafana",
-        _openapi: { summary: "Fuente de datos para Grafana" },
-        handler: async (req: Request) => {
-          const body = await req.json() as {
-            targets: Array<{ target: string }>;
-            range: { from: string; to: string };
-          };
-          const from = new Date(body.range.from).getTime();
-          const to = new Date(body.range.to).getTime();
-          const results: any[] = [];
-          for (const t of body.targets) {
-            const r = await traitApi.grafanaQuery(t.target, from, to);
-            results.push(...r);
-          }
-          return new Response(JSON.stringify(results), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        },
-      },
-    ];
+      tags: TAGS,
+    };
 
     return {
-      "timeseries-routes": timeseries_routes,
-      "timeseries": traitApi,
-      "timeSeriesManager": traitApi,
+      "timeseries-routes": [
+        {
+          method: "POST" as const,
+          path: "/timeseries/write",
+          access: "master" as const,
+          _openapi: {
+            summary: "Escribe puntos de series temporales",
+            description:
+              `Un punto, o hasta ${MAX_POINTS} en \`points\`. Responde cuando la base de datos los tiene.`,
+            requestBody: jsonBody({
+              ...POINT,
+              points: { type: "array", items: { type: "object", properties: POINT } },
+            }, []),
+          },
+          handler: handler(async (body) =>
+            jsonRes(
+              body.points === undefined
+                ? await api.writePoint(body.metric, body.value, body)
+                : { written: true, count: await api.write(body.points) },
+              201,
+            )
+          ),
+        },
+        {
+          method: "POST" as const,
+          path: "/timeseries/query",
+          access: "master" as const,
+          _openapi: {
+            summary: "Consulta series temporales",
+            description:
+              "Sin `aggregator`, los puntos en orden de tiempo. Con él, un valor para todo el rango, o uno por `interval` en `buckets`.",
+            requestBody: jsonBody({
+              metric: { type: "string" },
+              from: TIME,
+              to: TIME,
+              tags: TAGS,
+              aggregator: { type: "string", enum: AGGREGATORS },
+              interval: { type: "string", example: "5m" },
+              limit: { type: "integer", maximum: MAX_RESULTS, default: DEFAULT_LIMIT },
+            }, ["metric"]),
+          },
+          handler: handler(async (body) => jsonRes(await api.query(body.metric, body))),
+        },
+        {
+          method: "GET" as const,
+          path: "/timeseries/metrics",
+          access: "master" as const,
+          _openapi: { summary: "Lista las métricas que tienen puntos" },
+          handler: async () => {
+            try {
+              return jsonRes({ metrics: await api.metrics() });
+            } catch (e) {
+              return errRes(e);
+            }
+          },
+        },
+        {
+          method: "POST" as const,
+          path: "/timeseries/grafana",
+          access: "master" as const,
+          _openapi: {
+            summary: "Fuente de datos para Grafana",
+            description:
+              "La consulta de las fuentes JSON de Grafana. Con `intervalMs` devuelve la media de cada intervalo, o el `aggregator` del target.",
+            requestBody: jsonBody({
+              range: {
+                type: "object",
+                properties: { from: { type: "string" }, to: { type: "string" } },
+              },
+              intervalMs: { type: "integer" },
+              targets: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    target: { type: "string" },
+                    aggregator: { type: "string", enum: AGGREGATORS },
+                  },
+                },
+              },
+            }, ["targets", "range"]),
+          },
+          handler: handler(async (body) => {
+            const { targets, range } = body;
+            if (
+              !Array.isArray(targets) || targets.length > MAX_TARGETS || !targets.every(isObject)
+            ) {
+              throw bad(`targets must be a list of up to ${MAX_TARGETS} objects.`);
+            }
+            if (!isObject(range) || range.from === undefined || range.to === undefined) {
+              throw bad("range needs from and to.");
+            }
+            const from = time(range.from, "range.from", 0);
+            const to = time(range.to, "range.to", 0);
+            const out = [];
+            for (const t of targets) {
+              out.push(
+                ...await api.grafanaQuery(
+                  metricName(t.target),
+                  from,
+                  to,
+                  body.intervalMs,
+                  t.aggregator === undefined ? undefined : aggregatorOf(t.aggregator),
+                ),
+              );
+            }
+            return jsonRes(out);
+          }),
+        },
+      ],
+      "timeseries": api,
+      "timeSeriesManager": api,
     };
   },
 });

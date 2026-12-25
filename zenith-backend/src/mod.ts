@@ -118,6 +118,7 @@ import {
 } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
+import type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
@@ -391,6 +392,7 @@ export type {
   TimeSeriesPoint,
   TimeSeriesQuery,
 } from "./adapters/timeseries/scylla.timeseries.adapter.ts";
+export type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
 export type { IoTAlert, IoTDevice, SenMLRecord, TelemetryPayload } from "./traits/iot/iot.trait.ts";
 export type {
   AgentDefinition,
@@ -1178,6 +1180,10 @@ export async function createZenithApp(
       const names = await stores.configure(config.stores ?? {});
       if (names.length) console.log(`[ZenithBoot] External stores: ${names.join(", ")}`);
     }
+    const timeseries = engineCaps["timeseries"] as
+      | { configure?: (c: TimeSeriesConfig, d: { mongo: typeof appDb }) => Promise<void> }
+      | undefined;
+    await timeseries?.configure?.(config.timeseries ?? {}, { mongo: appDb });
     const vectordb = engineCaps["vectordb"] as { setEmbedder?: (e: unknown) => void } | undefined;
     if (vectordb?.setEmbedder) {
       const embedder = embedderFromConfig(config.vectordb?.embedder);
