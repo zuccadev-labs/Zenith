@@ -229,6 +229,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
     let maxVersions = DEFAULT_MAX_VERSIONS;
     let previewUrl: string | undefined;
     let panel = false;
+    let passkeys = false;
 
     // ── Database ───────────────────────────────────────────────────────────────
     let indexes: Promise<void> | undefined;
@@ -1389,7 +1390,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
             "Una página: pide la sesión y usa estas mismas rutas. Sin cms.panel: true en la configuración, 404.",
         },
         handler: (_req: Request, ctx: Doc) =>
-          panel ? panelPage(String(ctx?.appId ?? "")) : errRes(notFound("Page")),
+          panel ? panelPage(String(ctx?.appId ?? ""), passkeys) : errRes(notFound("Page")),
       },
       {
         method: "GET" as const,
@@ -1809,7 +1810,9 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       base: caps["storage"]?.urlBase?.(),
     });
     const api = {
-      configure: (c: CmsConfig = {}) => {
+      /** `auth.passkeys`: whether the app lets people sign in with one, for the panel. */
+      configure: (c: CmsConfig = {}, auth: { passkeys?: boolean } = {}) => {
+        passkeys = auth.passkeys === true;
         const roles: Record<string, string[]> = {};
         for (const [role, list] of Object.entries(c.tenantRoles ?? {})) {
           const ok = ["cms:read", "cms:edit", "cms:publish"];

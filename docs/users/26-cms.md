@@ -136,10 +136,13 @@ createZenithApp({
 Ábrelo en `/zen/cms/panel` (con varias apps en un servidor, `/zen/cms/panel?appId=myApp`) y entra con una cuenta que
 tenga `cms:read`. Cada uno ve los botones de lo que puede hacer.
 
+- **Tipos de contenido:** quien tenga `cms:types` los crea y los cambia en «Tipos de contenido». Cuando un tipo ya
+  tiene entradas, el panel no deja tocar lo que guarda cada campo ni qué campos se traducen.
 - **Hace:** buscar y editar entradas en todos los idiomas, subir archivos, publicar, retirar, programar, volver a una
   versión y crear enlaces de vista previa. Con clientes, se elige de cuál es el contenido.
-- **No hace:** definir tipos (con la API o desde tu código) ni entrar con una passkey o con un proveedor. Con segundo
-  factor pide el código de la app de autenticación o uno de recuperación.
+- **Entrar:** con contraseña o, si tienes `engineAuth.passkeys`, con una
+  [llave de acceso](./04-usuarios-y-sesiones.md#llaves-de-acceso-passkeys). Como segundo factor vale esa llave, el
+  código de la app de autenticación o uno de recuperación. No deja entrar con un proveedor (Google, GitHub…).
 - **Texto enriquecido:** guarda el JSON de Tiptap (ProseMirror), con párrafos, dos niveles de título, listas, citas,
   negrita, cursiva y enlaces. Lo que escribió otro editor, o tiene algo más, se edita como JSON para no perder nada.
 - **Archivos:** el de un campo público de un tipo `public` queda abierto a cualquiera al subirlo.
@@ -304,7 +307,8 @@ una petición usa el cliente de esa petición y no puede nombrar otro; un job s�
   solo el tipo, el cliente y la fecha de publicación. El listado normal y la búsqueda sí los usan: con 6000 entradas
   largas, menos de 15 ms.
 - Los tipos con miles de entradas al cambiar su definición.
-- El panel con un lector de pantalla, y en Firefox y Safari: lo he probado en Chrome, en escritorio y a 390 px.
+- El panel con un lector de pantalla, y en Safari: lo he probado en Chrome, Firefox y WebKit (el motor de Safari, en
+  Linux), en escritorio y a 390 px. La llave de acceso, solo en Chrome y con una simulada.
 - Un proceso que muere a mitad de una publicación: las pruebas lo imitan dejando el evento pendiente en la base.
 
 ## Relacionado

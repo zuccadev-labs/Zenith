@@ -71,6 +71,13 @@ input[type=checkbox] { width: 1.25rem; height: 1.25rem; min-height: 0; flex: non
 
 .page { padding: 1.5rem clamp(1rem, 4vw, 3rem) 4rem; min-width: 0; }
 .page > * { max-width: 46rem; }
+.alone { width: min(50rem, 100%); margin-inline: auto; display: grid; gap: 1.5rem; align-content: start; }
+.stack { display: grid; gap: 1.1rem; }
+.card { display: grid; gap: 1rem; padding: 1rem 1.1rem 1.2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+.card h3 { font-size: 1.05rem; font-weight: 600; margin-inline-end: auto; overflow-wrap: anywhere; min-width: 0; }
+.card .bar { column-gap: 1.2rem; }
+.card > .bar:first-child { column-gap: .25rem; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1rem; align-items: end; }
 .empty { display: grid; gap: .75rem; justify-items: start; padding-top: 2rem; }
 .head { display: grid; gap: .75rem; }
 .state { display: grid; grid-template-columns: .5rem 1fr; gap: 0 .75rem; }

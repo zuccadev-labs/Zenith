@@ -145,6 +145,16 @@ comprueba sobre el plano de las coordenadas, como en Parse Server con PostgreSQL
 Solo con objetos que puedes leer, dueño incluido: si no puedes leer el `Post`, o no existe, responde 404 con el
 código 101. Cuenta como una de las 5 subconsultas, y una relación de más de 10 000 objetos responde 400.
 
+Al revés, para encontrar los objetos cuya relación contiene a otro, compara el campo con su puntero (en el SDK de Parse,
+`query.equalTo("likes", usuario)`). También valen `$in`, `$ne` y `$nin` con punteros:
+
+```json title="where"
+{ "likes": { "__type": "Pointer", "className": "_User", "objectId": "6750c0ffee0000000000abcd" } }
+```
+
+Solo cuentan los objetos que puedes leer. En una relación de usuarios, sin la master key solo puedes preguntar por ti:
+otro usuario no da resultados, exista o no. En Parse Server puedes preguntar por cualquiera.
+
 ## Campos cifrados
 
 Un campo `sensitive` (pieza `fieldEncryption`) solo admite `$exists` y, si es `searchable`, la igualdad (`$eq`,

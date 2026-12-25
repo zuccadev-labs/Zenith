@@ -30,7 +30,7 @@ import { setAllowInsecureHttp } from "./commands/_utils.ts";
 export const VERSION = "0.9.0";
 
 /** The engine release new projects depend on. Keep in step with zenith-backend/deno.json (a test checks it). */
-export const ENGINE_VERSION = "0.8.0";
+export const ENGINE_VERSION = "0.9.0";
 /** JSR specifier of the engine written into new projects' import map. */
 export const ENGINE_JSR = `jsr:@zuccadev-labs/zenith@^${ENGINE_VERSION}`;
 

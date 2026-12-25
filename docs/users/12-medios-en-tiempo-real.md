@@ -42,7 +42,7 @@ const media = useZenithMedia({
 
 `username` es el nombre que ven los demás. `mode` es `strict_sframe` (cifrado en el cliente) o `hop_by_hop`, sin
 cifrado de extremo a extremo; el hook lo pasa a la sala como `e2eeMode: "off"`. Por debajo, el SDK abre
-`<serverURL en ws>/media/<sala>?appId=…&sessionToken=…`.
+`<serverURL en ws>/media/<sala>?appId=…` y manda la sesión en el primer mensaje, nunca en la dirección.
 
 ## El protocolo, paso a paso
 
@@ -50,15 +50,44 @@ Si escribes tu propio cliente, la sala habla este protocolo por el WebSocket:
 
 1. El cliente manda `{type: "join", sessionToken, username, e2eeMode}`. La sesión también puede ir en la URL o en
    la cabecera de sesión. Sin una sesión válida, el socket se cierra con el error 355 o 209.
-2. El servidor responde `{type: "joined", participantId, participants}` y avisa a los demás con
+2. El servidor responde `{type: "joined", participantId, participants, iceServers}` y avisa a los demás con
    `{type: "peer_joined", participantId, username}`. Ellos mandan su oferta al recién llegado.
 3. Cada `{type: "offer" | "answer" | "candidate", target, …}` llega solo a `target`, si está en la misma sala, como
    `{type: "standard_signal", senderId, payload}` (`e2ee_signal` si quien la manda entró con
-   `e2eeMode: "strict_sframe"`).
+   `e2eeMode: "strict_sframe"`). Puedes numerar tus ofertas con `offer`; la respuesta repite el número y así se
+   descarta la que contesta a una oferta vieja.
 4. Al salir alguien, los demás reciben `{type: "peer_left", participantId}`.
 
 El `participantId` es el `objectId` del usuario, nunca uno que elija el cliente. Si el mismo usuario entra otra vez
 (otra pestaña, una reconexión), su socket nuevo sustituye al anterior.
+
+Dos ofertas pueden cruzarse cuando ambos empiezan a la vez. El SDK sigue la «negociación perfecta» de WebRTC: cede
+quien tiene el `participantId` menor. Si escribes tu cliente, haz lo mismo. Si aún no habíais acordado nada, cede
+con una conexión nueva: Chrome, al deshacer su oferta, puede negarse a hacer otra («codec collision») y su cámara no
+llegaría.
+
+## Cuando los navegadores no se ven
+
+Para encontrarse, dos navegadores preguntan su dirección a un servidor STUN. Detrás de algunas redes (de empresa, de
+móvil) no basta, y hace falta un servidor TURN que reenvíe el audio y el vídeo. Zenith no trae uno: pones el tuyo,
+por ejemplo coturn con `use-auth-secret`, y Zenith da a cada persona una credencial propia que caduca.
+
+```ts
+createZenithApp({
+  // …
+  media: {
+    iceServers: [{ urls: "stun:stun.example.com:3478" }],
+    turn: {
+      urls: ["turn:turn.example.com:3478", "turns:turn.example.com:5349?transport=tcp"],
+      secret: Deno.env.get("TURN_SECRET")!, // el static-auth-secret de coturn
+      ttlSeconds: 43200, // 12 horas; de 5 minutos a 2 días
+    },
+  },
+});
+```
+
+Llegan en `iceServers` al entrar y el SDK los usa solo (desde la 0.7.0). Con la opción `iceServers` de
+`ZenithMediaRoom` mandan los tuyos. Sin nada configurado, el SDK usa el STUN público de Google.
 
 ## Con varias réplicas
 
@@ -203,8 +232,8 @@ transformación SFrame del cliente.
 
 - **Malla, no SFU.** Cada participante se conecta con todos los demás, así que una sala admite 16 como máximo. No
   hay un servidor de medios que reenvíe.
-- **STUN, sin TURN.** El SDK usa el STUN público de Google. Detrás de algunas redes (NAT simétrico, redes de
-  empresa), dos navegadores no se ven sin un servidor TURN, y Zenith no trae uno.
+- **Sin servidor TURN propio.** Zenith da credenciales para el tuyo, pero no trae uno
+  ([cuando los navegadores no se ven](#cuando-los-navegadores-no-se-ven)).
 - **Una réplica, salvo que lo actives.** Sin `liveQuery.fanout: "mongo"`, dos participantes solo se encuentran si están
   en el mismo servidor ([con varias réplicas](#con-varias-réplicas)).
 - **Topes por socket:** mensajes de hasta 64 KiB, 200 mensajes cada 10 s, 10 s para mandar `join` y 1000 salas por
@@ -213,8 +242,9 @@ transformación SFrame del cliente.
 
 :::caution
 
-La señalización está probada con WebSockets reales, pero no una llamada WebRTC completa entre navegadores, ni las
-salas SFrame.
+He probado llamadas de cuatro personas entre Chrome 159 y Firefox 153, también con Chrome frenado seis veces, con cámara
+y micrófono simulados en una sola máquina. También con todo el tráfico
+obligado a pasar por coturn 4.19. No he probado Safari, redes distintas ni las salas SFrame.
 
 :::
 

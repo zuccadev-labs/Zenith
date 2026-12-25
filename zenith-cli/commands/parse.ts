@@ -610,6 +610,10 @@ async function copy(
       );
     }
 
+    const relations = Object.fromEntries(
+      Object.entries(record.fields as Doc).filter(([, f]) => f.type === "Relation")
+        .map(([name, f]) => [name, { __type: "Relation", className: f.targetClass }]),
+    );
     const stats = newStats();
     const col = dst.collection(className);
     let objects = 0;
@@ -625,7 +629,8 @@ async function copy(
     if (collections.has(className)) {
       const cursor = src.collection(className).find({}).batchSize(opts.batch);
       for await (const doc of cursor) {
-        const out = convertObject(doc as Doc, types, stats);
+        // Parse builds a Relation's value from the schema when it answers; Zenith keeps it in the object.
+        const out = { ...convertObject(doc as Doc, types, stats), ...structuredClone(relations) };
         ops.push({ replaceOne: { filter: { _id: out._id }, replacement: out, upsert: true } });
         objects++;
         if (ops.length >= opts.batch) await flush();
@@ -664,7 +669,10 @@ async function copy(
 
   for (const name of joins) {
     const col = dst.collection(name);
-    if (!dryRun) await col.createIndex({ owningId: 1, relatedId: 1 }, { unique: true });
+    if (!dryRun) {
+      await col.createIndex({ owningId: 1, relatedId: 1 }, { unique: true });
+      await col.createIndex({ relatedId: 1 });
+    }
     let rows = 0;
     let ops: AnyBulkWriteOperation<Doc>[] = [];
     const flush = async () => {
