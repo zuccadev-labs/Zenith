@@ -1,15 +1,17 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { ActionBar, Button, useToast } from "@zuccadev-labs/zuix/zui";
+import { ActionBar, Button, Menu, useToast } from "@zuccadev-labs/zuix/zui";
 import { coreTexts, describeError } from "@core/i18n/core";
 import { pointer } from "@core/parse/types";
 import { useAction } from "@core/ui/use-action";
 import { texts } from "../../i18n";
+import { zen } from "../../i18n/zenith";
 import {
   appAtom,
   canWriteAtom,
   classNameAtom,
   dialogAtom,
   reloadRowsAtom,
+  scriptsAtom,
   selectionAtom,
   viewAtom,
   zenithAtom,
@@ -17,6 +19,8 @@ import {
 
 export function SelectionBar() {
   const t = texts.useText();
+  const z = zen.useText();
+  const scripts = useAtomValue(scriptsAtom);
   const c = coreTexts.useText();
   const { toast } = useToast();
   const [ids, select] = useAtom(selectionAtom);
@@ -62,6 +66,15 @@ export function SelectionBar() {
           <Button size="sm" icon="pencil-square" onClick={() => open({ kind: "setField", className, ids })}>
             {t("setField")}
           </Button>
+        )
+        : null}
+      {scripts.length
+        ? (
+          <Menu
+            label={z("scripts")}
+            items={scripts.map((script) => ({ id: script.title, label: script.title, onSelect: () => open({ kind: "script", script, className, ids }) }))}
+            trigger={<Button size="sm" icon="bolt">{z("scripts")}</Button>}
+          />
         )
         : null}
       {app.preventDataExport

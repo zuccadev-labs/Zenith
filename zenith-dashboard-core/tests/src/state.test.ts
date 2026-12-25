@@ -73,6 +73,11 @@ describe("client", () => {
     expect(sizes).toEqual([50, 20]);
     vi.unstubAllGlobals();
   });
+  it("takes an answer without a body, as a deletion's", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 204 })));
+    expect(await new Zenith("app").call("/zen/webhooks/1", { method: "DELETE" })).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
   it("browses as a user only for the user's data", async () => {
     const asked: [string, string | null][] = [];
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -84,6 +89,16 @@ describe("client", () => {
     await zenith.schemas();
     expect(asked[0]).toEqual(["/classes/A", "1"]);
     expect(asked[1]).toEqual(["/schemas", null]);
+    vi.unstubAllGlobals();
+  });
+  it("lists the app's classes and Parse's, and none where the engine keeps its state", async () => {
+    const names = ["Todo", "_User", "_PushStatus", "_SCHEMA", "_TenantKey", "_Migration", "_NewInTheEngine", "api_keys"];
+    vi.stubGlobal("fetch", (url: string) =>
+      Promise.resolve(answer({ results: url.endsWith("/schemas") ? names.map((className) => ({ className, fields: {} })) : [] })));
+    const { schemas } = await new Zenith("app").schemas();
+    expect(schemas.map((s) => s.className).toSorted()).toEqual(
+      ["Todo", "_Installation", "_PushStatus", "_Role", "_Session", "_User"],
+    );
     vi.unstubAllGlobals();
   });
 });

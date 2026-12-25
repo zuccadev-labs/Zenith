@@ -1,4 +1,5 @@
 import { atom } from "jotai";
+import { isMissing } from "@core/api/zenith";
 import type { Schema } from "@core/parse/types";
 import { resourceAtom } from "@core/state/resource";
 import { appAtom, placeNameAtom, sectionAtom, slugAtom, zenithAtom } from "./location";
@@ -69,6 +70,7 @@ export async function countAll(
 export interface ServerInfo {
   parseServerVersion?: string;
   features?: Record<string, Record<string, unknown> | undefined>;
+  zenith?: { production?: boolean; allowClientClassCreation?: boolean; masterKeyOverHttp?: boolean };
 }
 
 /** What this Zenith says it can do: a control for something it lacks is not shown. */
@@ -77,3 +79,28 @@ export const serverInfoAtom = resourceAtom(
   key,
 );
 export const serverFeaturesAtom = atom((get) => get(serverInfoAtom).data?.features ?? {});
+
+export interface StoredIndex {
+  name: string;
+  fields: Record<string, unknown>;
+  unique?: boolean;
+  expireAfterSeconds?: number;
+  /** In the schema. The rest are the engine's or were made by hand. */
+  declared: boolean;
+  /** In the schema and not in the database. */
+  missing?: boolean;
+}
+/** The indexes of the open class: the real ones, or those of its schema when Zenith cannot list them. */
+export const indexesAtom = resourceAtom(async (get, signal): Promise<StoredIndex[]> => {
+  const schema = get(schemaAtom);
+  const zenith = get(zenithAtom);
+  if (!schema || !zenith) return [];
+  const inSchema = Object.entries(schema.indexes ?? {}).map(([name, fields]): StoredIndex => ({ name, fields, declared: true }));
+  const real = await zenith.indexes(schema.className, signal).catch((e) => {
+    if (isMissing(e) || (e as { status?: number }).status === 501) return null;
+    throw e;
+  });
+  if (!real) return inSchema;
+  const missing = new Set(real.missing);
+  return [...real.results, ...inSchema.filter((i) => missing.has(i.name)).map((i) => ({ ...i, missing: true }))];
+}, (get) => `${key(get)}|${get(classNameAtom)}`);
