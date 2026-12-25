@@ -21,7 +21,7 @@ import {
 /** A media server in memory. `enter` is what a browser does with its token, as many times as it likes. */
 function server(id = "main") {
   const rooms = new Map<string, Map<string, readonly string[]>>();
-  const state = { down: false, opened: 0 };
+  const state = { down: false, opened: 0, looked: 0 };
   const up = () => {
     if (state.down) throw new SfuError("The media server is not available. Try again in a moment.");
   };
@@ -48,6 +48,7 @@ function server(id = "main") {
       rooms.delete(room);
     },
     identities: async (room) => {
+      state.looked++;
       up();
       return [...rooms.get(room)?.keys() ?? []];
     },
@@ -480,6 +481,11 @@ test("a removal while the media server is away is done when it answers", {}, asy
   r.sfu.state.down = false;
   await r.piece.check();
   assert(!r.sfu.inside(bob.token));
+  // And then he is forgotten: his room, with nobody in it, is not asked about for ever.
+  await r.piece.check();
+  const looked = r.sfu.state.looked;
+  await r.piece.check();
+  assertEquals(r.sfu.state.looked, looked);
 });
 
 test("the members of a replica that died are taken out by another", {}, async (r) => {

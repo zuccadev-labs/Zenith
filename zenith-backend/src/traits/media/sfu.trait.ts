@@ -656,15 +656,18 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       return no ? [REFUSED, no] : null;
     };
     const recheck = async (s: Seat) => {
-      const no = await why(s);
-      if (no) return await evict(s.row, ...no);
       const kept = await db.updateIf(MEDIA_SESSION_CLASS, s.row.objectId, { status: "live" }, {
         leaseUntil: clock() + 4 * settings().recheckMs,
       });
-      // Ended by another replica whose message did not arrive.
-      if (!kept) {
-        await rooms.evict(s.row.key, s.row.objectId, REFUSED, "You were taken out of this room.");
+      if (kept) {
+        const no = await why(s);
+        return no ? await evict(s.row, ...no) : undefined;
       }
+      // Ended by another replica whose message did not arrive.
+      await rooms.evict(s.row.key, s.row.objectId, REFUSED, "You were taken out of this room.");
+      // They left while the media server did not answer: once they are out of it, nothing here is about them.
+      const row = await db.read(MEDIA_SESSION_CLASS, s.row.objectId) as Row | null;
+      if (!row || row.out) seats.delete(s.row.objectId);
     };
     /** Takes out whoever is in the media server without a live row. */
     const sweep = async (provider: SfuProvider, room: string) => {
