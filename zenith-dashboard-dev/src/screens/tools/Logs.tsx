@@ -8,6 +8,8 @@ import { tools } from "../../i18n/tools";
 import { Loaded, Page, Refresh } from "../../ui/Page";
 
 const LEVELS = ["debug", "info", "warn", "error"] as const;
+// The console's time column takes twelve characters: the time alone, or the day and the minute.
+const DAY_AND_TIME = { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false } as const;
 const PERIODS = ["hour", "day", "week", "all"] as const;
 
 export default function Logs() {
@@ -33,6 +35,7 @@ export default function Logs() {
           <Select
             aria-label={t("level")}
             size="sm"
+            block={false}
             value={query.level}
             options={LEVELS.map((value) => ({ value, label: value }))}
             onValueChange={(level) => setQuery({ ...query, level: level as typeof LEVELS[number] })}
@@ -40,6 +43,7 @@ export default function Logs() {
           <Select
             aria-label={t("period")}
             size="sm"
+            block={false}
             value={query.period}
             options={PERIODS.map((value) => ({ value, label: t(`period_${value}`) }))}
             onValueChange={(period) => setQuery({ ...query, period: period as typeof PERIODS[number] })}
@@ -60,7 +64,7 @@ export default function Logs() {
                   levels={[...levels]}
                   locale={locale}
                   wrap={entries.length <= 200}
-                  timeFormat={{ dateStyle: "short", timeStyle: "medium" }}
+                  timeFormat={query.period === "week" || query.period === "all" ? DAY_AND_TIME : undefined}
                   downloadName={`${app.slug}.log`}
                 />
               </div>
