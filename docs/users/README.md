@@ -89,6 +89,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Dispositivos y alertas](./38-dispositivos-y-alertas.md)       | ¿Cómo recibo medidas de dispositivos y aviso cuando algo va mal?     |
 | [Notificaciones push](./32-push.md)                            | ¿Cómo envío una notificación push?                                   |
 | [Series temporales](./37-series-temporales.md)                 | ¿Cómo guardo medidas en el tiempo y las consulto?                    |
+| [Eventos y Kafka](./39-eventos-y-kafka.md)                     | ¿Cómo guardo los eventos y los mando a Kafka?                        |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un

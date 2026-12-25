@@ -40,6 +40,9 @@
   `iot.alert` and `iot.alert.resolved`, which automations can listen to.
 - **`POST /iot/mqtt/message`** takes telemetry from an MQTT broker's HTTP action. With the `timeseries` piece on, each
   measurement is also a point of a series.
+- **Events go to a real Kafka** with `events: { kafka: { brokers, topic, names, tls, sasl } }`. They wait in `_Event`
+  until the brokers have them, through outages and restarts (at least once). `consume` turns the messages of other
+  topics into `kafka.<topic>` events, read by one replica. Off unless configured.
 
 ### Changed
 
@@ -82,6 +85,15 @@
 - **`iot` keeps its devices in the database.** After a restart, or on another replica, `GET /iot/devices` was empty and
   telemetry failed. A repeated `deviceId` is now a 409 (137), an unknown one a 404, and malformed telemetry a 400.
   In code, `iot.listDevices` and `iot.addAlertRule` are now asynchronous.
+- **`POST /push` without engine-push answers 503** (115); before, it answered `sent: N` with nothing sent. `sent` is now
+  what was delivered to the provider, and `targets` how many installations were tried.
+- **`workflow` reads cron expressions:** `*/5 * * * *` ran every 5 seconds and any other every minute. Definitions and
+  runs are stored, so a restart loses nothing and each time runs once across replicas; `send-webhook` was ignored.
+- **`GET /events/replay` reads the stored log,** from every replica and before a restart, with `limit` and `skip`.
+  Before, it read the memory of the process. The Kafka connection announced in the log was simulated.
+- **`POST /events/emit` fails when the event cannot be stored,** instead of answering `emitted: true`. Fields named
+  like a credential (`token`, `password`, `client_secret`…) are kept in `_Event`, and sent, as `[redacted]`. Logs now
+  redact `accessKey` and `authData` too. `events.retentionDays` deletes old ones.
 
 ### Security
 
@@ -89,13 +101,6 @@
   read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
 - **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default
   is `git`, `vault`, `kubectl` and `lux-db`: **list any other one your Cloud Code uses.** An empty list is none.
-
-### Fixed
-
-- **`POST /push` without engine-push answers 503** (115); before, it answered `sent: N` with nothing sent. `sent` is now
-  what was delivered to the provider, and `targets` how many installations were tried.
-- **`workflow` reads cron expressions:** `*/5 * * * *` ran every 5 seconds and any other every minute. Definitions and
-  runs are stored, so a restart loses nothing and each time runs once across replicas; `send-webhook` was ignored.
 
 ## [0.9.1] — 2026-12-25
 

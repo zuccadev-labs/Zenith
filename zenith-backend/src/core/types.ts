@@ -327,6 +327,9 @@ export interface ZenithConfig {
   /** The timeseries piece: where its points live (the app's MongoDB, or ScyllaDB) and for how long. */
   readonly timeseries?: import("../traits/timeseries/timeseries.trait.ts").TimeSeriesConfig;
 
+  /** The event log (features.events): how long it keeps the events, and the Kafka they go to. */
+  readonly events?: import("../traits/events/events.trait.ts").EventsConfig;
+
   /**
    * The vectordb piece: where the vectors live and its embedder, any server with the OpenAI embeddings API (OpenAI,
    * TEI, vLLM), which ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY also set.
@@ -355,7 +358,7 @@ export interface ZenithConfig {
     readonly gdpr?: boolean; // Activa SegmentationTrait (Derecho al olvido, Data Portability)
 
     // Fase 20: El Titán Distribuido
-    readonly events?: boolean; // Activa EventStreamingTrait (Kafka / CQRS)
+    readonly events?: boolean; // Activa EventStreamingTrait (registro de eventos y Kafka)
 
     // Fase 21: Military-Grade E2EE Media & Signaling
     readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait
@@ -752,13 +755,6 @@ export interface SearchAdapter {
   /** Declares the field the read-ACL filter uses (OpenSearch: `_readers` as `keyword`). */
   ensureAclMapping?(index: string): Promise<void>;
   deleteDocument(index: string, id: string): Promise<void>;
-  disconnect(): Promise<void>;
-}
-
-export interface EventBusAdapter {
-  connect(brokers: string[]): Promise<void>;
-  publish(topic: string, event: { type: string; payload: any; timestamp: Date }): Promise<void>;
-  subscribe(topic: string, handler: (event: any) => Promise<void>): Promise<void>;
   disconnect(): Promise<void>;
 }
 

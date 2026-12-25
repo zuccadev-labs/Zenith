@@ -3690,8 +3690,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/events/emit",
               "host": [
@@ -3706,7 +3719,7 @@
           "response": []
         },
         {
-          "name": "Reproduce el registro de eventos",
+          "name": "Lee el registro de eventos",
           "request": {
             "method": "GET",
             "header": [

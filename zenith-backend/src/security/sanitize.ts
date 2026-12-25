@@ -24,6 +24,9 @@ const SENSITIVE_KEYS = new Set([
   "_email_verify_token",
 ]);
 
+/** Whether {@link sanitizePayload} removes `key`: a credential field of the Parse objects. */
+export const isSensitiveKey = (key: string): boolean => SENSITIVE_KEYS.has(key);
+
 /** Copia de `data` sin los campos sensibles (objetos y listas anidados incluidos). */
 export function sanitizePayload(data: unknown, depth = 0): unknown {
   if (depth > 20 || data === null || typeof data !== "object") return data;
@@ -47,6 +50,8 @@ const REDACT_CONTAINING = [
   "secret",
   "token",
   "apikey",
+  "accesskey",
+  "authdata",
   "authorization",
   "cookie",
   "privatekey",

@@ -23,7 +23,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
   | `agents`     | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
   | `ai`         | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
-  | `events`     | Kafka está simulado y la reproducción lee solo la memoria                                                                       |
   | `grpc`       | No escucha en ningún puerto                                                                                                     |
 
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
@@ -176,6 +175,13 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 - **`realtime`** tenía canales y presencia que ningún cliente podía usar: no había ruta ni mensaje que llegara a ellos.
   Ahora van por el WebSocket de LiveQuery, cerrados hasta que una regla los abre, y son los mismos en todas las
   réplicas ([Canales y presencia](../users/36-canales-y-presencia.md)).
+
+### Registro de eventos y Kafka (2026-12-25)
+
+- **`events`** simulaba Kafka con mensajes en el log, y `/events/replay` leía solo la memoria del proceso. Ahora lee
+  `_Event`, y con `events.kafka` un cliente de verdad (`@platformatic/kafka`) manda cada evento y lee los topics que
+  digas ([Registro de eventos y Kafka](../users/39-eventos-y-kafka.md)). `kafkajs` no tiene versiones desde
+  2023, así que no lo usé.
 
 ### Las piezas que no hacían lo que anunciaban (2026-12-25)
 

@@ -254,7 +254,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     feature: "events",
     group: "integrations",
     default: false,
-    summary: "Registro de eventos (_Event) y reproducción",
+    summary: "Registro de eventos (_Event), su lectura en orden y Kafka",
     traits: [EventStreamingTrait],
   },
 
