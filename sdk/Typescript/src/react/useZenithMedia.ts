@@ -170,7 +170,7 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
       roomRef.current = room;
       setConnectionState("connected");
     } catch (e: any) {
-      console.error('[useZenithMedia] Join error:', e);
+      // Whoever called gets the error: it is not written here too.
       room.leave();
       setConnectionState("disconnected");
       throw e;

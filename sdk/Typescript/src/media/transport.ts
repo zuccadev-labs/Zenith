@@ -40,7 +40,7 @@ export function registerMediaTransport(name: string, connect: MediaTransportFact
 
 export function connectMediaTransport(name: string, request: MediaTransportRequest): Promise<MediaTransport> {
   const connect = factories.get(name);
-  if (!connect) {
+  if (typeof connect !== "function") {
     throw new Error(
       name === "livekit"
         ? 'This room uses LiveKit: install "livekit-client" and import "@zuccadev-labs/zenith-client/livekit" once in your app.'

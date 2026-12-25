@@ -147,7 +147,9 @@ export class ZenithMediaRoom {
           resolve();
         }).catch((e) => {
           if (data.type !== "joined") {
-            return console.error("[ZenithMediaRoom] A signal could not be handled.", e);
+            // One line, whatever the server's words bring.
+            const why = String((e as Error)?.message ?? e).replace(/\n|\r/g, "");
+            return console.error(`[ZenithMediaRoom] A signal could not be handled: ${why}`);
           }
           // Inside the room but not in the media server: nobody would hear us, so we are not in.
           reject(e);
