@@ -125,6 +125,9 @@
 
 ### Fixed
 
+- **`PUT /schemas/:className` keeps every field it is sent.** With two or more (or with fields and CLP in one request) the
+  last one was lost, though the answer was a 200. Also, `_User`, `_Role` and the engine's other classes no longer
+  disappear from `/schemas/:className` after somebody lists `/schemas`.
 - **`timeseries` reads what every replica wrote, before and after a restart.** Queries only saw the points of their own
   process. Points now live in a MongoDB time-series collection (`_TimeSeries`), or in ScyllaDB with
   `timeseries: { uri: "scylla://…" }`, with `retentionDays`. Queries take `interval` and `limit`, writes take up to 5000
