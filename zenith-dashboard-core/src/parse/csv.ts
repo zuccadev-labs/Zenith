@@ -4,7 +4,9 @@ import { type Pointer, SERVER_FIELDS } from "./types";
 import { fromText, InvalidValue, toText, typeOf } from "./values";
 
 /** Spreadsheets run a cell that starts like a formula: a quote in front keeps it as text. */
-const FORMULA = /^[=+\-@\t\r\n]/;
+const FORMULA = /^(\s*[=+\-@]|[\t\r\n])/;
+/** By its own name only: a column may be called `constructor`. */
+const own = <T>(of: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(of, name) ? of[name] : undefined);
 const cell = (value: unknown): string => {
   const raw = toText(value);
   // By what ends up in the cell, whatever its type: a file is its name and a pointer its id. A number is no formula.
@@ -13,7 +15,10 @@ const cell = (value: unknown): string => {
 };
 
 export const toCsv = (rows: readonly ParseObject[], columns: readonly string[]): string =>
-  [columns.map(cell).join(","), ...rows.map((r) => columns.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
+  csvOf([columns, ...rows.map((r) => columns.map((c) => own(r, c)))]);
+
+/** A table as CSV, its header first. */
+export const csvOf = (table: readonly (readonly unknown[])[]): string => table.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 
 /** RFC 4180, with `,` or `;` between cells (the one Excel writes in Spanish). */
 export function parseCsv(text: string): string[][] {
@@ -101,13 +106,13 @@ const plan = (
   read: (field: Field, value: unknown) => unknown,
   text = false,
 ): ImportPlan => {
-  const known = names.filter((n) => fields[n] && !SERVER_FIELDS.has(n) && fields[n]!.type !== "Relation");
+  const known = names.filter((n) => own(fields, n) && !SERVER_FIELDS.has(n) && fields[n]!.type !== "Relation");
   const problems: ImportProblem[] = [];
   const rows = records.map((record, i) => {
     const data: Record<string, unknown> = {};
     for (const name of known) {
       try {
-        const value = read(fields[name]!, record[name]);
+        const value = read(fields[name]!, own(record, name));
         if (value !== null && value !== undefined) data[name] = value;
       } catch (e) {
         problems.push({ row: i + 1, field: name, reason: e instanceof InvalidValue ? e.reason : "json" });
@@ -121,9 +126,9 @@ const plan = (
       ...(Object.keys(dates).length ? { dates } : {}),
     };
   });
-  const unknown = names.filter((n) => !fields[n]);
+  const unknown = names.filter((n) => !own(fields, n));
   const creatable = Object.fromEntries(unknown.flatMap((n) => {
-    const field = fieldFor(n, records.map((r) => r[n]), text);
+    const field = fieldFor(n, records.map((r) => own(r, n)), text);
     return field ? [[n, field]] : [];
   }));
   return { rows, problems, unknown, creatable };

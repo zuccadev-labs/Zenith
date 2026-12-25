@@ -117,13 +117,19 @@ export default async function setup(project: TestProject) {
             { title: "Restock", classes: ["Product"], cloudCodeFunction: "restock", showConfirmationDialog: true },
             { title: "Set price", classes: ["Product"], cloudCodeFunction: "priceForm", executionBatchSize: 2 },
             {
+              title: "Slow rule",
+              classes: [{ name: "Product", fields: [{ name: "releasedAt", validator: "() => { const end = Date.now() + 4000; while (Date.now() < end); return true; }" }] }],
+              cloudCodeFunction: "whichField",
+            },
+            {
               title: "Old release",
               classes: [{ name: "Product", fields: [{ name: "releasedAt", validator: "value => value < new Date('2026-06-01')" }] }],
               cloudCodeFunction: "whichField",
             },
           ],
           infoPanel: [{ title: "Product card", classes: ["Product"], cloudCodeFunction: "productCard", prefetchObjects: 2 }],
-          actionHosts: [new URL(between.url).host],
+          // Another name than the one in `serverURL`: another server, for the browser and for the dashboard.
+          actionHosts: [`localhost:${new URL(between.url).port}`],
         },
         // As when Zenith is on another machine: the dashboard signs a token per request.
         { appId, serverURL: url, internalTokenKey: signingKey, appName: "Shop test", appNameForURL: "test", agent: true, config: { className: "DashboardConfig", editors: ["dev"] }, primaryBackgroundColor: "#0a7d4b", secondaryBackgroundColor: "rgb(255, 165, 0)", columnPreference: { Product: [{ name: "price", filterSortToTop: true }] } },

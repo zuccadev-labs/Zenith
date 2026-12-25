@@ -2,7 +2,7 @@ import { useAtomValue } from "jotai";
 import { useState } from "react";
 import { appAtom } from "../state";
 import { insight } from "../i18n/insight";
-import { isAllowed, isWeb } from "./media-hosts";
+import { isMedia, isWeb } from "./media-hosts";
 
 const size = (v: unknown): number | undefined => {
   const n = Math.trunc(Number(v));
@@ -18,10 +18,10 @@ export function Media({ kind, url, alt, width, height }: {
   height?: unknown;
 }) {
   const t = insight.useText();
-  const hosts = useAtomValue(appAtom)?.mediaHosts ?? [];
+  const app = useAtomValue(appAtom);
   const [failed, setFailed] = useState<string>();
   if (!isWeb(url)) return typeof url === "string" ? <span className="wrap">{url}</span> : null;
-  const allowed = isAllowed(url, hosts);
+  const allowed = isMedia(url, app);
   if (!allowed || failed === url) {
     return <a href={url} target="_blank" rel="noreferrer" title={allowed ? undefined : t("mediaBlocked")}>{alt || url}</a>;
   }

@@ -23,6 +23,13 @@ export function linkOf({ url, isRelativeUrl, urlQuery }: Record<string, unknown>
   return to.origin === location.origin && to.pathname.startsWith(`${app}/`) ? `${to.pathname}${query ? `?${query}` : to.search}` : null;
 }
 
+/** A value of an answer as text, for a file: of a link or an image, its address. */
+export function plainValue(value: unknown): unknown {
+  if (typeof value === "number") return value;
+  const { __type, url } = (value ?? {}) as Typed;
+  return ["Link", "Image", "Video", "Audio"].includes(__type ?? "") && typeof url === "string" ? url : toText(value);
+}
+
 /** A value of an answer, drawn by its `__type` as Parse Dashboard draws it in views. */
 export function RichValue({ value }: { value: unknown }): ReactNode {
   const slug = useSlug();

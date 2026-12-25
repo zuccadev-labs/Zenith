@@ -132,6 +132,8 @@ const keep = (session: Session): Session => {
 export interface Settings {
   shared: Record<string, unknown>;
   mine: Record<string, unknown>;
+  /** For who may change the shared ones: what this server did not write. It is not used until somebody saves it. */
+  unsigned?: Record<string, unknown>;
 }
 const settingsOf = (slug: string) => `/apps/${encodeURIComponent(slug)}/settings`;
 export const readSettings = (slug: string, signal?: AbortSignal): Promise<Settings> => request(settingsOf(slug), { signal });

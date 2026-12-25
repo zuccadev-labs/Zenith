@@ -2,6 +2,7 @@ import { useAtom, useAtomValue } from "jotai";
 import { type FormEvent, lazy, Suspense, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Alert, Badge, BarChart, Button, DataTable, EmptyState, Field, FileUpload, LineChart, PieChart, Skeleton, Textarea } from "@zuccadev-labs/zuix/zui";
+import { csvOf } from "@core/parse/csv";
 import { toText, typeOf } from "@core/parse/values";
 import type { Graph } from "@core/parse/graph";
 import { localeAtom } from "@core/state/preferences";
@@ -26,7 +27,8 @@ import { zen, type ZenKey } from "../../i18n/zenith";
 import { AppLink } from "../../ui/AppLink";
 import { useSlug } from "../../ui/navigation";
 import { Loaded, Page, Refresh } from "../../ui/Page";
-import { RichValue } from "../../ui/RichValue";
+import { plainValue, RichValue } from "../../ui/RichValue";
+import { download } from "../browser/export";
 import { useOpen } from "../zenith/parts";
 
 const GraphView = lazy(() => import("../graphs/GraphView"));
@@ -54,7 +56,7 @@ function All() {
   const z = zen.useText();
   const slug = useSlug();
   const views = useAtomValue(viewsAtom);
-  const { data: counts } = useAtomValue(viewCountsAtom);
+  const counts = useAtomValue(viewCountsAtom);
   const open = useOpen();
   const question = useQuestion();
   const canShare = useAtomValue(canShareAtom);
@@ -73,7 +75,7 @@ function All() {
                     <AppLink to={viewPath(slug, v.name)}>{v.name}</AppLink>
                     <span className="muted">{v.className ? <><span translate="no">{v.className}</span>.{" "}</> : null}{question(v)}</span>
                   </span>
-                  {counts?.has(v.id) ? <Badge>{counts.get(v.id)}</Badge> : null}
+                  {counts.has(v.id) ? <Badge>{counts.get(v.id)}</Badge> : null}
                 </li>
               ))}
             </ul>
@@ -224,6 +226,7 @@ function Ask({ view, onAsk }: { view: SavedView; onAsk: (input: ViewInput) => vo
 
 function Result({ view, rows }: { view: SavedView; rows: Rows }) {
   const z = zen.useText();
+  const i = insight.useText();
   const locale = useAtomValue(localeAtom);
   const fieldsOf = useAtomValue(fieldsOfAtom);
   const columns = useMemo(() => [...new Set(rows.flatMap((r) => Object.keys(r)))], [rows]);
@@ -257,24 +260,30 @@ function Result({ view, rows }: { view: SavedView; rows: Rows }) {
   // Grouping by a pointer gives the id of what it points to, as in Parse: the schema says of which class.
   const target = group && fieldsOf(view.className)?.[group.by]?.targetClass;
   const header = (c: string) => (group ? (c === "objectId" ? group.by : z(`measure_${group.measure}` as ZenKey)) : c === "objectId" ? "_id" : c);
+  const plain = (r: Record<string, unknown>, c: string) => (c === "objectId" && typeof r[c] !== "number" ? label(r) : plainValue(r[c]));
+  const save = () =>
+    // The mark tells spreadsheets that the file is UTF-8.
+    download(`${view.name}.csv`, ["\uFEFF", csvOf([columns.map(header), ...rows.map((r) => columns.map((c) => plain(r, c)))])], "text/csv");
   return (
+    <>
     <DataTable
       caption={view.name}
       captionHidden
       rows={rows}
       rowKey={(_, i) => i}
-      exportable
       columns={columns.map((c) => ({
         key: c,
         header: header(c),
         sortable: true,
         align: rows.every((r) => r[c] === undefined || typeof r[c] === "number") ? "end" as const : undefined,
-        accessor: (r: Record<string, unknown>) => (typeof r[c] === "number" ? r[c] : c === "objectId" ? label(r) : toText(r[c])),
+        accessor: (r: Record<string, unknown>) => plain(r, c) as string | number,
         render: (r: Record<string, unknown>) =>
           c === "objectId" && (r[c] === null || r[c] === undefined)
             ? z("empty")
             : <RichValue value={c === "objectId" && target && typeof r[c] === "string" ? { __type: "Pointer", className: target, objectId: r[c] } : r[c]} />,
       }))}
     />
+    <Button variant="ghost" size="sm" icon="arrow-down-tray" onClick={save}>{i("exportView")}</Button>
+    </>
   );
 }

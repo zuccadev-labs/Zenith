@@ -30,7 +30,7 @@ Zen.Cloud.define("productCard", (req) => ({
         },
         { type: "text", text: "Marked", style: { fontWeight: "bold", position: "fixed", backgroundImage: "url(https://x.example/a)" } },
         { type: "image", url: `${witness(req)}/__media.png?card=${req.params.object.objectId}`, text: "Its photo" },
-        { type: "button", text: "Call out", action: { url: `${witness(req)}/__echo`, method: "POST", body: { a: 1 } } },
+        { type: "button", text: "Call out", action: { url: `${witness(req).replace("127.0.0.1", "localhost")}/__echo`, method: "POST", body: { a: 1 } } },
         { type: "button", text: "Call elsewhere", action: { url: "https://not-allowed.example/", method: "POST" } },
         {
           type: "button",

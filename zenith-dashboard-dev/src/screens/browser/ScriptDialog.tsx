@@ -1,6 +1,6 @@
 import { useSetAtom } from "jotai";
 import { useEffect, useRef, useState } from "react";
-import { Checkbox, CodeBlock, Field, Input, SegmentedControl, Select, Switch, useToast } from "@zuccadev-labs/zuix/zui";
+import { Alert, Checkbox, CodeBlock, ErrorBoundary, Field, Input, SegmentedControl, Select, Switch, useToast } from "@zuccadev-labs/zuix/zui";
 import { coreTexts, describeError } from "@core/i18n/core";
 import { useAction } from "@core/ui/use-action";
 import {
@@ -86,10 +86,12 @@ export default function ScriptDialog({ dialog: { script, className, ids, field }
       error={run.error}
       onSubmit={() => void run.start()}
     >
-      {asked?.form.elements.map((e, i) => {
-        const key = keyOf(e, i);
-        return <Element key={key} element={e} value={values[key]} onChange={(v) => setValues((now) => ({ ...now, [key]: v }))} />;
-      })}
+      <ErrorBoundary resetKey={asked} fallback={() => <Alert tone="danger" role="alert">{z("formBroken")}</Alert>}>
+        {asked?.form.elements.map((e, i) => {
+          const key = keyOf(e, i);
+          return <Element key={key} element={e} value={values[key]} onChange={(v) => setValues((now) => ({ ...now, [key]: v }))} />;
+        })}
+      </ErrorBoundary>
       {answer ? <div role="status"><CodeBlock label={t("result")} title={t("result")} code={answer} wrap maxHeight="20rem" /></div> : null}
     </FormModal>
   );

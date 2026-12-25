@@ -1,10 +1,11 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useRef, useState } from "react";
 import { useHref } from "react-router";
-import { Alert, Button, CodeBlock, IconButton, Select, Skeleton, useToast } from "@zuccadev-labs/zuix/zui";
+import { Alert, Button, CodeBlock, ConfirmDialog, ErrorBoundary, IconButton, Select, Skeleton, useToast } from "@zuccadev-labs/zuix/zui";
 import { toText } from "@core/parse/values";
 import { useAction } from "@core/ui/use-action";
 import {
+  appAtom,
   askPanelAtom,
   autoScrollAtom,
   INFO_ROWS,
@@ -16,6 +17,7 @@ import {
   type PanelItem,
   panelsAtom,
   type Segment,
+  writeOf,
 } from "../../state";
 import { texts } from "../../i18n";
 import { zen } from "../../i18n/zenith";
@@ -70,6 +72,8 @@ function Panels() {
         : (
           <Loaded of={data} reload={reload}>
             {(list) => (
+              // The function's answer is data: one that cannot be drawn takes this panel, never the page.
+              <ErrorBoundary resetKey={list} title={z("panelBroken")} message={z("panelBrokenHint")} retryLabel={z("infoReload")}>
               <div className="info__rows">
                 {list.map(({ objectId, panels }) => (
                   <div key={objectId} className="info__row">
@@ -83,6 +87,7 @@ function Panels() {
                   </div>
                 ))}
               </div>
+              </ErrorBoundary>
             )}
           </Loaded>
         )}
@@ -158,16 +163,33 @@ function Pair({ item }: { item: PanelItem }) {
 function ActionButton({ item }: { item: PanelItem }) {
   const z = zen.useText();
   const act = useSetAtom(panelActionAtom);
+  const t = texts.useText();
+  const app = useAtomValue(appAtom)!;
   const [answer, setAnswer] = useState<unknown>();
+  const [asking, setAsking] = useState(false);
+  const write = writeOf(item.action, app.serverURL);
   const run = useAction(async () => {
     setAnswer(undefined);
     setAnswer(await act(item.action) ?? z("actionDone"));
   });
   return (
     <div className="info__action">
-      <Button size="sm" variant="secondary" loading={run.busy} style={panelStyle(item.style)} onClick={() => void run.start()}>
-        {item.text ?? z("actionRun")}
+      <Button size="sm" variant="secondary" loading={run.busy} style={panelStyle(item.style)} onClick={() => (write ? setAsking(true) : void run.start())}>
+        {item.text || z("actionRun")}
       </Button>
+      {write
+        ? (
+          <ConfirmDialog
+            open={asking}
+            onOpenChange={setAsking}
+            title={z("actionWrites", { app: app.appName })}
+            description={<><code className="wrap" translate="no">{write.method} {write.path}</code><br />{z("actionWritesHint")}</>}
+            confirmLabel={item.text || z("actionRun")}
+            cancelLabel={t("cancel")}
+            onConfirm={() => void run.start()}
+          />
+        )
+        : null}
       {run.error ? <Alert tone="danger" role="alert">{run.error}</Alert> : null}
       {answer === undefined
         ? null

@@ -2,6 +2,7 @@
  * The dashboard's configuration: the option names of parse-dashboard, read from a JSON file, environment variables
  * and flags, checked once at start. Anything wrong stops the start with a message that says what to fix.
  */
+import { isReserved } from "./access.ts";
 import { isPasswordHash } from "./passwords.ts";
 
 /** A column of `columnPreference`, as in parse-dashboard. */
@@ -135,8 +136,14 @@ const flag = (raw: Raw, key: string, where: string): boolean => {
   throw new ConfigError(`${where}.${key} must be true or false.`);
 };
 
-const key = (raw: Raw, name: string, where: string): Key | undefined =>
-  typeof raw[name] === "function" ? raw[name] as Key : text(raw, name, where);
+/** What a key may be: it travels in a header, and one that does not fit there would end up in an error's text. */
+export const isKey = (v: string): boolean => /^[\x20-\x7e]+$/.test(v);
+const key = (raw: Raw, name: string, where: string): Key | undefined => {
+  if (typeof raw[name] === "function") return raw[name] as Key;
+  const v = text(raw, name, where)?.trim();
+  if (v && !isKey(v)) throw new ConfigError(`${where}.${name} has characters that no key may have.`);
+  return v || undefined;
+};
 
 /** A colour of CSS, and nothing that could load an address or close the value it goes in. */
 const colour = (raw: Raw, name: string, where: string): string | undefined => {
@@ -155,7 +162,7 @@ function storageOf(raw: Raw, where: string): DashboardApp["config"] {
   const given = record(raw, "config", where);
   const className = given && text(given, "className", `${where}.config`);
   if (!given || !className) return undefined;
-  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(className)) {
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(className) || isReserved(className)) {
     throw new ConfigError(`${where}.config.className must be the name of a class of its own, such as DashboardConfig.`);
   }
   const editors = list(given, "editors", `${where}.config`);
@@ -186,13 +193,17 @@ const list = (raw: Raw, key: string, where: string): unknown[] | undefined => {
   return v;
 };
 
-const HOST_NAME = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/;
+const HOST_NAME =
+  /^(?:\*\.(?=[^:]*\.))?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(?::(\d{1,5}))?$/;
 /** Hosts as they go into the page's policy: `cdn.example.com`, `*.example.com`, with a port if it has one. */
 const hosts = (raw: Raw, key: string, where: string): string[] =>
   (list(raw, key, where) ?? []).map((v) => {
     const host = typeof v === "string" ? v.toLowerCase().replace(/^https:\/\//, "").replace(/\/$/, "") : "";
-    if (!HOST_NAME.test(host)) {
-      throw new ConfigError(`${where}.${key} takes host names, such as cdn.example.com or *.example.com.`);
+    const port = HOST_NAME.exec(host)?.at(-1);
+    if (!HOST_NAME.test(host) || (port !== undefined && (+port < 1 || +port > 65535))) {
+      throw new ConfigError(
+        `${where}.${key} takes host names, such as cdn.example.com or *.example.com, with a port up to 65535.`,
+      );
     }
     return host;
   });
@@ -315,6 +326,12 @@ export function parseConfig(
     const stranger = app.config?.editors?.find((name) => !users.some((u) => u.user === name));
     if (stranger) throw new ConfigError(`${app.appName}: config.editors names ${stranger}, who is not in users[].`);
   }
+  for (const [i, app] of apps.entries()) {
+    const twin = app.config && apps.slice(0, i).find((a) => a.appId === app.appId && a.config);
+    if (twin && JSON.stringify(twin.config) !== JSON.stringify(app.config)) {
+      throw new ConfigError(`${twin.appName} and ${app.appName} are the same app: their config must be the same too.`);
+    }
+  }
   if (new Set(users.map((u) => u.user)).size !== users.length) {
     throw new ConfigError("Two entries of users[] have the same user name.");
   }
@@ -363,6 +380,11 @@ export function parseConfig(
   const secret = text(raw, "cookieSessionSecret", "config");
   if (secret && secret.length < 32) {
     throw new ConfigError("config.cookieSessionSecret needs at least 32 characters.");
+  }
+  if (!secret && apps.some((a) => a.config)) {
+    throw new ConfigError(
+      "apps[].config needs config.cookieSessionSecret: the settings kept in Zenith are signed with a key made from it.",
+    );
   }
   const port = count(raw, "port", "config") ?? 4040;
   if (port > 65535) throw new ConfigError("config.port must be at most 65535.");

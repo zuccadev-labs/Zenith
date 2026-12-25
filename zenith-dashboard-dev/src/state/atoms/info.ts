@@ -2,7 +2,8 @@ import { atom, type Getter } from "jotai";
 import { pointer } from "@core/parse/types";
 import { resourceAtom } from "@core/state/resource";
 import { readPreference, writePreference } from "@core/state/storage";
-import { isAllowed, isWeb } from "../../ui/media-hosts";
+import { toText } from "@core/parse/values";
+import { isAllowed, isMedia, isWeb } from "../../ui/media-hosts";
 import { rowsAtom } from "./browser";
 import { appAtom } from "./location";
 import { classNameAtom } from "./schemas";
@@ -68,6 +69,34 @@ interface Prefetch {
   prefetchAudio?: boolean;
 }
 
+const recordOf = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
+const records = (v: unknown): Record<string, unknown>[] | undefined => (Array.isArray(v) ? v.map(recordOf).filter((x) => x !== undefined) : undefined);
+/** What an answer gives as text: whatever it is, something that can be drawn. */
+export const drawn = (v: unknown): string | undefined => (v === undefined || v === null ? undefined : toText(v));
+
+/** One segment of an answer, with only what can be drawn: the function may answer anything. */
+function readSegment(raw: unknown): Segment[] {
+  const s = recordOf(raw);
+  if (!s) return [];
+  return [{
+    title: drawn(s.title),
+    style: s.style,
+    titleStyle: s.titleStyle,
+    items: (records(s.items) ?? []).map((item): PanelItem => ({
+      ...item,
+      type: String(item.type),
+      text: drawn(item.text),
+      key: drawn(item.key),
+      title: drawn(item.title),
+      values: records(item.values),
+      columns: records(item.columns)?.flatMap((c) => (typeof c.name === "string" ? [{ name: c.name }] : [])),
+      rows: records(item.rows),
+      action: recordOf(item.action) as PanelItem["action"],
+    })),
+  }];
+}
+
 /** Asks a panel's function about a row. An answer that is not a panel is an error, never an empty panel. */
 export async function askPanel(get: Getter, name: string, className: string, id: string, signal?: AbortSignal): Promise<Segment[]> {
   const { result } = await get(operatorAtom)!.call<{ result?: { panel?: { segments?: unknown } } }>(
@@ -76,7 +105,7 @@ export async function askPanel(get: Getter, name: string, className: string, id:
   );
   const segments = result?.panel?.segments;
   if (!Array.isArray(segments)) throw new Error(`${name} did not answer { panel: { segments: [] } }.`);
-  return segments.filter((s): s is Segment => !!s && typeof s === "object");
+  return segments.flatMap(readSegment);
 }
 
 /** What was asked ahead, for each operator. Each answer serves once, so coming back to a row asks again. */
@@ -106,7 +135,7 @@ export const inspectedAtom = atom((get) => get(inspected), (get, set, className:
         if (there && !isStale(there.at, p.prefetchStale)) continue;
         const answer = askPanel(get, p.cloudCodeFunction, className, row.objectId);
         ahead.set(key, { at: Date.now(), answer });
-        answer.then((segments) => loadMedia(segments, p, get(appAtom)?.mediaHosts ?? []), () => ahead.delete(key));
+        answer.then((segments) => loadMedia(segments, p, get(appAtom)), () => ahead.delete(key));
       }
     }
   }
@@ -114,10 +143,10 @@ export const inspectedAtom = atom((get) => get(inspected), (get, set, className:
 
 const MEDIA = { image: "prefetchImage", video: "prefetchVideo", audio: "prefetchAudio" } as const;
 /** Has the browser fetch the images, video and audio of a panel before it is on screen. */
-function loadMedia(segments: Segment[], panel: Prefetch, hosts: readonly string[]) {
+function loadMedia(segments: Segment[], panel: Prefetch, app: Parameters<typeof isMedia>[1]) {
   for (const { type, url } of segments.flatMap((s) => (Array.isArray(s.items) ? s.items : []))) {
     const option = MEDIA[type as keyof typeof MEDIA];
-    if (!option || panel[option] === false || !isWeb(url) || !isAllowed(url, hosts)) continue;
+    if (!option || panel[option] === false || !isWeb(url) || !isMedia(url, app)) continue;
     if (type === "image") {
       const image = new Image();
       image.referrerPolicy = "no-referrer";
@@ -163,6 +192,21 @@ export const panelDataAtom = resourceAtom(async (get, signal): Promise<{ objectI
 /** A sub-panel's items, asked for when it is opened. */
 export const askPanelAtom = atom(null, (get, _set, name: string, id: string) => askPanel(get, name, get(classNameAtom)!, id));
 
+const methodOf = (action: PanelItem["action"]): string => (typeof action?.method === "string" ? action.method : "GET").toUpperCase();
+/** The path of this app's Zenith a button calls, or undefined when it calls another server. */
+function zenithPath(action: PanelItem["action"], serverURL: string): string | undefined {
+  if (!isWeb(action?.url)) return undefined;
+  const { href } = new URL(action.url);
+  const own = `${serverURL.replace(/\/+$/, "")}/`;
+  return href.startsWith(own) ? `/${href.slice(own.length)}` : undefined;
+}
+/** What a button would write in Zenith, to ask before: the operator did not choose it, a function did. */
+export const writeOf = (action: PanelItem["action"], serverURL: string): { method: string; path: string } | undefined => {
+  const path = zenithPath(action, serverURL);
+  const method = methodOf(action);
+  return path && method !== "GET" ? { method, path } : undefined;
+};
+
 /**
  * What a panel's button does. A request to this app's Zenith goes through the dashboard's server, with the operator's
  * access; one to another server leaves from the browser, and the page's policy allows only `actionHosts`.
@@ -170,13 +214,13 @@ export const askPanelAtom = atom(null, (get, _set, name: string, id: string) => 
 export const panelActionAtom = atom(null, async (get, _set, action: PanelItem["action"]): Promise<unknown> => {
   const app = get(appAtom)!;
   const url = action?.url;
-  const method = (action?.method ?? "GET").toUpperCase();
+  const method = methodOf(action);
   if (!isWeb(url)) throw new Error("action.url is not a web address.");
   const at = new URL(url);
-  const own = `${app.serverURL.replace(/\/+$/, "")}/`;
   const body = method === "GET" || method === "HEAD" ? undefined : action!.body;
-  if (at.href.startsWith(own)) {
-    return await get(operatorAtom)!.call(`/${at.href.slice(own.length)}`, { method: method as "POST", body });
+  const path = zenithPath(action, app.serverURL);
+  if (path) {
+    return await get(operatorAtom)!.call(path, { method: method as "POST", body });
   }
   if (!isAllowed(url, app.actionHosts)) throw new Error(`${at.host} is not in this app's actionHosts.`);
   const res = await fetch(url, {

@@ -1,6 +1,6 @@
 /** The way from the dashboard to Zenith: adds the credential on this side and takes every token out of the answer. */
 import { signInternalToken } from "../../zenith-backend/src/security/internal-token.ts";
-import { ConfigError, type DashboardApp, isLoopbackHost, type Key } from "./config.ts";
+import { ConfigError, type DashboardApp, isKey, isLoopbackHost, type Key } from "./config.ts";
 
 /** Headers of the browser's request that Zenith needs. Any other (cookies, credentials, proxy headers) stays here. */
 const FORWARD = ["accept", "content-type", "if-none-match", "if-modified-since", "range"];
@@ -84,8 +84,10 @@ export function keyOf(app: DashboardApp, name: "masterKey" | "readOnlyMasterKey"
   const known = keys.get(given);
   if (known && known.until > Date.now()) return known.value;
   const value = (async () => {
-    const answer = await Promise.resolve().then(given).catch(() => undefined);
-    if (typeof answer !== "string" || !answer) {
+    const said = await Promise.resolve().then(given).catch(() => undefined);
+    const answer = typeof said === "string" ? said.trim() : "";
+    // Anything else fails as a header, and that error would write the key in the log.
+    if (!isKey(answer)) {
       throw new KeyError(`${app.appName}: the function of ${name} gave no key.`);
     }
     return answer;

@@ -64,6 +64,18 @@ export const saveSettingAtom = atom(null, async (get, set, key: string, value: u
   }
 });
 
+/** Settings in Zenith that this dashboard did not write, such as Parse Dashboard's: `[key, value]`. */
+export const unsignedAtom = atom((get): [string, unknown][] => {
+  const patch = get(patches);
+  const { data } = get(loadedAtom);
+  return Object.entries(data?.unsigned ?? {}).filter(([key]) => !(patch.of === data && key in patch.values));
+});
+/** Saves them as they were shown, which is what makes them ours. */
+export const trustAtom = atom(null, async (_get, set, list: readonly [string, unknown][]): Promise<boolean> => {
+  for (const [key, value] of list) if (!(await set(saveSettingAtom, key, value))) return false;
+  return true;
+});
+
 /** Settings under a prefix, by what comes after it. */
 export const settingsUnder = (get: Getter, prefix: string): [string, unknown][] =>
   Object.entries(get(valuesAtom)).flatMap(([k, v]) => (k.startsWith(prefix) ? [[k.slice(prefix.length), v]] : []));

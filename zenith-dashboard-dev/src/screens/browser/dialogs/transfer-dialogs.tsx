@@ -248,10 +248,10 @@ export function ImportDialog() {
       {creates.length && !result
         ? <Alert tone="info" title={t("importCreates")}>{creates.map(([n, f]) => `${n} (${f.targetClass ?? t(`type_${f.type}` as TextKey)})`).join(", ")}</Alert>
         : null}
-      {plan?.unknown.some((n) => columns !== "create" || !plan.creatable[n])
+      {plan?.unknown.some((n) => columns !== "create" || !Object.hasOwn(plan.creatable, n))
         ? (
           <Alert tone={refused ? "danger" : "warning"} title={t(refused ? "importUnknownRefused" : "unknownColumns")}>
-            {plan.unknown.filter((n) => columns !== "create" || !plan.creatable[n]).join(", ")}
+            {plan.unknown.filter((n) => columns !== "create" || !Object.hasOwn(plan.creatable, n)).join(", ")}
           </Alert>
         )
         : null}

@@ -111,7 +111,18 @@ los suyos. En «Ajustes» pasas a Zenith lo que ya tenía tu navegador.
 
 El panel crea la clase cerrada a tus clientes. Si ya existe y alguien puede llegar a ella sin la master key, no la usa y
 te lo dice, porque una vista puede llamar a tus funciones con acceso master. Sus filas solo se cambian desde el panel,
-con la forma que usa Parse Dashboard: si vienes de él, lee las que ya tienes.
+con la forma que usa Parse Dashboard. Dale un nombre propio: una clase de tu app o de Zenith se rechaza.
+
+**Cada fila va firmada.** Una regla, un `beforeSave` o quien tenga la master key pueden escribir en cualquier clase, así
+que el panel firma lo que guarda y no usa una fila sin su firma o cambiada después. La clave sale de
+`cookieSessionSecret`, que aquí es obligatorio y debe ser el mismo en cada réplica. **Si lo cambias, las filas dejan de
+valer** hasta que un editor las revise.
+
+**Si vienes de Parse Dashboard**, sus filas no llevan firma. Un editor las trae una vez: en «Ajustes», «Revisar» enseña
+cada una entera, y las que marque quedan firmadas y las ven todos. Lee sobre todo las vistas que llaman a una
+función: corren con acceso master para quien las abre.
+
+La firma no evita que alguien con la master key borre una fila, o vuelva a poner un valor que ese mismo ajuste ya tuvo.
 
 ### Contraseñas y segundo factor
 
@@ -221,7 +232,8 @@ Una **vista** es una pregunta guardada, en tu navegador o [en Zenith](#vistas-y-
   llegan en `params.text` y `params.fileData` (`{ name, type, size, data }`, con `data` en base64; hasta 700 KB). Corre
   con acceso master, así que quien solo mira no la abre.
 
-Se ve como tabla, barras, línea, tarta o con un gráfico propio, y si quieres con el número de filas en el menú. En la
+Se ve como tabla, barras, línea, tarta o con un gráfico propio, y si quieres con el número de filas en el menú. El de
+una función sale después de abrir la vista, porque contarla sería ejecutarla. En la
 tabla, un valor con `__type` se dibuja según lo que es, con las mismas formas que en Parse Dashboard: `Pointer`, `Date`,
 `File`, `GeoPoint`, y
 
@@ -276,7 +288,8 @@ el puntero de la fila en `params.object`:
 ```
 
 - Con `fields`, el script solo sale en esas columnas (`"*"`, en todas), y con `validator`, solo si el valor lo cumple. El
-  validador corre en el mismo marco aislado que la consola. La función recibe el campo en `params.selectedField`.
+  validador corre en el mismo marco aislado que la consola y tiene un segundo para responder; si no, el script no se
+  ofrece. La función recibe el campo en `params.selectedField`.
 - Sobre varias filas, corre en la primera y después en las demás, de `executionBatchSize` en `executionBatchSize`. Si
   alguna falla, sigue con las otras y te dice cuáles.
 - Si la función responde un `ScriptResponse`, el panel enseña su formulario una vez y llama con lo que escribas a
@@ -290,13 +303,14 @@ responde `{ panel: { segments: [{ title, items }] } }`, con los mismos elementos
 | ------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `text`, `table`           | Un texto, o `columns` y `rows`                                                                       |
 | `keyValue`                | Una pareja, con más valores en `values`; cada uno puede llevar `url` e `isRelativeUrl`               |
-| `image`, `video`, `audio` | La de `url`, si su servidor está en `mediaHosts`; si no, el enlace                                   |
+| `image`, `video`, `audio` | La de `url`, si es un archivo de la app o su servidor está en `mediaHosts`; si no, el enlace         |
 | `button`                  | Un botón que hace la petición de `action` (`url`, `method`, `headers`, `body`) y enseña la respuesta |
 | `panel`                   | Otro panel dentro, que llama a su `cloudCodeFunction` al abrirlo                                     |
 
 - `style` y `titleStyle` aceptan color, texto, borde, espacio y tamaño. Lo que sacaría un elemento de su sitio o
   cargaría una dirección no se aplica.
-- Un botón que llama a tu Zenith (la `serverURL` de la app) va por el servidor del panel con tu acceso. A otro servidor
+- Un botón que llama a tu Zenith (la `serverURL` de la app) va por el servidor del panel con tu acceso, y si no es un
+  `GET` pregunta antes, con el método y la ruta. A otro servidor
   la petición sale del navegador, sin cookies: ponlo en `"actionHosts": ["api.example.com"]` y haz que acepte CORS. **No
   pongas claves en `headers`**: quien ve el panel las ve.
 - `prefetchObjects` pide por adelantado las filas siguientes cuando bajas de una en una (o a saltos iguales);
@@ -373,7 +387,8 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
 - `enableResourceCache` no hace falta: el navegador ya guarda los archivos del panel, que cambian de nombre con cada
   versión, y una actualización se ve al recargar.
 - Los botones del panel de información solo llaman a tu Zenith y a los servidores de `actionHosts`, y las imágenes, el
-  vídeo y el audio solo se cargan de `mediaHosts`.
+  vídeo y el audio solo se cargan de los archivos de la app y de `mediaHosts`.
+- Las filas de `config.className` que escribió Parse Dashboard no se usan hasta que un editor las revisa.
 - Los gráficos usan los colores del tema, no los que elijas por serie, y la media de un valor calculado es la de todos
   sus valores, no la suma repartida entre los campos.
 - La consola de JavaScript no sube archivos: hazlo desde la clase.

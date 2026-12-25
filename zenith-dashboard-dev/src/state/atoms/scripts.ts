@@ -1,5 +1,6 @@
 import { atom } from "jotai";
 import { pointer } from "@core/parse/types";
+import { toText } from "@core/parse/values";
 import { appAtom, canWriteAtom } from "./location";
 import { classNameAtom } from "./schemas";
 import { operatorAtom } from "./tools";
@@ -86,8 +87,18 @@ export interface FormElement {
 export function readForm(answer: unknown): { form: ScriptForm; payload: unknown } | undefined {
   const a = answer as { __type?: string; form?: ScriptForm; payload?: unknown } | null;
   if (a?.__type !== "ScriptResponse" || !a.form || typeof a.form !== "object") return undefined;
-  const elements = Array.isArray(a.form.elements) ? a.form.elements.filter((e) => e && typeof e === "object") : [];
-  return { form: { ...a.form, elements }, payload: a.payload };
+  const isObject = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
+  // The function may answer anything, and only text can be drawn.
+  const texts = <T extends object>(from: T, names: readonly (keyof T)[]): T => {
+    const out = { ...from };
+    for (const n of names) out[n] = (from[n] === undefined || from[n] === null ? undefined : toText(from[n])) as T[keyof T];
+    return out;
+  };
+  const elements = (Array.isArray(a.form.elements) ? a.form.elements : []).filter(isObject).map((e) => ({
+    ...texts(e, ["element", "name", "label", "description", "placeholder", "labelTrue", "labelFalse"]),
+    items: Array.isArray(e.items) ? e.items.filter(isObject).map((x) => ({ value: x.value, title: toText(x.title ?? x.value) })) : undefined,
+  }));
+  return { form: { ...texts(a.form, ["title", "cloudCodeFunction"]), elements }, payload: a.payload };
 }
 /** The key of an element in `formData`: its name, or its place. */
 export const keyOf = (e: FormElement, i: number): string => e.name || String(i);

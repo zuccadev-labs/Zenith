@@ -43,7 +43,7 @@ export function Nav() {
   };
   const views = useAtomValue(viewsAtom);
   const open = useAtomValue(placeNameAtom);
-  const { data: counts } = useAtomValue(viewCountsAtom);
+  const counts = useAtomValue(viewCountsAtom);
   /** The views go under their section, as Parse Dashboard lists them, while it is open; with a counter, always. */
   const listed = views.filter((v) => current === "views" || v.showCounter);
   const view = ({ id, name }: (typeof views)[number]) => {
@@ -53,7 +53,7 @@ export function Nav() {
         key={`view:${id}`}
         className="nav__view"
         label={name}
-        badge={counts?.get(id)}
+        badge={counts.get(id)}
         href={links.href(to)}
         onClick={links.follow(to)}
         active={current === "views" && open === name}

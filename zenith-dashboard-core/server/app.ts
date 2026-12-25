@@ -113,6 +113,11 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
   const held = new Map<string, number>();
   let heldInAll = 0;
   const revoked = new Revoked(config.revokedFile);
+  /** The settings' classes of each Zenith app, whichever entry of `apps` names them: another one may lack `config`. */
+  const settingsClasses = new Map<string, string[]>();
+  for (const { appId, config: own } of config.apps) {
+    if (own) settingsClasses.set(appId, [...(settingsClasses.get(appId) ?? []), own.className]);
+  }
   /** The last one-time code step of each user. */
   const usedSteps = new Map<string, number>();
   const cookiePath = config.mountPath || "/";
@@ -352,7 +357,13 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
 
     if (route[2] === "settings") {
       if (!app.config) return fail(404, "Not found.");
-      const asked = { app, user: session.user, readOnly, signal: req.signal } as SettingsRequest;
+      const asked = {
+        app,
+        user: session.user,
+        readOnly,
+        signal: req.signal,
+        sign: (text) => sealer.signSetting(text),
+      } as SettingsRequest;
       if (req.method === "GET") return await readSettings(asked);
       if (req.method !== "PUT") return fail(405, "Method not allowed.");
       const body = await readJson(req, MAX_SETTING);
@@ -377,7 +388,7 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
       readOnly,
       preventSchemaEdits: app.preventSchemaEdits,
       preventDataExport: app.preventDataExport,
-      settingsClass: app.config?.className,
+      settingsClasses: settingsClasses.get(app.appId),
     };
     let refused = refusal(asked);
     let body: BodyInit | null = read ? null : req.body;

@@ -52,6 +52,7 @@ export type Dialog =
   | { kind: "members"; tenant: Tenant }
   | { kind: "deleteTenant"; tenant: Tenant }
   | { kind: "license"; license?: License }
+  | { kind: "unsigned" }
   | { kind: "script"; script: Script; className: string; ids: readonly string[]; field?: string }
   /** `view` is where the form starts; with `saved`, it replaces the one of that name. */
   | { kind: "view"; view?: Partial<SavedView>; saved?: string }

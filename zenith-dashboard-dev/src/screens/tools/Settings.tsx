@@ -6,6 +6,7 @@ import {
   appAtom,
   canShareAtom,
   classPreferencesAtom,
+  dialogAtom,
   localCountAtom,
   moveToZenithAtom,
   pressed,
@@ -15,6 +16,7 @@ import {
   SHORTCUTS,
   shortcutsAtom,
   spell,
+  unsignedAtom,
 } from "../../state";
 import { insight } from "../../i18n/insight";
 import { Page } from "../../ui/Page";
@@ -39,6 +41,8 @@ function Storage() {
   const canShare = useAtomValue(canShareAtom);
   const count = useAtomValue(localCountAtom);
   const move = useSetAtom(moveToZenithAtom);
+  const unsigned = useAtomValue(unsignedAtom).length;
+  const open = useSetAtom(dialogAtom);
   const run = useAction(async () => {
     if (await move()) toast({ title: t("moved", { count }), intent: "success" });
   });
@@ -51,6 +55,17 @@ function Storage() {
         ? (
           <Alert tone="info" actions={<Button size="sm" loading={run.busy} onClick={() => void run.start()}>{t("move", { count })}</Button>}>
             {t("moveHint", { count })}
+          </Alert>
+        )
+        : null}
+      {unsigned
+        ? (
+          <Alert
+            tone="warning"
+            title={t("unsignedTitle", { count: unsigned })}
+            actions={<Button size="sm" onClick={() => open({ kind: "unsigned" })}>{t("unsignedReview")}</Button>}
+          >
+            {t("unsignedHint")}
           </Alert>
         )
         : null}

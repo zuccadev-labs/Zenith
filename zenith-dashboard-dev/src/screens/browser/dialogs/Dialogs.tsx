@@ -11,6 +11,7 @@ import { DeleteRowsDialog, RelateDialog, SaveFilterDialog, SetFieldDialog, Value
 import { ExportDialog, ImportDialog } from "./transfer-dialogs";
 
 const ToolDialogs = lazy(() => import("../../tools/ToolDialogs"));
+const UnsignedDialog = lazy(() => import("../../tools/UnsignedDialog"));
 const ScriptDialog = lazy(() => import("../ScriptDialog"));
 const GraphDialog = lazy(() => import("../../graphs/GraphDialog"));
 const ViewDialog = lazy(() => import("../../views/ViewDialog"));
@@ -70,6 +71,8 @@ export default function Dialogs() {
       return <ZenithDialogs dialog={dialog} />;
     case "script":
       return <ScriptDialog dialog={dialog} />;
+    case "unsigned":
+      return <UnsignedDialog />;
     case "view":
       return <ViewDialog dialog={dialog} />;
     case "graph":

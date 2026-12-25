@@ -67,8 +67,14 @@ async function loadModule(file: string): Promise<Record<string, unknown>> {
   if (!(await Deno.stat(path).catch(() => null))?.isFile) {
     throw new ConfigError(`Cannot read the configuration file ${file}.`);
   }
-  let given = (await import(toFileUrl(path).href)).default;
-  if (typeof given === "function") given = await given();
+  let given;
+  try {
+    given = (await import(toFileUrl(path).href)).default;
+    if (typeof given === "function") given = await given();
+  } catch {
+    // Its own message may quote the line that failed, with a key in it.
+    throw new ConfigError(`${file} failed while it was loading. To see why, on your own terminal: deno run ${file}`);
+  }
   if (!given || typeof given !== "object" || Array.isArray(given)) {
     throw new ConfigError(`${file} must export the configuration by default: export default { apps: [...] }.`);
   }

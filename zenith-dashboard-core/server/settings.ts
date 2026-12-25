@@ -1,9 +1,11 @@
 /**
  * The dashboard's settings kept in Zenith (`apps[].config.className`), in the rows Parse Dashboard writes: `appId`,
- * `key`, and the value in the field of its type. Views and charts run with master access, so nobody but this server
- * writes them: the class must be closed to the app's clients, and the proxy does not write its rows either.
+ * `key`, and the value in the field of its type. Views and charts run with master access, so only what this server
+ * wrote counts: each row carries its signature, and one without it, or changed since, is not used. The class is closed
+ * to the app's clients and to the proxy as well, but rules, hooks and Cloud Code can write in any class.
  */
 import { type DashboardApp, maySetForAll } from "./config.ts";
+import { safeEqual } from "./passwords.ts";
 import { answer, callZenith, type Credential, masked } from "./proxy.ts";
 
 /** Parse Dashboard's names, and where each operator's own go. */
@@ -19,7 +21,10 @@ const FIELDS = {
   number: "Number",
   array: "Array",
   object: "Object",
+  signature: "String",
 };
+/** What Zenith gives to every class. */
+const EVERY_CLASS = ["objectId", "createdAt", "updatedAt", "ACL"];
 /** The most rows read; far more than an operator's list can show. */
 const MOST = 1000;
 export const MAX_SETTING = 100 * 1024;
@@ -43,7 +48,22 @@ export interface SettingsRequest {
   user: string;
   readOnly: boolean;
   signal: AbortSignal;
+  /** Signs with a key of this server, the same in every replica. */
+  sign: (text: string) => Promise<string>;
 }
+
+/** A value as it is signed: the database may give its keys back in another order, and its dates in another form. */
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (!v || typeof v !== "object") return v;
+  const o = v as Record<string, unknown>;
+  if (o.__type === "Date" && typeof o.iso === "string" && !Number.isNaN(Date.parse(o.iso))) {
+    return { date: new Date(o.iso).toISOString() };
+  }
+  return { o: Object.keys(o).sort().map((k) => [k, canonical(o[k])]) };
+}
+const signatureOf = (r: SettingsRequest, key: string, operator: string | null, value: unknown): Promise<string> =>
+  r.sign(JSON.stringify([r.app.appId, key, operator, canonical(value)]));
 
 /** Whether the class lets the app's own clients do something to its rows. */
 const isOpen = (clp: Record<string, unknown> | undefined): boolean =>
@@ -73,7 +93,13 @@ async function check(call: ReturnType<typeof client>, className: string): Promis
     if (/"code":\s*103\b/.test(text)) return "missing";
     return await answer(res);
   }
-  const { classLevelPermissions } = await res.json();
+  const { classLevelPermissions, fields = {} } = await res.json();
+  const more = Object.keys(fields).filter((f) => !EVERY_CLASS.includes(f));
+  if (more.length && !(fields.appId?.type === "String" && fields.key?.type === "String")) {
+    return fail(409, `${className} is a class of the app: give config.className a name of its own.`, {
+      reason: "settings_taken",
+    });
+  }
   if (!isOpen(classLevelPermissions)) return null;
   return fail(
     409,
@@ -84,13 +110,17 @@ async function check(call: ReturnType<typeof client>, className: string): Promis
   );
 }
 
-/** `{ shared, mine }`, each by key: what everyone sees, and what only this operator does. */
+/**
+ * `{ shared, mine }`, each by key: what everyone sees, and what only this operator does. Who may change the shared ones
+ * also gets in `unsigned` the ones this server did not write, such as Parse Dashboard's: saving one is what trusts it.
+ */
 export async function readSettings(r: SettingsRequest): Promise<Response> {
   const call = client(r);
   const { className } = r.app.config;
   const bad = await check(call, className);
   if (bad instanceof Response) return bad;
   const out = { shared: {} as Record<string, unknown>, mine: {} as Record<string, unknown> };
+  const unsigned: Record<string, unknown> = {};
   if (!bad) {
     const where = { appId: r.app.appId, $or: [{ operator: { $exists: false } }, { operator: r.user }] };
     const res = await call(
@@ -101,12 +131,17 @@ export async function readSettings(r: SettingsRequest): Promise<Response> {
     for (const row of (await res.json()).results as Row[]) {
       const value = TYPES.map((t) => row[t]).find((v) => v !== undefined && v !== null);
       const own = row.operator === r.user;
-      if (value !== undefined && typeof row.key === "string" && (own ? OWN_KEY : KEY).test(row.key)) {
+      if (value === undefined || typeof row.key !== "string" || !(own ? OWN_KEY : KEY).test(row.key)) continue;
+      const good = await signatureOf(r, row.key, own ? r.user : null, value);
+      if (typeof row.signature === "string" && await safeEqual(row.signature, good)) {
         out[own ? "mine" : "shared"][row.key] = value;
-      }
+      } else if (!own && !row.user) unsigned[row.key] = value;
     }
   }
-  return new Response(masked(JSON.stringify(out)), {
+  const more = maySetForAll(r.app, r.readOnly, r.user)
+    ? { unsigned: Object.fromEntries(Object.entries(unsigned).filter(([k]) => !(k in out.shared))) }
+    : {};
+  return new Response(masked(JSON.stringify({ ...out, ...more })), {
     headers: { "content-type": "application/json", "cache-control": "no-store" },
   });
 }
@@ -153,7 +188,7 @@ export async function writeSetting(r: SettingsRequest, body: Record<string, unkn
     await gone.body?.cancel();
   }
   if (value === null) return Response.json({});
-  const typed = { [typeOf(value)]: value };
+  const typed = { [typeOf(value)]: value, signature: await signatureOf(r, key, own ? r.user : null, value) };
   const saved = last
     ? await call("PUT", `/classes/${className}/${last.objectId}`, {
       ...Object.fromEntries(TYPES.map((t) => [t, { __op: "Delete" }])),

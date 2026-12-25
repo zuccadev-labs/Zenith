@@ -25,6 +25,24 @@
 - **OpenAPI: what the routes answer.** No route said it, and the document gave each method an invented answer. Now 349 of
   the 507 operations describe theirs, with the status they really use; the other 158 say `2XX` with no schema. A test
   refuses a new route that does not say what it answers.
+- **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
+  `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
+  the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
+  views from a Cloud Code function, with a text or a file to ask for, a counter, and `Link`, `Image` and `Video` cells;
+  charts of the rows on screen, with calculated values and formulas.
+- **The dashboard's import with Parse Dashboard's options** (new ids, skip or refuse rows already there, create the
+  missing columns, stop at the first error) **and its whole information panel:** images, video, audio, buttons, nested
+  panels, styles, several rows at a time, prefetching and automatic scroll. A button calls this app's Zenith or a host of
+  `apps[].actionHosts`; none by default.
+- **The dashboard's settings in Zenith** (`apps[].config.className`, `config.editors`): views, filters and charts for the
+  whole team and each operator's columns and shortcuts, in a class closed to the app's clients and in the rows Parse
+  Dashboard writes. Each row is signed with a key made from `cookieSessionSecret`, which it needs, and one the dashboard
+  did not write is not used until an editor reviews it. Without `config.className` they stay in the browser.
+- **More of Parse Dashboard in the dashboard:** the configuration as a module, with `masterKey` as a function and
+  `masterKeyTtl`; columns fixed up to the chosen one; the field that stands for a pointer; keyboard shortcuts to change;
+  class preferences to export; and colours per app. Its `PARSE_DASHBOARD_*` variables work too. A form with changes asks before it closes.
+- **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
+  page's policy opens to them only for whoever is signed in and sees that app.
 
 ## [0.10.0] — 2026-12-25
 
@@ -68,23 +86,6 @@ shape, a failed workflow step stops its run, and `/push` without engine-push ans
   usage. Each section shows only when its piece is on.
 - **Views, scripts and an assistant in the dashboard:** a question about a class as a table or a chart, Parse Dashboard's
   `scripts` and `infoPanel`, and a model that knows your classes' names and types but not your data.
-- **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
-  `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
-  the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
-  views from a Cloud Code function, with a text or a file to ask for, a counter, and `Link`, `Image` and `Video` cells;
-  charts of the rows on screen, with calculated values and formulas.
-- **The dashboard's import with Parse Dashboard's options** (new ids, skip or refuse rows already there, create the
-  missing columns, stop at the first error) **and its whole information panel:** images, video, audio, buttons, nested
-  panels, styles, several rows at a time, prefetching and automatic scroll. A button calls this app's Zenith or a host of
-  `apps[].actionHosts`; none by default.
-- **The dashboard's settings in Zenith** (`apps[].config.className`, `config.editors`): views, filters and charts for the
-  whole team and each operator's columns and shortcuts, in a class closed to the app's clients and in the rows Parse
-  Dashboard writes. Without it they stay in the browser.
-- **More of Parse Dashboard in the dashboard:** the configuration as a module, with `masterKey` as a function and
-  `masterKeyTtl`; columns fixed up to the chosen one; the field that stands for a pointer; keyboard shortcuts to change;
-  class preferences to export; and colours per app. Its `PARSE_DASHBOARD_*` variables work too. A form with changes asks before it closes.
-- **`apps[].mediaHosts`** in the dashboard: the hosts whose images, video and audio it may show. None by default; the
-  page's policy opens to them only for whoever is signed in and sees that app.
 - **A data agent in the dashboard** (`apps[].agent: true`, off by default): the assistant reads rows and proposes changes,
   and each one waits for you to accept it on screen, with the exact request and how many objects it touches.
 - **Job schedules over HTTP, as Parse Server's dashboard uses them:** `GET`, `POST`, `PUT` and `DELETE

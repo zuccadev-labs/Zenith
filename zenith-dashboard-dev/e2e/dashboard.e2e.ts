@@ -788,7 +788,16 @@ describe("views, scripts and the assistant", () => {
     // A button calls the server allowed without this page's cookies, Zenith as the operator, and no other.
     await info.getByRole("button", { name: "Call out" }).click();
     await info.getByText('"cookie": false').waitFor();
+    // The witness forgets what it has told.
+    const calls = async () =>
+      ((await (await fetch(`${inject("witness")}/__seen`)).json()) as { path: string }[]).filter((r) => r.path.includes("whichField")).length;
+    await calls();
     await info.getByRole("button", { name: "Ask Zenith" }).click();
+    const asks = page.getByRole("alertdialog").or(dialog());
+    await asks.getByText("POST /functions/whichField").waitFor();
+    await shot("button-writes");
+    expect(await calls()).toBe(0);
+    await asks.getByRole("button", { name: "Ask Zenith" }).click();
     await info.getByText("asked on a button").waitFor();
     await info.getByRole("button", { name: "Call elsewhere" }).click();
     await info.getByText("not-allowed.example is not in this app's actionHosts.").waitFor();
@@ -842,6 +851,9 @@ describe("views, scripts and the assistant", () => {
     const item = await offered(7);
     await page.waitForTimeout(300);
     expect(await item.getAttribute("aria-disabled")).toBe("true");
+    // The rule asked before never answered in time: its script is not offered, and it did not hold the other's.
+    await page.waitForTimeout(4500);
+    expect(await page.getByRole("menuitem", { name: "Slow rule" }).getAttribute("aria-disabled")).toBe("true");
     await page.keyboard.press("Escape");
     await cell(0, "price").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Set price" }).waitFor();
@@ -1052,6 +1064,27 @@ describe("views, scripts and the assistant", () => {
     const direct = (init: RequestInit) => fetch(`${inject("witness")}/classes/DashboardConfig`, { headers: app, ...init });
     expect((await direct({})).ok).toBe(false);
     expect((await direct({ method: "POST", body: '{"key":"views.view.x"}' })).ok).toBe(false);
+    // What gets there some other way, as a hook or a rule could, has no signature of the dashboard: it is not used.
+    const master = (path: string, method: string, body: unknown) =>
+      fetch(`${inject("witness")}/classes/DashboardConfig${path}`, { method, headers: { ...app, "x-parse-master-key": inject("masterKey") }, body: JSON.stringify(body) });
+    const parse = { appId: results[0].appId, key: "views.view.parse", object: { name: "From Parse", className: "Supplier", query: "[]" } };
+    expect((await master("", "POST", parse)).ok).toBe(true);
+    const swapped = { ...results[0].object, name: "Swapped" };
+    expect((await master(`/${results[0].objectId}`, "PUT", { object: swapped })).ok).toBe(true);
+    await page.reload();
+    await page.goto(`${url}/apps/test/views`);
+    await page.getByText("No views yet").first().waitFor();
+    expect((await master(`/${results[0].objectId}`, "PUT", { object: results[0].object })).ok).toBe(true);
+    await page.goto(`${url}/apps/test/settings`);
+    await page.getByRole("button", { name: "Review" }).click();
+    await dialog().getByText("From Parse").first().waitFor();
+    await shot("unsigned");
+    await dialog().getByRole("checkbox", { name: "From Parse" }).click();
+    await dialog().getByRole("button", { name: "Use the ones chosen" }).click();
+    await expect.poll(() => dialog().count()).toBe(0);
+    await page.goto(`${url}/apps/test/views`);
+    await page.getByRole("link", { name: "From Parse" }).first().waitFor();
+    await page.getByRole("link", { name: "Shared view" }).first().waitFor();
     await context.close();
 
     await open();

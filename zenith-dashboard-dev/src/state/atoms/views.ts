@@ -141,22 +141,29 @@ async function ask(zenith: Zenith, { source, className }: SavedView, input: View
     .map((r) => (r && typeof r === "object" && !Array.isArray(r) && !("__type" in r) ? r as Rows[number] : { value: r }));
 }
 
+/** How many rows each view of a function gave, once somebody opened it here. */
+const functionCounts = atom(() => new Map<string, number>());
+
 export const viewRowsAtom = resourceAtom((get, signal) => {
   const zenith = get(operatorAtom);
   const view = get(viewOpenAtom);
   const input = get(viewInputAtom);
   if (!zenith || !view || (asksInput(view) && !input)) return undefined;
-  return ask(zenith, view, input, signal);
+  if (view.source.kind !== "function") return ask(zenith, view, input, signal);
+  // Running a function is a write: a read-only account does not even ask.
+  if (!get(canWriteAtom)) return undefined;
+  const counts = get(functionCounts);
+  const key = `${get(slugAtom)} ${view.id}`;
+  return ask(zenith, view, input, signal).then((rows) => (counts.set(key, rows.length), rows));
 }, (get) => JSON.stringify([get(slugAtom), get(viewOpenAtom)?.id, get(viewOpenAtom)?.source]));
 
-/** How many rows each view with a counter gives. A function that asks for something is not run for it. */
-export const viewCountsAtom = resourceAtom(async (get, signal): Promise<ReadonlyMap<string, number>> => {
+/** How many rows each view with a counter gives, but the ones of a function: counting would run it. */
+const databaseCounts = resourceAtom(async (get, signal): Promise<ReadonlyMap<string, number>> => {
   const zenith = get(operatorAtom);
-  const canWrite = get(canWriteAtom);
   const counts = new Map<string, number>();
   if (!zenith) return counts;
   for (const view of get(viewsAtom)) {
-    if (!view.showCounter || asksInput(view) || (view.source.kind === "function" && !canWrite)) continue;
+    if (!view.showCounter || view.source.kind === "function") continue;
     try {
       counts.set(view.id, (await ask(zenith, view, undefined, signal)).length);
     } catch {
@@ -165,3 +172,15 @@ export const viewCountsAtom = resourceAtom(async (get, signal): Promise<Readonly
   }
   return counts;
 }, (get) => get(slugAtom) ?? "");
+
+/** The number next to each view with a counter. The one of a function has it after it is opened, never before. */
+export const viewCountsAtom = atom((get): ReadonlyMap<string, number> => {
+  get(viewRowsAtom);
+  const slug = get(slugAtom);
+  const all = new Map(get(databaseCounts).data);
+  for (const { id, showCounter } of get(viewsAtom)) {
+    const n = get(functionCounts).get(`${slug} ${id}`);
+    if (showCounter && n !== undefined) all.set(id, n);
+  }
+  return all;
+});

@@ -20,6 +20,10 @@ const KEYS = generateKeyPairSync("rsa", {
 });
 const PASS = await hashPassword("a long password");
 
+const CLOSED = Object.fromEntries(
+  ["find", "get", "count", "create", "update", "delete", "addField"].map((op) => [op, {}]),
+);
+
 interface Seen {
   method: string;
   url: string;
@@ -32,21 +36,28 @@ async function withServer(
     call: (path: string, init?: RequestInit & { ip?: string }) => Promise<Response>;
     signIn: (user?: string, extra?: Record<string, unknown>) => Promise<{ cookie: string; csrf: string }>;
     seen: Seen[];
+    /** The rows of the settings' class, to change them as Cloud Code or a rule could. */
+    rows: () => Record<string, unknown>[];
     audit: Record<string, unknown>[];
     waits: number[];
   }) => Promise<void>,
   over: Record<string, unknown> = {},
   appOver: Record<string, unknown> = {},
-  { revokedFile, limits = () => true, wait, openSettings }: {
+  { revokedFile, limits = () => true, wait, openSettings, settingsFields, twin }: {
     revokedFile?: string;
     openSettings?: boolean;
+    /** Another entry of the first app, without its options. */
+    twin?: boolean;
+    /** The class is there, closed, with these fields. */
+    settingsFields?: Record<string, { type: string }>;
     limits?: () => boolean;
     wait?: (ms: number) => Promise<void>;
   } = {},
 ) {
   const seen: Seen[] = [];
-  const classes = new Map<string, { clp: unknown; rows: Record<string, unknown>[] }>();
+  const classes = new Map<string, { clp: unknown; fields?: unknown; rows: Record<string, unknown>[] }>();
   if (openSettings) classes.set("Settings", { clp: { create: { "*": true } }, rows: [] });
+  if (settingsFields) classes.set("Settings", { clp: CLOSED, fields: settingsFields, rows: [] });
   const zenith = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
     const url = new URL(req.url);
     const headers = Object.fromEntries(req.headers);
@@ -81,8 +92,12 @@ async function withServer(
       if (!classes.has("Settings") && req.method === "GET") {
         return Response.json({ code: 103, error: "Class Settings does not exist." }, { status: 400 });
       }
-      if (req.method === "POST") classes.set("Settings", { clp: JSON.parse(body).classLevelPermissions, rows: [] });
-      return Response.json({ classLevelPermissions: classes.get("Settings")!.clp });
+      if (req.method === "POST") {
+        const { classLevelPermissions: clp, fields } = JSON.parse(body);
+        classes.set("Settings", { clp, fields, rows: [] });
+      }
+      const { clp, fields } = classes.get("Settings")!;
+      return Response.json({ classLevelPermissions: clp, fields });
     }
     if (url.pathname.startsWith("/classes/Settings")) {
       const { rows } = classes.get("Settings")!;
@@ -139,10 +154,14 @@ async function withServer(
               readOnlyMasterKey: READ_ONLY,
               ...appOver,
             },
+            ...(twin
+              ? [{ appId: "a", appName: "twin", serverURL: base, masterKey: MASTER, readOnlyMasterKey: READ_ONLY }]
+              : []),
             { appId: "b", appName: "other", serverURL: base, masterKey: MASTER, readOnlyMasterKey: READ_ONLY },
           ],
           users: [
             { user: "admin", pass: PASS },
+            { user: "mate", pass: PASS },
             { user: "viewer", pass: PASS, readOnly: true },
             { user: "partial", pass: PASS, apps: [{ appId: "a", readOnly: true }] },
             { user: "careful", pass: PASS, mfa: MFA },
@@ -174,7 +193,7 @@ async function withServer(
   };
   try {
     handler = build();
-    await fn({ call, signIn, seen, audit, waits });
+    await fn({ call, signIn, seen, audit, waits, rows: () => classes.get("Settings")!.rows });
   } finally {
     await zenith.shutdown();
   }
@@ -745,20 +764,23 @@ Deno.test("settings: shared by the operators, changed by the ones named, in a cl
     async ({ call, signIn, seen, audit }) => {
       const at = "/api/apps/shop/settings";
       const admin = await signIn(), careful = await signIn("viewer");
-      assertEquals(await (await call(at, settings(careful))).json(), { shared: {}, mine: {} });
+      const read = async (who: { cookie: string; csrf: string }) => await (await call(at, settings(who))).json();
+      assertEquals(await read(careful), { shared: {}, mine: {} });
       assertEquals((await call(at, settings(admin, VIEW))).status, 200);
       const made = JSON.parse(seen.find((s) => s.method === "POST" && s.url === "/schemas/Settings")!.body);
       assert(Object.values(made.classLevelPermissions).every((v) => JSON.stringify(v) === "{}"));
       const row = JSON.parse(seen.find((s) => s.method === "POST" && s.url === "/classes/Settings")!.body);
-      assertEquals(row, { appId: "a", key: VIEW.key, ACL: {}, object: VIEW.value });
+      assertMatch(row.signature, /^[\w-]{43}$/);
+      assertEquals(row, { appId: "a", key: VIEW.key, ACL: {}, object: VIEW.value, signature: row.signature });
       // Everyone reads it; a second save changes the same row, with the field of its new type.
       assertEquals(await (await call(at, settings(careful))).json(), { shared: { [VIEW.key]: VIEW.value }, mine: {} });
       await call(at, settings(admin, { key: VIEW.key, value: [1] }));
       const own = { key: "browser.columns.class.Todo", value: [{ name: "a", visible: true }] };
       await call(at, settings(admin, own));
-      assertEquals(await (await call(at, settings(admin))).json(), {
+      assertEquals(await read(admin), {
         shared: { [VIEW.key]: [1] },
         mine: { [own.key]: own.value },
+        unsigned: {},
       });
       // What is one operator's own is not the others'.
       assertEquals(await (await call(at, settings(careful))).json(), { shared: { [VIEW.key]: [1] }, mine: {} });
@@ -788,6 +810,17 @@ Deno.test("settings: who is not an editor keeps only its own, and nobody writes 
         call(`/api/apps/shop/z${path}`, { ...settings(admin, body), method: "POST" });
       assertEquals((await post("/classes/Settings", {})).status, 403);
       assertEquals((await post("/zen/import/Settings", {})).status, 403);
+      for (const method of ["POST", "PUT", "DELETE"]) {
+        const res = await call("/api/apps/shop/z/schemas/Settings", { ...settings(admin, {}), method });
+        assertEquals(res.status, 403, method);
+      }
+      // The other entry of the same app has no `config`: the class is as closed there.
+      const twin = await call("/api/apps/twin/z/classes/Settings", { ...settings(admin, {}), method: "POST" });
+      assertEquals(twin.status, 403);
+      assertEquals(
+        (await call("/api/apps/twin/z/classes/Todo", { ...settings(admin, {}), method: "POST" })).status,
+        200,
+      );
       assertEquals(
         (await post("/batch", { requests: [{ method: "POST", path: "/classes/Settings", body: {} }] })).status,
         403,
@@ -799,6 +832,7 @@ Deno.test("settings: who is not an editor keeps only its own, and nobody writes 
     },
     {},
     { config: { className: "Settings", editors: [] } },
+    { twin: true },
   ));
 
 Deno.test("settings: a class the app's clients can write is refused, as its views run with master access", () =>
@@ -837,4 +871,86 @@ Deno.test("app: a masterKey given by a function is asked once per masterKeyTtl, 
     {},
     { masterKey, masterKeyTtl: 1 },
   );
+});
+
+Deno.test("settings: what this server did not write is not used until an editor saves it", () =>
+  withServer(
+    async ({ call, signIn, rows }) => {
+      const at = "/api/apps/shop/settings";
+      const admin = await signIn(), careful = await signIn("mate"), viewer = await signIn("viewer");
+      const read = async (who: { cookie: string; csrf: string }) => await (await call(at, settings(who))).json();
+      const own = { key: "settings.keyboard.binding.reload", value: { key: "x" } };
+      for (const body of [VIEW, own]) assertEquals((await call(at, settings(admin, body))).status, 200);
+      const [view, mine] = rows();
+      const good = structuredClone(view);
+      // The database gives keys and dates back in its own way: it is still the same value.
+      view.object = Object.fromEntries(Object.entries(view.object as object).reverse());
+      assertEquals((await read(careful)).shared, { [VIEW.key]: VIEW.value });
+
+      // Changed by a hook, moved to another key or to another operator, or without a signature.
+      const planted = { ...VIEW.value, cloudFunction: "wipe" };
+      view.object = planted;
+      assertEquals((await read(careful)).shared, {});
+      Object.assign(view, good, { key: "views.view.other" });
+      assertEquals((await read(careful)).shared, {});
+      Object.assign(mine, { operator: "mate" });
+      assertEquals((await read(careful)).mine, {});
+      Object.assign(view, good);
+      rows().push({ objectId: "9", appId: "a", key: "views.view.parse", object: { name: "Old", query: "[]" } });
+      rows().push({ objectId: "10", appId: "a", key: "views.view.theirs", user: {}, object: { name: "Someone's" } });
+
+      // Only who may share them is told, and saving one is what signs it.
+      const told = await read(admin);
+      assertEquals([Object.keys(told.shared), told.unsigned], [[VIEW.key], {
+        "views.view.parse": { name: "Old", query: "[]" },
+      }]);
+      assertEquals([(await read(careful)).unsigned, (await read(viewer)).unsigned], [undefined, undefined]);
+      const save = { key: "views.view.parse", value: told.unsigned["views.view.parse"] };
+      assertEquals((await call(at, settings(careful, save))).status, 403);
+      assertEquals((await call(at, settings(admin, save))).status, 200);
+      const now = await read(careful);
+      assertEquals(now.shared["views.view.parse"], save.value);
+      assertEquals((await read(admin)).unsigned, {});
+    },
+    {},
+    { config: { className: "Settings", editors: ["admin"] } },
+  ));
+
+Deno.test("settings: a class of the app is refused, and an empty one or Parse Dashboard's is taken", async () => {
+  const cases: [Record<string, { type: string }>, number][] = [
+    [{ total: { type: "Number" }, objectId: { type: "String" } }, 409],
+    [{ objectId: { type: "String" }, ACL: { type: "ACL" } }, 200],
+    [{ appId: { type: "String" }, key: { type: "String" }, user: { type: "Pointer" } }, 200],
+  ];
+  for (const [settingsFields, status] of cases) {
+    await withServer(
+      async ({ call, signIn }) => {
+        const res = await call("/api/apps/shop/settings", settings(await signIn()));
+        assertEquals([res.status, (await res.json()).reason], [status, status === 409 ? "settings_taken" : undefined]);
+      },
+      {},
+      { config: { className: "Settings" } },
+      { settingsFields },
+    );
+  }
+});
+
+Deno.test("app: a key that does not fit in a header reaches neither the browser nor the log", async () => {
+  const said: string[] = [];
+  const { error, warn, log } = console;
+  console.error = console.warn = console.log = (...a: unknown[]) => void said.push(a.map(String).join(" "));
+  try {
+    await withServer(
+      async ({ call, signIn }) => {
+        const { cookie } = await signIn();
+        const res = await call("/api/apps/shop/z/classes/Todo", { headers: { cookie } });
+        assertEquals([res.status, (await res.json()).reason], [502, "no_key"]);
+      },
+      {},
+      { masterKey: () => `${MASTER}\nsecond line` },
+    );
+  } finally {
+    Object.assign(console, { error, warn, log });
+  }
+  assert(said.length > 0 && !said.join("\n").includes(MASTER));
 });
