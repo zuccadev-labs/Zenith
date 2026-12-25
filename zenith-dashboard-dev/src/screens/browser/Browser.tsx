@@ -43,6 +43,8 @@ import { describeFilter } from "./filter-text";
 import { Footer } from "./Footer";
 import { Grid } from "./Grid";
 import { Identity } from "./Identity";
+import { InfoPanel, InfoToggle } from "./InfoPanel";
+import { zen } from "../../i18n/zenith";
 import { SelectionBar } from "./SelectionBar";
 
 export default function Browser() {
@@ -129,7 +131,10 @@ function ClassView() {
           </div>
         )
         : null}
-      <Grid />
+      <div className="browser__main">
+        <Grid />
+        <InfoPanel />
+      </div>
       <SelectionBar />
       <Footer />
     </div>
@@ -138,6 +143,7 @@ function ClassView() {
 
 function Head() {
   const t = texts.useText();
+  const z = zen.useText();
   const menu = useContext(ShellMenuContext);
   const locale = useAtomValue(localeAtom);
   const schema = useAtomValue(schemaAtom)!;
@@ -164,7 +170,11 @@ function Head() {
       { type: "separator" },
       { id: "fields", label: t("editFields"), icon: "table-cells", onSelect: () => open({ kind: "fields" }) },
       { id: "clp", label: t("permissions"), icon: "lock-closed", onSelect: () => open({ kind: "permissions" }) },
+      { id: "indexes", label: t("indexes"), icon: "bars-3", onSelect: () => open({ kind: "indexes" }) },
     );
+  }
+  if (!relation && !as) {
+    more.push({ id: "chart", label: z("chartThis"), icon: "chart-bar", onSelect: () => open({ kind: "view", view: { className, show: "bars" } }) });
   }
   more.push({ type: "separator" });
   if (canExport) {
@@ -240,6 +250,7 @@ function Head() {
         >
           {t("filter")}
         </Button>
+        <InfoToggle />
         <Menu
           label={t("moreActions")}
           items={more}

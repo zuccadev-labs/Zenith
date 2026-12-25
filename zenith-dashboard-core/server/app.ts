@@ -33,7 +33,7 @@ import {
   Sealer,
   type Session,
 } from "./session.ts";
-import { fileResponse, indexPage, securityHeaders } from "./static.ts";
+import { consoleFile, fileResponse, indexPage, securityHeaders } from "./static.ts";
 import { matchTotp } from "./totp.ts";
 
 const SESSION_COOKIE = "zenith_dashboard";
@@ -425,7 +425,8 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
     if (path.startsWith("/assets/")) {
       return await fileResponse(distDir, path, "public, max-age=31536000, immutable") ?? fail(404, "Not found.");
     }
-    return (path !== "/index.html" && await fileResponse(distDir, path, "max-age=3600")) ||
+    return await consoleFile(distDir, path) ||
+      (path !== "/index.html" && await fileResponse(distDir, path, "max-age=3600")) ||
       await indexPage(distDir, config.mountPath);
   };
 
