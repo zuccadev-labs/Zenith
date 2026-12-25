@@ -15,6 +15,10 @@
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
   start and finish.
 - **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
+- **Feature flags** (`/zen/flags`), stored per app and changed at runtime: on or off, a percentage that is stable per
+  user, and targeting by user, role, segment or beta channel. `GET /flags` (public) and `ZenithFlags` in the SDK answer
+  the caller's, never the rules; `Zen.Flags` reads them in Cloud Code. The fixed list of the `featureflags` piece
+  (`FEATURE_FLAGS`, `isEnabled`, `setOverride`) stays exported and is deprecated.
 
 ### Changed
 

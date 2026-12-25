@@ -102,6 +102,8 @@ Guarda la clave en el almacén de secretos del dispositivo, nunca en una web.
 
 ```ts
 await ZenithAppConfig.get(); // GET /config: los parámetros de la app (Parse Config)
+await ZenithFlags.isEnabled("nuevo-pago"); // GET /flags: un interruptor de función, para este usuario
+await ZenithFlags.all(); // {"nuevo-pago": true, …}
 await ZenithTenantInvitations.list(); // las invitaciones a tu correo verificado
 await ZenithTenantInvitations.accept(invitationId);
 await ZenithTenantInvitations.decline(invitationId);

@@ -3002,6 +3002,42 @@ export const ZenConfig: {
   },
 };
 
+/** Who `Zen.Flags` answers for; the user of the request by default. */
+export interface ZenFlagSubject {
+  userId?: string;
+  /** For someone without a session. */
+  installationId?: string;
+}
+
+/**
+ * The app's feature flags (`/zen/flags`), those hidden from clients included. Without a subject they answer for the
+ * user of the request; in a job, for nobody in particular: only a flag that is on for everybody is on.
+ *
+ * @example
+ * if (await Zen.Flags.isEnabled("new-checkout")) return newCheckout(req);
+ * const flags = await Zen.Flags.all({ userId });
+ */
+export const ZenFlags: {
+  /** Whether the flag is on. One that does not exist is off. */
+  isEnabled(name: string, who?: ZenFlagSubject): Promise<boolean>;
+  /** Every flag, by name. */
+  all(who?: ZenFlagSubject): Promise<Record<string, boolean>>;
+} = {
+  isEnabled: async (name, who) => (await flagsPiece().evaluate(name, flagSubject(who))).enabled,
+  all: async (who) => await flagsPiece().evaluateAll(flagSubject(who)),
+};
+const flagSubject = (who?: ZenFlagSubject): ZenFlagSubject =>
+  who ?? { userId: zenithContext.getStore()?.auth?.userId };
+const flagsPiece = (): {
+  evaluate(name: string, who: ZenFlagSubject): Promise<{ enabled: boolean }>;
+  evaluateAll(who: ZenFlagSubject): Promise<Record<string, boolean>>;
+} => {
+  // deno-lint-ignore no-explicit-any
+  const piece = ZENITH_ENGINE.current?.["featureflags"] as any;
+  if (!piece) throw new Error("Zen.Flags: the engine has not started yet.");
+  return piece;
+};
+
 // ─── Logger Global (OpenTelemetry Parity & File System) ────────────────────────
 
 const _getLogDir = () => Deno.env.get("ZENITH_LOGS_PATH");
@@ -3575,6 +3611,8 @@ export const Zen = {
   Stores: ZenStores,
   DB: ZenDB,
   Config: ZenConfig,
+  /** The app's feature flags, for the user of the request or another. */
+  Flags: ZenFlags,
   Keys: ZenKeys,
   /** Customers' members and roles (multiTenant piece), as the server. */
   Tenants: ZenTenants,
