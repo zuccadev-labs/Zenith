@@ -18,6 +18,13 @@
 
 import type { CdnApi } from "../traits/cdn/cdn.trait.ts";
 import type {
+  VectorCollection,
+  VectorDBApi,
+  VectorDistance,
+  VectorHit,
+  VectorQueryOptions,
+} from "../traits/vectordb/vectordb.trait.ts";
+import type {
   ZenithAuthContext,
   ZenithObject,
   ZenithPluginsRegistry,
@@ -2952,6 +2959,81 @@ export const ZenCDN: CdnApi = {
   tagHeaders: (tags) => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").tagHeaders(tags),
 };
 
+/** What a point stored from Cloud Code belongs to ({@link ZenVectorDB.upsert}). */
+export interface ZenVectorOwnership {
+  /** Who may find it. Without it, the request's user; as the server, only the server. */
+  acl?: unknown;
+  /** The customer; without it, the request's. */
+  tenantId?: string | null;
+}
+
+/** Options of {@link ZenVectorDB.search}. */
+export type ZenVectorQuery = Omit<VectorQueryOptions, "caller"> & {
+  /** Searches as the server, over every ACL (and every customer, with `tenantId` or outside a request of one). */
+  useMasterKey?: boolean;
+};
+
+const vectorPiece = () => enginePiece<VectorDBApi>("Zen.VectorDB", "vectordb", "vectordb");
+
+/**
+ * `Zen.VectorDB` (vectordb piece): embeddings and semantic search from Cloud Code. A search runs as the request's
+ * user: only the points of its customer whose ACL lets it read. Creating, storing and deleting are the server's.
+ *
+ * @example
+ * await Zen.VectorDB.createCollection("docs", 1024);
+ * await Zen.VectorDB.upsert("docs", "faq-1", "Returns take 30 days", { kind: "faq" }, { acl: { "*": { read: true } } });
+ * const hits = await Zen.VectorDB.search("docs", "how long do I have to return it?", { topK: 3 });
+ */
+export const ZenVectorDB: {
+  embed(text: string): Promise<number[]>;
+  createCollection(
+    name: string,
+    dimension: number,
+    options?: { distance?: VectorDistance },
+  ): Promise<VectorCollection>;
+  listCollections(): Promise<VectorCollection[]>;
+  dropCollection(name: string): Promise<void>;
+  upsert(
+    collection: string,
+    id: string,
+    vector: number[] | string,
+    metadata?: Record<string, unknown>,
+    ownership?: ZenVectorOwnership,
+  ): Promise<{ upserted: true; id: string }>;
+  search(
+    collection: string,
+    query: number[] | string,
+    options?: ZenVectorQuery,
+  ): Promise<VectorHit[]>;
+  delete(collection: string, id: string, options?: { tenantId?: string | null }): Promise<void>;
+} = {
+  embed: async (text) => await vectorPiece().embed(text),
+  createCollection: async (name, dimension, options) =>
+    await vectorPiece().createCollection(name, dimension, options),
+  listCollections: async () => await vectorPiece().listCollections(),
+  dropCollection: async (name) => await vectorPiece().dropCollection(name),
+  upsert: async (collection, id, vector, metadata, ownership = {}) => {
+    const caller = await zenWriter();
+    const mine = caller.user && !caller.master
+      ? { [caller.user.objectId]: { read: true, write: true } }
+      : undefined;
+    return await vectorPiece().upsert(collection, id, vector, metadata, {
+      acl: ownership.acl ?? mine,
+      tenantId: ownership.tenantId === undefined ? caller.requestTenant : ownership.tenantId,
+    });
+  },
+  search: async (collection, query, { useMasterKey, ...options } = {}) =>
+    await vectorPiece().search(collection, query, {
+      ...options,
+      caller: await zenWriter(useMasterKey),
+    }),
+  delete: async (collection, id, options = {}) => {
+    const { requestTenant } = await zenWriter();
+    const tenantId = options.tenantId === undefined ? requestTenant : options.tenantId;
+    await vectorPiece().delete(collection, id, { tenantId });
+  },
+};
+
 // ─── Configuración Global (Zen.Config) ──────────────────────
 
 interface ParseConfigPiece {
@@ -3318,8 +3400,11 @@ export const ZenPlugins: ZenithPluginsRegistry = {};
  */
 /** `Zen.Shell`: runs allowlisted host binaries. */
 export interface ZenShellAPI {
-  _allowedCommands: string[];
+  /** `null` until an app sets it. */
+  _allowedCommands: string[] | null;
   setAllowedCommands(commands: string[]): void;
+  /** Adds to the list: each app of the process brings its own. */
+  allowCommands(commands: readonly string[]): void;
   exec(
     command: string,
     args?: string[],
@@ -3328,13 +3413,17 @@ export interface ZenShellAPI {
 }
 
 export const ZenShell: ZenShellAPI = {
-  _allowedCommands: [] as string[],
+  _allowedCommands: null,
 
   /**
    * Configura la lista blanca de binarios permitidos (Military-Grade SecOps).
    */
   setAllowedCommands(commands: string[]): void {
     this._allowedCommands = commands;
+  },
+
+  allowCommands(commands: readonly string[]): void {
+    this._allowedCommands = [...new Set([...(this._allowedCommands ?? []), ...commands])];
   },
 
   /**
@@ -3349,7 +3438,7 @@ export const ZenShell: ZenShellAPI = {
     options?: { cwd?: string; env?: Record<string, string> },
   ): Promise<{ stdout: string; stderr: string; code: number }> => {
     // 1. Military-Grade Allowlist Check
-    if (ZenShell._allowedCommands.length > 0 && !ZenShell._allowedCommands.includes(command)) {
+    if (ZenShell._allowedCommands && !ZenShell._allowedCommands.includes(command)) {
       ZenLogger.error(
         `[Zen.Shell] 🛡️ SecOps Blocked: Attempted to execute unauthorized command '${command}'`,
       );
@@ -3594,6 +3683,8 @@ export const Zen = {
   Cells: ZenCells,
   /** Purges of the customer's CDN (cdn piece). */
   CDN: ZenCDN,
+  /** Embeddings and semantic search (vectordb piece). */
+  VectorDB: ZenVectorDB,
   App: (appId: string): ZenAppHandle => ({
     DB: {
       find: (c: string, q: any) => ZenDB.find(c, q, { targetAppId: appId }),

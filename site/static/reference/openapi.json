@@ -16771,6 +16771,33 @@
         "tags": [
           "Runner"
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "timeout": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 300000
+                  },
+                  "memoryMb": {
+                    "type": "integer",
+                    "minimum": 16,
+                    "maximum": 1024
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created",
@@ -21082,12 +21109,128 @@
       }
     },
     "/vectordb/collections": {
+      "get": {
+        "operationId": "get_vectordb_collections",
+        "summary": "Lista las colecciones de vectores",
+        "tags": [
+          "Vectordb"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "vectordb"
+      },
       "post": {
         "operationId": "post_vectordb_collections",
         "summary": "Crea una colección de vectores",
         "tags": [
           "Vectordb"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "dimension": {
+                    "type": "integer"
+                  },
+                  "distance": {
+                    "type": "string",
+                    "enum": [
+                      "cosine",
+                      "euclidean",
+                      "dot"
+                    ],
+                    "default": "cosine"
+                  }
+                },
+                "required": [
+                  "name",
+                  "dimension"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created",
@@ -21098,6 +21241,201 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "vectordb"
+      }
+    },
+    "/vectordb/collections/{name}": {
+      "delete": {
+        "operationId": "delete_vectordb_collections_By_name",
+        "summary": "Borra una colección con sus vectores",
+        "tags": [
+          "Vectordb"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "vectordb"
+      }
+    },
+    "/vectordb/collections/{name}/points/{id}": {
+      "delete": {
+        "operationId": "delete_vectordb_collections_By_name_points_By_id",
+        "summary": "Borra un vector de una colección",
+        "tags": [
+          "Vectordb"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request - parámetros inválidos",
@@ -21186,21 +21524,44 @@
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
                   "query": {
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        }
+                      }
+                    ],
+                    "description": "Un texto o un vector"
                   },
                   "topK": {
-                    "type": "integer"
+                    "type": "integer",
+                    "default": 5,
+                    "maximum": 1000
                   },
                   "filter": {
-                    "type": "object"
+                    "type": "object",
+                    "description": "Condiciones sobre metadata"
+                  },
+                  "tenantId": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Cliente dueño del vector"
                   }
-                }
+                },
+                "required": [
+                  "query"
+                ]
               }
             }
           }
@@ -21303,6 +21664,7 @@
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -21312,15 +21674,30 @@
                     "type": "string"
                   },
                   "vector": {
-                    "type": "array"
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "En lugar de vector: el texto que se convierte"
                   },
                   "metadata": {
                     "type": "object"
+                  },
+                  "ACL": {
+                    "type": "object",
+                    "description": "Quién puede encontrarlo; sin ACL, solo el servidor"
+                  },
+                  "tenantId": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Cliente dueño del vector"
                   }
                 },
                 "required": [
-                  "id",
-                  "vector"
+                  "id"
                 ]
               }
             }

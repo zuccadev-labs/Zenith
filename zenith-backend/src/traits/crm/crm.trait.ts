@@ -260,7 +260,7 @@ const LEAD_STAGE_SCORE: Record<string, number> = {
  * @barrits-summary ZenithCRMTrait
  * @barrits-provides crm_routes, crm
  * @barrits-consumes acl, cloud, db, telemetry
- * @barrits-tags uses:events, uses:schema, uses:migrations
+ * @barrits-tags uses:events, uses:schema, uses:migrations, uses:vectordb
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -268,7 +268,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCRMTrait",
   provides: ["crm_routes", "crm"],
   consumes: ["acl", "cloud", "db", "telemetry"],
-  tags: ["uses:events", "uses:schema", "uses:migrations"],
+  tags: ["uses:events", "uses:schema", "uses:migrations", "uses:vectordb"],
   state: [],
   runtimes: ["deno"],
 
@@ -556,29 +556,26 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // Cloud triggers
     if (cloud?.beforeSave) {
-      // AI embeddings: insights for RAG after a Lead is saved
+      // The lead's embedding, one per lead, when the vectordb piece has an embedder; without one, nothing is stored.
       cloud.afterSave("Lead", (request: any) => {
+        const vectordb = deps.traits["vectordb"];
+        if (!vectordb?.hasEmbedder?.()) return;
         const lead = request.object;
-        // Fire-and-forget: no bloquea la respuesta HTTP
-        setTimeout(async () => {
-          try {
-            const text = `Stage:${lead.stage} Value:${lead.value} Source:${
-              lead.source ?? "unknown"
-            }`;
-            const vector = cloud.getEmbeddings ? await cloud.getEmbeddings(text) : [0.1, 0.2, -0.1]; // mock dev fallback
-
-            await createDoc("CRM_Insight", {
-              entityId: lead.objectId,
-              entityType: "Lead",
-              vector_data: vector,
-              summary: `Auto-insight ${new Date().toISOString()}`,
-            });
-          } catch (e) {
-            obs?.warn?.(
-              `[CRMTrait] AI Insight failed for Lead ${lead.objectId}: ${(e as Error).message}`,
-            );
-          }
-        }, 0);
+        // Not awaited: the client does not wait for the embeddings server.
+        void (async () => {
+          const summary = [
+            `Stage: ${lead.stage}`,
+            `Value: ${lead.value}`,
+            `Source: ${lead.source ?? "unknown"}`,
+          ].join("\n");
+          const vector_data = await vectordb.embed(summary);
+          const key = { entityId: lead.objectId, entityType: "Lead" };
+          const saved = await db.findOne("CRM_Insight", key);
+          if (saved) await db.update("CRM_Insight", saved.objectId, { vector_data, summary });
+          else await createDoc("CRM_Insight", { ...key, vector_data, summary });
+        })().catch((e: Error) =>
+          obs?.warn?.(`[CRMTrait] AI insight failed for Lead ${lead.objectId}: ${e.message}`)
+        );
       });
     }
 

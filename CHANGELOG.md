@@ -15,6 +15,10 @@
   replicas. Also `POST /cloud_code/jobs/:id/run` and `GET /cloud_code/jobs/status`, the runs with their params, message,
   start and finish.
 - **`Zen.Cloud.schedule` takes any five-field cron expression** and a `timezone` for `cron` and `at`.
+- **`Zen.VectorDB`** (`vectordb` piece): `embed`, `createCollection`, `upsert`, `search` and `delete` from Cloud Code. A
+  search runs as the request's user: only the vectors of its customer whose ACL lets it read.
+- **`vectordb.store`:** the vectors in Qdrant or SurrealDB 3 instead of the project's MongoDB. New routes list and delete
+  collections and delete a vector; `upsert` also takes a `text` to embed, an `ACL` and a `tenantId`.
 
 ### Changed
 
@@ -25,6 +29,25 @@
 
 - **`zen init` works on the day of a release.** Deno skips versions under a day old, so a new project could not find
   the engine its own `zen` had just been published with. Zenith's packages are now exempt; everyone else's still wait.
+- **`runner`: a script runs in a process of its own,** with its `memoryMb` and `timeout` enforced. Before, any script
+  ended the server, and a busy loop kept running after its deadline. A compiled server needs `runner.deno` and
+  `--allow-run`, and answers 501 without them.
+- **`POST /shell/exec` applies its `timeout`** (10 seconds by default) and cuts the output at 1 MiB.
+- **`vectordb` keeps its vectors in the database** (exact search, 20,000 vectors at most per search). They lived in the
+  memory of one process, and the Qdrant adapter was never used. Results carry the vector only with `withVector`, and an
+  unknown filter operator is an error instead of being ignored.
+- **The Qdrant adapter** takes ids that are not UUIDs, waits for its writes and no longer reads an outage as "it does not
+  exist".
+- **CRM: a lead's insight holds a real embedding,** one per lead. Without an embedder nothing is stored; before, every
+  save added a made-up vector.
+- **Erasing a customer (`eraseData`) also deletes its vectors.**
+
+### Security
+
+- **`POST /shell/exec` checks the options of each command, not only its name,** and no longer runs `env`. Commands that
+  read files need the new `shell.roots`, a list of directories; the command gets no variables of the server.
+- **`Zen.Shell` honours `allowedShellCommands`.** The option was read and never applied, so any binary ran. The default
+  is `git`, `vault`, `kubectl` and `lux-db`: **list any other one your Cloud Code uses.** An empty list is none.
 
 ## [0.9.1] — 2026-12-25
 
