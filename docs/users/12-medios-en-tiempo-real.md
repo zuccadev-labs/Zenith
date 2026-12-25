@@ -139,10 +139,10 @@ de quien entra sin cliente es otra. El SDK manda el cliente activo (`Zenith.tena
 
 Cada 10 segundos, Zenith vuelve a mirar a cada persona de la sala. Su socket se cierra, y los demás reciben `peer_left`, si:
 
-| Qué pasó | Código de cierre |
-| --- | --- |
-| Su sesión terminó: la cerró, caducó o se la quitaste | 4001 |
-| Ya no es miembro del cliente de la sala, o el cliente está suspendido | 4003 |
+| Qué pasó                                                              | Código de cierre |
+| --------------------------------------------------------------------- | ---------------- |
+| Su sesión terminó: la cerró, caducó o se la quitaste                  | 4001             |
+| Ya no es miembro del cliente de la sala, o el cliente está suspendido | 4003             |
 
 Otra réplica puede tardar hasta 30 segundos más en ver que un cliente está suspendido. El SDK no vuelve a entrar solo: avisa con
 `onSignalData({ type: "closed", code, reason })`. Si la base de datos o engine-auth no contestan, nadie sale: se mira otra vez
