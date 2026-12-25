@@ -6,8 +6,9 @@
  *
  * - every package: its manifest (deno.json or package.json) and its row in docs/package/README.md;
  * - zenith (the engine) also: ZENITH_VERSION in src/version.ts, ENGINE_VERSION in zenith-cli/zen.ts, the Helm chart's
- *   appVersion, and CHANGELOG.md's "## Unreleased" becomes "## [x.y.z] — today" (a new empty Unreleased on top), the
+ *   appVersion, the engine range in zenith-cli/deno.json, and CHANGELOG.md's "## Unreleased" becomes "## [x.y.z] — today" (a new empty Unreleased on top), the
  *   section the release workflow puts in the GitHub Release.
+ * - zenith-cli also: VERSION in zenith-cli/zen.ts; zenith-client also: its package-lock.json.
  *
  * It only edits files; committing, the PR and the tag are yours.
  */
@@ -98,6 +99,15 @@ if (key === "zenith") {
     "k8s/helm/zenith/Chart.yaml",
     (s) => replaceOnce(s, /(appVersion: ")[^"]+(")/, `$1${version}$2`),
   );
+  // zen runs on this engine; `deno check zen.ts mod.ts` in zenith-cli then refreshes its lock.
+  await edit(
+    "zenith-cli/deno.json",
+    (s) =>
+      s.replace(
+        /(jsr:@zuccadev-labs\/zenith@\^)\d+\.\d+\.\d+/,
+        `$1${version}`,
+      ),
+  );
   const today = new Date().toISOString().slice(0, 10);
   await edit(
     "CHANGELOG.md",
@@ -108,6 +118,20 @@ if (key === "zenith") {
         `## Unreleased\n\n## [${version}] — ${today}`,
       ),
   );
+}
+if (key === "zenith-cli") {
+  await edit(
+    "zenith-cli/zen.ts",
+    (s) =>
+      replaceOnce(s, /(export const VERSION = ")[^"]+(")/, `$1${version}$2`),
+  );
+}
+if (key === "zenith-client") {
+  // Its own version, twice at the top of the lock.
+  await edit("sdk/Typescript/package-lock.json", (s) => {
+    const at = s.indexOf('"dependencies"');
+    return s.slice(0, at).replaceAll(`"version": "${old}"`, `"version": "${version}"`) + s.slice(at);
+  });
 }
 console.log(
   `\n${pkg.name} ${old} → ${version}. Run deno fmt --config deno.docs.json on the docs, commit, open the PR.`,
