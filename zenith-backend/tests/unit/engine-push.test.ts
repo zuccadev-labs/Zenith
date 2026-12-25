@@ -118,11 +118,12 @@ Deno.test("ZenithPush: /push delivers through engine-push, one subscription per 
       data: { alert: "Hola", title: "Zenith", badge: 1 },
     });
     assertEquals([r.targets, r.sent, r.failed, r.via], [2, 1, 1, "engine-push"]);
-    assertEquals(r.deliveryLog.map((e: any) => [e.installationId, e.ok]), [["i1", true], [
-      "i2",
-      false,
-    ]]);
-    assertEquals(r.deliveryLog[1].error, "fcm HTTP 404");
+    // They go out in parallel: the log is in the order they finished.
+    const log = r.deliveryLog.toSorted((x: any, y: any) =>
+      x.installationId.localeCompare(y.installationId)
+    );
+    assertEquals(log.map((e: any) => [e.installationId, e.ok]), [["i1", true], ["i2", false]]);
+    assertEquals(log[1].error, "fcm HTTP 404");
     assertEquals(
       push.subs.map((s) => [s.owner, s.provider, s.target]).sort(),
       [["zenith:app1:installation:i1", "fcm", "fcm-token-1"], [
