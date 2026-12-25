@@ -7,7 +7,7 @@
 # the older libzutool_auth: mount the libraries and point `engineAuth.libDir` (or SYNCBIN_LIB_DIR) at them.
 
 # 1. Build — Debian (glibc), the same libc as the runtime image.
-FROM denoland/deno:2.9.9@sha256:e67caa938875cd44bfa65eb1eca61b5a3f8468da63180d0bdbec293523af3458 AS builder
+FROM denoland/deno:2.9.10@sha256:1a0ab94dea00a082299e85063c19ffb821ab797f3c5f7539212a866bb1ebe34c AS builder
 
 WORKDIR /app
 
@@ -29,7 +29,7 @@ RUN deno compile --unstable-kv --allow-net --allow-read --allow-env --allow-writ
 
 # 2. Runtime — Debian slim, not distroless: @node-rs/argon2 picks its glibc build by reading
 # /usr/bin/ldd, which distroless lacks, and then fails loading the musl one.
-FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # Debian security updates on top of the base image (Trivy fails the CI on fixed CRITICAL/HIGH).
 RUN apt-get update \

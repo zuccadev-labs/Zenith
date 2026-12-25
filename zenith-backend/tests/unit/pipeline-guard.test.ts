@@ -20,6 +20,9 @@ const INTERNAL = [
   "_RateLimit",
   "_FileUpload",
   "_FileVariant",
+  "_AgentDefinition",
+  "_SearchIndex",
+  "_SearchDoc",
 ];
 
 Deno.test("the collections only the engine uses are not classes, not even for the master key", () => {

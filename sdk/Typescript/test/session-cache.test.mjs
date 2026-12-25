@@ -35,7 +35,18 @@ function serve(answers) {
 }
 
 const ME = { objectId: "u1", username: "ana", sessionToken: "r:aaa" };
-const tick = () => new Promise((r) => setTimeout(r, 20));
+
+/**
+ * Waits for what another tab, or a request in the background, is to do. A BroadcastChannel says nothing of when it
+ * delivers: a busy machine takes hundreds of milliseconds, so a fixed wait only guesses. The limit is for a failure.
+ */
+async function until(done, what) {
+  const limit = Date.now() + 30_000;
+  while (!done()) {
+    assert.ok(Date.now() < limit, `never happened: ${what}`);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
 
 async function signIn(token = "r:aaa") {
   serve({ "/login": { status: 200, body: { ...ME, sessionToken: token } } });
@@ -175,7 +186,7 @@ test("another tab: its message makes this one read storage again, and this one a
   other.onmessage = (e) => heard.push(e.data);
   try {
     await signIn();
-    await tick();
+    await until(() => heard.length > 0, "the other tab hears of the sign-in");
     assert.deepEqual(heard, [{ kind: "signin" }]);
     // The message carries no token.
     assert.equal(JSON.stringify(heard).includes("r:aaa"), false);
@@ -185,7 +196,7 @@ test("another tab: its message makes this one read storage again, and this one a
     const stop = Zenith.onSessionChange((r) => reasons.push(r));
     localStorage.removeItem(TOKEN_KEY);
     other.postMessage({ kind: "signout" });
-    await tick();
+    await until(() => reasons.length > 0, "this tab hears of the sign-out");
     stop();
     assert.deepEqual(reasons, ["remote"]);
     assert.equal(Zenith.sessionToken, undefined);
@@ -204,7 +215,7 @@ test("the React store: validates the stored user, exposes expiresAt, and signs o
     "/sessions/me": { status: 200, body: { objectId: "s1", expiresAt: { __type: "Date", iso: expires } } },
   });
   await userStore.init();
-  await tick();
+  await until(() => userStore.getExpiresAt(), "the store learns when the session expires");
   assert.equal(userStore.getUser()?.id, "u1");
   assert.equal(userStore.getExpiresAt()?.toISOString(), expires);
 
@@ -212,13 +223,13 @@ test("the React store: validates the stored user, exposes expiresAt, and signs o
   serve({ "/classes/Note": { status: 400, body: { code: 209, error: "Invalid session token." } } });
   const { RESTController } = await import("../dist/index.js");
   await assert.rejects(() => RESTController.request("GET", "/classes/Note"));
-  await tick();
-  assert.equal(userStore.getUser(), null);
+  await until(() => !userStore.getUser(), "the store drops the user");
   assert.equal(userStore.getExpiresAt(), null);
 
-  // A session that has already expired is dropped as soon as the store learns its expiresAt.
-  await signIn("r:ccc");
+  // A session that has already expired is dropped as soon as the store learns its expiresAt. The store asks for it as
+  // soon as it hears of the sign-in, so the answer is ready before.
   serve({
+    "/login": { status: 200, body: { ...ME, sessionToken: "r:ccc" } },
     "/sessions/me": {
       status: 200,
       body: { objectId: "s2", expiresAt: { __type: "Date", iso: new Date(Date.now() - 1000).toISOString() } },
@@ -226,9 +237,10 @@ test("the React store: validates the stored user, exposes expiresAt, and signs o
   });
   const reasons = [];
   const stop = Zenith.onSessionChange((r) => reasons.push(r));
-  await tick();
+  await ZenithUser.logIn("ana", "secret");
+  await until(() => reasons.includes("expired"), "the expired session is dropped");
+  await until(() => !userStore.getUser(), "the store drops the user of the expired session");
   stop();
-  assert.ok(reasons.includes("expired"));
   assert.equal(Zenith.sessionToken, undefined);
   assert.equal(userStore.getUser(), null);
 });

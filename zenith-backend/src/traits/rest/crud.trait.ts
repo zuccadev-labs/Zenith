@@ -60,6 +60,7 @@ import {
   undeclaredFields,
   withPointerClp,
 } from "./crud.guard.ts";
+import { idempotencyCaller, onceRequest, requestIdOf } from "./idempotency.ts";
 import {
   INSTALLATION,
   installationAcl,
@@ -301,6 +302,7 @@ export const RestCrudTrait = createTraitDescriptor({
     const schema = deps.traits["schema"];
     const cloud = deps.traits["cloud"];
     let allowClientClassCreation = false;
+    let idempotency: false | { ttlSeconds?: number } = {};
 
     const hooks = (caller: Caller) => ({
       user: caller.user ?? undefined,
@@ -1002,6 +1004,27 @@ export const RestCrudTrait = createTraitDescriptor({
       return { objectId: id };
     };
 
+    const objectChanged = (className: string) =>
+      new ZenithError(
+        ZenithErrorCode.OBJECT_CHANGED,
+        `This ${className} changed after the version in Zen-If-Updated-At.`,
+        409,
+      );
+    /**
+     * `Zen-If-Updated-At`: the write only goes on while the object is the version the client read (650 otherwise).
+     * Gives the condition for the database, so another write in between is refused too.
+     */
+    const whileUnchanged = (className: string, existing: Doc, ctx: any): Doc | undefined => {
+      const expected = ctx?.ifUpdatedAt;
+      if (expected === undefined) return undefined;
+      const at = Date.parse(expected);
+      if (Number.isNaN(at)) {
+        throw ZenithErrors.invalidQuery("Zen-If-Updated-At must be an ISO 8601 date.");
+      }
+      if (Date.parse(existing.updatedAt) !== at) throw objectChanged(className);
+      return { updatedAt: existing.updatedAt };
+    };
+
     /** Creates an object: a request's (`createObject`) or Cloud Code's (`cloudCreate`, with `cw`). */
     const create = async (
       className: string,
@@ -1042,7 +1065,8 @@ export const RestCrudTrait = createTraitDescriptor({
         data,
         caller,
         relations,
-        cw && {
+        // The id its request id gives it (idempotency.ts), so that a repeat never makes a twin.
+        !cw && ctx?.newObjectId ? { triggers: true, objectId: ctx.newObjectId } : cw && {
           ...cw,
           ...(typeof body?.createdAt === "string" || body?.createdAt instanceof Date
             ? { createdAt: body.createdAt }
@@ -1071,6 +1095,7 @@ export const RestCrudTrait = createTraitDescriptor({
       const scoped = isTenantScoped(className) && !caller.master;
       if (scoped) requireRequestTenant(caller.requestTenant, false);
       const existing = await readFor(className, objectId, "update", caller, checked, ctx);
+      const unchanged = whileUnchanged(className, existing, ctx);
       const sent = cw ? clientFields(body, cloudAcl) : clientFields(body);
       mayAddFields(className, checked, Object.keys(sent), caller, existing);
       if (isTenantScoped(className)) {
@@ -1131,7 +1156,16 @@ export const RestCrudTrait = createTraitDescriptor({
       const changed = triggerChanges(given, merged);
       Object.assign(store, changed);
       validate(className, merged, [...written, ...Object.keys(changed)]);
-      if (scoped) {
+      const conditional = !!unchanged && !!db.supports?.("updateIf") && !!db.supports?.("deleteIf");
+      if (conditional) {
+        const done = await db.updateIf(
+          className,
+          objectId,
+          { ...unchanged, ...(scoped ? { tenantId: caller.requestTenant! } : {}) },
+          store,
+        ).catch(duplicateAs137(className));
+        if (!done) throw objectChanged(className);
+      } else if (scoped) {
         // Only while the row is still this customer's, in the same database operation where the adapter can.
         const done = await updateInTenant(
           rowWriter(),
@@ -1144,7 +1178,7 @@ export const RestCrudTrait = createTraitDescriptor({
         if (!done) throw ZenithErrors.notFound(className, objectId);
       }
       const updated = forClient(
-        scoped
+        scoped || conditional
           ? await db.read(className, objectId)
           : await db.update(className, objectId, store).catch(duplicateAs137(className)),
       );
@@ -1185,8 +1219,12 @@ export const RestCrudTrait = createTraitDescriptor({
       const scoped = isTenantScoped(className) && !caller.master;
       if (scoped) requireRequestTenant(caller.requestTenant, false);
       const existing = forClient(await readFor(className, objectId, "delete", caller, def));
+      const unchanged = whileUnchanged(className, existing, ctx);
       if (triggers) await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
-      if (scoped) {
+      if (unchanged && db.supports?.("deleteIf")) {
+        const still = { ...unchanged, ...(scoped ? { tenantId: caller.requestTenant! } : {}) };
+        if (!await db.deleteIf(className, objectId, still)) throw objectChanged(className);
+      } else if (scoped) {
         if (!await deleteInTenant(rowWriter(), className, objectId, caller.requestTenant!)) {
           throw ZenithErrors.notFound(className, objectId);
         }
@@ -1202,8 +1240,18 @@ export const RestCrudTrait = createTraitDescriptor({
 
     const traitApi: any = {
       /** `allowClientClassCreation` (default false): users may create classes that do not exist yet. */
-      configure: (cfg: { allowClientClassCreation?: boolean } = {}) => {
+      configure: (
+        cfg: {
+          allowClientClassCreation?: boolean;
+          idempotency?: false | { ttlSeconds?: number };
+        } = {},
+      ) => {
         allowClientClassCreation = cfg.allowClientClassCreation === true;
+        idempotency = cfg.idempotency ?? {};
+        const ttl = idempotency && idempotency.ttlSeconds;
+        if (ttl && (!Number.isInteger(ttl) || ttl <= 0)) {
+          throw new Error("idempotency.ttlSeconds must be a whole number of seconds above 0.");
+        }
       },
 
       listClass: async (className: string, query: Record<string, any>, ctx: any) => {
@@ -1924,6 +1972,39 @@ export const RestCrudTrait = createTraitDescriptor({
       },
     ];
 
+    /** A write with a request id: runs it once (idempotency.ts). */
+    const once = async (
+      req: Request,
+      ctx: any,
+      requestId: string,
+      r: { method: string; path: string; handler: (req: Request, ctx: any) => Promise<Response> },
+      ttlSeconds?: number,
+    ): Promise<Response> => {
+      const { className, objectId } = p(ctx);
+      const creates = r.method === "POST" && !objectId;
+      let response!: Response;
+      await onceRequest(
+        db,
+        {
+          scope: JSON.stringify([
+            idempotencyCaller(ctx),
+            r.method,
+            r.path,
+            className,
+            objectId ?? "",
+          ]),
+          requestId,
+          ttlSeconds,
+          ...(creates ? { stored: (id: string) => db.read(className, id) } : {}),
+        },
+        async (newObjectId) => {
+          response = await r.handler(req, creates ? { ...ctx, newObjectId } : ctx);
+          return await response.clone().json();
+        },
+      );
+      return response;
+    };
+
     // The generic routes (/classes, /batch) are public like Parse's: a request with only the app id reaches the CRUD
     // as an anonymous caller and the ACL and CLP decide (crud.guard.ts). A dead session token is a 209, not
     // anonymous. The request's origin travels in ctx so the file URLs of the answer are absolute.
@@ -1932,10 +2013,15 @@ export const RestCrudTrait = createTraitDescriptor({
         ...r,
         handler: async (req: Request, ctx: any) => {
           refuseDeadSession(req, ctx);
-          return await r.handler(req, {
+          const writes = r.method !== "GET" && r.path.startsWith("/classes/");
+          const own = {
             ...ctx,
             fileUrlBase: deps.traits["storage"]?.urlBase?.(req),
-          });
+            ...(writes ? { ifUpdatedAt: req.headers.get("Zen-If-Updated-At") ?? undefined } : {}),
+          };
+          const requestId = writes && idempotency ? requestIdOf(req) : undefined;
+          if (!requestId || !idempotency) return await r.handler(req, own);
+          return await once(req, own, requestId, r, idempotency.ttlSeconds);
         },
       }
     );

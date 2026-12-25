@@ -10,6 +10,12 @@
 
 ### Added
 
+- **Writes that run once:** `POST`, `PUT` and `DELETE` on `/classes` with `Zen-Request-Id` (or Parse's
+  `X-Parse-Request-Id`) are applied once across replicas. A repeat answers 159 (`Duplicate request`), as Parse Server,
+  plus `result` with the `objectId` and dates of the first one. Remembered 30 days; `idempotency` in the app's
+  configuration changes it or turns it off.
+- **`Zen-If-Updated-At`:** a `PUT` or `DELETE` over an object that changed since is refused with 409 and code 650
+  (`OBJECT_CHANGED`) instead of overwriting it.
 - **`push`: scheduled and expiring pushes** (`push_time`, `expiration_time`, `expiration_interval`), kept in
   `_PushStatus` with their counts and reasons, sent once across replicas and resumed after a restart; `badge` and
   languages (`alert-es`) as Parse; `/push_audiences` as Parse; and `/push_statuses` to list, read and cancel them.
@@ -103,6 +109,17 @@
   the original. Only listed sizes and qualities, with limits of pixels, bytes and time. In the SDK, `ZenithFile.imageUrl`.
 - **`GET /zen/files` and `DELETE /zen/files/:filename`:** a user or an API key lists what it uploaded, and deletes a file its
   ACL lets it write. Before, only the master key could. In the SDK, `ZenithFile.list` and `ZenithFile.delete`.
+- **`Zen.Agents`** (`agents` piece): your own agents and tools from Cloud Code, run as the request's user and within
+  its limit of model calls. `DELETE /agents/:name` deletes a stored agent, and `GET /agents` gives the definitions.
+- **The automation action `run_agent` acts as the user whose write fired the rule,** with its permissions and its limit
+  of model calls; without a user it reads only what is public. It acted as the server over a text anyone may have
+  written. Full access is the rule's choice (`asMaster: true`), it notifies only the people the rule names, and a rule
+  runs its agent 60 times an hour at most (`maxRunsPerHour`).
+- **A run of an agent has limits:** 8 or 10 model calls, 5 minutes (`timeoutMs`) and 200,000 tokens (`maxRunTokens`).
+- **Search by meaning** (`search.semantic`) for users too, and **OpenSearch behind `/zen/search`** (`search.opensearch`).
+  Both indexes follow the database by themselves, whoever writes, and the results are read again as the caller. Master
+  routes: `GET /zen/search/indexes` and `POST /zen/search/indexes/rebuild`.
+  A user or API key may search by meaning 20 times a minute (`search.semantic.perUserPerMinute`), 429 past it.
 
 ### Changed
 
@@ -115,6 +132,9 @@
   refuses a step longer than its field (`*/90`): use `every: "90m"`.
 - **`/ai/chat` answers the same shape for every provider:** `text`, `toolCalls`, `stopReason`, `usage`, `model` and
   `message`. Before, it returned whatever each provider sent.
+- **Agents use the project's model.** `provider` in an agent is now a name of `aiConfig.providers`, and `model` is
+  optional; the built-in agents no longer name one.
+- **`/zen/search?mode=semantic` without `search.semantic` answers 501.** It ran a text search and did not say so.
 
 ### Fixed
 
@@ -173,6 +193,14 @@
 - **SVG and XML files can be uploaded when `files.allowedTypes` lists them.** They were refused as HTML.
 - **An API key reaches the files it uploaded.** It got a 404 when it asked for their URL or changed their ACL.
 - **`beforeDeleteFile` and `afterDeleteFile` receive who deletes** (`user`, `master`).
+- **An agent fails when its model does.** It answered with the user's own text; now the run is an error (501 without a
+  provider).
+- **Agents get their tools,** and only the ones of their list can run. The CRM tools read, create and notify with the
+  permissions of whoever asks. A tool whose piece is off says so instead of returning a sample.
+- **Agents stored with `POST /agents` live in the database.** They were lost on a restart and unknown to other replicas.
+  Their tool calls work with every provider.
+- **Agent sessions without the `cells` piece remember the conversation.**
+- **The OpenSearch adapter is connected.** No option configured it, and nothing used it.
 
 ### Security
 

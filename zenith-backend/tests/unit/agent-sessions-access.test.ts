@@ -9,6 +9,7 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { composeZenith } from "../../src/core/compose.ts";
 import { buildDynamicRouter } from "../../src/core/router.ts";
 import type { ZenithRequestContext } from "../../src/core/types.ts";
+import { fakeAi } from "./_fake_ai.ts";
 import { fakeDb } from "./_fake_db.ts";
 import { ADKAgentsTrait } from "../../src/traits/agents/adk.agents.trait.ts";
 
@@ -17,11 +18,11 @@ function boot() {
   const engine = composeZenith([
     createTraitDescriptor({
       name: "Deps",
-      provides: ["db"],
+      provides: ["db", "ai"],
       consumes: [],
       state: [],
       runtimes: ["deno"],
-      create: () => ({ db }),
+      create: () => ({ db, ai: fakeAi(() => "ok") }),
     }),
     ADKAgentsTrait,
   ]).traits as Record<string, any>;
@@ -31,8 +32,6 @@ function boot() {
     description: "Answers about the caller's own notes",
     systemPrompt: "Help.",
     tools: [],
-    model: "m",
-    provider: "custom",
     isBuiltin: false,
     userAccess: true,
   });

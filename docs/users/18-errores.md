@@ -70,6 +70,7 @@ Code, `response.error(código, mensaje)` responde 400 con ese código ([Cloud Co
 | `INVALID_PUSH_TIME_ERROR`   | 152    | Hora de envío de push no válida                                                                                                                                                                                                                                                                       |
 | `FILE_DELETE_ERROR`         | 153    | No se pudo borrar el archivo                                                                                                                                                                                                                                                                          |
 | `REQUEST_LIMIT_EXCEEDED`    | 155    | Límite de peticiones superado (429)                                                                                                                                                                                                                                                                   |
+| `DUPLICATE_REQUEST`         | 159    | Petición repetida: ya se aplicó (`result`) o sigue en marcha (`pending`) ([Objetos](./02-objetos.md#repetir-una-petición-sin-escribir-dos-veces))                                                                                                                                                     |
 | `INVALID_EVENT_NAME`        | 160    | Nombre de evento no válido                                                                                                                                                                                                                                                                            |
 | `CLASS_NOT_EMPTY`           | 255    | No se borra una clase que tiene objetos                                                                                                                                                                                                                                                               |
 
@@ -141,6 +142,12 @@ responde sus errores con 400, el campo `error` de RFC 8628 y `error_description`
 | `SHELL_COMMAND_NOT_ALLOWED`   | 600    | Comando de shell fuera de la lista permitida |
 | `SHELL_EXECUTION_FAILED`      | 601    | Falló el comando de shell                    |
 | `PLUGIN_INITIALIZATION_ERROR` | 602    | Falló la inicialización de un plugin         |
+
+## Zenith: datos (650 a 699)
+
+| Nombre           | Código | Significado                                                                                                                   |
+| ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `OBJECT_CHANGED` | 650    | El objeto cambió después de la versión de `Zen-If-Updated-At` (409) ([Objetos](./02-objetos.md#no-pisar-un-cambio-más-nuevo)) |
 
 ## Diferencias con Parse Server
 

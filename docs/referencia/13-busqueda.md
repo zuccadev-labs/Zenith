@@ -11,10 +11,12 @@ generado: zen generate docs
 
 Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.
 
-| Operación                                                      | Ruta                      | Acceso  |
-| -------------------------------------------------------------- | ------------------------- | ------- |
-| [Búsqueda de texto completo en varias clases](#get-zen-search) | `GET /zen/search`         | Usuario |
-| [Sugerencias de búsqueda](#get-zen-search-suggest)             | `GET /zen/search/suggest` | Usuario |
+| Operación                                                          | Ruta                               | Acceso  |
+| ------------------------------------------------------------------ | ---------------------------------- | ------- |
+| [Búsqueda de texto completo en varias clases](#get-zen-search)     | `GET /zen/search`                  | Usuario |
+| [Estado de los índices de búsqueda](#get-zen-search-indexes)       | `GET /zen/search/indexes`          | Master  |
+| [Rehace los índices de búsqueda](#post-zen-search-indexes-rebuild) | `POST /zen/search/indexes/rebuild` | Master  |
+| [Sugerencias de búsqueda](#get-zen-search-suggest)                 | `GET /zen/search/suggest`          | Usuario |
 
 ## Búsqueda de texto completo en varias clases {#get-zen-search}
 
@@ -26,13 +28,13 @@ Con lo que quien llama puede leer por /classes.
 
 **Parámetros**
 
-| Nombre   | En       | Tipo      | Requerido | Descripción                                                  |
-| -------- | -------- | --------- | --------- | ------------------------------------------------------------ |
-| `q`      | consulta | `string`  | No        | Search term                                                  |
-| `types`  | consulta | `string`  | No        | Classes to search, e.g. Contact,Deal,Note                    |
-| `limit`  | consulta | `integer` | No        | Maximum results (default 20, at most 100)                    |
-| `filter` | consulta | `string`  | No        | FilterGroup JSON for advanced filters                        |
-| `mode`   | consulta | `string`  | No        | text\|semantic (default: text; semantic is the master key's) |
+| Nombre   | En       | Tipo      | Requerido | Descripción                                                                             |
+| -------- | -------- | --------- | --------- | --------------------------------------------------------------------------------------- |
+| `q`      | consulta | `string`  | No        | Search term                                                                             |
+| `types`  | consulta | `string`  | No        | Classes to search, e.g. Contact,Deal,Note                                               |
+| `limit`  | consulta | `integer` | No        | Maximum results (default 20, at most 100)                                               |
+| `filter` | consulta | `string`  | No        | FilterGroup JSON for advanced filters                                                   |
+| `mode`   | consulta | `string`  | No        | text\|semantic (default: text; semantic, by meaning, on the classes of search.semantic) |
 
 **Respuestas**
 
@@ -44,6 +46,52 @@ curl "http://localhost:1409/zen/search" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
+
+## Estado de los índices de búsqueda {#get-zen-search-indexes}
+
+`GET /zen/search/indexes`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/search/indexes" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Rehace los índices de búsqueda {#post-zen-search-indexes-rebuild}
+
+`POST /zen/search/indexes/rebuild`
+
+**Acceso:** master key.
+
+`className` limita a una clase. Hasta que termina, faltan resultados.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/search/indexes/rebuild" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
 
 ## Sugerencias de búsqueda {#get-zen-search-suggest}
 

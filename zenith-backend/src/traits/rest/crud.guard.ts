@@ -78,11 +78,14 @@ const RESERVED_CLASSES = new Map([
   // It can hold the private key that signs Zen-Internal-Token (security/app-keys.ts).
   ["_GlobalConfig", "the app's parameters are in /config"],
   ["_SCHEMA", "classes are defined in /schemas"],
+  // Its prompts are hidden from read-only access, and each field is checked there.
+  ["_AgentDefinition", "agents are defined in /agents"],
   ...[
     ...["_AuditKey", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
     ...["_FieldEncryptionSettings", "_SessionHandoff", "_DeviceAuthorization", "_AuthPurgeSync"],
     ...["_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest", "_RateLimit"],
     ...["_FileUpload", "_FileVariant"],
+    ...["_SearchIndex", "_SearchDoc"],
   ].map((name) => [name, "only the engine uses it"] as const),
 ]);
 

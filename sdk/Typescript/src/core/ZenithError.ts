@@ -36,6 +36,7 @@ export enum ZenithErrorCode {
   INVALID_PUSH_TIME_ERROR    = 152,
   FILE_DELETE_ERROR          = 153,
   REQUEST_LIMIT_EXCEEDED     = 155, // Also RATE_LIMIT_EXCEEDED
+  DUPLICATE_REQUEST          = 159,
   INVALID_EVENT_NAME         = 160,
   CLASS_NOT_EMPTY            = 255,
 
@@ -80,6 +81,9 @@ export enum ZenithErrorCode {
   TRAIT_CONTRACT_VIOLATION      = 500,
   TRAIT_CONFLICT                = 501,
   MISSING_PROVIDER              = 502,
+
+  // Zenith data (650 - 699)
+  OBJECT_CHANGED                = 650,
 }
 
 export class ZenithError extends Error {

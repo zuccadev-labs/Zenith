@@ -94,6 +94,10 @@ import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
 import { type ServerSettings, serverSettings } from "./traits/parse-config/server-info.ts";
 import { shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
+import {
+  createOpenSearchAdapter,
+  createOpenSearchClient,
+} from "./adapters/database/opensearch.adapter.ts";
 export { shutdownOnSignal } from "./core/lifecycle.ts";
 export type { Drainable } from "./core/lifecycle.ts";
 import type { DatabaseLayer } from "./core/database-layer.ts";
@@ -172,6 +176,15 @@ import {
 
 export { createSurrealAdapter, SurrealClient } from "./adapters/database/surreal.adapter.ts";
 export type { SurrealConfig } from "./adapters/database/surreal.adapter.ts";
+export {
+  createOpenSearchAdapter,
+  createOpenSearchClient,
+} from "./adapters/database/opensearch.adapter.ts";
+export type {
+  OpenSearchClient,
+  OpenSearchConnection,
+} from "./adapters/database/opensearch.adapter.ts";
+export type { SearchConfig } from "./traits/search/search.trait.ts";
 export { createQdrantAdapter } from "./adapters/vectordb/qdrant.adapter.ts";
 export type {
   QdrantConfig,
@@ -862,8 +875,12 @@ export async function createZenithApp(
 
     // Automation rules across replicas: a change in one is read by the others at once, not when their copy expires.
     const automation = engineCaps["automation"] as
-      | { useRuleBus?: (bus: LiveQueryFanout) => void }
+      | {
+        useRuleBus?: (bus: LiveQueryFanout) => void;
+        configure?: (o: { appId: string }) => void;
+      }
       | undefined;
+    automation?.configure?.({ appId: config.appId });
     if (automation?.useRuleBus && liveQueryFanoutKind(config) === "mongo") {
       automation.useRuleBus(
         mongoFanout(appDb, { collection: "_AutomationSignal", sizeBytes: 1024 * 1024 }),
@@ -1106,7 +1123,10 @@ export async function createZenithApp(
     // /classes for users: only schema-defined classes unless the app opts into client class creation.
     const crud =
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["crud"];
-    crud?.configure?.({ allowClientClassCreation: config.allowClientClassCreation === true });
+    crud?.configure?.({
+      allowClientClassCreation: config.allowClientClassCreation === true,
+      idempotency: config.idempotency,
+    });
 
     // What GET /serverInfo says of this server: the values in force, environment overrides applied.
     const parseConfig = (engine as unknown as Record<
@@ -1293,6 +1313,21 @@ export async function createZenithApp(
     (engineCaps["vectordb"] as
       | { configure?: (o: unknown, app: { appId: string }) => void }
       | undefined)?.configure?.(config.vectordb, { appId: config.appId });
+
+    if (config.search?.opensearch && engineCaps["injectOpenSearchPlugin"]) {
+      const env = (n: string) => Deno.env.get(`ZENITH_OPENSEARCH_${n}`) || undefined;
+      (engineCaps["injectOpenSearchPlugin"] as (a: unknown) => void)(
+        createOpenSearchAdapter(createOpenSearchClient({
+          url: config.search.opensearch.url,
+          username: env("USERNAME"),
+          password: env("PASSWORD"),
+          timeoutMs: config.search.opensearch.timeoutMs,
+        })),
+      );
+    }
+    (engineCaps["search"] as
+      | { configure?: (o: unknown, app: { appId: string }) => void }
+      | undefined)?.configure?.(config.search, { appId: config.appId });
 
     // Durable events (Zen.Events.emit with durable: true) are jobs of the durable queue; this replica runs them.
     (engineCaps["queue"] as
