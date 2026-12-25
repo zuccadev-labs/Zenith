@@ -104,6 +104,8 @@ function app(
 
 const PROTECTED = [
   "/users",
+  // The sign-up of Parse's Dart SDK.
+  "/classes/_User",
   "/login",
   "/requestPasswordReset",
   "/verificationEmailRequest",

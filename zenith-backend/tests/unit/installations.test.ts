@@ -153,14 +153,25 @@ Deno.test("installations: with a session it belongs to the user too; POST with i
   assertEquals(db.rows._Installation[0].deviceToken, "tok-2");
 });
 
+Deno.test("installations: the names Parse's Dart SDK gives desktops are device types", async () => {
+  const { db, call } = setup();
+  const r = await call(
+    device("d"),
+    "POST",
+    "/installations",
+    reg({ installationId: "d", deviceType: "MacOS" }),
+  );
+  assertEquals([r.status, db.rows._Installation[0].deviceType], [201, "MacOS"]);
+});
+
 Deno.test("installations: only allowlisted fields, no ACL, user only the caller, ids immutable", async () => {
-  const { call } = setup();
+  const { db, call } = setup();
   const bad: Array<[ZenithRequestContext, Doc, number]> = [
-    [device("d"), reg({ ACL: { "*": { read: true } } }), 403],
     [device("d"), reg({ isAdmin: true }), 400],
     [device("d"), reg({ channels: ["bad channel!"] }), 400],
     [device("d"), reg({ badge: -1 }), 400],
     [device("d"), reg({ deviceType: undefined }), 400],
+    [device("d"), reg({ deviceType: "mac os!" }), 400],
     [device("d"), reg({ user: { __type: "Pointer", className: "_User", objectId: "u1" } }), 403],
     [
       user("u1", "d"),
@@ -174,7 +185,14 @@ Deno.test("installations: only allowlisted fields, no ACL, user only the caller,
     const r = await call(ctx, "POST", "/installations", body);
     assertEquals(r.status, status, JSON.stringify(body));
   }
-  const { body } = await call(device("d"), "POST", "/installations", reg());
+  // Parse's mobile SDKs register again a deleted installation with the ACL it had: it is not theirs to set.
+  const { status, body } = await call(
+    device("d"),
+    "POST",
+    "/installations",
+    reg({ ACL: { "*": { read: true, write: true } } }),
+  );
+  assertEquals([status, db.rows._Installation.at(-1)!.ACL], [201, {}]);
   for (const change of [{ installationId: "x" }, { deviceType: "ios" }, { ACL: {} }]) {
     const r = await call(device("d"), "PUT", `/installations/${body.objectId}`, change);
     assert(r.status >= 400, JSON.stringify(change));

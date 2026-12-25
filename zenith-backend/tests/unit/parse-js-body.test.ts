@@ -108,6 +108,54 @@ Deno.test("parse-js-body: header requests, other methods and bodies that are not
   }
 });
 
+Deno.test("parse-js-body: the GET and DELETE that Parse's Android and Apple SDKs send as a POST", async () => {
+  const native = (path: string, body: unknown, headers: Record<string, string> = {}) => {
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    return sdk(path, text, {
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": String(text.length),
+        "X-Parse-Application-Id": "app",
+        "X-Parse-Session-Token": "r:tok",
+        ...headers,
+      },
+    });
+  };
+  const find = await fromParseJsBody(
+    native("/classes/Note", { where: { n: 1 }, limit: "5", _method: "GET" }),
+    1024,
+  );
+  assertEquals([find.method, find.body, find.headers.get("X-Parse-Session-Token")], [
+    "GET",
+    null,
+    "r:tok",
+  ]);
+  const query = new URL(find.url).searchParams;
+  assertEquals([...query.keys()].sort(), ["limit", "where"]);
+  assertEquals(JSON.parse(query.get("where")!), { n: 1 });
+  // deno-lint-ignore no-explicit-any
+  assertEquals((find as any).__socketAddr, { hostname: "198.51.100.7" });
+  assertEquals(
+    (await fromParseJsBody(native("/classes/Note/n1", { _method: "DELETE" }), 1024)).method,
+    "DELETE",
+  );
+
+  // A password never goes into an address.
+  const login = await fromParseJsBody(
+    native("/login", { username: "ana", password: "secret", _method: "GET" }),
+    1024,
+  );
+  assertEquals([login.method, new URL(login.url).search], ["POST", ""]);
+  assertEquals(await login.json(), { username: "ana", password: "secret" });
+
+  // A write goes on as it came, and so does a body too large to be a query, or without its size.
+  const text = `{ "title": "a \\"_method\\" b" }`;
+  const save = await fromParseJsBody(native("/classes/Note", text), 1024);
+  assertEquals([save.method, await save.text()], ["POST", text]);
+  const big = native("/classes/Note", { _method: "GET" }, { "content-length": "4096" });
+  assertEquals(await fromParseJsBody(big, 1024), big);
+});
+
 Deno.test("parse-js-body: a body past the limit is a 413 before it is parsed", async () => {
   const big = sdk("/classes/Note", { _ApplicationId: "app", text: "x".repeat(2048) });
   const e = await assertRejects(() => fromParseJsBody(big, 1024), ZenithError);

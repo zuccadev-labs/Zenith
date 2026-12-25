@@ -32,6 +32,37 @@ const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find
 
 React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev-labs/zenith-client/react";`
 
+### Sin conexión
+
+`@zuccadev-labs/zenith-client/offline` guarda objetos en el dispositivo y deja las escrituras en una cola que sobrevive a
+una recarga y sale en orden, una sola vez, al volver la conexión. Aparte del paquete principal: solo la carga quien la
+importa.
+
+```ts
+import { ZenithOffline } from "@zuccadev-labs/zenith-client/offline";
+
+const offline = new ZenithOffline(); // después de Zenith.initialize(); IndexedDB en el navegador
+await offline.saveEventually(new ZenithObject("Todo").set({ title: "Comprar leche" }));
+await offline.pin(todos, "inicio");
+await offline.query(new ZenithQuery("Todo").equalTo("done", false)); // sin red
+await offline.find(query, { onStored: pintar }); // lo guardado primero; luego, el servidor
+```
+
+Conflictos, varias pestañas y usuarios: [Sin conexión](https://zuccadev-labs.github.io/Zenith/docs/users/sin-conexion).
+
+### React Native y Expo
+
+Dale al SDK dónde guardar la sesión, antes de `initialize`:
+
+```ts
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+ZenithStorage.setController(AsyncStorage);
+Zenith.initialize({ appId: "miapp", serverURL: "https://api.ejemplo.com" });
+```
+
+Sin conexión, push y volver a la app con un enlace: [React Native y Expo](https://zuccadev-labs.github.io/Zenith/docs/users/react-native).
+
 ### Sesión por cookie (`persist: "cookie"`)
 
 Con un servidor que tiene `engineAuth.cookieSessions`, la sesión larga vive en una cookie `HttpOnly` que ningún script

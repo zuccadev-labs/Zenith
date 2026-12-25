@@ -428,7 +428,8 @@ curl -X PUT http://localhost:1409/users/$USER_ID \
 | El perfil de otro usuario, también con `include`                    | 404, código 101                        |
 | `password`, `username` o `email`                                    | 501, código 108: van por `/account/*`  |
 | `emailVerified`, `authData`, `ACL`, `roles`, `sessionToken`         | 403, código 119                        |
-| Listar `/users`, borrar o crear con `/classes/_User`                | Solo la master key                     |
+| Listar o borrar en `/users` o `/classes/_User`                      | Solo la master key                     |
+| `POST /classes/_User` sin la master key                             | Un registro, como `POST /users`        |
 | Un perfil cuyo ACL puso la master key y no deja escribir a su dueño | 404, código 101                        |
 
 Lo mismo vale para `/users/<id>` dentro de un `/batch` ([Lotes](./02-objetos.md#lotes)).

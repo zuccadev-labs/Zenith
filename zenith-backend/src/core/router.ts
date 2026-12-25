@@ -8,7 +8,7 @@
  */
 
 import type { ZenithPrincipal, ZenithRequestContext } from "./types.ts";
-import type { RouteHandler } from "./pipeline.ts";
+import { type RouteHandler, SIGN_UP_CLASS_PATH } from "./pipeline.ts";
 import { zenithContext } from "./context.ts";
 import { openTenantGrant } from "../security/secrets/tenant-transit.ts";
 import {
@@ -433,7 +433,13 @@ export class ZenithRouter {
   dispatch(): RouteHandler {
     return async (req: Request, ctx: ZenithRequestContext): Promise<Response> => {
       const url = new URL(req.url);
-      const found = this.resolve(req.method, url.pathname);
+      // Parse signs up on `POST /classes/_User` too: the Dart SDK does. The master key writes the class itself there,
+      // and an API key needs the scopes of the class.
+      const signUp = req.method === "POST" && url.pathname === SIGN_UP_CLASS_PATH &&
+        !isMaster(ctx) &&
+        !ctx.apiKey;
+      const found = (signUp ? this.resolve("POST", "/users") : undefined) ??
+        this.resolve(req.method, url.pathname);
       if (found) {
         const { route, match } = found;
         const started = performance.now();

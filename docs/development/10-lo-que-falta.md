@@ -124,7 +124,13 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
   proveedores de `authData` con cuentas de verdad y una base servida sin importar.
 - **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno y en Chrome (headless, la página en otro origen que
   la API). Faltan Firefox y Safari, y React Native.
-- **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); el fan-out de MongoDB con mucho tráfico de escritura
+- **SDK de cliente sin conexión:** probado en Chrome contra un Zenith real, con usuarios de engine-auth solo en local (la
+  CI salta ese caso). Faltan Firefox, Safari y un teléfono con AsyncStorage
+  ([Sin conexión](../users/55-sin-conexion.md#lo-que-no-he-comprobado)).
+- **SDK de Parse para móviles:** el de Android 4.4.0, en un emulador, y el de Dart 9.7.1, enteros salvo el push. Del de
+  Apple 7.1.0 solo las peticiones que hace, repetidas con curl: falta en un Mac. Faltan teléfonos de verdad y una app
+  Flutter.
+- **LiveQuery:** el SDK de Parse para Apple contra este servidor (sí los de Zenith, Android y Dart); el fan-out de MongoDB con mucho tráfico de escritura
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
 - **Medios:** Safari, redes distintas y las salas SFrame con la pieza encendida. Las
   llamadas entre Chrome y Firefox en una máquina, sí ([Medios](../users/12-medios-en-tiempo-real.md#límites)).

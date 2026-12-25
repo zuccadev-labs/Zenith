@@ -7,7 +7,9 @@
  * Server reads them from there, and so does Zenith now: {@link fromParseJsBody} turns such a request into the one
  * the other SDKs send, before anything else sees it.
  *
- * - **Only then.** A request that already names its app in a header, that is not a `POST`, or whose body is not a
+ * - **The Android and Apple SDKs** do send the headers, but a query or a delete is also a `POST` whose JSON body names
+ *   the real method in `_method`: {@link fromMethodOverride}.
+ * - **Only then.** Any other request that names its app in a header, that is not a `POST`, or whose body is not a
  *   JSON object with a string `_ApplicationId` goes on unchanged (its body re-attached, since it was read).
  * - **Nothing opens.** The credentials become their headers and go through the same checks: the master key is
  *   still refused unless it comes from loopback without proxy headers, and the socket address carries over.
@@ -58,6 +60,47 @@ function carryOver(from: Request, to: Request): Request {
   return to;
 }
 
+/** The fields of a `GET` or `DELETE` body as its query string: objects and arrays as JSON. */
+function intoQuery(url: URL, fields: Record<string, unknown>): void {
+  for (const [k, v] of Object.entries(fields)) {
+    if (v === undefined || v === null) continue;
+    url.searchParams.set(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+  }
+}
+
+/**
+ * The `GET` or `DELETE` behind a `POST` of Parse's Android or Apple SDK (`{"where": …, "_method": "GET"}`); any other
+ * request goes on as it came. Only a body of a declared size within the router's limit is read. `/login` stays a
+ * `POST`: its password belongs in no address.
+ */
+async function fromMethodOverride(req: Request, maxBodyBytes: number): Promise<Request> {
+  const size = Number(req.headers.get("content-length") ?? NaN);
+  if (!(size <= maxBodyBytes)) return req;
+  const bytes = await (await withBodyLimit(req, maxBodyBytes)).arrayBuffer();
+  const again = (url: string | URL, init: RequestInit) =>
+    carryOver(req, new Request(url, { signal: req.signal, ...init }));
+  const same = () => again(req.url, { method: req.method, headers: req.headers, body: bytes });
+  const text = new TextDecoder().decode(bytes);
+  if (!text.includes('"_method"')) return same();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return same();
+  }
+  if (!isObject(body) || (body._method !== "GET" && body._method !== "DELETE")) return same();
+  const { _method, ...fields } = body;
+  const url = new URL(req.url);
+  const headers = new Headers(req.headers);
+  headers.delete("content-length");
+  if (url.pathname === "/login") {
+    return again(url, { method: "POST", headers, body: JSON.stringify(fields) });
+  }
+  intoQuery(url, fields);
+  headers.delete("content-type");
+  return again(url, { method: _method as string, headers });
+}
+
 /**
  * `req` as the header-based SDKs send it when it comes from the Parse JS SDK; otherwise `req` itself.
  *
@@ -72,8 +115,12 @@ export async function fromParseJsBody(
 ): Promise<Request> {
   if (req.method !== "POST" || !req.body) return req;
   const h = req.headers;
-  if (h.has("X-Parse-Application-Id") || h.has("Zen-Application-Id")) return req;
   const type = (h.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (h.has("X-Parse-Application-Id") || h.has("Zen-Application-Id")) {
+    return type === "application/json" && h.has("X-Parse-Application-Id")
+      ? await fromMethodOverride(req, maxBodyBytes)
+      : req;
+  }
   if (type !== "" && type !== "text/plain" && type !== "application/json") return req;
 
   const url = new URL(req.url);
@@ -122,10 +169,7 @@ export async function fromParseJsBody(
     if (type) headers.set("content-type", type);
     else headers.delete("content-type");
   } else if (method === "GET" || method === "DELETE") {
-    for (const [k, v] of Object.entries(rest)) {
-      if (v === undefined || v === null) continue;
-      url.searchParams.set(k, typeof v === "object" ? JSON.stringify(v) : String(v));
-    }
+    intoQuery(url, rest);
     headers.delete("content-type");
   } else {
     payload = JSON.stringify(rest);
