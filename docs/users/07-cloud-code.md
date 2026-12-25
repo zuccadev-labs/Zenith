@@ -1146,6 +1146,9 @@ await Zen.Config.save({ maxItems: 50, old: { __op: "Delete" } }, {
 Cada réplica los guarda 5 segundos. Un cambio se ve al momento en la réplica que
 lo hace, y en las demás en 5 segundos como mucho.
 
+Para encender algo solo para algunos usuarios usa
+[`Zen.Flags`](./31-interruptores-de-funcion.md), no un parámetro.
+
 ## Claves, licencias y consumo de los clientes
 
 Con varias micro-apps y clientes ([Micro-apps](./20-micro-apps.md)), un panel

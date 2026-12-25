@@ -290,7 +290,8 @@ function evalCondition(cond: AutoCondition, record: Record<string, unknown>): bo
   }
 }
 
-function evalGroup(group: AutoConditionGroup, record: Record<string, unknown>): boolean {
+/** Whether `record` meets the group. Workflows read their `when` with it too. */
+export function evalGroup(group: AutoConditionGroup, record: Record<string, unknown>): boolean {
   if (group.and) {
     return group.and.every((c) =>
       "field" in c
@@ -306,6 +307,45 @@ function evalGroup(group: AutoConditionGroup, record: Record<string, unknown>): 
     );
   }
   return true;
+}
+
+const OPS = new Set<string>(
+  ["eq", "neq", "gt", "gte", "lt", "lte", "in", "notIn", "contains", "is", "isNot"],
+);
+
+/** Throws 142 unless `c` is what {@link evalGroup} reads; `what` names it in the message. */
+export function checkConditions(c: any, what: string): void {
+  if (!c || typeof c !== "object" || Array.isArray(c)) {
+    throw ZenithErrors.validationFailed(`${what}: groups with and/or, or {field, op, value}.`);
+  }
+  if ("field" in c) {
+    // An unknown operator used to match everything.
+    if (typeof c.field !== "string" || !OPS.has(c.op)) {
+      throw ZenithErrors.validationFailed(`${what}: op is one of ${[...OPS].join(", ")}.`);
+    }
+    return;
+  }
+  for (const group of [c.and, c.or]) {
+    if (group === undefined) continue;
+    if (!Array.isArray(group)) {
+      throw ZenithErrors.validationFailed(`${what}: and/or take an array.`);
+    }
+    for (const x of group) checkConditions(x, what);
+  }
+}
+
+/** An event's payload as it may be stored: a class with sensitive fields keeps them sealed (fieldEncryption). */
+export function eventSealer(deps: Record<string, any>) {
+  return async (
+    how: "sealEvent" | "openEvent",
+    event: string,
+    record: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    const crypto = deps.traits["field-encryption"];
+    const className = record.className ?? classOfEvent(event);
+    if (!crypto?.[how] || typeof className !== "string") return record;
+    return (await crypto[how]({ className, object: record })).object;
+  };
 }
 
 // ── Acciones built-in ─────────────────────────────────────────────────────────
@@ -623,17 +663,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // ── Ejecuciones que sobreviven a un reinicio ──────────────────────────────
 
-    /** The payload as it may be stored: a class with sensitive fields keeps them sealed (fieldEncryption). */
-    const sealing = async (
-      how: "sealEvent" | "openEvent",
-      triggerEvent: string,
-      record: Record<string, unknown>,
-    ): Promise<Record<string, unknown>> => {
-      const crypto = deps.traits["field-encryption"];
-      const className = record.className ?? classOfEvent(triggerEvent);
-      if (!crypto?.[how] || typeof className !== "string") return record;
-      return (await crypto[how]({ className, object: record })).object;
-    };
+    const sealing = eventSealer(deps);
 
     /** The runs in progress in this process, for an orderly stop. */
     const active = new Set<Promise<void>>();
@@ -877,28 +907,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       trigger: { type: "json" },
       actions: { type: "json" },
     };
-    const OPS = new Set<string>(
-      ["eq", "neq", "gt", "gte", "lt", "lte", "in", "notIn", "contains", "is", "isNot"],
-    );
     const invalid = (why: string) => ZenithErrors.validationFailed(why);
-
-    function checkConditions(c: any): void {
-      if (!c || typeof c !== "object" || Array.isArray(c)) {
-        throw invalid("trigger.conditions: groups with and/or, or {field, op, value}.");
-      }
-      if ("field" in c) {
-        // An unknown operator used to match everything.
-        if (typeof c.field !== "string" || !OPS.has(c.op)) {
-          throw invalid(`trigger.conditions: op is one of ${[...OPS].join(", ")}.`);
-        }
-        return;
-      }
-      for (const group of [c.and, c.or]) {
-        if (group === undefined) continue;
-        if (!Array.isArray(group)) throw invalid("trigger.conditions: and/or take an array.");
-        group.forEach(checkConditions);
-      }
-    }
 
     function checkActions(actions: unknown): void {
       if (!Array.isArray(actions) || !actions.length) {
@@ -927,7 +936,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
           throw invalid("trigger.className: a class name.");
         }
         // checkConditions accepts what evalGroup reads at the top: a group.
-        if (conditions !== undefined) checkConditions(conditions);
+        if (conditions !== undefined) checkConditions(conditions, "trigger.conditions");
         if (conditions && "field" in conditions) rule.trigger.conditions = { and: [conditions] };
       }
       if (rule.actions !== undefined) checkActions(rule.actions);

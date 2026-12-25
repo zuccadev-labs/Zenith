@@ -125,6 +125,7 @@ export async function ensureIndexes(
   specs: Array<[cls: string, spec: Record<string, 1 | -1>, opts?: {
     unique?: boolean;
     partialFilterExpression?: Record<string, unknown>;
+    expireAfterSeconds?: number;
   }]>,
 ): Promise<void> {
   if (typeof db?.supports === "function" && !db.supports("createIndex")) return;

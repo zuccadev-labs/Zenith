@@ -35,7 +35,7 @@ Deno.test({
         databaseURI: `${MONGO}/${appId}?directConnection=true`,
         features: {
           ...{ crm: true, erp: true, queue: true, multiTenant: true, licenses: true },
-          ...{ compliance: true, agents: true, webhooks: true, automation: true },
+          ...{ compliance: true, agents: true, workflow: true, webhooks: true, automation: true },
         },
       } as Any);
       const { handler } = app;
@@ -175,6 +175,22 @@ Deno.test({
         _AuditLog: { actor: "a", resource: "r", timestamp: at, metadata: secret },
         ZenithWebhook: { ...secret, name: "w", secret: M, events: ["*"] },
         ZenithWebhookAttempt: { endpointId: "s1", messageId: "m1", attempt: 1, response: M },
+        _Workflow: {
+          name: "w1",
+          trigger: { type: "http", path: "w1" },
+          tokenHash: M,
+          actions: [{ type: "http", config: secret }],
+          enabled: true,
+        },
+        _WorkflowExecution: {
+          workflow: "w1",
+          trigger: { type: "manual" },
+          input: JSON.stringify({ free: M }),
+          results: [{ action: "http", result: M, error: M, status: 500 }],
+          status: "failed",
+          error: M,
+          createdAt: at,
+        },
         _JobStatus: { jobName: "j", status: "failed", message: M, startedAt: at },
         AutomationLog: { ruleId: "s1", status: "error", error: M, createdAt: at },
         AutomationRule: { name: "r", actions: [{ type: "webhook", params: secret }] },
@@ -195,6 +211,10 @@ Deno.test({
           "/zen/automation/rules",
           "/zen/automation/rules/s1",
           "/zen/automation/rules/s1/logs",
+          "/workflows",
+          "/workflows/w1",
+          "/workflows/w1/executions",
+          "/workflows/w1/executions/s1",
           "/cloud_code/jobs/status",
           "/cloud_code/jobs/status/s1",
           "/classes/_JobStatus",

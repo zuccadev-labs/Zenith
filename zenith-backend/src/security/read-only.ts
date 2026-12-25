@@ -271,6 +271,8 @@ export function checkReadOnlyClass(className: string): void {
 const OPAQUE_FIELDS: Record<string, readonly string[]> = {
   _JobStatus: ["params", "message"],
   _JobSchedule: ["params"],
+  _Audience: ["query"],
+  _PushStatus: ["query", "payload"],
 };
 
 /** Refuses (119) names of fields, dotted paths included, that are or go through a secret or a `sensitive` field. */
