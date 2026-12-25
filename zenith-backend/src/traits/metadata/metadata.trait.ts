@@ -106,6 +106,61 @@ export interface MetaObject {
   updatedAt: string;
 }
 
+/**
+ * The type a field has in the class schema: only Parse's are checked when a record is written (111) and understood by a
+ * Parse client. What a type adds on top of it (the options of a Select, the format of an Email) is for the interface.
+ */
+const PARSE_TYPE: Record<FieldType, string> = {
+  String: "String",
+  Text: "String",
+  RichText: "Object",
+  Number: "Number",
+  Boolean: "Boolean",
+  Date: "Date",
+  DateTime: "Date",
+  Email: "String",
+  Phone: "String",
+  URL: "String",
+  JSON: "Object",
+  Select: "String",
+  MultiSelect: "Array",
+  Rating: "Number",
+  Currency: "Number",
+  Address: "Object",
+  FullName: "Object",
+  Pointer: "Pointer",
+  Relation: "Relation",
+  Array: "Array",
+  Position: "Number",
+};
+
+/** The options of a field in the class schema: only the ones it has (a stored `null` would count as a default). */
+const columnOptions = (f: MetaField) => ({
+  ...(f.targetClass ? { targetClass: f.targetClass } : {}),
+  ...(f.required ? { required: true } : {}),
+  ...(f.defaultValue !== undefined && f.defaultValue !== null
+    ? { defaultValue: f.defaultValue }
+    : {}),
+});
+
+/** A field as a request sends it, or 142. */
+function checkField(field: MetaField): void {
+  if (!field?.name || !field.type) {
+    throw ZenithErrors.validationFailed("name y type son obligatorios para el campo.");
+  }
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(field.name)) {
+    throw ZenithErrors.validationFailed(`'${field.name}' no es un nombre de campo válido.`);
+  }
+  if (!FIELD_TYPES.includes(field.type)) {
+    throw ZenithErrors.validationFailed(
+      `Tipo '${field.type}' no soportado. Usa: ${FIELD_TYPES.join(", ")}`,
+    );
+  }
+  if ((field.type === "Pointer" || field.type === "Relation") && !field.targetClass) {
+    throw ZenithErrors.validationFailed(`El campo '${field.name}' necesita targetClass.`);
+  }
+}
+
 /** Prefijo protegido — el usuario no puede crear objetos con estos nombres */
 const SYSTEM_CLASSES = new Set([
   "_User",
@@ -169,29 +224,23 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const schema = deps.traits["schema"];
 
-    // Registro en memoria (sincronizado con _CustomObject en DB)
-    const customObjects = new Map<string, MetaObject>();
-
-    // Bootstrap: cargar objetos custom existentes al iniciar
-    (async () => {
-      try {
-        const existing = await db.find("_CustomObject", {});
-        for (const obj of existing) customObjects.set(obj.name, obj);
-      } catch { /* tabla vacía en primer boot */ }
-    })();
+    // Read each time: another instance may have changed them.
+    const objectNamed = async (name: string): Promise<MetaObject> => {
+      const [obj] = await db.find("_CustomObject", { name });
+      if (!obj) throw ZenithErrors.notFound("CustomObject", name);
+      return obj;
+    };
 
     const api = {
       // ── Custom Objects ─────────────────────────────────────────────────────
 
       async listObjects(): Promise<{ objects: MetaObject[] }> {
-        const all = Array.from(customObjects.values());
+        const all: MetaObject[] = await db.find("_CustomObject", {});
         return { objects: all.sort((a, b) => a.name.localeCompare(b.name)) };
       },
 
       async getObject(name: string): Promise<MetaObject> {
-        const obj = customObjects.get(name);
-        if (!obj) throw ZenithErrors.notFound("CustomObject", name);
-        return obj;
+        return await objectNamed(name);
       },
 
       async createObject(
@@ -213,9 +262,13 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (SYSTEM_CLASSES.has(name) || traitClassOwner(name)) {
           throw ZenithErrors.forbidden(`'${name}' es un sistema de clase reservado.`);
         }
-        if (customObjects.has(name)) {
-          throw ZenithErrors.validationFailed(`El objeto '${name}' ya existe.`);
+        const [taken] = await db.find("_CustomObject", { name });
+        if (taken) throw ZenithErrors.validationFailed(`El objeto '${name}' ya existe.`);
+        // Defining it again would replace its fields and open its permissions (CLP).
+        if (await schema.resolve(name)) {
+          throw ZenithErrors.validationFailed(`Ya hay una clase '${name}'.`);
         }
+        (data.fields ?? []).forEach(checkField);
 
         // Campos base siempre incluidos (Parse compat)
         const baseFields: MetaField[] = [
@@ -238,17 +291,18 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
           updatedAt: now(),
         };
 
-        // Persistir en DB y registrar en SchemaManagementTrait
+        // The class first: if it cannot be defined, there is no object.
+        await schema.defineClass(
+          name,
+          Object.fromEntries(
+            (data.fields ?? []).map((f) => [f.name, {
+              type: PARSE_TYPE[f.type],
+              ...columnOptions(f),
+            }]),
+          ),
+          {},
+        );
         await db.create("_CustomObject", metaObj);
-        if (schema?.defineClass) {
-          const schemaFields = Object.fromEntries(
-            metaObj.fields.filter((f) => !f.isSystem).map(
-              (f) => [f.name, { type: f.type, required: f.required, defaultValue: f.defaultValue }],
-            ),
-          );
-          await schema.defineClass(name, schemaFields, {}).catch(() => {});
-        }
-        customObjects.set(name, metaObj);
         return metaObj;
       },
 
@@ -256,54 +310,41 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         name: string,
         data: Partial<Pick<MetaObject, "nameSingular" | "namePlural" | "icon" | "description">>,
       ): Promise<MetaObject> {
-        const obj = customObjects.get(name);
-        if (!obj) throw ZenithErrors.notFound("CustomObject", name);
+        const obj = await objectNamed(name);
         const updated = { ...obj, ...data, updatedAt: now() };
         await db.update("_CustomObject", { objectId: obj.objectId }, updated);
-        customObjects.set(name, updated);
         return updated;
       },
 
       async deleteObject(name: string): Promise<{ success: boolean }> {
-        const obj = customObjects.get(name);
-        if (!obj) throw ZenithErrors.notFound("CustomObject", name);
+        const obj = await objectNamed(name);
         if (!obj.isCustom) {
           throw ZenithErrors.forbidden(`No se puede eliminar un objeto de sistema.`);
         }
         await db.delete("_CustomObject", { objectId: obj.objectId });
-        customObjects.delete(name);
         return { success: true };
       },
 
       // ── Custom Fields ──────────────────────────────────────────────────────
 
       async addField(objectName: string, field: MetaField): Promise<MetaObject> {
-        const obj = customObjects.get(objectName);
-        if (!obj) throw ZenithErrors.notFound("CustomObject", objectName);
-        if (!field.name || !field.type) {
-          throw ZenithErrors.validationFailed("name y type son obligatorios para el campo.");
-        }
-        if (!FIELD_TYPES.includes(field.type as any)) {
-          throw ZenithErrors.validationFailed(
-            `Tipo '${field.type}' no soportado. Usa: ${FIELD_TYPES.join(", ")}`,
-          );
-        }
+        const obj = await objectNamed(objectName);
+        checkField(field);
         if (obj.fields.find((f) => f.name === field.name)) {
           throw ZenithErrors.validationFailed(
             `El campo '${field.name}' ya existe en '${objectName}'.`,
           );
         }
 
+        await schema.addColumn(
+          objectName,
+          field.name,
+          PARSE_TYPE[field.type],
+          columnOptions(field),
+        );
         obj.fields.push(field);
         obj.updatedAt = now();
         await db.update("_CustomObject", { objectId: obj.objectId }, obj);
-        if (schema?.addColumn) {
-          await schema.addColumn(objectName, field.name, field.type, {
-            defaultValue: field.defaultValue,
-            required: field.required,
-          }).catch(() => {});
-        }
-        customObjects.set(objectName, obj);
         return obj;
       },
 
@@ -312,33 +353,32 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         fieldName: string,
         data: Partial<MetaField>,
       ): Promise<MetaObject> {
-        const obj = customObjects.get(objectName);
-        if (!obj) throw ZenithErrors.notFound("CustomObject", objectName);
+        const obj = await objectNamed(objectName);
         const idx = obj.fields.findIndex((f) => f.name === fieldName);
         if (idx < 0) throw ZenithErrors.notFound("Field", fieldName);
         if (obj.fields[idx].isSystem) {
           throw ZenithErrors.forbidden("Los campos de sistema no se pueden modificar.");
         }
-        obj.fields[idx] = { ...obj.fields[idx], ...data, name: fieldName };
+        const field: MetaField = { ...obj.fields[idx], ...data, name: fieldName };
+        checkField(field);
+        await schema.addColumn(objectName, fieldName, PARSE_TYPE[field.type], columnOptions(field));
+        obj.fields[idx] = field;
         obj.updatedAt = now();
         await db.update("_CustomObject", { objectId: obj.objectId }, obj);
-        customObjects.set(objectName, obj);
         return obj;
       },
 
       async deleteField(objectName: string, fieldName: string): Promise<MetaObject> {
-        const obj = customObjects.get(objectName);
-        if (!obj) throw ZenithErrors.notFound("CustomObject", objectName);
+        const obj = await objectNamed(objectName);
         const field = obj.fields.find((f) => f.name === fieldName);
         if (!field) throw ZenithErrors.notFound("Field", fieldName);
         if (field.isSystem) {
           throw ZenithErrors.forbidden("Los campos de sistema no se pueden eliminar.");
         }
+        await schema.deleteColumn(objectName, fieldName);
         obj.fields = obj.fields.filter((f) => f.name !== fieldName);
         obj.updatedAt = now();
         await db.update("_CustomObject", { objectId: obj.objectId }, obj);
-        if (schema?.deleteColumn) await schema.deleteColumn(objectName, fieldName).catch(() => {});
-        customObjects.set(objectName, obj);
         return obj;
       },
 
@@ -352,19 +392,19 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
             RichText: "Editor de bloque (JSON Tiptap/Lexical)",
             Number: "Número entero o decimal",
             Boolean: "Verdadero / Falso",
-            Date: "Fecha (YYYY-MM-DD)",
-            DateTime: "Fecha y hora (ISO 8601)",
-            Email: "Email con validación de formato",
+            Date: "Fecha",
+            DateTime: "Fecha y hora",
+            Email: "Email",
             Phone: "Teléfono con código de país",
-            URL: "URL con validación https://",
+            URL: "URL",
             JSON: "Objeto JSON libre",
             Select: "Lista desplegable (opciones configurables)",
             MultiSelect: "Selección múltiple (opciones configurables)",
             Rating: "Calificación 1-N estrellas",
-            Currency: "Monto + código moneda (USD, EUR, MXN...)",
+            Currency: "Monto; la moneda (USD, EUR, MXN...) es del campo",
             Address: "Dirección estructurada (street, city, state, zip, country)",
             FullName: "Nombre completo (firstName + lastName)",
-            Pointer: "Relación 1:N (FK a otra clase)",
+            Pointer: "Puntero a un objeto de otra clase",
             Relation: "Relación N:M",
             Array: "Array de valores",
             Position: "Float para drag & drop (Kanban)",

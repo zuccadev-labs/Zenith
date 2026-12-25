@@ -114,6 +114,15 @@
 
 ### Fixed
 
+- **Custom objects check what they hold.** The class of a custom object had types Parse does not know (`Currency`, `Select`…), a
+  required field was not required and a pointer lost its class: a record with anything in it was accepted. Now the class
+  has Parse's types (111 and 142). Creating one over an existing class is refused: it replaced its fields and opened its
+  permissions. Every instance sees the objects the others create, and a failure to change the class is no longer hidden.
+- **CSV import writes records the CRM and the ERP can use.** Numbers, dates and pointers were stored as text, the columns of
+  a product were not the ones the ERP reads (`price`, `stock`), and nobody could read what was imported. Each cell now has the
+  type of its field, the fields and required ones are those of the class, an unknown column is a 142, and the owner has
+  the record.
+- **Mail synchronization does not file the same message twice** (by its `messageId`).
 - **ScyllaDB adapter, on a real node.** Every plain write failed there (`page.rows is not iterable`). Creating a row with a
   repeated id overwrote the one there, and updating one that does not exist created it half empty: now 11000 and nothing.
   A filter it cannot do (`null`, `$exists`, `$ne`, `$or`…) answers 102, where searching for `null` found nothing without

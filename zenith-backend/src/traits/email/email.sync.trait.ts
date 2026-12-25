@@ -360,7 +360,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithEmailSync", EMAIL_SCHEMA, {
       MessageThread: ["channelId,-lastMessageAt,objectId", "channelId,subject", "targetId"],
-      EmailMessage: ["threadId,sentAt,objectId", "channelId"],
+      EmailMessage: ["threadId,sentAt,objectId", "channelId,messageId"],
     });
     // Channels, threads and messages written before the routes were open to users get the ACL of their owner.
     deps.traits["migrations"]?.register?.(emailOwnerAclMigration);
@@ -519,6 +519,13 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       let synced = 0, newThreads = 0;
       for (const msg of messages) {
         if (!msg.from || !msg.subject) continue;
+        // What an earlier sync already filed: an adapter may answer from a little before `since`.
+        if (msg.messageId) {
+          const [filed] = await db.find("EmailMessage", { channelId, messageId: msg.messageId }, {
+            limit: 1,
+          });
+          if (filed) continue;
+        }
         const crmRecord = await matchToCRM(msg.from!, owner);
         const thread = await getOrCreateThread(channel, msg.subject, [
           msg.from!,

@@ -326,3 +326,21 @@ Deno.test("email: without an adapter, or when the provider fails, nothing is sai
   assertEquals(db.rows.EmailChannel[0].errorMsg, "535 bad password");
   assertEquals([db.rows.EmailMessage, db.rows.MessageThread], [undefined, undefined]);
 });
+
+Deno.test("email: a message a sync already filed is not filed again", async () => {
+  const { call, db, api } = setup();
+  const message = (id: string) => ({ from: "c@example.test", subject: "Hi", messageId: id });
+  let inbox = [message("m1")];
+  api.registerAdapter({
+    provider: "outlook",
+    fetchMessages: () => Promise.resolve(inbox),
+    sendMessage: () => Promise.resolve({ messageId: "m0" }),
+  });
+  const ch = await mailbox(call, "u1", { provider: "outlook" });
+  const sync = async () =>
+    (await call(user("u1"), "POST", `/zen/email/channels/${ch.objectId}/sync`)).body.synced;
+  assertEquals(await sync(), 1);
+  inbox = [message("m1"), message("m2")];
+  assertEquals(await sync(), 1);
+  assertEquals(db.rows.EmailMessage.map((m: any) => m.messageId), ["m1", "m2"]);
+});
