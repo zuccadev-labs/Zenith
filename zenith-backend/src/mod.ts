@@ -1201,6 +1201,10 @@ export async function createZenithApp(
     >)["captcha"];
     captcha?.configure?.(config.captcha, { production: isProductionMode() });
 
+    // GraphQL: which schemas it serves (`graphql.parseSchema`, `graphql.publicIntrospection`).
+    (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["graphql"]
+      ?.configure?.(config.graphql);
+
     // SMS (features.sms): without open countries, or without the provider's credential, the boot stops here.
     const sms = (engine as unknown as Record<
       string,

@@ -7,20 +7,39 @@
  * the query, the default ACL on create, Cloud Code triggers, API key scopes per class, and server classes (`_User`,
  * `_Session`…) and the traits' closed collections for the master key only. There is no direct database access.
  *
- * The schema is generic rather than one type per class (Parse Server's GraphQL API generates those): `get`,
- * `find`, `create`, `update` and `delete` take the class name, and objects travel as the `JSON` scalar, in the
- * same shape as the REST API. Introspection is allowed.
+ * It serves two schemas. The generic one has `get`, `find`, `create`, `update` and `delete`, which take the class
+ * name, with objects as the `JSON` scalar in the REST API's shape. The typed one is Parse Server's, built from the
+ * project's classes (parse-schema.ts; `graphql.parseSchema: false` turns it off). An operation that only uses the
+ * generic names runs on the generic schema, exactly as before the typed one existed; any other, on the typed one.
  *
  * Limits per request: the query text (MAX_QUERY_LENGTH), the operations it runs (MAX_ROOT_FIELDS root fields,
  * each one a CRUD call, like `/batch`), the selection depth (MAX_DEPTH, which bounds introspection queries) and the
- * fields selected (MAX_FIELDS), all counted with fragments expanded.
- * `GET /graphql` runs queries only; mutations go by POST.
+ * fields selected (MAX_FIELDS), all counted with fragments expanded; and, on the typed schema, the connections and
+ * the objects that nested reads add (parse-operations.ts).
+ * `GET /graphql` runs queries only; mutations go by POST. Without a session only a sign-in mutation runs.
  */
 import { describeBodies, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError } from "../../core/errors.ts";
 import { MAX_BATCH } from "../rest/crud.guard.ts";
 import { wireJson } from "../../core/trait-utils.ts";
+import { denied } from "../../core/router.ts";
+import { callerOf } from "../rest/crud.trait.ts";
+import { DEFAULT_MAX_BODY_BYTES } from "../../core/body-limit.ts";
+import {
+  enterAs,
+  ENTERED,
+  type GraphQLConfig,
+  type GraphQLServer,
+  onlySignsIn,
+  ParseSchemas,
+  readGraphQLBody,
+  rootFields,
+  routeSender,
+} from "./parse-request.ts";
+import { ParseOperations } from "./parse-operations.ts";
+import { ScalarError } from "./parse-values.ts";
+import { GENERIC_OPERATIONS, SIGN_IN_MUTATIONS } from "./parse-schema.ts";
 
 /** Longest query text accepted. */
 export const MAX_QUERY_LENGTH = 32 * 1024;
@@ -84,6 +103,7 @@ const requestError = (message: string, status = 400) => json({ errors: [{ messag
  * @barrits-summary ZenithGraphQL
  * @barrits-provides graphql-routes, graphql, gqlExecutor
  * @barrits-consumes crud
+ * @barrits-tags uses:schema, uses:cloud, uses:storage
  * @barrits-state schema, rootValue
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -92,12 +112,16 @@ export const GraphQLTrait = createTraitDescriptor({
   name: "ZenithGraphQL",
   provides: ["graphql-routes", "graphql", "gqlExecutor"],
   consumes: ["crud"],
+  tags: ["uses:schema", "uses:cloud", "uses:storage"],
   state: ["schema", "rootValue"],
   runtimes: ["deno"],
   summary:
-    "GraphQL endpoint over the REST CRUD: get/find/create/update/delete on any class as the caller (schema, CLP, ACL, triggers), introspection, size, operation and depth limits.",
+    "GraphQL endpoint over the REST CRUD: Parse Server's typed schema built from the classes, and generic get/find/create/update/delete, as the caller (schema, CLP, ACL, triggers), with size, operation and depth limits.",
   create: (deps: Record<string, any>) => {
     const crud = deps.traits["crud"];
+    const schemas = new ParseSchemas(deps.traits);
+    let config: GraphQLConfig = {};
+    let server: GraphQLServer | undefined;
 
     /** Each resolver gets `{ ctx }` as GraphQL context: the request's caller, passed to the CRUD as is. */
     const generic = {
@@ -166,9 +190,55 @@ export const GraphQLTrait = createTraitDescriptor({
       return walk(op.selectionSet);
     };
 
+    /** One GraphQL error: a refusal keeps its Parse code; what nobody meant for the client is only logged. */
+    const shownError = (e: any) => {
+      let orig = e.originalError;
+      // The error of a variable comes inside GraphQL's own, which says where it is.
+      while (orig?.name === "GraphQLError") orig = orig.originalError;
+      if (orig instanceof ZenithError) {
+        return {
+          message: orig.message,
+          path: e.path,
+          extensions: { ...(orig.extra ?? {}), code: orig.code },
+        };
+      }
+      if (orig instanceof ScalarError) return { message: e.message, path: e.path };
+      // A GraphQL error of its own (a null where the type allows none) has no original one.
+      if (orig) console.error("[ZenithGraphQL] resolver failed:", orig);
+      return {
+        message: orig ? "Internal server error." : e.message,
+        path: e.path,
+        ...(orig ? { extensions: { code: 1 } } : {}),
+      };
+    };
+
     const traitApi: any = {
       schema: null as any,
       rootValue: {} as any,
+      /** Whether `customTypeDefs` replaced the schemas. */
+      custom: false,
+      /** The typed schemas (parse-request.ts): `refreshMs` and `stats`. */
+      typed: schemas,
+
+      /** The `graphql` configuration, at boot; a value of another type stops it. */
+      configure: (given: GraphQLConfig | undefined) => {
+        for (const [k, v] of Object.entries(given ?? {})) {
+          if (!["parseSchema", "publicIntrospection"].includes(k) || typeof v !== "boolean") {
+            throw new Error(
+              `graphql.${k}: only parseSchema and publicIntrospection, true or false.`,
+            );
+          }
+        }
+        config = given ?? {};
+      },
+
+      /** The server's way to the other routes: sign-in, files, functions, classes and config go through them. */
+      connect: (given: GraphQLServer) => {
+        server = given;
+      },
+
+      /** Whether the typed schema is served. */
+      hasTypedSchema: () => !traitApi.custom && config.parseSchema !== false && schemas.available,
 
       /**
        * Builds the schema. Without arguments it is the generic one over the CRUD. `customTypeDefs` replaces it,
@@ -179,6 +249,7 @@ export const GraphQLTrait = createTraitDescriptor({
         const graphql = await import("graphql");
         traitApi.schema = graphql.buildSchema(customTypeDefs || GENERIC_TYPE_DEFS);
         traitApi.rootValue = customTypeDefs ? (customResolvers ?? {}) : generic;
+        traitApi.custom = !!customTypeDefs;
         return traitApi.schema;
       },
 
@@ -186,36 +257,70 @@ export const GraphQLTrait = createTraitDescriptor({
        * Runs `query` as `ctx` (the router's request context; the master key when omitted). With
        * `queriesOnly`, a mutation is refused. Returns the GraphQL result, with each CRUD error's Parse `code` in
        * `extensions.code`.
+       *
+       * `req` is the request it came in, for the operations that go through a REST route. With `signInOnly` (a
+       * caller without a session) it answers null, and runs nothing, unless all there is to run is one sign-in
+       * mutation.
        */
       execute: async (
         query: string,
         variables: Record<string, any> = {},
         ctx: any = { master: true },
-        opts: { queriesOnly?: boolean; operationName?: string } = {},
+        opts: {
+          queriesOnly?: boolean;
+          operationName?: string;
+          req?: Request;
+          signInOnly?: boolean;
+        } = {},
       ) => {
         if (!traitApi.schema) await traitApi.buildSchema();
         const graphql = await import("graphql");
-        if (typeof query !== "string" || !query.trim()) {
-          return { errors: [{ message: "query is required." }] };
-        }
+        // Without a session what is not one sign-in mutation is refused before anything is said about it.
+        const refuse = (message: string) => opts.signInOnly ? null : { errors: [{ message }] };
+        if (typeof query !== "string" || !query.trim()) return refuse("query is required.");
         if (query.length > MAX_QUERY_LENGTH) {
-          return { errors: [{ message: `The query is longer than ${MAX_QUERY_LENGTH} bytes.` }] };
+          return refuse(`The query is longer than ${MAX_QUERY_LENGTH} bytes.`);
         }
         let doc;
         try {
           doc = graphql.parse(query);
         } catch (e) {
-          return { errors: [{ message: (e as Error).message }] };
+          return refuse((e as Error).message);
         }
-        const invalid = graphql.validate(traitApi.schema, doc);
-        if (invalid.length) return { errors: invalid.map((e) => ({ message: e.message })) };
-
         const operations = doc.definitions.filter((d: any) => d.kind === "OperationDefinition");
         const op: any = opts.operationName
           ? operations.find((d: any) => d.name?.value === opts.operationName)
           : operations.length === 1
           ? operations[0]
           : null;
+        const roots = op ? rootFields(doc, op) : [];
+        const typedOn = traitApi.hasTypedSchema();
+        if (opts.signInOnly && !(typedOn && op && onlySignsIn(op, roots))) return null;
+
+        // Suggestions name classes and fields: only the master key, which can list them, gets them.
+        const { master } = callerOf(ctx);
+        const own = roots.filter((r) => r !== "__typename");
+        const introspects = own.some((r) => r === "__schema" || r === "__type");
+        const showsTyped = master || config.publicIntrospection === true;
+        // Without the right to introspect the typed schema, `__schema` is the generic one's.
+        const generically = own.every((r) =>
+          GENERIC_OPERATIONS.has(r) || (r.startsWith("__") && !showsTyped)
+        );
+        let schema = traitApi.schema;
+        let classes: any;
+        let invalid = !typedOn || generically ? graphql.validate(schema, doc) : null;
+        if (typedOn && (!invalid || invalid.length)) {
+          const typed = await schemas.for(ctx);
+          const errors = graphql.validate(typed.schema, doc, undefined, {
+            hideSuggestions: !master,
+          });
+          // A document neither schema takes keeps the generic schema's errors when it only uses its names.
+          if (!invalid || !errors.length) {
+            ({ schema, classes } = typed);
+            invalid = errors;
+          }
+        }
+        if (invalid?.length) return { errors: invalid.map((e) => ({ message: e.message })) };
         if (!op) return { errors: [{ message: "Name the operation to run (operationName)." }] };
         if (opts.queriesOnly && op.operation !== "query") {
           return {
@@ -235,28 +340,43 @@ export const GraphQLTrait = createTraitDescriptor({
         if (size.fields > MAX_FIELDS) {
           return { errors: [{ message: `The query selects more than ${MAX_FIELDS} fields.` }] };
         }
+        if (classes && introspects && !showsTyped) {
+          return {
+            errors: [{ message: "Introspection is not allowed", extensions: { code: 119 } }],
+          };
+        }
+        if (classes && introspects && !master && own.length > 1) {
+          return { errors: [{ message: "Send the introspection query on its own." }] };
+        }
+        if (classes && roots.length > 1 && roots.some((r) => SIGN_IN_MUTATIONS.has(r))) {
+          return { errors: [{ message: "Send a sign-in mutation on its own." }] };
+        }
 
         const result: any = await graphql.execute({
-          schema: traitApi.schema,
+          schema,
           document: doc,
-          rootValue: traitApi.rootValue,
+          rootValue: classes ? undefined : traitApi.rootValue,
           variableValues: variables ?? {},
           operationName: opts.operationName,
-          contextValue: { ctx, crud },
+          hideSuggestions: !master,
+          contextValue: classes
+            ? {
+              parse: new ParseOperations({
+                crud,
+                classes,
+                ctx: opts.signInOnly ? null : ctx,
+                maxWrites: MAX_ROOT_FIELDS,
+                send: routeSender(server, opts.req, ctx),
+                enter: async (token) => {
+                  const entered = await enterAs(server, opts.req, ctx, token);
+                  return entered && { ...entered, fileUrlBase: ctx?.fileUrlBase };
+                },
+              }),
+            }
+            : { ctx, crud },
         });
         if (result.errors) {
-          result.errors = result.errors.map((e: any) => {
-            const orig = e.originalError;
-            if (orig instanceof ZenithError) {
-              return { message: orig.message, path: e.path, extensions: { code: orig.code } };
-            }
-            if (orig) console.error("[ZenithGraphQL] resolver failed:", orig);
-            return {
-              message: orig ? "Internal server error." : e.message,
-              path: e.path,
-              ...(orig ? { extensions: { code: 1 } } : {}),
-            };
-          });
+          result.errors = result.errors.map(shownError);
         }
         return result;
       },
@@ -269,36 +389,55 @@ export const GraphQLTrait = createTraitDescriptor({
         ? v as Record<string, any>
         : null;
 
+    /** `ctx` with what the CRUD and the typed schema read from the request itself. */
+    const callerContext = (req: Request, ctx: any) => ({
+      ...ctx,
+      fileUrlBase: deps.traits["storage"]?.urlBase?.(req),
+      sessionToken: ctx?.sessionToken ??
+        (ctx?.apiKey ? undefined : req.headers.get("authorization")?.replace(/^Bearer\s+/i, "")),
+    });
+
     const graphql_routes = [
       {
-        // Every operation goes through the CRUD as the caller; API keys per class (data:read / data:write).
-        access: "user" as const,
+        // Public only for the sign-in mutations, as their REST routes: the handler refuses everything else to a
+        // caller without a session, with the answer of a "user" route. Every operation goes through the CRUD or a
+        // REST route as the caller; API keys per class (data:read / data:write).
+        access: "public" as const,
         scope: "per-operation" as const,
         method: "POST" as const,
         path: "/graphql",
         // Queries only for read-only master access: the handler refuses its mutations.
         readOnly: true,
+        // The handler bounds it: a form with files may be as large as a file.
+        maxBodyBytes: "own" as const,
         _openapi: {
           summary: "GraphQL sobre el CRUD",
-          description: "Con los permisos de quien llama.",
+          description:
+            "Con los permisos de quien llama. Sin sesión solo acepta una mutación de alta o de inicio de sesión.",
         },
         handler: async (req: Request, ctx: any) => {
+          const refusal = denied("user", ctx ?? {}, "per-operation");
+          const maxBody = server?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+          const uploads = refusal ? 0 : deps.traits["storage"]?.uploadPolicy?.()?.maxBytes ?? 0;
           let body: any;
           try {
-            body = await req.json();
-          } catch (_e) {
-            return requestError("The body must be JSON: { query, variables?, operationName? }.");
+            body = await readGraphQLBody(req, maxBody, uploads);
+          } catch (e) {
+            if (refusal) return refusal;
+            if (e instanceof ZenithError) throw e;
+            return requestError(
+              "The body must be JSON: { query, variables?, operationName? }, or a multipart form with files.",
+            );
           }
           const variables = variablesOf(body?.variables);
-          if (!variables) return requestError("variables must be an object.");
-          return json(
-            await traitApi.execute(body?.query, variables, ctx, {
-              ...(ctx?.readOnly ? { queriesOnly: true } : {}),
-              operationName: typeof body?.operationName === "string"
-                ? body.operationName
-                : undefined,
-            }),
-          );
+          if (!variables) return refusal ?? requestError("variables must be an object.");
+          const result = await traitApi.execute(body?.query, variables, callerContext(req, ctx), {
+            ...(ctx?.readOnly ? { queriesOnly: true } : {}),
+            ...(refusal ? { signInOnly: true } : {}),
+            operationName: typeof body?.operationName === "string" ? body.operationName : undefined,
+            req,
+          });
+          return result === null ? refusal! : json(result);
         },
       },
       {
@@ -309,6 +448,7 @@ export const GraphQLTrait = createTraitDescriptor({
         readOnly: true,
         _openapi: { summary: "GraphQL por GET", description: "Solo consultas." },
         handler: async (req: Request, ctx: any) => {
+          ctx?.[ENTERED]?.(ctx);
           const url = new URL(req.url);
           let variables: Record<string, any> | null;
           try {
@@ -318,10 +458,16 @@ export const GraphQLTrait = createTraitDescriptor({
           }
           if (!variables) return requestError("variables must be a JSON object.");
           return json(
-            await traitApi.execute(url.searchParams.get("query") || "", variables, ctx, {
-              queriesOnly: true,
-              operationName: url.searchParams.get("operationName") || undefined,
-            }),
+            await traitApi.execute(
+              url.searchParams.get("query") || "",
+              variables,
+              callerContext(req, ctx),
+              {
+                queriesOnly: true,
+                operationName: url.searchParams.get("operationName") || undefined,
+                req,
+              },
+            ),
           );
         },
       },

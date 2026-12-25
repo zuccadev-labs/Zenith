@@ -148,7 +148,7 @@
     },
     {
       "name": "GRAPHQL",
-      "description": "Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama."
+      "description": "El esquema GraphQL de Parse Server con tus clases, y operaciones genéricas, con los permisos de quien llama."
     },
     {
       "name": "HR"
@@ -28069,7 +28069,7 @@
       "post": {
         "operationId": "post_graphql",
         "summary": "GraphQL sobre el CRUD",
-        "description": "Con los permisos de quien llama.",
+        "description": "Con los permisos de quien llama. Sin sesión solo acepta una mutación de alta o de inicio de sesión.",
         "tags": [
           "GRAPHQL"
         ],
@@ -28162,20 +28162,7 @@
             "description": "OK"
           }
         },
-        "security": [
-          {
-            "apiKeyBearer": []
-          },
-          {
-            "apiKeyHeader": []
-          },
-          {
-            "sessionToken": []
-          },
-          {
-            "jwtRs256": []
-          }
-        ],
+        "security": [],
         "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       },
       "get": {

@@ -7397,10 +7397,6 @@
                 "value": "{{appId}}"
               },
               {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
