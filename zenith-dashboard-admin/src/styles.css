@@ -719,15 +719,7 @@ ol.plain-list {
   display: grid;
   gap: var(--z-space-3);
 }
-.rule-step + @media (max-width: 599px) {
-  .rule-condition {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-  }
-  .rule-condition > :first-child {
-    grid-column: 1 / -1;
-  }
-}
-.rule-step {
+.rule-step + .rule-step {
   padding-block-start: var(--z-space-4);
   border-block-start: 1px solid var(--z-line);
 }

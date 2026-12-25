@@ -34,7 +34,7 @@ La tarea sale en su Inicio y el aviso en Avisos, y los dos abren la ficha de la 
 actuó y qué falló.
 
 Las automatizaciones hechas en el servidor también salen, con «Hecha en el servidor». Pueden cambiar cualquier dato o
-llamar a otro sistema, así que desde aquí solo se encienden y se apagan, y no se enseña a qué dirección llaman. Se
+llamar a otro sistema, así que desde aquí solo se encienden y se apagan, y no se enseñan sus datos; un fallo sí puede nombrar el servidor al que llaman. Se
 escriben con la master key: [Automatizaciones](./28-automatizaciones.md).
 
 ## Seguir un proceso

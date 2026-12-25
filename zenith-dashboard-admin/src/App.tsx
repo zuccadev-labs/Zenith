@@ -1,7 +1,7 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
-import { Button, EmptyState, ErrorState, Spinner } from "@zuccadev-labs/zuix/zui";
+import { Button, EmptyState, ErrorBoundary, ErrorState, Spinner } from "@zuccadev-labs/zuix/zui";
 import { whenSignedOut } from "@core/api/client";
 import { coreTexts } from "@core/i18n/core";
 import { BOOKS } from "./books/definitions";
@@ -83,7 +83,7 @@ function InApp() {
   if (access.data.kind === "secondFactor") return <Suspense fallback={loading}><SetUp /></Suspense>;
   return (
     <AppShell>
-      <Suspense fallback={loading}>
+      <Guarded><Suspense fallback={loading}>
         <Routes>
           <Route index element={<Home />} />
           <Route path="notifications" element={<Notifications />} />
@@ -150,8 +150,26 @@ function InApp() {
             element={<NotFound title={t("pageNotFound")} action={<Button onClick={() => links.go("")}>{t("goHome")}</Button>} />}
           />
         </Routes>
-      </Suspense>
+      </Suspense></Guarded>
     </AppShell>
+  );
+}
+
+/** A screen that does not open leaves the menu in place, and says it. Its file is asked for again only with the page. */
+function Guarded({ children }: { children: ReactNode }) {
+  const t = texts.useText();
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary
+      resetKey={pathname}
+      fallback={() => (
+        <div className="dash-center">
+          <ErrorState title={t("screenBroken")} message={t("screenBrokenHint")} retryLabel={t("reloadPage")} onRetry={() => window.location.reload()} />
+        </div>
+      )}
+    >
+      {children}
+    </ErrorBoundary>
   );
 }
 

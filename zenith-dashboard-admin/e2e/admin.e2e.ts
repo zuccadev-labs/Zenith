@@ -1455,7 +1455,7 @@ describe("content", () => {
     await dialog.getByRole("button", { name: "Delete" }).click();
     await dialog.getByRole("button", { name: "Delete" }).click();
     await told("“Price list 2027” has been deleted");
-    expect(await page.getByRole("button", { name: "Open Price list 2027" }).count()).toBe(0);
+    await page.getByRole("button", { name: "Open Price list 2027" }).waitFor({ state: "detached" });
   });
 
   it("a type is made without knowing how it is kept", async () => {
@@ -1684,7 +1684,7 @@ describe("automation, messages and community", () => {
     await page.getByText("Made on the server").waitFor();
     await page.getByText("Tell another system").waitFor();
     expect(await page.getByRole("button", { name: "Edit" }).count()).toBe(0);
-    expect((await direct("GET", "/admin/automations")).text).not.toMatch(/not-to-be-seen|warehouse\.example/);
+    expect((await direct("GET", "/admin/automations")).text).not.toMatch(/not-to-be-seen|\/hook/);
   });
 
   it("a process that failed is tried again and run by hand", async () => {
@@ -1808,6 +1808,19 @@ describe("automation, messages and community", () => {
     await page.getByRole("button", { name: "Take the access away: nadia" }).click();
     await confirm("Take the access away");
     await told("Nobody has been given access");
+  });
+
+  it("a screen that does not download says so, with the menu in place", async () => {
+    await open();
+    await enter("sofia");
+    await page.route("**/assets/ForumPage*", (r) => r.abort());
+    await page.getByRole("link", { name: "Forum", exact: true }).click();
+    await page.getByText("This screen could not be opened").waitFor();
+    await shot("broken-1440-light");
+    await page.unroute("**/assets/ForumPage*");
+    await page.getByRole("button", { name: "Load it again" }).click();
+    await page.getByRole("heading", { level: 1, name: "Forum" }).waitFor();
+    problems = problems.filter((p) => !p.includes("ForumPage"));
   });
 
   it("a workspace gains and loses people, and always keeps an administrator", async () => {
