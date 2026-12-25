@@ -6,14 +6,24 @@ import { sessionAtom, signOutAtom } from "../state/session";
 
 /** The operator: language, theme and the way out. */
 export function AccountMenu() {
-  const t = coreTexts.useText();
-  const { toast } = useToast();
   const session = useAtomValue(sessionAtom);
-  const [theme, setTheme] = useAtom(themeAtom);
-  const [locale, setLocale] = useAtom(localeAtom);
   const signOut = useSetAtom(signOutAtom);
   if (!session) return null;
+  return <PersonMenu name={session.user} onSignOut={session.canSignOut ? signOut : undefined} />;
+}
+
+/** The menu of whoever is signed in: what `entries` adds, language, theme and the way out. */
+export function PersonMenu({ name, entries = [], onSignOut }: {
+  name: string;
+  entries?: MenuEntry[];
+  onSignOut?: () => Promise<unknown>;
+}) {
+  const t = coreTexts.useText();
+  const { toast } = useToast();
+  const [theme, setTheme] = useAtom(themeAtom);
+  const [locale, setLocale] = useAtom(localeAtom);
   const items: MenuEntry[] = [
+    ...entries,
     {
       type: "radio-group",
       id: "locale",
@@ -31,23 +41,23 @@ export function AccountMenu() {
       items: [{ value: "light", label: t("light") }, { value: "dark", label: t("dark") }],
     },
   ];
-  if (session.canSignOut) {
+  if (onSignOut) {
     items.push({ type: "separator" }, {
       id: "out",
       label: t("signOut"),
       icon: "arrow-left-start-on-rectangle",
       onSelect: () => {
-        signOut().catch((e) => toast({ title: describeError(e, t), intent: "danger" }));
+        onSignOut().catch((e) => toast({ title: describeError(e, t), intent: "danger" }));
       },
     });
   }
   return (
     <Menu
-      label={session.user}
+      label={name}
       items={items}
       trigger={
         <Button variant="ghost" icon="user-circle" iconRight="chevron-up-down" className="dash-account">
-          <span className="dash-clip" translate="no">{session.user}</span>
+          <span className="dash-clip" translate="no">{name}</span>
         </Button>
       }
     />

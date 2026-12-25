@@ -132,7 +132,14 @@ async function accessHeaders(app: DashboardApp, c: Credential): Promise<Record<s
 /** Zenith did not answer: down, a wrong serverURL or too slow. */
 export class UnreachableError extends Error {}
 
-type Init = { method?: string; headers?: Headers; body?: BodyInit | null; signal?: AbortSignal };
+interface Init {
+  method?: string;
+  headers?: Headers;
+  body?: BodyInit | null;
+  signal?: AbortSignal;
+  /** The person's address, for Zenith's limits and audit: it believes it only from its `trustedProxies`. */
+  clientIp?: string;
+}
 
 /** Calls Zenith, a read-only user only once its engine has shown that it limits that access. */
 export async function callZenith(
@@ -156,6 +163,7 @@ async function send(app: DashboardApp, path: string, credential: Credential, ini
   }
   headers.set("X-Parse-Application-Id", app.appId);
   for (const [k, v] of Object.entries(await credentialHeaders(app, credential))) headers.set(k, v);
+  if (init.clientIp) headers.set("X-Forwarded-For", init.clientIp);
   try {
     return await fetch(app.serverURL + path, {
       method: init.method ?? "GET",

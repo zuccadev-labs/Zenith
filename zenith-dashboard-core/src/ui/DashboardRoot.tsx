@@ -11,8 +11,8 @@ import { LoginPage } from "./LoginPage";
 
 const MESSAGES = [es, esLayouts];
 
-/** What every dashboard shares: language, theme, notices and the sign-in in front of everything. */
-export function DashboardRoot({ name, children }: { name: string; children: ReactNode }) {
+/** What every dashboard shares, whatever its sign-in is: language, theme and notices. */
+export function DashboardFrame({ children }: { children: ReactNode }) {
   const locale = useAtomValue(localeAtom);
   const theme = useAtomValue(themeAtom);
   useLayoutEffect(() => {
@@ -29,9 +29,18 @@ export function DashboardRoot({ name, children }: { name: string; children: Reac
   return (
     <LocaleProvider locale={locale} messages={MESSAGES}>
       <ToastProvider position="bottom-right">
-        <Gate name={name}>{children}</Gate>
+        {children}
       </ToastProvider>
     </LocaleProvider>
+  );
+}
+
+/** The same with the sign-in of the dashboard's own users in front of everything. */
+export function DashboardRoot({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <DashboardFrame>
+      <Gate name={name}>{children}</Gate>
+    </DashboardFrame>
   );
 }
 

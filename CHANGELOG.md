@@ -46,6 +46,9 @@
 - **OpenAPI: what the routes answer.** No route said it, and the document gave each method an invented answer. Now 349 of
   the 507 operations describe theirs, with the status they really use; the other 158 say `2XX` with no schema. A test
   refuses a new route that does not say what it answers.
+- **Business dashboard** (`zenith-dashboard-admin/`): the team signs in with their own Zenith account (password, second
+  factor, passkeys) and sees customers, licences, usage, people, opportunities, tasks and notifications according to
+  their role. There is no master key in it: every request goes as that person and Zenith decides.
 - **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
   `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
   the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
