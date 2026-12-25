@@ -30,9 +30,23 @@ curl -X POST http://localhost:1409/workflows \
   }'
 ```
 
-`POST /workflows` con un nombre que ya existe lo cambia. Desde el código, lo mismo es
-`await engine.workflow.defineWorkflow(nombre, { trigger, actions })`: repetirlo en cada arranque no mueve su próxima
-ejecución.
+`POST /workflows` con un nombre que ya existe lo cambia. Desde el código, lo mismo es:
+
+```ts title="cloud/main.ts"
+import { Zen } from "@zuccadev-labs/zenith";
+
+await Zen.Workflows.define("resumen-diario", {
+  trigger: { type: "schedule", schedule: "0 8 * * MON-FRI", timezone: "Europe/Madrid" },
+  actions: [{ type: "cloud-function", config: { function: "calcularResumen" } }],
+});
+```
+
+- **En cada arranque** se guarda como dice el código, con `zen dev` y en el binario de `zen compile`. Eso no mueve su próxima
+  ejecución, y no lo enciende si lo apagaste por la API, salvo que el código diga `enabled`.
+- **Si está mal, el servidor no arranca** y dice por qué.
+- **Con un disparador `http`** pon tu `token` (32 caracteres o más, de una variable de entorno): nadie vería el que hiciera el
+  servidor.
+- **Quitarlo del código no lo borra:** usa `DELETE /workflows/<nombre>`.
 
 | Campo               | Qué es                                                |
 | ------------------- | ----------------------------------------------------- |

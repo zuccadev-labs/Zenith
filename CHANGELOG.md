@@ -30,6 +30,10 @@
   `by` (only those breakdowns) and its CSV, `tenantId`.
 - **Billing adapters** may list prices and a customer's subscriptions, and cancel one (`listPrices`, `listSubscriptions`,
   `cancelSubscription`); the mirror keeps `cancelAtPeriodEnd`.
+- **`Zen.Automation.registerAction` and `Zen.Workflows.define`** in Cloud Code, with `zen dev` and in the binary of `zen compile`:
+  actions of your own for the rules, run as the server, and workflows written in the code. A workflow the engine does not
+  accept stops the boot.
+- **`Zen.Cache`, `Zen.Resilience.execute` and `Zen.Compliance.recordAudit`** in Cloud Code, without a `main.ts`.
 
 ### Changed
 
@@ -39,6 +43,10 @@
 - **Deleting a customer revokes its licences**, and a customer needs a name of 1 to 200 characters (400 otherwise).
 - **`GET /admin/users` takes `q`**, a text looked for in the name and the email, and an order by one of its four fields.
   A `where`, `include` or `keys` is now a 400.
+- **Peer-to-peer media rooms check who may stay.** Every 10 seconds, whoever has no session any more is taken out (4001), and
+  so is whoever is no longer a member of the room's customer, or whose customer is suspended (4003). They used to stay until
+  they left. A database that does not answer takes out nobody. An access token of engine-auth has no session in Zenith: its
+  owner leaves when it expires, unless the client sends the next one, as the SDK now does in these rooms too.
 
 ### Security
 
@@ -49,6 +57,13 @@
 - **`users:read` could ask about what it does not show.** The `where` of `GET /admin/users` ran with the authority of
   the master key, so a filter told whether a hidden field, or a record of another class, matched. It no longer
   takes `where`, `include` or `keys`: a 400.
+
+### Fixed
+
+- **Calls through a media server:** a failure of engine-auth, or a cookie session whose token had just expired, could take a
+  member out with their session still alive.
+- **`wonAt` and `lostAt`** are set on the deals that a CSV brings already won or lost: the date of the file, its
+  `closeDate` if it has passed, or the moment of the import.
 
 ## [0.11.0] — 2026-12-25
 

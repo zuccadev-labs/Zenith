@@ -304,6 +304,15 @@ const mediaServer = () => {
 };
 const sfu = { transport: "sfu", sfu: { provider: "double", url: "wss://m", token: "t", publish: ["audio"], moderate: true } };
 
+test("between ourselves too, the server gets the token that replaces ours", async () => {
+  const { room, sent } = await inside("m", ["b"]);
+  Zenith.adoptAccessToken("r:new", "refresh");
+  assert.equal(sent("session")[0].sessionToken, "r:new");
+  room.leave();
+  Zenith.adoptAccessToken("r:other", "refresh");
+  assert.equal(sent("session").length, 1);
+});
+
 test("with a media server: one connection, the same callbacks, and one goodbye each", async () => {
   camera(stream(track("mic")));
   const media = mediaServer(), streams = [], left = [];

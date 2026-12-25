@@ -28,6 +28,7 @@ import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/b
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields, type CloudSchemaField } from "../../core/cloud-schema.ts";
 import { aclFor } from "../rest/owned-records-migration.ts";
+import { closedAt } from "../crm/deal-closing.ts";
 import { parseCsvObjects } from "./csv-parse.ts";
 import { dataTransferRoutes } from "./data-transfer.ts";
 import { clientClassName, fieldList, MAX_LIMIT } from "../rest/crud.guard.ts";
@@ -186,6 +187,12 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
             }
           }
           if (errors.length > before) continue;
+          if (className === "Deal" && (record.stage === "won" || record.stage === "lost")) {
+            // It closed some day before this import: the file's `closeDate`, unless it is still to come.
+            const today = now();
+            const { closeDate } = record;
+            Object.assign(record, closedAt(record, closeDate < today ? closeDate : today));
+          }
           // As the piece's own routes: the owner has the record; the customer of an invoice reads it.
           const ACL = aclFor([record.owner?.objectId], [record.customer?.objectId]);
           valid.push(applyFields(className, Object.fromEntries(fields), {

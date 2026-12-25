@@ -42,9 +42,11 @@ import type {
 import {
   createZenWorkers,
   registerInPiece,
+  type ZenAutomationAPI,
   type ZenCalendarAPI,
   type ZenEmailAPI,
   type ZenQueueAPI,
+  type ZenWorkflowsAPI,
 } from "./cloud-registrations.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
 import {
@@ -2913,6 +2915,110 @@ export const ZenEmail: ZenEmailAPI = zenWorkers.email;
 /** `Zen.Calendar` (calendarSync piece): the adapter of a calendar provider, and reading a channel from a job. */
 export const ZenCalendar: ZenCalendarAPI = zenWorkers.calendar;
 
+/** `Zen.Automation` (automation piece): actions of your own for the rules. */
+export const ZenAutomation: ZenAutomationAPI = zenWorkers.automation;
+
+/** `Zen.Workflows` (workflow piece): the workflows of the project, defined in its code. */
+export const ZenWorkflows: ZenWorkflowsAPI = zenWorkers.workflows;
+
+export interface ZenCacheAPI {
+  /** The stored value, or null. With Redis away it is null too. */
+  get<T = any>(key: string): Promise<T | null>;
+  /** Stores a value for `ttlMs` (5 minutes by default). */
+  set(key: string, value: unknown, options?: { ttlMs?: number; tags?: string[] }): Promise<void>;
+  /** Whether it was there. Throws when Redis does not answer. */
+  delete(key: string): Promise<boolean>;
+  /** Deletes what was stored with `tag`; how many. */
+  invalidateByTag(tag: string): Promise<number>;
+  /** The stored value, or the one `fn` gives, which it stores. */
+  wrap<T>(
+    key: string,
+    fn: () => Promise<T>,
+    options?: { ttlMs?: number; tags?: string[] },
+  ): Promise<T>;
+}
+
+/**
+ * `Zen.Cache` (cache piece): results that cost to work out. It is the server's and checks no permission: put the user
+ * or the customer in the key of what is theirs.
+ *
+ * @example
+ * const rate = await Zen.Cache.wrap(`rate:${currency}`, () => askRate(currency), { ttlMs: 3_600_000 });
+ */
+export const ZenCache: ZenCacheAPI = {
+  get: async (key) => await enginePiece<ZenCacheAPI>("Zen.Cache", "cache", "cache").get(key),
+  set: async (key, value, options) =>
+    await enginePiece<ZenCacheAPI>("Zen.Cache", "cache", "cache").set(key, value, options),
+  delete: async (key) => await enginePiece<ZenCacheAPI>("Zen.Cache", "cache", "cache").delete(key),
+  invalidateByTag: async (tag) =>
+    await enginePiece<ZenCacheAPI>("Zen.Cache", "cache", "cache").invalidateByTag(tag),
+  wrap: async (key, fn, options) =>
+    await enginePiece<ZenCacheAPI>("Zen.Cache", "cache", "cache").wrap(key, fn, options),
+};
+
+export interface ZenResilienceAPI {
+  /**
+   * Calls `fn` unless its last `threshold` calls (5) failed in a row: then it fails at once for `resetTimeoutMs` (30 s),
+   * or gives what `fallback` says.
+   */
+  execute<T>(
+    name: string,
+    fn: () => Promise<T>,
+    options?: { threshold?: number; resetTimeoutMs?: number; fallback?: (error: Error) => T },
+  ): Promise<T>;
+}
+
+/** `Zen.Resilience` (resilience piece): stop calling a service that is down. Each process counts its own. */
+export const ZenResilience: ZenResilienceAPI = {
+  execute: async (name, fn, options) =>
+    await enginePiece<ZenResilienceAPI>("Zen.Resilience", "resilience", "resilience")
+      .execute(name, fn, options),
+};
+
+/** What `Zen.Compliance.recordAudit` stores, besides the moment and the signature. */
+export interface ZenAuditEntry {
+  /** Who did it. */
+  actor: string;
+  /** What they did. */
+  action: string;
+  /** On what kind of thing, and which one. */
+  resource: string;
+  resourceId: string;
+  ipAddress?: string;
+  userAgent?: string;
+  metadata?: Record<string, unknown>;
+}
+
+/** `Zen.Compliance` (compliance piece): the audit trail. */
+export const ZenCompliance: {
+  /** Stores a signed entry; throws when it could not be stored. */
+  recordAudit(entry: ZenAuditEntry): Promise<{ objectId: string; timestamp: string }>;
+} = {
+  async recordAudit({ actor, action, resource, resourceId, ipAddress, userAgent, metadata }) {
+    const piece = enginePiece<{ recordAudit(e: ZenAuditEntry): Promise<any> }>(
+      "Zen.Compliance",
+      "compliance",
+      "compliance",
+    );
+    for (const [name, v] of Object.entries({ actor, action, resource, resourceId })) {
+      if (typeof v !== "string" || !v) {
+        throw new TypeError(`Zen.Compliance.recordAudit: ${name} is required.`);
+      }
+    }
+    // Only these: the moment, the id and the signature are the server's.
+    const { objectId, timestamp } = await piece.recordAudit({
+      actor,
+      action,
+      resource,
+      resourceId,
+      ...(ipAddress ? { ipAddress } : {}),
+      ...(userAgent ? { userAgent } : {}),
+      ...(metadata ? { metadata } : {}),
+    });
+    return { objectId, timestamp };
+  },
+};
+
 /** What a request of the micro-app sees (`request.license`): plan, status and effective limits. */
 export interface ZenEffectiveLicense {
   /** The micro-app the license is for. */
@@ -3378,7 +3484,7 @@ export const ZenAgents: {
   ): Promise<ZenAgentResult>;
 } = {
   registerAgent: (agent) =>
-    registerInPiece(
+    void registerInPiece(
       ZENITH_ENGINE.current,
       `Zen.Agents.registerAgent("${agent?.id}")`,
       "adkAgents",
@@ -3386,7 +3492,7 @@ export const ZenAgents: {
       (piece: AgentsPiece) => void piece.registerAgent(agent),
     ),
   registerTool: (tool) =>
-    registerInPiece(
+    void registerInPiece(
       ZENITH_ENGINE.current,
       `Zen.Agents.registerTool("${tool?.name}")`,
       "adkAgents",
@@ -4092,6 +4198,16 @@ export const Zen = {
   Email: ZenEmail,
   /** Calendars: the adapter of a provider (calendarSync piece). */
   Calendar: ZenCalendar,
+  /** Actions of your own for the automation rules (automation piece). */
+  Automation: ZenAutomation,
+  /** Workflows defined in the code (workflow piece). */
+  Workflows: ZenWorkflows,
+  /** Results that cost to work out (cache piece). */
+  Cache: ZenCache,
+  /** Stop calling a service that is down (resilience piece). */
+  Resilience: ZenResilience,
+  /** The audit trail (compliance piece). */
+  Compliance: ZenCompliance,
   /** The calls that go through a media server (mediaSfu piece). */
   Media: ZenMedia,
   /** Realtime channels: who may use each one, and messages from the server (realtime piece). */
