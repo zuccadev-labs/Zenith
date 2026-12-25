@@ -5,6 +5,8 @@
 version: 2
 
 updates:
+  # It sees what is new for zenith-cli but cannot change it, because its `links` go out of the folder: that job fails, and
+  # the version is raised by hand (deno.json, then `deno check zen.ts` for the lock).
   - package-ecosystem: deno
     directories: ["/zenith-backend", "/zenith-cli", "/zenith-dashboard-core", "/zenith-dashboard-dev/server", "/zenith-dashboard-admin/server"]
     schedule: { interval: weekly, day: monday }
