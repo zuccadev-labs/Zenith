@@ -950,8 +950,10 @@ origen no lleva tus cabeceras.
 
 ## Leer y escribir desde Cloud Code: `Zen.DB`
 
-`Zen.DB` lee y escribe como el usuario de la petición, con su ACL y el CLP de la
-clase. `{ useMasterKey: true }` escribe como el servidor y se salta los dos.
+`Zen.DB` lee y escribe como el usuario de la petición. Las escrituras comprueban
+el ACL y el CLP de la clase; las lecturas, el ACL y los
+[permisos por puntero](./05-seguridad.md#permisos-por-puntero), no el resto del
+CLP. `{ useMasterKey: true }` entra como el servidor y se salta todo.
 
 ```ts
 const mine = await Zen.DB.find("Todo", { where: { done: false } }); // solo lo que el usuario puede leer

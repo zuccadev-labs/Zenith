@@ -54,6 +54,11 @@
 - **`GET /serverInfo` says what the server runs with,** under `zenith`: version, every piece (loaded, on or off), the
   settings a panel needs and the limits in force. Parse's `features` follow the pieces as they are turned on and off, and
   `settings.securityCheck` is there.
+- **Pointer permissions in a CLP,** as in Parse: `readUserFields`, `writeUserFields` and `pointerFields` in each
+  operation open it only on the objects whose pointer names the user. In `/classes`, `include`, subqueries, relations,
+  `/batch`, GraphQL, export, search, LiveQuery and `Zen.DB` as the user. Before, these keys were stored and ignored, so an
+  operation closed to everyone else was closed to them too. A list that names a field that cannot hold users is a 107. An
+  operation with `requiresAuthentication` and pointer fields now needs both, where it let in anyone signed in.
 
 ### Changed
 

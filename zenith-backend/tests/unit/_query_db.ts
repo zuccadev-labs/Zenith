@@ -24,6 +24,11 @@ function cond(v: unknown, c: unknown): boolean {
         return (x as unknown[]).some((y) => Array.isArray(v) ? v.includes(y) : v === y);
       case "$nin":
         return !(x as unknown[]).some((y) => Array.isArray(v) ? v.includes(y) : v === y);
+      case "$all": // pointers only, as the pointer permissions of a CLP ask
+        return (x as Doc[]).every((y) =>
+          Array.isArray(v) &&
+          v.some((z) => z?.className === y.className && z?.objectId === y.objectId)
+        );
       case "$exists":
         return (v !== undefined) === x;
       case "$eq":

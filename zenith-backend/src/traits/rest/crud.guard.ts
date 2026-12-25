@@ -562,6 +562,7 @@ export function withReadAcl(where: Doc, caller: Caller): Doc {
 
 export type ClpOp = "find" | "count" | "get" | "create" | "update" | "delete" | "addField";
 
+const USER_CLASS = "_User";
 const CLP_WRITES = new Set<ClpOp>(["create", "update", "delete", "addField"]);
 
 /** Fields every object has, never "new" to its schema. */
@@ -585,7 +586,10 @@ const DEFAULT_CLP_OPS = ["find", "count", "get", "create", "update", "delete", "
  */
 export function isImplicitDefaultClp(clp: Doc | undefined): boolean {
   if (!clp || typeof clp !== "object") return false;
-  const keys = Object.keys(clp).filter((k) => k !== "protectedFields");
+  // The pointer lists cannot matter in a CLP that grants everything to `*`, so they do not make it explicit.
+  const keys = Object.keys(clp).filter((k) =>
+    k !== "protectedFields" && k !== "readUserFields" && k !== "writeUserFields"
+  );
   if (keys.length !== DEFAULT_CLP_OPS.length || !DEFAULT_CLP_OPS.every((op) => keys.includes(op))) {
     return false;
   }
@@ -597,11 +601,13 @@ export function isImplicitDefaultClp(clp: Doc | undefined): boolean {
 }
 
 /**
- * Parse CLP semantics: a missing operation is public; otherwise `*`, the user, a role, or `requiresAuthentication`.
+ * What the CLP alone grants, whatever the object: a missing operation is public; otherwise `*`, the user, a role, or
+ * `requiresAuthentication`. Pointer permissions are apart: see {@link clpAllows}.
+ *
  * An anonymous caller (no session, no API key) writes only where the operation grants `*` explicitly, and never
  * under the implicit default (isImplicitDefaultClp): for it, a missing rule is a refusal.
  */
-export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): boolean {
+export function clpAllowsClass(clp: Doc | undefined, op: ClpOp, caller: Caller): boolean {
   if (caller.master) return true;
   if (caller.anonymous && CLP_WRITES.has(op)) {
     return clp?.[op]?.["*"] === true && !isImplicitDefaultClp(clp);
@@ -615,6 +621,79 @@ export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): bool
   }
   if (rule.requiresAuthentication === true) return true;
   return callerPrincipals(caller).some((p) => p !== "*" && rule[p] === true);
+}
+
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+/**
+ * Parse's pointer permissions: the fields of which one has to name the caller for it to run `op` on an object. They
+ * are the operation's `pointerFields` and the class's `readUserFields` (find, get, count) or `writeUserFields`
+ * (update, delete, addField). Empty when no object needs one: the operation names no fields, has no rule, or grants
+ * the caller by itself (`*`, its id, a role). `requiresAuthentication` does not lift them, and `create` has none:
+ * there is no object yet.
+ */
+export function clpPointerFields(
+  clp: Doc | null | undefined,
+  op: ClpOp,
+  caller: Caller,
+): string[] {
+  const rule = clp?.[op];
+  if (caller.master || op === "create" || !rule) return [];
+  if (callerPrincipals(caller).some((p) => rule[p] === true)) return [];
+  const group = CLP_WRITES.has(op) ? clp.writeUserFields : clp.readUserFields;
+  return [...new Set([...strings(rule.pointerFields), ...strings(group)])];
+}
+
+/**
+ * Whether `caller` may try `op` on the class, as Parse's `validatePermission`: the CLP grants it (clpAllowsClass), or
+ * a pointer in each object decides. **`true` is not enough to touch an object:** the pointers are checked in the
+ * query (readFilter) and on the row (clpRowAllows). A caller without a user may try a read and finds nothing.
+ */
+export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): boolean {
+  if (clpAllowsClass(clp, op, caller)) return true;
+  if (!clpPointerFields(clp, op, caller).length) return false;
+  return !!caller.user || (!CLP_WRITES.has(op) && clp?.[op]?.requiresAuthentication !== true);
+}
+
+const namesUser = (v: unknown, userId: string): boolean =>
+  (Array.isArray(v) ? v : [v]).some((p) =>
+    !!p && typeof p === "object" && p.className === USER_CLASS && p.objectId === userId
+  );
+
+/** Whether the CLP lets `caller` run `op` on `row`: {@link clpAllows}, and a pointer to the caller if it takes one. */
+export function clpRowAllows(
+  clp: Doc | null | undefined,
+  op: ClpOp,
+  caller: Caller,
+  row: Doc,
+): boolean {
+  if (caller.master) return true;
+  if (!clpAllows(clp ?? undefined, op, caller)) return false;
+  const fields = clpPointerFields(clp, op, caller);
+  if (!fields.length) return true;
+  const id = caller.user?.objectId;
+  return !!id && fields.some((f) => namesUser(row?.[f], id));
+}
+
+/**
+ * `filter` narrowed to the objects whose pointer names the caller, when `op` takes one. `def`: the class's schema;
+ * a field it does not declare as a pointer or an array names nobody.
+ */
+export function withPointerClp(filter: Doc, caller: Caller, def: Doc | null, op: ClpOp): Doc {
+  const fields = clpPointerFields(def?.clp, op, caller);
+  if (!fields.length) return filter;
+  const me = { __type: "Pointer", className: USER_CLASS, objectId: caller.user?.objectId };
+  const clauses = !caller.user ? [] : fields.flatMap((f): Doc[] => {
+    const type = def?.fields?.[f]?.type;
+    return type === "Pointer" ? [{ [f]: me }] : type === "Array" ? [{ [f]: { $all: [me] } }] : [];
+  });
+  const own = !clauses.length
+    ? { objectId: { $in: [] } }
+    : clauses.length === 1
+    ? clauses[0]
+    : { $or: clauses };
+  return Object.keys(filter).length ? { $and: [filter, own] } : own;
 }
 
 // ─── Writes ──────────────────────────────────────────────────────────────────
@@ -895,10 +974,30 @@ export function tenantRowAllows(
   return !!row && !!caller.requestTenant && row.tenantId === caller.requestTenant;
 }
 
-/** The read filter of `className` for `caller`: its read ACL and, in a tenant-scoped class, its customer. */
-export const readFilter = (className: string, filter: Doc, caller: Caller): Doc =>
-  tenantScopeFilter(className, withReadAcl(filter, caller), caller);
+/**
+ * The read filter of `className` for `caller`: its read ACL, the pointer permissions of `op` and, in a tenant-scoped
+ * class, its customer. `def`: the schema `classFor` resolved (null for the master key).
+ */
+export const readFilter = (
+  className: string,
+  filter: Doc,
+  caller: Caller,
+  def: Doc | null,
+  op: ClpOp,
+): Doc =>
+  tenantScopeFilter(
+    className,
+    withPointerClp(withReadAcl(filter, caller), caller, def, op),
+    caller,
+  );
 
-/** Whether `caller` may read `row` of `className`: its ACL and, in a tenant-scoped class, its customer. */
-export const rowReadable = (className: string, row: Doc, caller: Caller): boolean =>
-  aclAllows(row.ACL, "r", caller) && tenantRowAllows(className, row, caller);
+/** Whether `caller` may read `row` of `className`: what {@link readFilter} asks the database, on the row. */
+export const rowReadable = (
+  className: string,
+  row: Doc,
+  caller: Caller,
+  def: Doc | null,
+  op: ClpOp,
+): boolean =>
+  aclAllows(row.ACL, "r", caller) && clpRowAllows(def?.clp, op, caller, row) &&
+  tenantRowAllows(className, row, caller);

@@ -36,7 +36,10 @@ import {
   clientPaging,
   clientWhere,
   clpAllows,
+  clpAllowsClass,
   type ClpOp,
+  clpPointerFields,
+  clpRowAllows,
   defaultAcl,
   type Doc,
   fieldList,
@@ -55,6 +58,7 @@ import {
   tenantRowAllows,
   triggerChanges,
   undeclaredFields,
+  withPointerClp,
 } from "./crud.guard.ts";
 import {
   INSTALLATION,
@@ -272,11 +276,24 @@ export const RestCrudTrait = createTraitDescriptor({
       );
     };
 
-    /** A write that brings fields the schema does not declare needs the CLP's `addField` (crud.guard.ts). */
-    const mayAddFields = (className: string, def: Doc | null, keys: string[], caller: Caller) => {
+    /**
+     * A write that brings fields the schema does not declare needs the CLP's `addField` (crud.guard.ts). `row`: the
+     * object an update changes, whose pointers may grant it; a new object has none that can.
+     */
+    const mayAddFields = (
+      className: string,
+      def: Doc | null,
+      keys: string[],
+      caller: Caller,
+      row?: Doc,
+    ) => {
       if (!def || caller.master) return;
       const added = undeclaredFields(def, keys);
-      if (added.length && !clpAllows(def.clp, "addField", caller)) {
+      const allowed = () =>
+        row
+          ? clpRowAllows(def.clp, "addField", caller, row)
+          : clpAllowsClass(def.clp, "addField", caller);
+      if (added.length && !allowed()) {
         throw forbidden(
           `Permission denied for action addField on class ${className}: ${
             added.slice(0, 5).join(", ")
@@ -416,8 +433,10 @@ export const RestCrudTrait = createTraitDescriptor({
         const found = new Map<string, Doc>();
         for (const [className, ids] of wanted) {
           let clp: Doc | null;
+          let def: Doc | null;
           try {
-            clp = await clpFor(className, caller, await classFor(className, "get", caller));
+            def = await classFor(className, "get", caller);
+            clp = await clpFor(className, caller, def);
           } catch (_e) {
             continue; // not readable: its pointers stay
           }
@@ -427,14 +446,14 @@ export const RestCrudTrait = createTraitDescriptor({
             className,
             self
               ? { objectId: { $in: [...ids] } }
-              : readFilter(className, { objectId: { $in: [...ids] } }, caller),
+              : readFilter(className, { objectId: { $in: [...ids] } }, caller, def, "get"),
             { limit: ids.size },
           );
           const hide = await hiddenOf(className, caller);
           for (const r of rows) {
             const readable = self
               ? isOwnProfile(r, "r", caller)
-              : rowReadable(className, r, caller);
+              : rowReadable(className, r, caller, def, "get");
             if (readable) {
               found.set(`${className}$${r.objectId}`, {
                 ...shown(className, clp, caller, self ? publicProfile(r) : r, hide),
@@ -462,8 +481,8 @@ export const RestCrudTrait = createTraitDescriptor({
       key: string,
       caller: Caller,
     ): Promise<string[]> => {
-      await classFor(owner.className, "get", caller);
-      await readFor(owner.className, owner.objectId, "r", caller);
+      const def = await classFor(owner.className, "get", caller);
+      await readFor(owner.className, owner.objectId, "get", caller, def);
       const rows: Doc[] = await db.find(joinClass(key, owner.className), {
         owningId: owner.objectId,
       }, { limit: MAX_RELATED + 1 });
@@ -526,14 +545,16 @@ export const RestCrudTrait = createTraitDescriptor({
           else if (target === USER) {
             if (caller.user && some.has(caller.user.objectId)) ids.push(caller.user.objectId);
           } else {
-            await classFor(target, "get", caller);
+            const def = await classFor(target, "get", caller);
             const rows: Doc[] = await db.find(
               target,
-              readFilter(target, { objectId: { $in: [...some] } }, caller),
+              readFilter(target, { objectId: { $in: [...some] } }, caller, def, "get"),
               { limit: some.size },
             );
             ids.push(
-              ...rows.filter((r) => rowReadable(target, r, caller)).map((r) => String(r.objectId)),
+              ...rows.filter((r) => rowReadable(target, r, caller, def, "get")).map((r) =>
+                String(r.objectId)
+              ),
             );
           }
         }
@@ -565,16 +586,18 @@ export const RestCrudTrait = createTraitDescriptor({
       for (const r of relations) {
         if (!r.add.length) continue;
         clientClassName(r.className);
-        await classFor(r.className, "get", caller);
+        const def = await classFor(r.className, "get", caller);
         if (r.className === USER && !caller.master) continue;
         const ids = [...new Set(r.add)];
         const rows: Doc[] = await db.find(
           r.className,
-          readFilter(r.className, { objectId: { $in: ids } }, caller),
+          readFilter(r.className, { objectId: { $in: ids } }, caller, def, "get"),
           { limit: ids.length },
         );
         const readable = new Set(
-          rows.filter((x) => rowReadable(r.className, x, caller)).map((x) => String(x.objectId)),
+          rows.filter((x) => rowReadable(r.className, x, caller, def, "get")).map((x) =>
+            String(x.objectId)
+          ),
         );
         const missing = ids.find((id) => !readable.has(id));
         if (missing) throw ZenithErrors.notFound(r.className, missing);
@@ -635,7 +658,6 @@ export const RestCrudTrait = createTraitDescriptor({
       }
     };
 
-    /** Reads `objectId` if the caller may: otherwise 101, whether it exists or not. */
     /** The db trait as security/tenant-acl.ts's scoped writes call an adapter. */
     const rowWriter = () => ({
       ...(db.supports?.("deleteIf") && db.supports?.("updateIf")
@@ -649,13 +671,19 @@ export const RestCrudTrait = createTraitDescriptor({
       delete: (c: string, id: string) => db.delete(c, id),
     });
 
+    /**
+     * Reads `objectId` if the caller may run `op` on it (ACL, pointer permissions, customer): otherwise 101, whether
+     * it exists or not. `def`: the schema `classFor` resolved for that `op` (null where no CLP applies).
+     */
     const readFor = async (
       className: string,
       objectId: string,
-      perm: "r" | "w",
+      op: "get" | "update" | "delete",
       caller: Caller,
+      def: Doc | null,
       ctx?: any,
     ) => {
+      const perm = op === "get" ? "r" : "w";
       const obj = typeof objectId === "string" && objectId
         ? await db.read(className, objectId)
         : null;
@@ -665,6 +693,7 @@ export const RestCrudTrait = createTraitDescriptor({
           : className === USER && !caller.master
           ? isOwnProfile(obj, perm, caller)
           : aclAllows(obj.ACL, perm, caller)) &&
+        (def === null || clpRowAllows(def.clp, op, caller, obj)) &&
         tenantRowAllows(className, obj, caller);
       if (!allowed) {
         throw ZenithErrors.notFound(className, objectId);
@@ -771,6 +800,8 @@ export const RestCrudTrait = createTraitDescriptor({
         className,
         await resolveSubqueries(className, inner, caller, budget),
         caller,
+        def,
+        "find",
       );
       const rows: Doc[] = await db.find(className, filter, { limit: MAX_SUBQUERY_RESULTS + 1 });
       if (rows.length > MAX_SUBQUERY_RESULTS) {
@@ -778,7 +809,7 @@ export const RestCrudTrait = createTraitDescriptor({
           `A subquery on ${className} matches more than ${MAX_SUBQUERY_RESULTS} objects; narrow its where.`,
         );
       }
-      return rows.filter((r) => rowReadable(className, r, caller));
+      return rows.filter((r) => rowReadable(className, r, caller, def, "find"));
     };
 
     const subqueryIds = async (op: string, sub: Doc, caller: Caller, budget: { left: number }) =>
@@ -989,9 +1020,9 @@ export const RestCrudTrait = createTraitDescriptor({
       const def = checked ?? await schema.resolve?.(className);
       const scoped = isTenantScoped(className) && !caller.master;
       if (scoped) requireRequestTenant(caller.requestTenant, false);
-      const existing = await readFor(className, objectId, "w", caller, ctx);
+      const existing = await readFor(className, objectId, "update", caller, checked, ctx);
       const sent = cw ? clientFields(body, cloudAcl) : clientFields(body);
-      mayAddFields(className, checked, Object.keys(sent), caller);
+      mayAddFields(className, checked, Object.keys(sent), caller, existing);
       if (isTenantScoped(className)) {
         stampTenant(sent, {
           create: false,
@@ -1098,10 +1129,10 @@ export const RestCrudTrait = createTraitDescriptor({
     ) => {
       keyMayDo(ctx, "delete", className);
       const triggers = cw?.triggers !== false;
-      await classFor(className, "delete", caller);
+      const def = await classFor(className, "delete", caller);
       const scoped = isTenantScoped(className) && !caller.master;
       if (scoped) requireRequestTenant(caller.requestTenant, false);
-      const existing = forClient(await readFor(className, objectId, "w", caller));
+      const existing = forClient(await readFor(className, objectId, "delete", caller, def));
       if (triggers) await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
       if (scoped) {
         if (!await deleteInTenant(rowWriter(), className, objectId, caller.requestTenant!)) {
@@ -1127,7 +1158,8 @@ export const RestCrudTrait = createTraitDescriptor({
         keyMayDo(ctx, "read", className);
         const caller = callerOf(ctx);
         const wantCount = query.count === "1" || query.count === 1 || query.count === true;
-        const clp = await clpFor(className, caller, await classFor(className, "find", caller));
+        const def = await classFor(className, "find", caller);
+        const clp = await clpFor(className, caller, def);
         if (wantCount) await classFor(className, "count", caller);
         const order = clientOrder(query.order);
         const where = await whereFor(className, query.where, caller, order);
@@ -1143,15 +1175,13 @@ export const RestCrudTrait = createTraitDescriptor({
           ...hooks(caller),
         });
 
-        const filter = readFilter(
-          className,
-          await resolveSubqueries(className, where, caller),
-          caller,
-        );
+        const resolved = await resolveSubqueries(className, where, caller);
+        const filter = readFilter(className, resolved, caller, def, "find");
         let results: Doc[] = limit === 0
           ? []
           : await db.find(className, filter, { limit, skip, order });
-        results = results.filter((r) => rowReadable(className, r, caller)); // defence in depth
+        // Defence in depth: the filter already asked the database for all of it.
+        results = results.filter((r) => rowReadable(className, r, caller, def, "find"));
         await expandAll(results, includes, caller);
         // Hidden before `keys` projects: a `userField:` needs its pointer even when `keys` leaves it out.
         const hide = await hiddenOf(className, caller);
@@ -1163,12 +1193,13 @@ export const RestCrudTrait = createTraitDescriptor({
         const response: Doc = { results };
         if (wantCount) {
           // Counted by the database with the same read-ACL filter; without a count in the adapter, by reading.
+          // The objects `count` lets the caller see, as in Parse: its pointers may differ from the ones of `find`.
+          const counted = readFilter(className, resolved, caller, def, "count");
           response.count = typeof db.count === "function"
-            ? await db.count(className, filter)
-            : (await db.find(className, filter)).filter((r: Doc) =>
-              rowReadable(className, r, caller)
-            )
-              .length;
+            ? await db.count(className, counted)
+            : (await db.find(className, counted)).filter((r: Doc) =>
+              rowReadable(className, r, caller, def, "count")
+            ).length;
         }
         await cloud.runAfterFind(className, { results, ...hooks(caller) });
         return response;
@@ -1182,9 +1213,10 @@ export const RestCrudTrait = createTraitDescriptor({
       ) => {
         keyMayDo(ctx, "read", className);
         const caller = callerOf(ctx);
-        const clp = await clpFor(className, caller, await classFor(className, "get", caller));
+        const def = await classFor(className, "get", caller);
+        const clp = await clpFor(className, caller, def);
         await cloud.runBeforeFind(className, { objectId, query, ...hooks(caller) });
-        const read = await readFor(className, objectId, "r", caller, ctx);
+        const read = await readFor(className, objectId, "get", caller, def, ctx);
         await expandAll([read], includeList(query.include), caller);
         const obj = forClient(
           shown(className, clp, caller, read, await hiddenOf(className, caller)),
@@ -1286,12 +1318,39 @@ export const RestCrudTrait = createTraitDescriptor({
       ) => update(className, objectId, body, cloudCtx(run), caller, cloudWrite(caller, run)),
       cloudDelete: (className: string, objectId: string, caller: Caller, run: CloudRun = {}) =>
         remove(className, objectId, cloudCtx(run), caller, cloudWrite(caller, run)),
-      /** Whether `caller` may run `op` on `className` (class and CLP), for `Zen.DB.updateIf`; 403 otherwise. */
-      cloudMayWrite: async (className: string, op: "update" | "delete", caller: Caller) => {
+      /**
+       * Whether `caller` may run `op` on `className/objectId`, for `Zen.DB.updateIf` and `increment`: 119 if the class
+       * or its CLP refuse it, 101 if its pointer permissions do. The ACL is Zen.DB's own check.
+       */
+      cloudMayWrite: async (
+        className: string,
+        op: "update" | "delete",
+        caller: Caller,
+        objectId: string,
+      ) => {
         if (!caller.master && (className === INSTALLATION || className === USER)) {
           throw forbidden(`Cloud Code writes ${className} with useMasterKey only.`);
         }
-        await classFor(className, op, caller);
+        const def = await classFor(className, op, caller);
+        if (!def || !clpPointerFields(def.clp, op, caller).length) return;
+        const row = await db.read(className, objectId);
+        if (!row || !clpRowAllows(def.clp, op, caller, row)) {
+          throw ZenithErrors.notFound(className, objectId);
+        }
+      },
+      /**
+       * `where` narrowed to what the pointer permissions of `op` let `caller` read, for `Zen.DB`'s reads. The rest of
+       * the CLP does not limit them, as before pointer permissions existed.
+       */
+      cloudReadFilter: async (
+        className: string,
+        op: "find" | "count",
+        where: Doc,
+        caller: Caller,
+      ): Promise<Doc> => {
+        if (caller.master) return where;
+        const def = await schema.resolve?.(className);
+        return def ? withPointerClp(where, caller, def, op) : where;
       },
       /**
        * Parse `DELETE /purge/:className`, master key only: deletes every object of the class and keeps the class,

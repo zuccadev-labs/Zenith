@@ -16,7 +16,7 @@ import {
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { sensitiveOptionError } from "../fieldencryption/field-crypto.ts";
 import { clientClassName, isImplicitDefaultClp } from "../rest/crud.guard.ts";
-import { validateProtectedFields } from "../rest/protected-fields.ts";
+import { validateClpFields } from "../rest/protected-fields.ts";
 
 /** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
 const CLOSED_CLP = {
@@ -577,7 +577,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
-        validateProtectedFields(options.clp?.protectedFields, schemaRecord.fields);
+        validateClpFields(options.clp, schemaRecord.fields);
         const specs = indexSpecs(options.indexes);
         schemaRecord.indexes = Object.fromEntries(
           specs.filter((s) => s.spec).map((s) => [s.name, s.spec]),
@@ -803,7 +803,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         return out;
       },
 
-      /** `adding`: fields the same request adds, which `protectedFields` may already name. */
+      /** `adding`: fields the same request adds, which the CLP may already name. */
       setCLP: async (className: string, clp: any, adding: Record<string, any> = {}) => {
         const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
@@ -813,8 +813,8 @@ export const SchemaManagementTrait = createTraitDescriptor({
             f && typeof f === "object" && f.__op !== "Delete"
           ),
         );
-        validateProtectedFields(
-          clp?.protectedFields,
+        validateClpFields(
+          clp,
           className.startsWith("_") ? null : { ...(schema.fields ?? {}), ...added },
         );
         // The implicit default (every operation `{"*": true}`) means "any signed-in user" and never opens writes to

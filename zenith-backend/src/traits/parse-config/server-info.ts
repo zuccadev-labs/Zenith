@@ -101,7 +101,7 @@ export function serverInfo(o: {
         clearAllDataFromClass: true,
         exportClass: false,
         editClassLevelPermissions: true,
-        editPointerPermissions: false,
+        editPointerPermissions: true,
       },
       settings: { securityCheck: false },
     },

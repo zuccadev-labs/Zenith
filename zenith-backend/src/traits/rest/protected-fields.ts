@@ -23,6 +23,55 @@ const USER_FIELD_KEY = /^userField:[A-Za-z][A-Za-z0-9_]{0,127}$/;
 
 const invalid = (msg: string) => new ZenithError(ZenithErrorCode.INVALID_JSON, msg, 400);
 
+const OPERATIONS = ["find", "get", "count", "create", "update", "delete", "addField"];
+
+/** 107 unless `name` is a field that can hold users: a pointer to `_User` or an array. */
+function checkUserColumn(name: unknown, fields: Doc | null, where: string): void {
+  const f = typeof name === "string" && fields && Object.hasOwn(fields, name)
+    ? fields[name]
+    : undefined;
+  const ok = typeof name === "string" && (!fields ||
+    f?.type === "Array" || (f?.type === "Pointer" && f.targetClass === "_User"));
+  if (!ok) {
+    throw invalid(
+      `'${String(name)}' is not a valid column for class level pointer permissions ${where}`,
+    );
+  }
+}
+
+/**
+ * Checks what a CLP says about fields when a schema is saved, as Parse does (107 otherwise): `readUserFields`,
+ * `writeUserFields` and the `pointerFields` of each operation must be arrays of fields that hold users, and
+ * `protectedFields` as {@link validateProtectedFields}. `fields`: the class's declared fields, or `null` for a server
+ * class.
+ */
+export function validateClpFields(clp: Doc | null | undefined, fields: Doc | null): void {
+  if (!clp) return;
+  for (const group of ["readUserFields", "writeUserFields"]) {
+    const list = clp[group];
+    if (list === undefined || list === null) continue;
+    if (!Array.isArray(list)) {
+      throw invalid(
+        `'${
+          String(list)
+        }' is not a valid value for class level permissions ${group} - must be an array`,
+      );
+    }
+    for (const name of list) checkUserColumn(name, fields, group);
+  }
+  for (const op of OPERATIONS) {
+    const list = clp[op]?.pointerFields;
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) {
+      throw invalid(
+        `'${String(list)}' is not a valid value for ${op}[pointerFields] - expected an array.`,
+      );
+    }
+    for (const name of list) checkUserColumn(name, fields, op);
+  }
+  validateProtectedFields(clp.protectedFields, fields);
+}
+
 /**
  * Checks a CLP's `protectedFields` as Parse does when a schema is saved (107 otherwise): an object whose keys are
  * `*`, `authenticated`, a user id, `role:<name>`, `tenant:<id>` or `userField:<field>`, each with an array of field
