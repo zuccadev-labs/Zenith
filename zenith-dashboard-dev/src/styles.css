@@ -823,3 +823,36 @@
 .lines [data-level="error"] {
   color: var(--z-danger-text);
 }
+.health {
+  display: grid;
+  gap: var(--z-space-6);
+}
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  gap: var(--z-space-4);
+}
+.section__title {
+  margin: var(--z-space-6) 0 var(--z-space-2);
+  font-size: var(--z-text-body);
+  font-weight: var(--z-weight-semibold);
+}
+.page__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--z-space-2) var(--z-space-3);
+  margin-block: var(--z-space-3) var(--z-space-4);
+}
+.page__find {
+  max-inline-size: 24rem;
+}
+.pieces {
+  max-inline-size: 60rem;
+}
+.attempts {
+  margin: 0;
+  padding-inline-start: var(--z-space-4);
+  color: var(--z-fg-muted);
+  font-size: var(--z-text-small);
+}

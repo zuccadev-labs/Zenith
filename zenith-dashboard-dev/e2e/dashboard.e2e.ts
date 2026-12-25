@@ -59,6 +59,11 @@ const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) });
 };
 
+const dialog = () => page.getByRole("dialog");
+/** What Zenith itself answers, asked through the dashboard's proxy. */
+const zenith = (path: string) =>
+  page.evaluate(async (u) => await (await fetch(u)).json(), `${url}/api/apps/Shop/z${path}`);
+
 afterEach(async ({ task }) => {
   if (SHOTS && task.result?.state === "fail") {
     await page.screenshot({ path: join(SHOTS, `failed-${task.name.replace(/\W+/g, "-").slice(0, 60)}.png`) });
@@ -334,7 +339,6 @@ describe("the other sections", () => {
     await page.goto(`${url}/apps/Shop/${path}`);
     await page.getByRole("heading", { level: 1, name }).waitFor();
   };
-  const dialog = () => page.getByRole("dialog");
   const choose = async (label: string, option: string) => {
     await dialog().getByRole("combobox", { name: label }).click();
     await page.getByRole("option", { name: option, exact: true }).click();
@@ -539,6 +543,156 @@ describe("the other sections", () => {
   });
 });
 
+describe("Zenith's own sections", () => {
+  const section = async (path: string) => {
+    await page.goto(`${url}/apps/Shop/${path}`);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+  };
+
+  it("draws the traffic from /metrics", async () => {
+    await open();
+    await enter();
+    await section("health");
+    await page.getByText("Ready", { exact: true }).waitFor();
+    await page.getByText("GET /ready").waitFor();
+    // Two readings, five seconds apart.
+    await page.getByRole("figure").first().waitFor({ timeout: 12_000 });
+  });
+
+  it("turns a piece off and on, and Zenith answers accordingly", async () => {
+    await open();
+    await enter();
+    await section("pieces");
+    await page.getByRole("searchbox").fill("blogForum");
+    await page.getByRole("switch", { name: "blogForum" }).click();
+    await dialog().getByRole("button", { name: "Turn off blogForum" }).click();
+    await dialog().waitFor({ state: "detached" });
+    const state = async () => (await zenith("/zen/features")).results.find((p: { id: string }) => p.id === "blogForum").enabled;
+    expect(await state()).toBe(false);
+    await page.getByRole("switch", { name: "blogForum" }).click();
+    await page.getByText("blogForum is on").first().waitFor();
+    expect(await state()).toBe(true);
+  });
+
+  it("creates an API key that works, shows it once and revokes it", async () => {
+    await open();
+    await enter();
+    await section("keys");
+    await page.getByRole("button", { name: "New API key" }).first().click();
+    await dialog().getByLabel("Name").fill("reports");
+    await dialog().getByRole("checkbox", { name: "data:read" }).click();
+    await dialog().getByRole("button", { name: "New API key" }).click();
+    const key = (await dialog().locator("pre").innerText()).match(/sk_live_\w+/)![0];
+    await dialog().getByRole("button", { name: "Done" }).click();
+    const list = await zenith("/zen/api-keys");
+    expect(list.results).toMatchObject([{ name: "reports", scopes: ["data:read"] }]);
+    // Who made it is on screen, for the day that person leaves.
+    await page.locator("tbody tr").filter({ hasText: "reports" }).getByText("dev", { exact: true }).waitFor();
+    expect(await page.content()).not.toContain(key);
+    await page.getByRole("button", { name: "Actions for reports" }).click();
+    await page.getByRole("menuitem", { name: "Revoke" }).click();
+    await dialog().getByRole("button", { name: "Revoke" }).click();
+    await page.getByText("Revoked").waitFor();
+    expect((await zenith("/zen/api-keys")).results[0].revokedAt).toBeTruthy();
+  });
+
+  it("registers a webhook endpoint, sends a test and shows the delivery", async () => {
+    await open();
+    await enter();
+    await section("webhooks");
+    await page.getByRole("button", { name: "New endpoint" }).first().click();
+    await dialog().getByLabel("Name").fill("Orders");
+    await dialog().getByLabel("Address").fill("https://example.com/zenith");
+    await dialog().getByLabel("Events").fill("Order.created, Product.*");
+    await dialog().getByRole("button", { name: "New endpoint" }).click();
+    await dialog().getByText("whsec_").waitFor();
+    await dialog().getByRole("button", { name: "Done" }).click();
+    expect((await zenith("/zen/webhooks")).results).toMatchObject([{ events: ["Order.created", "Product.*"], status: "unverified" }]);
+    const act = async (name: string) => {
+      await page.getByRole("button", { name: "Actions for Orders" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await act("Verify");
+    await page.getByText(/It did not verify/).first().waitFor();
+    await act("Send a test");
+    await page.getByText("Test on its way").first().waitFor();
+    await act("See deliveries");
+    await dialog().getByText("webhook.test").waitFor();
+    await dialog().getByRole("button", { name: "Close" }).first().click();
+    await act("Delete");
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("No endpoints").waitFor();
+  });
+
+  it("changes an automation, tries it and shows the run", async () => {
+    await open();
+    await enter();
+    await section("automation");
+    await page.getByRole("switch", { name: "Tag every new supplier" }).click();
+    await page.getByRole("switch", { name: "Tag every new supplier", checked: false }).waitFor();
+    await page.getByRole("button", { name: "Actions for Tag every new supplier" }).click();
+    await page.getByRole("menuitem", { name: "Try it" }).click();
+    await dialog().getByLabel("Sample record").fill('{"objectId": "x1"}');
+    await dialog().getByRole("button", { name: "Try it" }).click();
+    await dialog().getByRole("status").waitFor();
+    await dialog().getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Actions for Tag every new supplier" }).click();
+    await page.getByRole("menuitem", { name: "See runs" }).click();
+    await dialog().getByText("__test__").waitFor();
+  });
+
+  it("applies the pending migrations, and reads the rest of the engine", async () => {
+    await open();
+    await enter();
+    await section("engine/migrations");
+    await page.getByRole("button", { name: "Apply the pending ones" }).click();
+    await dialog().getByRole("button", { name: "Apply the pending ones" }).click();
+    await dialog().waitFor({ state: "detached" });
+    expect((await zenith("/zen/migrations/status")).pending).toBe(0);
+    await section("engine/queue");
+    await page.getByText("The queue is empty").waitFor();
+    await section("engine/cells");
+    await page.getByText("ZenithAgentSession").first().waitFor();
+    await section("engine/limits");
+    await page.getByLabel("Rate limit key").fill("127.0.0.1");
+    await page.getByRole("button", { name: "Look up" }).first().click();
+    await page.getByText(/requests? in the current minute/).waitFor();
+    await section("engine/audit");
+    await page.getByText("Nothing recorded").waitFor();
+  });
+
+  it("suspends a customer and changes its licence", async () => {
+    await open();
+    await enter();
+    await section("customers");
+    await page.getByRole("button", { name: "Actions for Acme SA" }).click();
+    await page.getByRole("menuitem", { name: "Suspend" }).click();
+    await dialog().getByRole("button", { name: "Suspend" }).click();
+    await page.getByText("Suspended").waitFor();
+    expect((await zenith("/tenants/acme")).status).toBe("suspended");
+    await section("customers/licenses");
+    await page.getByRole("button", { name: "Actions for acme store" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await dialog().getByLabel("Ends").fill("2030-01-31");
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await dialog().waitFor({ state: "detached" });
+    expect((await zenith("/licenses")).results[0]).toMatchObject({ plan: "team", expiresAt: "2030-01-31T23:59:59.000Z" });
+    await section("customers/usage");
+    await page.getByRole("button", { name: /Download for billing/ }).waitFor();
+  });
+
+  it("lets a read-only account look and change nothing", async () => {
+    await open();
+    await enter("viewer");
+    for (const path of ["pieces", "keys", "webhooks", "automation", "engine/migrations", "customers"]) {
+      await section(path);
+      await page.waitForTimeout(400);
+      expect(await page.getByRole("button", { name: /^(New |Apply )/ }).count()).toBe(0);
+      for (const s of await page.getByRole("switch").all()) expect(await s.isDisabled()).toBe(true);
+    }
+  });
+});
+
 describe.each([
   [1440, 900, "light"],
   [1440, 900, "dark"],
@@ -567,7 +721,7 @@ describe.each([
     await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).waitFor();
     await fits();
     await shot(name("object"));
-    for (const path of ["cloud/schedules", "logs", "config", "console", "security"]) {
+    for (const path of ["cloud/schedules", "logs", "config", "console", "security", "health", "pieces", "keys", "automation", "engine/migrations", "customers"]) {
       await page.goto(`${url}/apps/Shop/${path}`);
       await page.getByRole("heading", { level: 1 }).waitFor();
       await page.waitForTimeout(600);

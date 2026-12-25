@@ -11,6 +11,7 @@ import { DeleteRowsDialog, RelateDialog, SaveFilterDialog, SetFieldDialog, Value
 import { ExportDialog, ImportDialog } from "./transfer-dialogs";
 
 const ToolDialogs = lazy(() => import("../../tools/ToolDialogs"));
+const ZenithDialogs = lazy(() => import("../../zenith/ZenithDialogs"));
 
 /** Draws whichever dialog the state asks for. */
 export default function Dialogs() {
@@ -50,6 +51,20 @@ export default function Dialogs() {
       return <BrowseAsDialog />;
     case undefined:
       return null;
+    case "confirm":
+    case "secret":
+    case "apiKey":
+    case "rotateKey":
+    case "endpoint":
+    case "deliveries":
+    case "rule":
+    case "ruleRuns":
+    case "tryRule":
+    case "tenant":
+    case "members":
+    case "deleteTenant":
+    case "license":
+      return <ZenithDialogs dialog={dialog} />;
     default:
       return <ToolDialogs dialog={dialog!} />;
   }
