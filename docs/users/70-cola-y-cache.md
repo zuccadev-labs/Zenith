@@ -66,27 +66,13 @@ admin GET "/queue/jobs?status=completed"
 
 ## Caché, circuit breaker y auditoría
 
-Estas tres se usan desde el `engine` que devuelve `createZenithApp`, así que piden un `main.ts` propio en lugar de `zen dev`
-y `zen compile`:
-
-```ts title="main.ts"
-import { createZenithApp, Zen } from "@zuccadev-labs/zenith";
-
-const { engine, handler } = await createZenithApp({
-  appId: "miapp",
-  masterKey: Deno.env.get("ZENITH_MASTER_KEY")!,
-  serverURL: "http://localhost:1409",
-  port: 1409,
-  databaseURI: Deno.env.get("DATABASE_URI"),
-  features: { compliance: true },
-});
-// deno-lint-ignore no-explicit-any
-const { cache, resilience, compliance } = engine as any;
+```ts title="cloud/main.ts"
+import { Zen } from "@zuccadev-labs/zenith";
 
 /** El cambio del día: una hora en caché y, si el servicio lleva tres fallos seguidos, 30 s sin llamarlo. */
 const cambio = (moneda: string): Promise<number> =>
-  cache.wrap(`cambio:${moneda}`, () =>
-    resilience.execute("cambio", async () => {
+  Zen.Cache.wrap(`cambio:${moneda}`, () =>
+    Zen.Resilience.execute("cambio", async () => {
       const res = await fetch(`${Deno.env.get("CAMBIO_URL")}/${moneda}`, { signal: AbortSignal.timeout(5000) });
       if (!res.ok) throw new Error(`el servicio de cambio respondió ${res.status}`);
       return (await res.json()).valor;
@@ -95,7 +81,7 @@ const cambio = (moneda: string): Promise<number> =>
 Zen.Cloud.define("cambio", async (req) => {
   const moneda = String(req.params.moneda);
   const valor = await cambio(moneda);
-  await compliance.recordAudit({
+  await Zen.Compliance.recordAudit({
     actor: "servidor",
     action: "cambio.consultado",
     resource: "moneda",
@@ -103,9 +89,9 @@ Zen.Cloud.define("cambio", async (req) => {
   });
   return valor;
 }, { requireMaster: true });
-
-Deno.serve({ port: 1409 }, handler!);
 ```
+
+`compliance` viene apagada: enciéndela con `features: { compliance: true }`.
 
 ```bash
 admin POST /functions/cambio '{ "moneda": "USD" }'
@@ -115,16 +101,17 @@ admin GET "/compliance/audit?actor=servidor"
 
 ### La caché
 
-- `cache.wrap(clave, función, { ttlMs, tags })` guarda lo que da la función. También hay `get`, `set`, `delete` e
+- `Zen.Cache.wrap(clave, función, { ttlMs, tags })` guarda lo que da la función. También hay `get`, `set`, `delete` e
   `invalidateByTag`. Sin `ttlMs`, dura 5 minutos.
 - Sin `cacheURI` vive en la memoria del proceso: se pierde al reiniciar y cada réplica tiene la suya. Con `cacheURI` de un
   Redis la comparten.
 - Si Redis falla, una lectura cuenta como que no estaba y tu código sigue. Un borrado que falla sí lanza un error.
+- **Es del servidor y no mira permisos.** Si el valor es de un usuario o de un cliente, pon su id en la clave.
 - Dos llamadas a la vez con la caché vacía calculan las dos. Un resultado `null` no se guarda.
 
 ### El circuit breaker
 
-`resilience.execute(nombre, función, opciones)` cuenta los fallos seguidos. Con `threshold` (5) abre el circuito: durante
+`Zen.Resilience.execute(nombre, función, opciones)` cuenta los fallos seguidos. Con `threshold` (5) abre el circuito: durante
 `resetTimeoutMs` (30 s) no llama y lanza `circuit breaker open`. Luego prueba, y con dos aciertos se cierra. Con
 `fallback: (error) => valor` responde eso en vez de lanzar.
 
@@ -132,13 +119,22 @@ El estado es de cada proceso, y sale en las métricas como `zenith_circuit_break
 
 ### El registro de auditoría
 
-`compliance.recordAudit` guarda la entrada en `_AuditLog` con una firma HMAC, y falla si no pudo guardarla. Pon
+`Zen.Compliance.recordAudit` guarda la entrada en `_AuditLog` con una firma HMAC, y falla si no pudo guardarla. Pon
 `AUDIT_SIGNING_KEY` en el entorno: sin ella firma con una clave que se pierde al reiniciar (el arranque no se queja, solo
 lo dice el log). **Solo apunta lo que tú le digas**: no registra las lecturas ni los cambios de
 tus clases.
 
 `GET /compliance/audit` filtra por `actor`, `resource`, `from` y `to`, y da 100 entradas (1000 como mucho). No comprueba
 las firmas al leer. La firma detecta que alguien cambie una entrada, no que la borre.
+
+### Lo que no está en Cloud Code
+
+- **Vaciar la caché o cambiar su adaptador:** la caché es de todo el proyecto. Borra por clave o por etiqueta; el Redis se
+  elige con `cacheURI`.
+- **Leer la auditoría:** la ven quienes tienen la master key, en `GET /compliance/audit`. Una función que la leyera la
+  abriría a quien pueda llamarla.
+- **`registerPII`, `maskPII` y `encryptPII`:** marcan campos solo en ese proceso, y nada los aplica por su cuenta. Para datos
+  personales, declara el campo sensible y se [cifra](./22-cifrado-de-campos.md) en cada escritura.
 
 ## Lo que no he comprobado
 

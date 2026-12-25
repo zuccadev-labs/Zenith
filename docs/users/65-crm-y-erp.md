@@ -64,6 +64,10 @@ Las etapas de un lead son fijas (`new`, `contacted`, `qualified`, `proposal`, `n
 son las que tú escribas. Al entrar en `won` o en `lost`, Zenith apunta el momento en `wonAt` o `lostAt`; si el deal vuelve atrás,
 lo quita. Para que lo haga, esas dos etapas tienen que llamarse así.
 
+- **Al importar un CSV** (`POST /zen/csv/import/Deal`), un deal que llega en `won` o `lost` lleva la fecha de su columna
+  `wonAt` o `lostAt`; sin ella, la de `closeDate` si ya pasó, y si no, la de la importación.
+- **Lo que escribes con la master key en `/classes/Deal`** o con `/zen/import/Deal` se guarda como está: ahí las pones tú.
+
 Las listas aceptan `where`, `order`, `limit`, `skip` y `count`, como [las consultas](./03-consultas.md):
 
 ```bash

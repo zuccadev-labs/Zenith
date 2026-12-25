@@ -108,3 +108,39 @@ Deno.test("csvCell: quotes, formulas, pointers and dates", () => {
   );
   assertEquals(csvCell(null), "");
 });
+
+Deno.test("csv import: a deal that comes won or lost has its date", async () => {
+  const db = queryDb({ Deal: [] });
+  const schema = schemaOf({
+    Deal: {
+      fields: {
+        title: { type: "String" },
+        stage: { type: "String" },
+        closeDate: { type: "Date" },
+        wonAt: { type: "Date" },
+        lostAt: { type: "Date" },
+      },
+    },
+  });
+  const { crud } = (RestCrudTrait as any).create({ traits: { db, schema, cloud: cloudStub() } });
+  const { csvManager } = (CSVTrait as any).create({ traits: { db, schema, crud } });
+  const start = new Date().toISOString();
+  await csvManager.importCSV(
+    "Deal",
+    `title,stage,closeDate,wonAt
+past,won,2026-03-01,
+lost,lost,2026-04-01,
+future,won,2999-01-01,
+none,won,,
+said,won,2026-03-01,2026-02-01
+open,negotiation,2026-03-01,`,
+  );
+  const deals = Object.fromEntries(
+    (await db.find("Deal", {})).map((d: any) => [d.title, [d.wonAt ?? null, d.lostAt ?? null]]),
+  );
+  assertEquals(deals.past, ["2026-03-01T00:00:00.000Z", null]);
+  assertEquals(deals.lost, [null, "2026-04-01T00:00:00.000Z"]);
+  for (const t of ["future", "none"]) assert(deals[t][0] >= start && deals[t][0] < "2999", t);
+  assertEquals(deals.said, ["2026-02-01T00:00:00.000Z", null]);
+  assertEquals(deals.open, [null, null]);
+});

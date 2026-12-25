@@ -632,9 +632,32 @@ export const WorkflowTrait = createTraitDescriptor({
       createdAt: r.createdAt,
     });
 
+    /** What makes a name, a time and a key run once: made before the first definition and the first claim. */
+    let made: Promise<unknown> | undefined;
+    const indexes = () =>
+      made ??= ensureIndexes(db, "workflow", [
+        [WORKFLOW_CLASS, { name: 1 }, { unique: true }],
+        [WORKFLOW_CLASS, { status: 1, nextAttemptAt: 1 }],
+        [WORKFLOW_CLASS, { hookPath: 1 }, {
+          unique: true,
+          partialFilterExpression: { hookPath: { $type: "string" } },
+        }],
+        [EXECUTION_CLASS, { key: 1 }, {
+          unique: true,
+          partialFilterExpression: { key: { $type: "string" } },
+        }],
+        [EXECUTION_CLASS, { status: 1, nextAttemptAt: 1 }],
+        [EXECUTION_CLASS, { workflow: 1, createdAt: -1, _id: 1 }],
+        [EXECUTION_CLASS, { createdAt: 1 }, { expireAfterSeconds: KEEP_RUNS_S }],
+      ]).catch((e) => {
+        made = undefined;
+        throw e;
+      });
+
     const api = {
       /** Stores a workflow, or changes it when it exists. The token of an HTTP trigger comes only the first time. */
       defineWorkflow: async (name: string, config: WorkflowConfig) => {
+        await indexes();
         const { workflow, token } = await save(name, { ...config });
         return { ...view(workflow), ...(token ? { token } : {}) };
       },
@@ -731,22 +754,7 @@ export const WorkflowTrait = createTraitDescriptor({
       /** Runs what is due now: schedules, retries and runs another replica left. The background work does it. */
       processDue: async () => await schedules.processDue() + await runs.processDue(),
       startBackground: async () => {
-        // Before the first claim: they are what makes a time or a key run once.
-        await ensureIndexes(db, "workflow", [
-          [WORKFLOW_CLASS, { name: 1 }, { unique: true }],
-          [WORKFLOW_CLASS, { status: 1, nextAttemptAt: 1 }],
-          [WORKFLOW_CLASS, { hookPath: 1 }, {
-            unique: true,
-            partialFilterExpression: { hookPath: { $type: "string" } },
-          }],
-          [EXECUTION_CLASS, { key: 1 }, {
-            unique: true,
-            partialFilterExpression: { key: { $type: "string" } },
-          }],
-          [EXECUTION_CLASS, { status: 1, nextAttemptAt: 1 }],
-          [EXECUTION_CLASS, { workflow: 1, createdAt: -1, _id: 1 }],
-          [EXECUTION_CLASS, { createdAt: 1 }, { expireAfterSeconds: KEEP_RUNS_S }],
-        ]);
+        await indexes();
         schedules.start();
         runs.start();
       },

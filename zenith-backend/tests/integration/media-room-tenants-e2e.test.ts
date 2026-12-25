@@ -22,7 +22,7 @@ Deno.test({
     const master = crypto.randomUUID() + crypto.randomUUID();
     const sessionKey = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
     const boot = async () => {
-      const { handler } = await createZenithApp({
+      const { handler, engine } = await createZenithApp({
         appId,
         masterKey: master,
         serverURL: "http://localhost:1/parse",
@@ -42,15 +42,22 @@ Deno.test({
         (req as any).__socketAddr = info.remoteAddr;
         return handler!(req);
       });
-      return { handler: handler!, srv };
+      return { handler: handler!, srv, rooms: (engine as any).mediaRooms };
     };
     const a = await boot(), b = await boot();
-    const call = async (method: string, path: string, body?: unknown, asMaster = true) => {
+    const call = async (
+      method: string,
+      path: string,
+      body?: unknown,
+      asMaster = true,
+      token?: string,
+    ) => {
       const req = new Request(`http://zenith.test${path}`, {
         method,
         headers: {
           "X-Parse-Application-Id": appId,
           "content-type": "application/json",
+          ...(token ? { "X-Parse-Session-Token": token } : {}),
           ...(asMaster ? { "X-Parse-Master-Key": master } : {}),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -102,10 +109,27 @@ Deno.test({
         [eve.objectId, "globex"],
         [bob.objectId, "acme"],
       ]);
+      const own = await enter(a, ana);
+      await own.nextOf("joined", 8000);
+      await a.rooms.check();
+      await b.rooms.check();
+      assert(await wsBob.silent(500), "nobody leaves while everything stands");
+
+      await call("DELETE", `/tenants/acme/members/${bob.objectId}`);
+      await b.rooms.check();
+      assertEquals((await wsBob.closed).code, 4003);
+      assertEquals((await wsAna.nextOf("peer_left", 8000)).participantId, bob.objectId);
+
       await call("PUT", "/tenants/acme", { status: "suspended" });
+      await a.rooms.check();
+      assertEquals((await wsAna.closed).code, 4003);
+      assert(await own.silent(500), "the room of no customer goes on");
       const late = await enter(a, ana, "acme");
       assertEquals((await late.nextOf("error", 8000)).code, 119);
-      for (const c of [wsAna, wsBob, wsEve]) await c.close();
+      await call("POST", "/logout", {}, false, ana.sessionToken);
+      // By itself, with the engine's own timer.
+      assertEquals((await own.closed).code, 4001);
+      await wsEve.close();
     } finally {
       Zen.Cloud.beforeWatch(() => {});
       await ea.stop();

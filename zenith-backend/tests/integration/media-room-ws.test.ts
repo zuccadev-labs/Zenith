@@ -425,3 +425,81 @@ Deno.test("media room: without the multiTenant piece, the tenantId of the SDK ch
     await r.stop();
   }
 });
+
+Deno.test("media room: whoever loses their session or their customer leaves the call; a failure takes out nobody", async () => {
+  const state = {
+    sessions: new Set(["s-ana", "s-bob", "s-eve"]),
+    tokens: new Map([["t-ana", "ana"], ["t-bob", "bob"], ["t-eve", "eve"], ["jwt-eve", "eve"]]),
+    members: new Set(["ana", "bob", "eve"]),
+    status: "active",
+    away: false,
+  };
+  const up = <T>(v: T): Promise<T> =>
+    state.away ? Promise.reject(new Error("the database is away")) : Promise.resolve(v);
+  const r = rig({
+    // As the pipeline does: a failure is no caller.
+    authenticate: async (t) => {
+      const id = state.away ? undefined : state.tokens.get(t);
+      return id ? { master: false, user: { objectId: id, roles: [] } } : null;
+    },
+    sessions: {
+      ref: async (t) => t.startsWith("t-") ? t.replace("t-", "s-").replace(/-2$/, "") : null,
+      stands: (ref) => up(state.sessions.has(ref)),
+    },
+    probe: () => up(null),
+    tenants: tenantDoor(() => ({
+      getTenant: () => up({ status: state.status }),
+      memberRole: (_t: string, u: string) => up(state.members.has(u) ? "member" : null),
+    })),
+  });
+  const enter = async (token: string, tenantId?: string) => {
+    const c = await wsClient(r.url("lobby"));
+    c.send({ type: "join", sessionToken: token, tenantId });
+    await c.nextOf("joined");
+    return c;
+  };
+  const here = () => r.rooms.stats().participants;
+  try {
+    const ana = await enter("t-ana", "acme");
+    const bob = await enter("t-bob", "acme");
+    const eve = await enter("jwt-eve", "acme");
+    const outside = await enter("t-eve");
+    await r.rooms.check();
+    assertEquals(here(), 4);
+
+    state.away = true;
+    await r.rooms.check();
+    state.away = false;
+    assertEquals(here(), 4, "a database that does not answer takes out nobody");
+
+    // A cookie session whose token expired, or an engine-auth that is away: the session stands.
+    state.tokens.delete("t-ana");
+    await r.rooms.check();
+    assertEquals(here(), 4);
+
+    // An access token has no session behind it: the client sends the next one.
+    state.tokens.set("jwt-eve-2", "eve").delete("jwt-eve");
+    eve.send({ type: "session", sessionToken: "t-bob" });
+    assertEquals((await eve.nextOf("error")).code, 209);
+    eve.send({ type: "session", sessionToken: "jwt-eve-2" });
+    await r.rooms.check();
+    assertEquals(here(), 4);
+
+    state.sessions.delete("s-ana");
+    await r.rooms.check();
+    assertEquals((await ana.closed).code, 4001);
+    assertEquals((await bob.nextOf("peer_left")).participantId, "ana");
+
+    state.members.delete("bob");
+    await r.rooms.check();
+    assertEquals((await bob.closed).code, 4003);
+
+    state.status = "suspended";
+    await r.rooms.check();
+    assertEquals((await eve.closed).code, 4003);
+    assertEquals(here(), 1, "the room of nobody's customer goes on");
+    await outside.close();
+  } finally {
+    await r.stop();
+  }
+});
