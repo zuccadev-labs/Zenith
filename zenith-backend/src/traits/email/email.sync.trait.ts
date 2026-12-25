@@ -110,6 +110,8 @@ export interface EmailChannel {
    * name for TLS) instead of resolving the name again, which could now answer a private address (DNS rebinding).
    */
   resolvedHosts?: { imap?: string[]; smtp?: string[] };
+  /** What the user wrote to enter its account (a password, OAuth tokens), in clear. Only an adapter gets it. */
+  credentials?: any;
 }
 
 /**
@@ -179,7 +181,7 @@ const EMAIL_ADAPTERS = new Map<string, EmailAdapterDef>();
 /**
  * Contract of an email provider adapter (IMAP, Gmail, SendGrid, SES, ...). Register one with
  * `emailSync.registerAdapter`; channels whose `provider` matches use it to fetch and send mail.
- * Without a registered adapter, sync only touches `lastSyncAt` and sends are recorded locally.
+ * Without one, reading and sending answer 501.
  */
 export interface EmailAdapterDef {
   /** Provider name this adapter serves; matched against {@linkcode EmailChannel.provider}. */

@@ -33,6 +33,7 @@ import type { SocketCaller } from "../../core/ws.ts";
 import { claimDelivery, type DeliveryDb, onceDelivery } from "../../security/inbound-replay.ts";
 import { hasScope } from "../../security/api-keys/scopes.ts";
 import { checkOutboundUrl, type OutboundPolicy } from "../../security/outbound-http.ts";
+import { tenantDoor } from "./tenant-door.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import {
   type MediaRoomServer,
@@ -598,16 +599,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       return !!cfg && (!f?.isEnabled || f.isEnabled("mediaSfu"));
     };
 
-    /** Whether `userId` belongs to a customer that is active. Without the multiTenant piece there are none. */
-    const memberOf = async (tenantId: string, userId: string): Promise<string | null> => {
-      const t = tenants();
-      if (typeof t?.getTenant !== "function") return "Tenants are not enabled on this server.";
-      const tenant = await t.getTenant(tenantId);
-      if (!tenant) return "You are not a member of this tenant.";
-      if (tenant.status === "suspended") return "This tenant is suspended.";
-      const role = await t.memberRole(tenantId, userId);
-      return role === null || role === undefined ? "You are not a member of this tenant." : null;
-    };
+    const door = tenantDoor(tenants);
 
     const transport: MediaServerTransport = {
       enabled,
@@ -615,17 +607,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         const { caller, roomId } = ask;
         // What keeps a member inside is their session, checked again and again: it has to be one we can check.
         if (!caller.master && !ask.sessionToken) throw ZenithErrors.invalidSession();
-        let tenantId: string | undefined;
-        if (ask.tenantId !== undefined && ask.tenantId !== null) {
-          if (typeof ask.tenantId !== "string" || !TENANT_ID_PATTERN.test(ask.tenantId)) {
-            throw ZenithErrors.validationFailed("tenantId must be a tenant id.");
-          }
-          tenantId = ask.tenantId;
-          if (!caller.master) {
-            const no = await memberOf(tenantId, caller.user!.objectId);
-            if (no) throw ZenithErrors.forbidden(no);
-          }
-        }
+        const tenantId = await door.check(ask.tenantId, caller);
         return {
           tenantId,
           room: await roomOf(roomId, tenantId, await serverFor(tenantId), {
@@ -652,7 +634,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         await db.read(MEDIA_SESSION_CLASS, s.row.objectId);
         return [SESSION_ENDED, "Your session ended."];
       }
-      const no = s.row.tenantId ? await memberOf(s.row.tenantId, s.caller.user.objectId) : null;
+      const no = s.row.tenantId ? await door.refusal(s.row.tenantId, s.caller.user.objectId) : null;
       return no ? [REFUSED, no] : null;
     };
     const recheck = async (s: Seat) => {

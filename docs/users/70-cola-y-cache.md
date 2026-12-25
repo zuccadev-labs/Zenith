@@ -17,14 +17,60 @@ Con cuatro piezas de servidor. No tienen permisos por usuario: las usa tu códig
 Para algo que se repite cada hora o cada noche, usa un [job programado](./07-cloud-code.md#jobs-programados). Para varios pasos en
 orden, un [workflow](./30-workflows.md).
 
-## Un ejemplo con todas
+## Un trabajo en la cola
 
-Se usan desde el `engine` que devuelve `createZenithApp`, así que hace falta un `main.ts` propio. Con `zen dev` y
-`zen compile` el motor lo arrancan ellos: desde ahí solo tienes las rutas HTTP, y un trabajo encolado necesita que
-algún proceso con su `main.ts` lo haga.
+Registra quién lo hace al cargar Cloud Code, y encólalo desde donde quieras:
+
+```ts title="cloud/main.ts"
+import { Zen } from "@zuccadev-labs/zenith";
+
+Zen.Queue.registerWorker("informe", async (datos: { cliente: string }, { jobId }) => {
+  const hecho = await Zen.DB.findOne("Informe", { where: { jobId } });
+  if (hecho) return { informe: hecho.objectId }; // un intento anterior llegó a guardarlo
+  const pedidos = await Zen.DB.find("Pedido", { where: { cliente: datos.cliente } });
+  const informe = await Zen.DB.insert("Informe", { jobId, cliente: datos.cliente, pedidos: pedidos.length });
+  return { informe: informe.objectId };
+});
+
+Zen.Cloud.define("pedirInforme", async (req) => {
+  const { jobId } = await Zen.Queue.enqueue("informe", { cliente: req.params.cliente });
+  return { jobId };
+}, { requireMaster: true });
+```
+
+Va igual con `zen dev` y en el binario de `zen compile`. El `worker` corre como el servidor, sin usuario: comprueba los
+permisos antes de encolar.
+
+```bash title="Encolar desde fuera y mirar cómo va"
+export ZEN=http://localhost:1409 APP=miapp       # MASTER_KEY: la master key
+admin() { curl -sS -X "$1" "$ZEN$2" -H "X-Parse-Application-Id: $APP" -H "X-Parse-Master-Key: $MASTER_KEY" \
+  -H "Content-Type: application/json" ${3:+-d "$3"}; }
+
+admin POST /functions/pedirInforme '{ "cliente": "ruiz" }'
+admin POST /queue/enqueue '{ "type": "informe", "data": { "cliente": "ruiz" }, "idempotencyKey": "informe-ruiz-2027-01" }'
+sleep 2
+admin GET "/queue/jobs?status=completed"
+```
+
+## La cola
+
+- Un trabajo se guarda en la base de datos: sobrevive a un reinicio, y varias réplicas se lo reparten.
+- Si el `worker` lanza un error, se repite a los 2, 4, 8… segundos (una hora como mucho). Tras `maxAttempts` (3) queda en
+  `failed` con el motivo en `lastError`, y `POST /queue/jobs/<jobId>/retry` lo vuelve a poner.
+- **Puede hacerse dos veces.** Si un proceso se para a medias, otro lo repite a los 5 minutos: que repetirlo no haga daño.
+  El segundo argumento del `worker` da `jobId`, que es el mismo en cada intento, y `attempt`. `idempotencyKey` evita
+  encolarlo dos veces, no ejecutarlo dos veces.
+- `delayMs` lo retrasa y `priority` lo adelanta (primero el número más alto).
+- Los tipos que empiezan por `zen.` son del motor.
+- Un tipo sin `worker` se queda en `pending`, sin error, hasta que un proceso lo registre.
+
+## Caché, circuit breaker y auditoría
+
+Estas tres se usan desde el `engine` que devuelve `createZenithApp`, así que piden un `main.ts` propio en lugar de `zen dev`
+y `zen compile`:
 
 ```ts title="main.ts"
-import { createZenithApp } from "@zuccadev-labs/zenith";
+import { createZenithApp, Zen } from "@zuccadev-labs/zenith";
 
 const { engine, handler } = await createZenithApp({
   appId: "miapp",
@@ -35,7 +81,7 @@ const { engine, handler } = await createZenithApp({
   features: { compliance: true },
 });
 // deno-lint-ignore no-explicit-any
-const { queue, cache, resilience, compliance } = engine as any;
+const { cache, resilience, compliance } = engine as any;
 
 /** El cambio del día: una hora en caché y, si el servicio lleva tres fallos seguidos, 30 s sin llamarlo. */
 const cambio = (moneda: string): Promise<number> =>
@@ -46,47 +92,28 @@ const cambio = (moneda: string): Promise<number> =>
       return (await res.json()).valor;
     }, { threshold: 3, resetTimeoutMs: 30_000 }), { ttlMs: 3_600_000, tags: ["cambio"] });
 
-queue.registerWorker("informe", async (data: { cliente: string; moneda: string }) => {
-  const total = 100 * await cambio(data.moneda);
+Zen.Cloud.define("cambio", async (req) => {
+  const moneda = String(req.params.moneda);
+  const valor = await cambio(moneda);
   await compliance.recordAudit({
-    actor: "worker",
-    action: "informe.creado",
-    resource: "cliente",
-    resourceId: data.cliente,
+    actor: "servidor",
+    action: "cambio.consultado",
+    resource: "moneda",
+    resourceId: moneda,
   });
-  return { total };
-});
+  return valor;
+}, { requireMaster: true });
 
 Deno.serve({ port: 1409 }, handler!);
 ```
 
-```bash title="Encolar desde fuera y mirar cómo va"
-export ZEN=http://localhost:1409 APP=miapp       # MASTER_KEY: la master key
-admin() { curl -sS -X "$1" "$ZEN$2" -H "X-Parse-Application-Id: $APP" -H "X-Parse-Master-Key: $MASTER_KEY" \
-  -H "Content-Type: application/json" ${3:+-d "$3"}; }
-
-admin POST /queue/enqueue '{
-  "type": "informe", "data": { "cliente": "ruiz", "moneda": "USD" }, "idempotencyKey": "informe-ruiz-2027-01"
-}'
-sleep 2
-admin GET "/queue/jobs?status=completed"
-admin GET /cache/cambio:USD
-admin GET "/compliance/audit?actor=worker"
+```bash
+admin POST /functions/cambio '{ "moneda": "USD" }'
+admin GET /cache/cambio%3AUSD
+admin GET "/compliance/audit?actor=servidor"
 ```
 
-Desde el código, lo mismo es `await queue.enqueue("informe", { … }, { idempotencyKey: "…" })`.
-
-## La cola
-
-- Un trabajo se guarda en la base de datos: sobrevive a un reinicio, y varias réplicas se lo reparten.
-- Si el `worker` lanza un error, se repite a los 2, 4, 8… segundos (una hora como mucho). Tras `maxAttempts` (3) queda en
-  `failed` con el motivo en `lastError`, y `POST /queue/jobs/<jobId>/retry` lo vuelve a poner.
-- **Puede hacerse dos veces.** Si un proceso se para a medias, otro lo repite a los 5 minutos: que repetirlo no haga daño.
-  `idempotencyKey` evita encolarlo dos veces, no ejecutarlo dos veces.
-- `delayMs` lo retrasa y `priority` lo adelanta (primero el número más alto).
-- Un tipo sin `worker` se queda en `pending`, sin error, hasta que un proceso lo registre.
-
-## La caché
+### La caché
 
 - `cache.wrap(clave, función, { ttlMs, tags })` guarda lo que da la función. También hay `get`, `set`, `delete` e
   `invalidateByTag`. Sin `ttlMs`, dura 5 minutos.
@@ -95,7 +122,7 @@ Desde el código, lo mismo es `await queue.enqueue("informe", { … }, { idempot
 - Si Redis falla, una lectura cuenta como que no estaba y tu código sigue. Un borrado que falla sí lanza un error.
 - Dos llamadas a la vez con la caché vacía calculan las dos. Un resultado `null` no se guarda.
 
-## El circuit breaker
+### El circuit breaker
 
 `resilience.execute(nombre, función, opciones)` cuenta los fallos seguidos. Con `threshold` (5) abre el circuito: durante
 `resetTimeoutMs` (30 s) no llama y lanza `circuit breaker open`. Luego prueba, y con dos aciertos se cierra. Con
@@ -103,7 +130,7 @@ Desde el código, lo mismo es `await queue.enqueue("informe", { … }, { idempot
 
 El estado es de cada proceso, y sale en las métricas como `zenith_circuit_breaker_state`.
 
-## El registro de auditoría
+### El registro de auditoría
 
 `compliance.recordAudit` guarda la entrada en `_AuditLog` con una firma HMAC, y falla si no pudo guardarla. Pon
 `AUDIT_SIGNING_KEY` en el entorno: sin ella firma con una clave que se pierde al reiniciar (el arranque no se queja, solo
@@ -115,7 +142,7 @@ las firmas al leer: lo hacen `compliance.verifyAudit(entrada)` y `GET /admin/aud
 
 ## Lo que no he comprobado
 
-- Este ejemplo, con Redis: lo he corrido con la caché en memoria y contra un servicio de cambio simulado.
+- El ejemplo del cambio, con Redis: lo he corrido con la caché en memoria y contra un servicio de cambio simulado.
 
 ## Relacionado
 

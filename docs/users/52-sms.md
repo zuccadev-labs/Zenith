@@ -30,7 +30,7 @@ Zenith no arranca si falta el token, si `countries` no abre ningún país o si u
 
 ```ts title="cloud/pedidos.ts"
 Zen.Cloud.define("avisarEnvio", async ({ params }) => {
-  const pedido = await Zen.DB.findOne("Pedido", { objectId: params.pedido }, { useMasterKey: true });
+  const pedido = await Zen.DB.findOne("Pedido", { where: { objectId: params.pedido } }, { useMasterKey: true });
   await Zen.SMS.send({ to: pedido.telefono, text: "Tu pedido está en camino" });
 }, { requireMaster: true });
 ```
