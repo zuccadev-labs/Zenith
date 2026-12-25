@@ -26,6 +26,10 @@
   the 507 operations describe theirs, with the status they really use; the other 158 say `2XX` with no schema. A test
   refuses a new route that does not say what it answers.
 
+### Fixed
+
+- **CAPTCHA:** a name in `captcha.functions` that is no function's protected nothing and nobody knew. The boot now says it.
+
 ## [0.10.0] — 2026-12-25
 
 **Before you upgrade:** passwords older versions kept in `_User` are deleted at boot (accounts live in engine-auth and are
