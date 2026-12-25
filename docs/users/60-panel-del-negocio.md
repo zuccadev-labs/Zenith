@@ -1,5 +1,5 @@
 ---
-description: "El panel para quien lleva el negocio: cada persona entra con su cuenta de tu app y ve los clientes, las licencias, el uso y sus tareas según su rol."
+description: "El panel para quien lleva el negocio: cada persona entra con su cuenta de tu app y ve los clientes, las licencias, las ventas y la gestión según su rol."
 tipo: guia
 ---
 
@@ -76,22 +76,26 @@ Con varias apps, cada una tiene su propia sesión: entrar en una no abre las dem
 Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde el panel de desarrollo o con las rutas de
 [Roles y permisos](./05-seguridad.md):
 
-| Rol          | Qué ve en Inicio                           |
-| ------------ | ------------------------------------------ |
-| `superadmin` | Todo                                       |
-| `admin`      | Todo                                       |
-| `billing`    | Clientes, licencias y uso                  |
-| `support`    | Clientes y personas con cuenta             |
-| `viewer`     | Todo, sin poder cambiarlo                  |
-| Ninguno      | Nada del negocio; solo sus avisos y cuenta |
+| Rol          | Qué ve en Inicio                           | Ventas y gestión                                   |
+| ------------ | ------------------------------------------ | -------------------------------------------------- |
+| `superadmin` | Todo                                       | Todo                                               |
+| `admin`      | Todo                                       | Todo, si el rol se creó con esta versión de Zenith |
+| `billing`    | Clientes, licencias y uso                  | Nada                                               |
+| `support`    | Clientes y personas con cuenta             | Nada                                               |
+| `viewer`     | Todo, sin poder cambiarlo                  | Lo ve todo menos los empleados, sin cambiarlo      |
+| Ninguno      | Nada del negocio; solo sus avisos y cuenta | Nada                                               |
+
+Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*` y `employees:*`.
 
 Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se notan al abrir la siguiente pantalla.
 
 ## Qué puedes hacer
 
 - **Inicio**: cuántos clientes hay y cuántos están suspendidos, licencias activas, personas con cuenta y peticiones de
-  tus clientes en el mes; el reparto por cliente, tus oportunidades por etapa, tus tareas y tus avisos sin leer. Son
+  tus clientes en el mes; el reparto por cliente, las oportunidades abiertas del equipo con su importe, tus tareas y tus avisos sin leer. Son
   datos leídos al abrirla. Lo que tu rol no alcanza no sale, y lo que falla dice por qué.
+- **Ventas y Gestión**: oportunidades, contactos, empresas, pedidos, facturas, productos y lo demás. Tienen su guía:
+  [¿Cómo llevo las ventas y la gestión?](./61-ventas-y-gestion.md).
 - **Avisos**: los tuyos; marcarlos como leídos y borrarlos.
 - **Mi cuenta**: contraseña, segundo factor con sus códigos de recuperación, llaves de acceso (passkeys) y sesiones
   abiertas, que puedes cerrar.
@@ -131,9 +135,8 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 
 ## Lo que no hace todavía
 
-- Gestionar clientes, licencias, personas, contenido, ventas o facturas: de momento Inicio los cuenta.
-- Las cifras de clientes y licencias llegan hasta 1000; a partir de ahí dice «1000 o más».
-- Las oportunidades y las tareas son las de cada persona, no las de todo el equipo.
+- Gestionar clientes, licencias, personas o contenido: de momento Inicio los cuenta.
+- Las tareas de Inicio son las de cada persona, no las de todo el equipo.
 - El panel no sabe desde qué dispositivo se abrió cada sesión, porque Zenith no lo guarda.
 
 ## Lo que no he comprobado
@@ -144,6 +147,7 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 
 ## Relacionado
 
+- [Ventas y gestión en el panel](./61-ventas-y-gestion.md).
 - [Usuarios y sesiones](./04-usuarios-y-sesiones.md): cuentas, segundo factor y llaves de acceso.
 - [Seguridad](./05-seguridad.md): roles y permisos.
 - [Panel de desarrollo](./42-panel-de-desarrollo.md).

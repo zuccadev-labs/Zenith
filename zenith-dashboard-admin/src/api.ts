@@ -21,6 +21,8 @@ export interface Me {
   email?: string;
   roles: string[];
   permissions: string[];
+  /** The pieces of Zenith that are on. One from before does not say. */
+  pieces?: string[];
 }
 
 /** A second factor to pass. `ticket` is sealed by the server: it only opens there. */

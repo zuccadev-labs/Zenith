@@ -49,6 +49,10 @@
 - **Business dashboard** (`zenith-dashboard-admin/`): the team signs in with their own Zenith account (password, second
   factor, passkeys) and sees customers, licences, usage, people, opportunities, tasks and notifications according to
   their role. There is no master key in it: every request goes as that person and Zenith decides.
+- **Sales and operations in the business dashboard:** opportunities on a board by stage or in a list, leads, contacts,
+  companies and activities with their history; orders, invoices, products with their stock, suppliers and employees.
+  Search, filters, order and pages are Zenith's; lists go out to CSV, and some come in from it. Each list shows only with
+  its permission and its piece on.
 - **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
   `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
   the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;

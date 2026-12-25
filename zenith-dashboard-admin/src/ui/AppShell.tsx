@@ -2,12 +2,15 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { type ReactNode, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Button, IconButton, Menu, useToast } from "@zuccadev-labs/zuix/zui";
-import { Shell, Sidebar, SidebarItem } from "@zuccadev-labs/zuix/zout";
+import { Shell, Sidebar, SidebarItem, SidebarSection } from "@zuccadev-labs/zuix/zout";
 import { coreTexts } from "@core/i18n/core";
 import { PersonMenu } from "@core/ui/AccountMenu";
 import { texts } from "../i18n";
 import { appAtom, appsAtom, moduleAtom, modulesAtom, sessionAtom, signOutAtom, unreadAtom } from "../state";
+import type { GroupId, Module } from "../modules";
 import { useLinks } from "./links";
+
+const GROUPS: readonly GroupId[] = ["sales", "operations"];
 
 /** Whose dashboard this is: the app's name, and the way to another one. */
 function AppName() {
@@ -66,6 +69,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", look);
     return () => document.removeEventListener("visibilitychange", look);
   }, [refreshUnread]);
+  const item = (m: Module) => (
+    <SidebarItem
+      key={m.id}
+      icon={m.icon}
+      label={t(m.id)}
+      active={m.id === current}
+      badge={m.id === "notifications" && unread ? unread : undefined}
+      {...links.to(m.path)}
+    />
+  );
   return (
     <Shell
       skipLinkLabel={c("skip")}
@@ -88,16 +101,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="side">
             <AppName />
             <Sidebar aria-label={t("navigation")} className="side__nav">
-              {modules.map((m) => (
-                <SidebarItem
-                  key={m.id}
-                  icon={m.icon}
-                  label={t(m.id)}
-                  active={m.id === current}
-                  badge={m.id === "notifications" && unread ? unread : undefined}
-                  {...links.to(m.path)}
-                />
-              ))}
+              {modules.filter((m) => !m.group).map(item)}
+              {GROUPS.map((group) => {
+                const inside = modules.filter((m) => m.group === group);
+                return inside.length ? <SidebarSection key={group} title={t(group)}>{inside.map(item)}</SidebarSection> : null;
+              })}
             </Sidebar>
             <div className="side__foot">
               <PersonMenu

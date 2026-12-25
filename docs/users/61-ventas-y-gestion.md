@@ -1,0 +1,100 @@
+---
+description: "Oportunidades, contactos, empresas, pedidos, facturas, productos, proveedores y empleados en el panel del negocio: quién los ve y qué hace cada paso."
+tipo: guia
+---
+
+# ¿Cómo llevo las ventas y la gestión desde el panel?
+
+En el [panel del negocio](./60-panel-del-negocio.md), con las listas de **Ventas** y de **Gestión**. Son los datos de tu
+negocio, los del [CRM y el ERP](./20-micro-apps.md) de Zenith: los ve tu equipo según su rol, y tus clientes no.
+
+## Qué hace falta
+
+Las piezas `admin`, `crm` y `erp` encendidas. Si una está apagada, sus listas no salen. Después, los permisos del rol:
+
+| Permiso            | Qué da                                                               |
+| ------------------ | -------------------------------------------------------------------- |
+| `crm:read`         | Ver oportunidades, interesados, contactos, empresas y actividad      |
+| `crm:manage`       | Además, crearlos, cambiarlos, borrarlos y decidir quién los gestiona |
+| `erp:read`         | Ver pedidos, facturas, productos y proveedores                       |
+| `erp:manage`       | Además, crearlos, cambiarlos, mover existencias y cobrar             |
+| `employees:read`   | Ver los empleados, con su salario                                    |
+| `employees:manage` | Además, darlos de alta y cambiarlos                                  |
+
+Los dos de empleados hay que darlos por su nombre o con `employees:*`: un patrón como `*:read` no los incluye.
+
+Cada persona ve los datos de **todo el equipo**, no solo los suyos. «Gestionado por» dice de quién es cada uno, y esa
+persona lo ve también en tu app con su cuenta.
+
+## Las listas
+
+Se busca por lo que se escribe, también por el nombre de la empresa o del contacto enlazado. Se filtra, se ordena al
+pulsar una columna y va de 25 en 25. Al abrir una fila salen sus datos, lo que se puede hacer con ella y lo que tiene
+relacionado.
+
+### Ventas
+
+- **Oportunidades**: en tablero, una columna por etapa con lo que suma en cada moneda, o en lista. Una tarjeta cambia
+  de etapa al arrastrarla, y también con el teclado. Cada columna enseña las 50 últimas; el resto está en la lista.
+- **Interesados**: quien ha mostrado interés. «Convertir en oportunidad» cierra el interesado como ganado y crea la
+  oportunidad con su contacto y su importe.
+- **Contactos** y **Empresas**: con su historial de llamadas, reuniones, tareas y notas, que se apuntan ahí mismo.
+- **Actividad**: todo lo apuntado, y lo que queda pendiente.
+
+### Gestión
+
+- **Productos**: las existencias se cambian con «Cambiar existencias», que pide el motivo. Salen marcados los que
+  están por debajo de su mínimo.
+- **Pedidos**: de venta a una empresa o de compra a un proveedor.
+- **Facturas**: desde cero o desde un pedido de venta aprobado.
+- **Proveedores** y **Empleados**.
+
+| Paso                         | Qué pasa                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| Pedido: aprobar              | Deja de poder editarse; se puede devolver a borrador                          |
+| Pedido: completar la venta   | Salen las unidades de las existencias. Si no hay bastantes, no se completa    |
+| Pedido: recibir la compra    | Entran las unidades                                                           |
+| Factura: marcar como enviada | Deja de poder editarse. **El panel no la envía**: hazlo por tu medio habitual |
+| Factura: registrar el cobro  | Queda cobrada entera, con la forma de pago                                    |
+| Pedido o factura: cancelar   | Se queda en la lista como cancelado y no se reabre. No se borran              |
+
+Una factura del panel es un registro para tu gestión: comprueba si en tu país necesitas además un programa de
+facturación homologado.
+
+## Archivos CSV
+
+En «Más acciones»:
+
+- **Descargar**: todas las filas de la búsqueda y los filtros puestos, no solo la página.
+- **Importar**: contactos, empresas, oportunidades, productos, proveedores y empleados. La primera fila lleva los
+  nombres de las columnas, en español o en inglés. Antes de empezar ves cuántas filas están listas y qué le pasa a cada
+  una de las otras. Hasta 2000 por archivo. Cada fila crea un registro nuevo; no actualiza los que ya hay.
+
+Los enlaces a otros registros (la empresa de un contacto, por ejemplo) salen en el archivo con su nombre, pero al
+importar no se usan: dos empresas pueden llamarse igual.
+
+## Qué queda registrado
+
+Cada cambio deja una línea en el registro del servidor con quién, qué y sobre qué, y los de gestión además un registro
+en `ERP_Audit`, sin el valor del salario. Se consultan desde el [panel de desarrollo](./42-panel-de-desarrollo.md).
+
+## Lo que no hace todavía
+
+- Numerar en serie: el número de pedidos y facturas lo pone Zenith con la fecha y no es correlativo.
+- Filtrar solo los productos con pocas existencias: salen marcados en la lista.
+- Cobros parciales, devoluciones, almacenes e impuestos por país.
+- Enviar una factura o sacarla en PDF.
+- Un CRM para cada uno de tus clientes: este es el tuyo.
+
+## Lo que no he comprobado
+
+- Listas de cientos de miles de registros.
+- Importar 2000 filas de una vez con el límite de peticiones de un servidor en producción: si Zenith pide esperar, el
+  panel espera y sigue.
+- Lectores de pantalla y navegadores distintos de Chrome.
+
+## Relacionado
+
+- [Panel del negocio](./60-panel-del-negocio.md): instalarlo y dar acceso.
+- [Seguridad](./05-seguridad.md): roles y permisos.
+- [Acceso de cada pieza](../development/11-acceso-por-pieza.md): qué rutas abre cada permiso.
