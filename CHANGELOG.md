@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.12.0] — 2026-12-26
+
 ### Added
 
 - **Client SDK, `@zuccadev-labs/zenith-client/pq`:** `sessionSigner()`, the browser key of cookie sessions ready to use,
@@ -121,6 +123,15 @@
   connection), so an app could say that the server was down.
 - **A 500 instead of a 409 when several requests ask at once for something done once** (a subscription, an invoice): if the
   first one had just finished, the others failed. Nothing was done twice.
+- **Calls through a media server:** a failure of engine-auth, or a cookie session whose token had just expired, could take a
+  member out with their session still alive.
+- **`_Session` has indexes.** Every request with a session looked for its token through all the sessions of the app.
+- **A job that failed could say its last message instead of its error** in `_JobStatus`, when the message was still being stored.
+- **An order whose server died half way** stayed `fulfilled` with some of its products not moved. Now another replica, or the
+  same server when it is back, ends it by itself, forwards or giving back, and no product moves twice.
+- **An order with not enough stock** is refused before any product is touched, instead of taking units and giving them back.
+- **`wonAt` and `lostAt`** are set on the deals that a CSV brings already won or lost: the date of the file, its
+  `closeDate` if it has passed, or the moment of the import.
 
 ### Security
 
@@ -133,18 +144,6 @@
 - **`users:read` could ask about what it does not show.** The `where` of `GET /admin/users` ran with the authority of
   the master key, so a filter told whether a hidden field, or a record of another class, matched. It no longer
   takes `where`, `include` or `keys`: a 400.
-
-### Fixed
-
-- **Calls through a media server:** a failure of engine-auth, or a cookie session whose token had just expired, could take a
-  member out with their session still alive.
-- **`_Session` has indexes.** Every request with a session looked for its token through all the sessions of the app.
-- **A job that failed could say its last message instead of its error** in `_JobStatus`, when the message was still being stored.
-- **An order whose server died half way** stayed `fulfilled` with some of its products not moved. Now another replica, or the
-  same server when it is back, ends it by itself, forwards or giving back, and no product moves twice.
-- **An order with not enough stock** is refused before any product is touched, instead of taking units and giving them back.
-- **`wonAt` and `lostAt`** are set on the deals that a CSV brings already won or lost: the date of the file, its
-  `closeDate` if it has passed, or the moment of the import.
 
 ## [0.11.0] — 2026-12-25
 
