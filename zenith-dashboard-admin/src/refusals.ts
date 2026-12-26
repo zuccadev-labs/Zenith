@@ -7,7 +7,7 @@ const texts = defineTexts({
   not_enough_stock: "There is not enough stock.",
   short: "{name}: there are {there} and {asked} are needed.",
   productGone: "One of the products no longer exists.",
-  order_busy: "This order is being carried out right now. Load it again in a moment.",
+  order_busy: "This order is being completed right now. Load it again in a moment.",
   wrong_state: "Its status has changed and this can no longer be done. Load it again to see it.",
   changed_meanwhile: "Somebody changed it at the same time. Load it again and repeat it.",
   warehouse_inactive: "The warehouse {name} is switched off.",
