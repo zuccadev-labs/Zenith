@@ -14,7 +14,7 @@ import { phrase, teamTexts } from "./texts";
 
 const ABOUT = [
   "tenants", "licenses", "plans", "billing/subscriptions", "users", "roles", "crm/deals", "crm/leads", "crm/contacts", "crm/accounts",
-  "crm/activities", "erp/orders", "erp/invoices", "erp/products", "erp/suppliers", "erp/employees", "erp/series", "automations", "workflows", "push", "community/posts", "community/threads", "community/replies",
+  "crm/activities", "erp/orders", "erp/invoices", "erp/products", "erp/warehouses", "erp/suppliers", "erp/employees", "erp/series", "automations", "workflows", "push", "community/posts", "community/threads", "community/replies",
   "community/categories", "community/premium", "workspaces", "apps", "devices", "system",
 ];
 const TONES = { success: "success", failure: "warning", denied: "danger" } as const;

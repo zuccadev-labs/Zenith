@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { planImport } from "../src/books/csv";
 import { BOOKS } from "../src/books/definitions";
 import { whereOf } from "../src/books/state";
+import { MOVEMENTS, type Place, transferProblems } from "../src/books/stock";
 import { bookTexts, fieldLabel } from "../src/books/texts";
 import { bodyOf, emptyLine, formOf, problemsOf, sumOf } from "../src/books/values";
 import { can } from "../src/permissions";
@@ -49,6 +50,34 @@ it("a new order asks for whole lines and sends no field Zenith keeps", () => {
     items: [{ productId: "p1", qty: 2, price: 3, tax: 0 }],
   });
   expect(sumOf([{ ...emptyLine(), qty: 2, price: 50, tax: 21 }])).toEqual({ subtotal: 100, tax: 21, total: 121 });
+});
+
+it("units go to another warehouse only if they are there, and with a reason", () => {
+  const place = (objectId: string, quantity: number): Place => ({
+    warehouse: { className: "Warehouse", objectId },
+    warehouseName: objectId,
+    status: "active",
+    isDefault: objectId === "main",
+    quantity,
+  });
+  const places = [place("main", 5), place("shop", 0)];
+  const good = { from: "main", to: "shop", units: 5, reason: "Restock" };
+  expect(transferProblems(good, places)).toEqual({});
+  expect(transferProblems({ ...good, units: 5.5 }, places)).toEqual({ units: "tooManyThere" });
+  expect(transferProblems({ ...good, to: "main" }, places)).toEqual({ to: "sameWarehouse" });
+  expect(transferProblems({ from: "", to: "", units: null, reason: " " }, places)).toEqual({
+    from: "requiredField",
+    to: "requiredField",
+    units: "requiredField",
+    reason: "requiredField",
+  });
+  for (const m of MOVEMENTS) for (const t of [en, es]) expect(t(`mv_${m}`)).toBeTruthy();
+});
+
+it("the warehouses in use include the main one, that has no state written", async () => {
+  const ask = { zenith: null as never, permissions: ["erp:read"], me: "u" };
+  expect(await whereOf(BOOKS.warehouses, { q: "", filters: { status: "active" } }, ask)).toEqual({ status: { $ne: "inactive" } });
+  expect(await whereOf(BOOKS.warehouses, { q: "", filters: { status: "inactive" } }, ask)).toEqual({ status: "inactive" });
 });
 
 it("a day stays the day that was written", () => {

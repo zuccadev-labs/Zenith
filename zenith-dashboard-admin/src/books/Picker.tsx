@@ -8,13 +8,16 @@ import { bookTexts } from "./texts";
 const FOUND = 20;
 
 /** Chooses a record of another list, searched in Zenith as one types. */
-export function RecordPicker({ to, value, label, onChange, invalid }: {
+export function RecordPicker({ to, value, label, onChange, invalid, only, placeholder }: {
   to: BookId;
   value: string | null;
   /** What the chosen one is called. */
   label: string;
   onChange: (id: string | null, row?: Row) => void;
   invalid?: boolean;
+  /** A condition of those that can be chosen. */
+  only?: Record<string, unknown>;
+  placeholder?: string;
 }) {
   const t = bookTexts.useText();
   const nameOf = useRecordName();
@@ -29,13 +32,13 @@ export function RecordPicker({ to, value, label, onChange, invalid }: {
           ? book.search.length ? anyOf(book, text.trim()) : await whereOf(book, { q: text, filters: {} }, { ...ask!, signal })
           : {};
         const page = await ask!.zenith.call<Page>(routeOf(book), {
-          query: { where: JSON.stringify(where), order: book.order, limit: FOUND },
+          query: { where: JSON.stringify(only ? { $and: [only, where] } : where), order: book.order, limit: FOUND },
           signal,
         });
         return page.results.map((row): RecordOption => ({ value: row.objectId, label: nameOf(book, row, page.names), row }));
       }}
       onValueChange={(id, option) => onChange(id, (option as RecordOption | null)?.row)}
-      placeholder={t("choose")}
+      placeholder={placeholder ?? t("choose")}
       emptyText={t("noResults")}
       clearable
       invalid={invalid}

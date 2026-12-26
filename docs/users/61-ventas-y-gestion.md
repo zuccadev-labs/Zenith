@@ -1,5 +1,5 @@
 ---
-description: "Oportunidades, contactos, empresas, pedidos, facturas con numeración correlativa, cobros, devoluciones, productos, proveedores y empleados en el panel del negocio: quién los ve y qué hace cada paso."
+description: "Oportunidades, contactos, empresas, pedidos, facturas con numeración correlativa, cobros, devoluciones, productos, almacenes, proveedores y empleados en el panel del negocio: quién los ve y qué hace cada paso."
 tipo: guia
 ---
 
@@ -46,6 +46,7 @@ relacionado.
 - **Productos**: las existencias se cambian con «Cambiar existencias», que pide el motivo. Salen marcados los que
   están en su mínimo o por debajo, y «Mostrar: solo pocas existencias» deja solo esos. Un producto sin mínimo no
   avisa nunca.
+- **Almacenes** y **Movimientos de existencias**: [más abajo](#varios-almacenes).
 - **Pedidos**: de venta a una empresa o de compra a un proveedor.
 - **Facturas**: desde cero o desde un pedido de venta aprobado.
 - **Proveedores** y **Empleados**.
@@ -54,8 +55,8 @@ relacionado.
 | Paso                          | Qué pasa                                                                                       |
 | ----------------------------- | ---------------------------------------------------------------------------------------------- |
 | Pedido: aprobar               | Deja de poder editarse; se puede devolver a borrador                                           |
-| Pedido: completar la venta    | Salen las unidades de las existencias. Si no hay bastantes, no se completa                     |
-| Pedido: recibir la compra     | Entran las unidades                                                                            |
+| Pedido: completar la venta    | Salen las unidades de su almacén. Si allí no hay bastantes, no se completa                     |
+| Pedido: recibir la compra     | Entran las unidades en su almacén                                                              |
 | Factura: marcar como enviada  | Recibe su número y deja de poder editarse. **El panel no la envía**: hazlo por tu medio        |
 | Factura: registrar un cobro   | Entero o una parte. Al completar el total queda cobrada                                        |
 | Factura: registrar devolución | Hasta lo cobrado, con su motivo. Preguntas si el cliente vuelve a deber ese importe o no       |
@@ -63,6 +64,28 @@ relacionado.
 
 Una factura del panel es un registro para tu gestión: comprueba si en tu país necesitas además un programa de
 facturación homologado.
+
+## Varios almacenes
+
+Si lo guardas todo en un sitio, no crees ninguno: nada te lo va a preguntar. Con el primero aparece también el
+**principal**, que se llama «General», tiene todas las unidades que había y admite el nombre que quieras.
+
+- **Lo que hay**: al abrir un almacén salen sus productos, y al abrir un producto, cuánto hay en cada almacén.
+- **Llevar a otro almacén**: desde el producto o desde el almacén, con el motivo. El total no cambia y no se puede llevar
+  más de lo que hay.
+- **Cambiar existencias** pregunta en cuál; sin decirlo, en el principal.
+- **Un pedido** tiene un almacén, el mismo para todas sus líneas: de ahí sale una venta y ahí entra una compra. Sin
+  elegirlo, es el principal. Se cambia mientras el pedido es un borrador.
+- **Desactivar** un almacén impide que entre o se venda nada desde él. Lo que hay se queda allí, y se puede llevar a otro.
+  Los pedidos que lo tienen no se completan hasta que se active. El principal no se desactiva.
+
+**Movimientos de existencias** enseña cada entrada, salida, cambio a mano y traspaso, lo más reciente primero: cuántas
+unidades, de dónde a dónde, cuándo, por qué y quién. Se filtra por producto, por almacén y por lo que pasó. «Ver sus
+movimientos», en un producto, un almacén o un pedido completado, abre la lista ya filtrada. Lo de antes de esta versión no
+tiene movimientos.
+
+Un pedido sale como «Completándose» mientras se mueven sus unidades. Si el servidor se cae en medio, Zenith lo termina al
+volver ([CRM y ERP](./65-crm-y-erp.md)).
 
 ## Cobros y devoluciones
 
@@ -117,10 +140,9 @@ en `ERP_Audit`, sin el valor del salario. Se consultan desde el [panel de desarr
 
 ## Lo que no hace todavía
 
-- Almacenes: cada producto tiene unas existencias, no unas por almacén. Zenith tiene las clases `Warehouse` e
-  `Inventory`, pero los pedidos no dicen de qué almacén salen y sus movimientos no las tocan. Faltan el almacén en cada
-  línea de pedido, las existencias por producto y almacén, los traspasos entre dos y llevar lo que ya hay a un primer
-  almacén.
+- Un almacén distinto en cada línea de un pedido: es uno para todo el pedido.
+- Borrar un almacén. Se desactiva.
+- Filtrar los movimientos por fecha.
 - Facturas rectificativas e impuestos por país.
 - Enviar una factura o sacarla en PDF.
 - Un CRM para cada uno de tus clientes: este es el tuyo.
@@ -132,6 +154,7 @@ en `ERP_Audit`, sin el valor del salario. Se consultan desde el [panel de desarr
 - Cuántos documentos por segundo aguanta una serie: los de una misma serie van de uno en uno.
 - Importar 2000 filas de una vez con el límite de peticiones de un servidor en producción: si Zenith pide esperar, el
   panel espera y sigue.
+- La página de un almacén con miles de productos, y cientos de almacenes a la vez.
 - Lectores de pantalla y navegadores distintos de Chrome.
 
 ## Relacionado

@@ -1,5 +1,5 @@
 /** Creates a record or changes it, in a panel over the list. */
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Alert, Button, ConfirmDialog, DateInput, Drawer, Field, Input, NativeSelect, Textarea, useToast } from "@zuccadev-labs/zuix/zui";
@@ -10,8 +10,9 @@ import { useTask } from "../ui/use-task";
 import { asksFor, type Book, BOOKS, type Field as FieldDef, routeOf } from "./definitions";
 import { LinesField } from "./Lines";
 import { PersonPicker, RecordPicker } from "./Picker";
-import { mayManage, mayRead, nameOf, type Names, type Row } from "./state";
+import { IN_USE, mayManage, mayRead, nameOf, type Names, type Row } from "./state";
 import { useRecordName } from "./show";
+import { mainAtom, mainFor } from "./stock";
 import { bookTexts, fieldLabel, valueLabel } from "./texts";
 import { bodyOf, type Form, type FormLine, formOf, problemsOf } from "./values";
 
@@ -34,6 +35,9 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
   const session = useAtomValue(sessionAtom)!;
   const permissions = useAtomValue(permissionsAtom);
   const recordName = useRecordName();
+  // Without warehouses there is nothing to choose.
+  const several = !!useAtomValue(mainFor(book)).data;
+  const reloadMain = useSetAtom(mainAtom);
   const id = useId();
   const element = useRef<HTMLFormElement>(null);
   const creating = !row;
@@ -60,6 +64,8 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
     const saved = await zenith.call<Row>(routeOf(book, row?.objectId), { method: creating ? "POST" : "PUT", body });
     const name = recordName(book, saved, names ?? { Contact: { [String(form.contact)]: labels.contact ?? "" } });
     toast({ title: creating ? t("created", { name }) : t("saved"), intent: "success" });
+    // The first one brings the main one, and this may be the main one with another name.
+    if (book.id === "warehouses") reloadMain();
     onDone(saved);
   });
   const submit = (e: FormEvent) => {
@@ -118,6 +124,7 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
             to={x.to!}
             value={value as string | null}
             label={labels[x.name] ?? ""}
+            only={x.to === "warehouses" ? IN_USE : undefined}
             onChange={(linked, chosen) => {
               set(x.name, linked);
               setLabels((now) => ({ ...now, [x.name]: chosen ? recordName(BOOKS[x.to!], chosen) : "" }));
@@ -152,7 +159,7 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
 
   const shown = book.fields.filter((x) =>
     asksFor(book, x, creating) && (!x.when || form[x.when[0]] === x.when[1]) &&
-    (x.kind !== "link" || mayRead(permissions, BOOKS[x.to!])) && (x.kind !== "owner" || mayManage(permissions, book))
+    (x.to !== "warehouses" || several) && (x.kind !== "link" || mayRead(permissions, BOOKS[x.to!])) && (x.kind !== "owner" || mayManage(permissions, book))
   );
   // Escape, or a click beside the panel, must not throw away what was written.
   const leave = () => form === before ? onClose() : setLeaving(true);
@@ -193,7 +200,7 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
                 data-field={x.name}
                 label={fieldLabel(t, book.id, x.name)}
                 required={x.required}
-                hint={x.kind === "tags" ? t("tagsHint") : x.kind === "owner" ? t("whoSees") : undefined}
+                hint={x.kind === "tags" ? t("tagsHint") : x.kind === "owner" ? t("whoSees") : x.name === "warehouse" ? t("warehouseHint") : undefined}
                 error={problems[x.name]}
               >
                 {control(x)}

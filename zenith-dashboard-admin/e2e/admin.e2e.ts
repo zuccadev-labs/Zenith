@@ -507,6 +507,153 @@ describe("sales and operations", () => {
     await shot("invoice-1440-light");
   });
 
+  it("the stock is kept in several warehouses: units go from one to another, and orders say theirs", async () => {
+    await open();
+    await enter("sofia");
+    const dialog = page.getByRole("dialog");
+    const item = (name: string) => page.locator(".record__side .z-item").filter({ hasText: name });
+    // Without warehouses nothing asks for one.
+    await visit("orders", "Orders");
+    await page.getByRole("button", { name: "New order" }).click();
+    await dialog.getByRole("combobox", { name: "Supplier" }).or(dialog.getByRole("combobox", { name: "Company" })).first().waitFor();
+    expect(await dialog.getByRole("combobox", { name: "Warehouse" }).count()).toBe(0);
+    await page.getByRole("link", { name: "Warehouses" }).waitFor({ state: "attached" });
+    await visit("warehouses", "Warehouses");
+    await page.getByText("another called General also appears").waitFor();
+    await shot("warehouses-empty-1440-light");
+    await page.getByRole("button", { name: "New warehouse" }).first().click();
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await dialog.getByText("Fill in this field.").waitFor();
+    await dialog.locator("input[name=name]").fill("Ruzafa shop");
+    await dialog.locator("input[name=code]").fill("T1");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("heading", { level: 1, name: "Ruzafa shop" }).waitFor();
+    await page.getByText("It is empty").waitFor();
+    // The main one came with it, has everything, takes another name and cannot be switched off.
+    await visit("warehouses", "Warehouses");
+    await rowOf("General").getByText("Main").waitFor();
+    await page.getByRole("combobox", { name: "Status" }).selectOption({ label: "Active" });
+    await rowOf("General").waitFor();
+    await page.getByRole("link", { name: "General" }).click();
+    await rowOf("Steel shelf 200").getByText("96").first().waitFor();
+    expect(await page.getByRole("button", { name: "Switch off" }).count()).toBe(0);
+    await page.getByRole("button", { name: "Edit" }).click();
+    await dialog.locator("input[name=name]").fill("Central store");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("heading", { level: 1, name: "Central store" }).waitFor();
+
+    // More than there is, and then a part.
+    await page.getByRole("button", { name: "Take Steel shelf 200 to another warehouse" }).click();
+    await dialog.getByLabel("How many").fill("97");
+    await dialog.getByRole("button", { name: "Move them" }).click();
+    await dialog.getByText("There are only 96.").waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-invalid"))).toBe("true");
+    await dialog.getByLabel("How many").fill("10");
+    await dialog.locator("input[name=reason]").fill("Restock the shop");
+    await shot("transfer-1440-light");
+    await dialog.getByRole("button", { name: "Move them" }).click();
+    await page.getByText("10 taken to Ruzafa shop").first().waitFor();
+    await rowOf("Steel shelf 200").getByText("86").waitFor();
+    await shot("warehouse-1440-light");
+    await page.locator(".record search input").fill("s-200");
+    await rowOf("Pendant lamp Alba").waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "Steel shelf 200" }).click();
+    await item("Central store").getByText("86").waitFor();
+    await item("Ruzafa shop").getByText("10").waitFor();
+    // By hand, in one of them.
+    await page.getByRole("button", { name: "Change the stock" }).click();
+    await dialog.getByRole("combobox", { name: "Warehouse" }).selectOption({ label: "Ruzafa shop (10)" });
+    await dialog.getByRole("radio", { name: "Units go out" }).click();
+    await dialog.getByLabel("How many").fill("11");
+    await dialog.locator("input[name=reason]").fill("Broken");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await dialog.getByText("There are only 10.").waitFor();
+    await dialog.getByLabel("How many").fill("1");
+    await shot("stock-by-warehouse-1440-light");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await item("Ruzafa shop").getByText("9", { exact: true }).waitFor();
+    await shot("product-warehouses-1440-light");
+    const shelf = page.url().split("/").at(-1)!;
+
+    // A purchase that comes into the shop.
+    await visit("orders", "Orders");
+    await page.getByRole("button", { name: "New order" }).click();
+    await dialog.getByRole("combobox", { name: "Type" }).selectOption({ label: "Purchase" });
+    await choose("Supplier", "Vidrios Levante");
+    await choose("Warehouse", "Ruzafa shop");
+    await choose("Product", "Steel shelf 200");
+    await dialog.getByLabel("Quantity").fill("5");
+    await shot("order-warehouse-1440-light");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("link", { name: "Ruzafa shop" }).waitFor();
+    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Receive the purchase" }).click();
+    await dialog.getByText("come into this warehouse: Ruzafa shop").waitFor();
+    await dialog.getByRole("button", { name: "Receive the purchase" }).click();
+    await page.getByText("Completed").first().waitFor();
+    const places = async () =>
+      JSON.parse((await direct("GET", `/admin/erp/products/${shelf}/warehouses`)).text).results
+        .map((p: { warehouseName: string; quantity: number }) => [p.warehouseName, p.quantity]);
+    expect(await places()).toEqual([["Central store", 86], ["Ruzafa shop", 14]]);
+
+    // What moved, with its filters.
+    await page.getByRole("button", { name: "See its movements" }).click();
+    await page.getByRole("heading", { level: 1, name: "Stock movements" }).waitFor();
+    await rowOf("Purchase").getByText("+5").waitFor();
+    expect(await page.getByRole("row").count()).toBe(2);
+    await page.getByRole("button", { name: "Remove the filters" }).last().click();
+    await rowOf("Restock the shop").getByText("Ruzafa shop").waitFor();
+    await rowOf("Restock the shop").getByText("sofia").waitFor();
+    await rowOf("Sale").getByText("-4").first().waitFor();
+    await shot("movements-1440-light");
+    await page.getByRole("combobox", { name: "What happened" }).selectOption({ label: "Between warehouses" });
+    await rowOf("Broken").waitFor({ state: "detached" });
+    expect(await page.getByRole("row").count()).toBe(2);
+    await page.getByRole("button", { name: "Remove the filters" }).click();
+    await page.getByRole("combobox", { name: "Warehouse" }).fill("Ruzafa");
+    await page.getByRole("option", { name: "Ruzafa shop" }).click();
+    await rowOf("Stock count").waitFor({ state: "detached" });
+    expect(await page.getByRole("row").count()).toBe(4);
+
+    // Switched off, it is not offered and Zenith does not fill it.
+    await visit("warehouses", "Warehouses");
+    await page.getByRole("link", { name: "Ruzafa shop" }).click();
+    const shop = page.url().split("/").at(-1)!;
+    await page.getByRole("button", { name: "Switch off" }).click();
+    await dialog.getByText("What it has stays there").waitFor();
+    await dialog.getByRole("button", { name: "Switch off" }).click();
+    await page.getByRole("button", { name: "Switch on" }).waitFor();
+    await visit("orders", "Orders");
+    await page.getByRole("button", { name: "New order" }).click();
+    await dialog.getByRole("combobox", { name: "Warehouse" }).click();
+    await page.getByRole("option", { name: "Central store" }).waitFor();
+    expect(await page.getByRole("option", { name: "Ruzafa shop" }).count()).toBe(0);
+    const body = { fromWarehouseId: "main", toWarehouseId: shop, qty: 1, reason: "x" };
+    expect((await direct("POST", `/admin/erp/products/${shelf}/transfer`, body)).status).toBe(400);
+    expect((await direct("PUT", "/admin/erp/warehouses/main", { status: "inactive" })).status).toBe(409);
+    await page.goto(`${url}/apps/lumen/warehouses/${shop}`);
+    await page.getByRole("button", { name: "Switch on" }).click();
+    await page.getByRole("button", { name: "Switch off" }).waitFor();
+    await signOut("sofia");
+
+    // Who may only look sees where things are, and moves nothing.
+    await enter("vera");
+    await page.goto(`${url}/apps/lumen/products/${shelf}`);
+    await item("Ruzafa shop").getByText("14").waitFor();
+    for (const name of ["Take to another warehouse", "Change the stock"]) expect(await page.getByRole("button", { name }).count()).toBe(0);
+    await visit("warehouses", "Warehouses");
+    expect(await page.getByRole("button", { name: "New warehouse" }).count()).toBe(0);
+    for (
+      const [method, path, sent] of [
+        ["POST", "/admin/erp/warehouses", { name: "x" }],
+        ["PUT", `/admin/erp/warehouses/${shop}`, { name: "x" }],
+        ["POST", `/admin/erp/products/${shelf}/transfer`, { ...body, toWarehouseId: shop }],
+        ["POST", `/admin/erp/products/${shelf}/stock`, { change: 1, reason: "x", warehouseId: shop }],
+      ] as const
+    ) expect([method, path, (await direct(method, path, sent)).status]).toEqual([method, path, 403]);
+    expect(await places()).toEqual([["Central store", 86], ["Ruzafa shop", 14]]);
+  });
+
   it("an amount is kept with the decimals that were typed", async () => {
     await open();
     await enter("sofia");
@@ -624,7 +771,7 @@ describe("sales and operations", () => {
     await open();
     for (const who of ["nadia", "carla"]) {
       await enter(who);
-      for (const path of ["crm/contacts", "crm/deals", "crm/pipeline/summary", "erp/products", "erp/orders", "erp/series", "erp/invoices/x/payments", "erp/employees"]) {
+      for (const path of ["crm/contacts", "crm/deals", "crm/pipeline/summary", "erp/products", "erp/warehouses", "erp/warehouses/main/stock", "erp/movements", "erp/orders", "erp/series", "erp/invoices/x/payments", "erp/employees"]) {
         for (const tenant of ["", "acme", "globex"]) {
           const answer = await direct("GET", `/admin/${path}`, undefined, tenant ? { "Zen-Tenant-Id": tenant } : {});
           expect([who, path, tenant, answer.status]).toEqual([who, path, tenant, 403]);
@@ -643,7 +790,7 @@ describe("sales and operations", () => {
       await page.locator("input[name=password]").fill(PASSWORD);
       await page.locator("button[type=submit]").click();
       await ledger().waitFor();
-      for (const list of ["deals", "contacts", "accounts", "leads", "activities", "products", "suppliers", "orders", "invoices", "numbering", "employees"]) {
+      for (const list of ["deals", "contacts", "accounts", "leads", "activities", "products", "warehouses", "movements", "suppliers", "orders", "invoices", "numbering", "employees"]) {
         await page.goto(`${url}/apps/lumen/${list}`);
         await page.locator(".screen h1").waitFor();
         await page.waitForLoadState("networkidle");

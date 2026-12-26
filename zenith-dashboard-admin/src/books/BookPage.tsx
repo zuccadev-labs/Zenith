@@ -2,6 +2,7 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useEffect, useState } from "react";
 import {
+  Badge,
   Button,
   DataTable,
   EmptyState,
@@ -186,6 +187,7 @@ export default function BookPage({ book }: { book: Book }) {
                         render: (row) => (
                           <span className="book__name">
                             <RecordLink book={book} id={row.objectId}>{nameOf(book, row, page.names)}</RecordLink>
+                            {row.isDefault ? <> <Badge tone="info">{t("mainOne")}</Badge></> : null}
                           </span>
                         ),
                       },
