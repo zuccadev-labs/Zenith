@@ -359,6 +359,9 @@ administración (`/admin/roles`) eligiendo permisos.
 - **Comunidad y automatización.** `community:*`, `workspaces:*`, `automation:*` y `push:read` abren sus rutas de `/admin`.
   `push:send`, que llega al móvil de todos, no lo da ningún patrón, salvo `push:*` y `*`
   ([Automatización y comunidad](./72-automatizacion-y-comunidad.md)).
+- **El servidor.** `system:read` enseña su estado, su tráfico y sus trabajos; `system:manage` los reintenta y los lanza;
+  `logs:read` lee el registro, y ningún patrón lo da salvo `logs:*` y `*`
+  ([El servidor en el panel](./73-el-servidor-en-el-panel.md)).
 - **CRM y ERP.** `crm:*` y `erp:*` abren al equipo los registros de todos por `/admin/crm` y `/admin/erp`. Un rol con
   `*:read`, como `viewer`, los lee. Los salarios van aparte: `employees:read` y `employees:manage` se dan por su
   nombre (o `employees:*`), y ningún patrón los incluye. Una instalación nueva se los da al rol base `admin`; en una

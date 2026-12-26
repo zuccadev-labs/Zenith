@@ -77,6 +77,7 @@ const { handler, engine } = await createZenithApp({
     verifyEmail: `${origin}/v?t={token}`,
   },
   cms: { panel: true, tenantRoles: { admin: ["cms:read", "cms:edit"] } },
+  logs: { store: true },
   enginePush: { socket: phones.path },
   engineAuth: {
     issuer: ea.url,
@@ -546,6 +547,28 @@ async function around(
       city,
     });
   }
+  // What happens in the server: a job of the queue that nobody could do, and one at its time.
+  // deno-lint-ignore no-explicit-any
+  const { queue, observability } = engine as any;
+  let paper = false;
+  queue.registerWorker("print-invoice", () => {
+    if (paper) return "done";
+    paper = true;
+    throw new Error("The printer has no paper");
+  });
+  await queue.enqueue("print-invoice", { card: "not-to-be-seen" }, { maxAttempts: 1 });
+  await queue.enqueue("send-newsletter", {}, { delayMs: 3_600_000 });
+  await call("POST", "/cloud_code/jobs", {
+    job_schedule: {
+      jobName: "tidyUp",
+      description: "Deletes what nobody uses.",
+      cron: "0 4 * * *",
+      params: { key: "not-to-be-seen" },
+    },
+  });
+  observability.logger.warn("The till of the showroom is offline");
+  observability.logger.error("Payment refused", { url: "https://u:not-to-be-seen@bank.example.test" });
+
   await call("POST", "/push_audiences", {
     name: "People in Vigo",
     query: { city: "Vigo" },

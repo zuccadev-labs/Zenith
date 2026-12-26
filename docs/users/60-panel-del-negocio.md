@@ -102,7 +102,7 @@ Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde
 | `viewer`     | Lo ve todo, sin cambiarlo                           | Lo ve todo menos los empleados, sin cambiarlo      |
 | Ninguno      | Nada del negocio; solo sus avisos y cuenta          | Nada                                               |
 
-Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*`, `cms:*`, `audit:read`, `automation:*`, `push:*`, `community:*` y `workspaces:*`.
+Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*`, `cms:*`, `audit:read`, `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` y `logs:read`.
 
 Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se notan al abrir la siguiente pantalla.
 
@@ -123,6 +123,8 @@ Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se no
   [¿Cómo automatizo tareas, aviso y modero?](./72-automatizacion-y-comunidad.md).
 - **Personas y seguridad**: quién tiene cuenta, qué permite cada rol, las sesiones de otra persona y lo que ha hecho el
   equipo. Tiene la suya: [¿Cómo decido quién puede hacer qué?](./71-personas-y-permisos.md).
+- **Servidor**: si funciona, qué falla, los trabajos en segundo plano y su registro. Tiene la suya:
+  [¿Cómo sé si el servidor funciona?](./73-el-servidor-en-el-panel.md).
 - **Avisos**: los tuyos; marcarlos como leídos y borrarlos.
 - **Mi cuenta**: contraseña, segundo factor con sus códigos de recuperación, llaves de acceso (passkeys) y sesiones
   abiertas, que puedes cerrar.
@@ -176,6 +178,7 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 
 - [Personas y permisos en el panel](./71-personas-y-permisos.md).
 - [Automatización y comunidad en el panel](./72-automatizacion-y-comunidad.md).
+- [El servidor en el panel](./73-el-servidor-en-el-panel.md).
 - [Clientes y dinero en el panel](./64-clientes-y-dinero.md).
 - [Ventas y gestión en el panel](./61-ventas-y-gestion.md).
 - [Contenidos en el panel](./62-contenidos.md).

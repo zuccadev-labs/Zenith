@@ -20,6 +20,9 @@
   `automation:manage`, `push:read`, `push:send` (no pattern such as `*:send` gives it), `community:read`,
   `community:manage`, `workspaces:read` and `workspaces:manage`, in the base role `admin` of new projects.
 - **`/admin/automations`, `/admin/workflows`, `/admin/push`, `/admin/community` and `/admin/workspaces`**, by permission.
+- **Business dashboard: the server.** Whether it works, what it answers and what fails, its background jobs and its log, over
+  `/admin/system/…` and `/admin/logs`. New permissions `system:read`, `system:manage` (try a failed job again, run a
+  scheduled one now) and `logs:read` (no pattern such as `*:read` gives it), in the base role `admin` of new projects.
 - **A notice sent by an automation says what record it is about** (`targetClassName`, `targetId`).
 - **`GET /admin/audit`** (new permission `audit:read`, in the base role `admin`; a pattern such as `*:read` does not give
   it). With the `compliance` piece, what is changed through `/admin`, and what is refused to somebody of the team, is a
@@ -51,7 +54,7 @@
 ### Changed
 
 - **Roles that already exist are not touched.** Add `audit:read` to an `admin` role made by an earlier version, and
-  `automation:*`, `push:*`, `community:*` and `workspaces:*` for the new areas. A `superadmin` has to do it.
+  `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` and `logs:read` for the new areas. A `superadmin` has to do it.
 - **Signature of the audit trail:** over the fields in a fixed order, so that a database that changes it does not spoil
   them. The entries signed before are still valid.
 - **Dashboards:** Zenith knows a session opened from a dashboard by the person's browser.

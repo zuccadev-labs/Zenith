@@ -42,6 +42,8 @@ export interface LogQuery {
   afterSeq?: number;
   /** The last N matching entries (default 100). */
   limit?: number;
+  /** With `order`, how many of them go before the page. */
+  skip?: number;
 }
 
 /** Default and maximum capacity. */
@@ -122,9 +124,15 @@ export class LogBuffer {
   query(q: LogQuery = {}): LogEntry[] {
     const limit = Math.min(Math.max(q.limit ?? 100, 1), this.#capacity);
     const out = this.#entries.filter((e) => this.matches(e, q));
-    if (q.order === "asc") return out.slice(0, limit);
-    const last = out.slice(-limit);
-    return q.order === "desc" ? last.reverse() : last;
+    if (!q.order) return out.slice(-limit);
+    if (q.order === "desc") out.reverse();
+    const skip = q.skip ?? 0;
+    return out.slice(skip, skip + limit);
+  }
+
+  /** How many entries match, whatever the page. */
+  count(q: LogQuery = {}): number {
+    return this.#entries.filter((e) => this.matches(e, q)).length;
   }
 
   /** Calls `listener` with every new entry until the returned function is called. */

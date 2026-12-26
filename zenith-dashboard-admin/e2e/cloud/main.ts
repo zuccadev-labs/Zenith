@@ -8,3 +8,7 @@ Zen.Apps.define({
   limitsSchema: { requestsPerDay: { label: "Requests per day" } },
   plans: { team: { requestsPerDay: 1000 }, solo: { requestsPerDay: 100 } },
 });
+
+Zen.Cloud.job("tidyUp", (request) => {
+  request.message("Nothing to tidy up");
+});

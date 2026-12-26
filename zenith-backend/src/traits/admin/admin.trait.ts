@@ -31,6 +31,7 @@
  *   `employees:read`/`employees:manage` for payroll) are the operator's own business (admin-business.ts).
  * - **Towards the people.** Automations and workflows, push campaigns, the blog and the forum, and the workspaces
  *   (admin-engage.ts).
+ * - **Operation.** The state of the server, its traffic, its jobs and its log (admin-operate.ts).
  * - **Sessions.** Whoever closes somebody's sessions holds at least the permissions that person does.
  * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome. With
  *   the compliance piece, the changes also stay in `_AuditLog`, signed, and `/admin/audit` (`audit:read`) reads them.
@@ -63,6 +64,7 @@ import { textSearch } from "../rest/crud.guard.ts";
 import { businessRoutes } from "./admin-business.ts";
 import { customerRoutes } from "./admin-customers.ts";
 import { engageRoutes } from "./admin-engage.ts";
+import { operateRoutes } from "./admin-operate.ts";
 import {
   everythingNames,
   type Outcome,
@@ -340,6 +342,9 @@ export const AdminTrait = createTraitDescriptor({
     "uses:blog",
     "uses:forum",
     "uses:workspace",
+    "uses:observability",
+    "uses:queue",
+    "uses:cloud",
   ],
   summary:
     "Administración de clientes, licencias, consumo, usuarios y roles con permisos (RBAC, ADR-023)",
@@ -1188,6 +1193,7 @@ export const AdminTrait = createTraitDescriptor({
 
     const customers = customerRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
     const engage = engageRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
+    const operate = operateRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
     const business = businessRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
 
     const channel = oneOf(["stable", "beta"]);
@@ -1417,6 +1423,7 @@ export const AdminTrait = createTraitDescriptor({
         ...customers,
         ...business,
         ...engage,
+        ...operate,
       ],
     };
   },

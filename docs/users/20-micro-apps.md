@@ -668,6 +668,7 @@ Un usuario con sesión que tiene el permiso de cada ruta llama a `/admin/…` co
 | `GET`, `POST`, `PUT /admin/apps`, `/admin/apps/releases[/<id>]`          | [Catálogo de apps](./21-catalogo-y-equipos.md#desde-el-panel-de-administración)                                  |
 | `/admin/automations/…`, `/admin/workflows/…`, `/admin/push/…`            | [Automatizaciones, procesos y mensajes a móviles](./72-automatizacion-y-comunidad.md)                            |
 | `/admin/community/…`, `/admin/workspaces/…`                              | [El blog, el foro y los espacios de trabajo](./72-automatizacion-y-comunidad.md)                                 |
+| `/admin/system/…`, `/admin/logs`                                         | [El estado del servidor, sus trabajos y su registro](./73-el-servidor-en-el-panel.md)                            |
 | `/admin/crm/…`, `/admin/erp/…`                                           | El [CRM y el ERP del operador](../development/11-acceso-por-pieza.md#el-crm-y-el-erp-del-operador)               |
 | `GET /admin/devices`, `POST /admin/devices/<id>/update`                  | [Equipos](./21-catalogo-y-equipos.md#desde-el-panel-de-administración) de todos los usuarios                     |
 
@@ -683,7 +684,7 @@ configuración siguen siendo solo de la master key.
 
 Cada ruta pide un permiso ([Roles y permisos](./05-seguridad.md#roles-y-permisos)): `tenants:read` o
 `tenants:manage`, `licenses:read` o `licenses:manage`, `plans:manage`, `usage:read`, `users:read` (y `users:manage`
-para cerrar sesiones), `roles:read` o `roles:manage`, `audit:read`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`, `crm:…`, `erp:…`, `employees:…`, `automation:…`, `push:…`, `community:…` y `workspaces:…`. Desde
+para cerrar sesiones), `roles:read` o `roles:manage`, `audit:read`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`, `crm:…`, `erp:…`, `employees:…`, `automation:…`, `push:…`, `community:…`, `workspaces:…`, `system:…` y `logs:read`. Desde
 `/admin/roles` se crean roles propios y se dan a los usuarios, solo con permisos que uno tiene. `superadmin` nunca: lo
 da la master key.
 

@@ -121,6 +121,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Da una licencia](#post-admin-licenses)                                                                         | `POST /admin/licenses`                                        | Usuario |
 | [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                                                | `PUT /admin/licenses/{id}`                                    | Usuario |
 | [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                                                   | `GET /admin/licenses/apps`                                    | Usuario |
+| [Lee el registro del servidor](#get-admin-logs)                                                                 | `GET /admin/logs`                                             | Usuario |
 | [Quién soy](#get-admin-me)                                                                                      | `GET /admin/me`                                               | Usuario |
 | [Lee un plan](#get-admin-plans-app-plan)                                                                        | `GET /admin/plans/{app}/{plan}`                               | Usuario |
 | [Cambia los límites de un plan](#put-admin-plans-app-plan)                                                      | `PUT /admin/plans/{app}/{plan}`                               | Usuario |
@@ -137,6 +138,13 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Quién tiene un rol, por páginas](#get-admin-roles-role-users)                                                  | `GET /admin/roles/{role}/users`                               | Usuario |
 | [Da un rol a un usuario](#post-admin-roles-role-users)                                                          | `POST /admin/roles/{role}/users`                              | Usuario |
 | [Quita un rol a un usuario](#delete-admin-roles-role-users-userid)                                              | `DELETE /admin/roles/{role}/users/{userId}`                   | Usuario |
+| [Cómo está el servidor](#get-admin-system)                                                                      | `GET /admin/system`                                           | Usuario |
+| [Lista los trabajos en segundo plano](#get-admin-system-jobs)                                                   | `GET /admin/system/jobs`                                      | Usuario |
+| [Reintenta un trabajo que falló](#post-admin-system-jobs-jobid-retry)                                           | `POST /admin/system/jobs/{jobId}/retry`                       | Usuario |
+| [Lista las veces que se han ejecutado los trabajos programados](#get-admin-system-runs)                         | `GET /admin/system/runs`                                      | Usuario |
+| [Lista los trabajos programados](#get-admin-system-schedules)                                                   | `GET /admin/system/schedules`                                 | Usuario |
+| [Lanza ya un trabajo programado](#post-admin-system-schedules-objectid-run)                                     | `POST /admin/system/schedules/{objectId}/run`                 | Usuario |
+| [Qué ha respondido el servidor desde que arrancó](#get-admin-system-traffic)                                    | `GET /admin/system/traffic`                                   | Usuario |
 | [Lista los clientes](#get-admin-tenants)                                                                        | `GET /admin/tenants`                                          | Usuario |
 | [Crea un cliente](#post-admin-tenants)                                                                          | `POST /admin/tenants`                                         | Usuario |
 | [Lee un cliente](#get-admin-tenants-tenantid)                                                                   | `GET /admin/tenants/{tenantId}`                               | Usuario |
@@ -3210,6 +3218,25 @@ curl "http://localhost:1409/admin/licenses/apps" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Lee el registro del servidor {#get-admin-logs}
+
+`GET /admin/logs`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso logs:read (RBAC). De lo más nuevo a lo más antiguo. level (el mínimo), search, since, until, limit y skip. stored: si es de todas las réplicas (logs.store); si no, son las últimas mil líneas del proceso que responde.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].timestamp`, `results[].level`, `results[].message`, `results[].service`, `count`, `stored`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/logs" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Quién soy {#get-admin-me}
 
 `GET /admin/me`
@@ -3622,6 +3649,155 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 ```bash
 curl -X DELETE "http://localhost:1409/admin/roles/<role>/users/uWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cómo está el servidor {#get-admin-system}
+
+`GET /admin/system`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso system:read (RBAC). checks: lo que necesita para trabajar (la base de datos y, si es externa, la caché), con lo que tarda. startedAt es del proceso que responde; runsFailed, los jobs que fallaron en las últimas 24 horas.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `status`, `version`, `startedAt`, `checks`, `checks[].name`, `checks[].ok`, `checks[].latencyMs`, `checks[].error`, `jobs`, `runsFailed`, `logsStored`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/system" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los trabajos en segundo plano {#get-admin-system-jobs}
+
+`GET /admin/system/jobs`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso system:read (RBAC). Del más nuevo al más antiguo. status, limit y skip. Sin los datos que lleva cada uno ni lo que devolvió.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].jobId`, `results[].type`, `results[].status`, `results[].attempts`, `results[].maxAttempts`, `results[].error`, `results[].nextAttemptAt`, `results[].finishedAt`, `results[].createdAt`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/system/jobs" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Reintenta un trabajo que falló {#post-admin-system-jobs-jobid-retry}
+
+`POST /admin/system/jobs/{jobId}/retry`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso system:manage (RBAC). Con sus intentos a cero. Solo uno que falló.
+
+**Parámetros**
+
+| Nombre  | En   | Tipo     | Requerido |
+| ------- | ---- | -------- | --------- |
+| `jobId` | ruta | `string` | Sí        |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `jobId`, `type`, `status`, `attempts`, `maxAttempts`, `error`, `nextAttemptAt`, `finishedAt`, `createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/system/jobs/<jobId>/retry" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista las veces que se han ejecutado los trabajos programados {#get-admin-system-runs}
+
+`GET /admin/system/runs`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso system:read (RBAC). Los lanzados por su horario, a mano o por la API. job, status, limit y skip. Sin sus parámetros.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].job`, `results[].status`, `results[].source`, `results[].message`, `results[].startedAt`, `results[].finishedAt`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/system/runs" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los trabajos programados {#get-admin-system-schedules}
+
+`GET /admin/system/schedules`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso system:read (RBAC). Los de Cloud Code y los guardados con la master key (1000 como mucho), sin sus parámetros.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].job`, `results[].description`, `results[].source`, `results[].enabled`, `results[].cron`, `results[].timezone`, `results[].repeatMinutes`, `results[].nextRunAt`, `results[].lastRunAt`, `results[].error`, `results[].runnable`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/system/schedules" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lanza ya un trabajo programado {#post-admin-system-schedules-objectid-run}
+
+`POST /admin/system/schedules/{objectId}/run`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso system:manage (RBAC). No mueve su próxima vez. Uno por cliente no se lanza así: 142.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `runId`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/system/schedules/xWMyZ4YYGX/run" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Qué ha respondido el servidor desde que arrancó {#get-admin-system-traffic}
+
+`GET /admin/system/traffic`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso system:read (RBAC). En memoria y del proceso que responde: con varias réplicas, cada una tiene lo suyo. order: requests, failed (solo las que han fallado) o slow. refused son los 4xx y failed, los 5xx. La historia, con /metrics y Prometheus.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].method`, `results[].route`, `results[].requests`, `results[].refused`, `results[].failed`, `results[].averageMs`, `count`, `since`, `total`, `total.requests`, `total.refused`, `total.failed`, `total.averageMs`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/system/traffic" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

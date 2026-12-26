@@ -1945,6 +1945,91 @@ describe("automation, messages and community", () => {
   }
 });
 
+describe("the server", () => {
+  const dialog = () => page.getByRole("alertdialog");
+  const told = (text: string) => page.getByText(text).first().waitFor();
+  const rowOf = (name: string) => page.getByRole("row").filter({ hasText: name });
+
+  it("says how it is, what failed is tried again, and a scheduled job runs", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "State and traffic", exact: true }).click();
+    await told("It answers and reaches everything it needs.");
+    await page.getByText(/^Answers in \d+ ms$/).first().waitFor();
+    await rowOf("POST /classes/:className").or(rowOf("/admin/me")).first().waitFor();
+    await shot("server-1440-light");
+    await page.getByLabel("Show").selectOption({ label: "The slowest" });
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("link", { name: "1 job gave up" }).click();
+    await page.getByRole("heading", { level: 1, name: "Background jobs" }).waitFor();
+    await rowOf("print-invoice").getByText("The printer has no paper").waitFor();
+    await rowOf("tidyUp").getByText("Deletes what nobody uses.").waitFor();
+    await shot("background-1440-light");
+    await page.getByRole("button", { name: /^Try again: print-invoice/ }).click();
+    await dialog().getByRole("button", { name: "Try again" }).click();
+    await told("It is back in the queue");
+    await expect.poll(async () => JSON.parse((await direct("GET", "/admin/system/jobs?status=completed")).text).count, { timeout: 8000 }).toBe(1);
+    await page.getByRole("button", { name: "Run now: tidyUp" }).click();
+    await dialog().getByRole("button", { name: "Run it now" }).click();
+    await told("“tidyUp” is under way");
+    await expect.poll(async () => JSON.parse((await direct("GET", "/admin/system/runs?status=succeeded")).text).count).toBe(1);
+    await page.getByRole("button", { name: "Read it again" }).click();
+    await page.getByText("Nothing to tidy up").waitFor();
+    expect((await direct("GET", "/admin/system/jobs")).text + (await direct("GET", "/admin/system/schedules")).text).not.toContain("not-to-be-seen");
+  });
+
+  it("the log is searched, without credentials", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Server log", exact: true }).click();
+    await rowOf("The till of the showroom is offline").getByText("Warning").waitFor();
+    await rowOf("Payment refused").getByText("Error").waitFor();
+    await shot("log-1440-light");
+    await page.getByLabel("Show").selectOption({ label: "Only errors" });
+    await rowOf("The till of the showroom is offline").waitFor({ state: "detached" });
+    await page.getByRole("searchbox").fill("nothing says this");
+    await page.getByText("Nothing to show").waitFor();
+    await page.getByRole("button", { name: "Remove the filters" }).first().click();
+    await rowOf("Payment refused").waitFor();
+    expect((await direct("GET", "/admin/logs?search=Payment")).text).not.toContain("not-to-be-seen");
+  });
+
+  it("who sees everything does not read the log nor run anything, and who has no role sees none of it", async () => {
+    await open();
+    await enter("vera");
+    await page.getByRole("link", { name: "Background jobs", exact: true }).click();
+    await rowOf("tidyUp").first().waitFor();
+    expect(await page.getByRole("button", { name: /^(Run now|Try again)/ }).count()).toBe(0);
+    expect(await page.getByRole("link", { name: "Server log", exact: true }).count()).toBe(0);
+    for (const [m, p] of [["GET", "/admin/logs"], ["POST", "/admin/system/jobs/x/retry"], ["POST", "/admin/system/schedules/x/run"]] as const) {
+      expect([p, (await direct(m, p)).status]).toEqual([p, 403]);
+    }
+    await signOut("vera");
+    await enter("samuel");
+    expect(await page.getByRole("link", { name: "State and traffic" }).count()).toBe(0);
+    for (const p of ["system", "system/traffic", "system/jobs", "logs"]) expect([p, (await direct("GET", `/admin/${p}`)).status]).toEqual([p, 403]);
+  });
+
+  for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
+    it(`fits ${width} px, ${scheme}, ${locale}`, async () => {
+      await open({ viewport: { width, height: 900 }, colorScheme: scheme, locale });
+      await page.goto(`${url}/apps/lumen/`);
+      await page.locator("input[name=username]").fill("sofia");
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await page.locator("button[type=submit]").click();
+      await ledger().waitFor();
+      for (const path of ["server", "background", "server-log"]) {
+        await page.goto(`${url}/apps/lumen/${path}`);
+        await page.locator("h1").waitFor();
+        await page.waitForLoadState("networkidle");
+        await shot(`${path}-${width}-${scheme}`);
+        expect([path, await page.evaluate(() => [...document.querySelectorAll(".screen")].every((s) => s.scrollWidth <= s.clientWidth))]).toEqual([path, true]);
+        expect(await page.locator("body").innerText()).not.toMatch(/undefined|\[object|NaN/);
+      }
+    });
+  }
+});
+
 describe("on every screen size, language and theme", () => {
   for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
     it(`${width} px, ${scheme}, ${locale}: nothing is cut and the menu works`, async () => {
