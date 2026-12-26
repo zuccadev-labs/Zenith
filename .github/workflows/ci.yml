@@ -471,6 +471,14 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run e2e:sfu
+      - name: "Client SDK, post-quantum keys: browser, against Zenith with engine-auth"
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: sdk/Typescript
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+        run: npm run e2e:pq
       # Its people sign in through engine-auth, so its browser tests only run here.
       - name: Business dashboard, in a browser
         if: steps.creds.outputs.ok == 'true'

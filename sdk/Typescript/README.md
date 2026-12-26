@@ -92,7 +92,7 @@ Zenith.initialize({
   appId: "myapp",
   serverURL: "https://api.example.com",
   persist: "cookie",
-  sessionSigner: () => import("./my-signer.js").then((m) => m.signer()), // loaded on first use
+  sessionSigner: () => import("@zuccadev-labs/zenith-client/pq").then((m) => m.sessionSigner()), // loaded on first use
 });
 await ZenithUser.logIn("ana", "s3cret"); // short token in memory, cookie in the browser
 await Zenith.refreshSession(); // renew now (the SDK also does it on its own)
@@ -100,10 +100,11 @@ await ZenithUser.logOut(); // POST /session/logout: ends the session and removes
 ```
 
 The signature is the composite ML-DSA-65 + Ed25519 (`mldsa65-ed25519`, context `zenith-session-refresh-v1`, base64url
-without padding). The SDK carries no signature code: it takes a `ZenithSessionSigner` (`alg`, `publicKey()` returning
-`{pub, kid}`, `sign(message, ctx)`, optionally `rotate()`). The implementation is `@zuccadev-labs/syncbin-sign`, not
-on npm yet; when syncbin publishes it, a `@zuccadev-labs/zenith-client/pq` subpath will ship a ready signer. Browser
-pages only, from an origin listed in `engineAuth.cookieSessions.origins`. After a reload the first request renews the
+without padding), made by syncbin's `syncbin-sign`, an optional peer dependency on JSR. With
+`@jsr:registry=https://npm.jsr.io` in `.npmrc`, `npm install @jsr/zuccadev-labs__syncbin-sign` (by that name, not the
+alias `npx jsr add` makes). It has had no external audit, and only Chrome is tested. A page with a CSP needs
+`'wasm-unsafe-eval'` in `script-src`. A signer of your own is a `ZenithSessionSigner` (`alg`, `publicKey()` returning
+`{pub, kid}`, `sign(message, ctx)`, optionally `rotate()` and `commit(kid)`). Browser pages only, from an origin listed in `engineAuth.cookieSessions.origins`. After a reload the first request renews the
 token from the cookie. `Zenith.setPersistence()` does not apply in this mode.
 
 ### Recent sign-in
@@ -314,6 +315,27 @@ Algorithms: `ECDH-P256`, `ECDH-P384`, `X25519` (key agreement) and `ECDSA-P256`,
 (signatures). `ZenithMediaRoom` does not encrypt frames itself yet, so it does not use these keys: to encrypt
 media, derive a key per peer (or wrap a room key with each peer's shared key) and install it in your own SFrame
 or Insertable Streams transform, passing `extractable: true` if that transform needs the raw key.
+
+### Post-quantum messages
+
+`ZenithPostQuantumE2EE` encrypts messages with X-Wing (X25519 + ML-KEM-768), HKDF-SHA-256 and AES-256-GCM. It needs
+syncbin's `syncbin-kem`: with `@jsr:registry=https://npm.jsr.io` in `.npmrc`,
+`npm install @jsr/zuccadev-labs__syncbin-kem`.
+
+```ts
+import { ZenithPostQuantumE2EE } from "@zuccadev-labs/zenith-client/pq/e2ee";
+
+const e2ee = new ZenithPostQuantumE2EE();
+await e2ee.ensureDeviceKey(); // made and published the first time
+const [peer] = await e2ee.getPeerKeys(bobId); // one per device: encrypt once for each
+const sealed = await e2ee.encrypt(peer, "hello"); // JSON, to keep or send
+// On that device of Bob's:
+new TextDecoder().decode(await e2ee.decrypt(sealed));
+```
+
+The private key stays in IndexedDB, encrypted with a non-extractable key; clearing the browser's data loses it. It does
+not prove who sent a message, and the directory is the server's: compare a key's `kid` with the person by another way.
+`syncbin-kem` implements a draft and has had no external audit; only Chrome is tested.
 
 ## License
 

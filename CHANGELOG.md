@@ -10,6 +10,13 @@
 
 ### Added
 
+- **Client SDK, `@zuccadev-labs/zenith-client/pq`:** `sessionSigner()`, the browser key of cookie sessions ready to use,
+  with syncbin's `syncbin-sign` (ML-DSA-65 + Ed25519). Optional peer dependency, on JSR.
+- **Client SDK, `@zuccadev-labs/zenith-client/pq/e2ee`:** `ZenithPostQuantumE2EE`, messages encrypted from device to device
+  with X-Wing (X25519 + ML-KEM-768) over the server's key directory, with syncbin's `syncbin-kem`. Neither package has had an
+  external audit.
+- **Client SDK:** `rotate()` of a session signer may return the key of the next sign-in, and the new optional `commit(kid)` puts
+  it in use once the server accepts it: a refused sign-in no longer costs the open session its key.
 - **`$text`, `$containedBy` and `$geoIntersects`** in `where`, and `text`, `containedBy` and `geoIntersects` in GraphQL, with
   the answers of Parse Server 9.11.0. The first `$text` of a class makes its text index, as Parse does; `$score` works in
   `keys` and `order`. A search never tells what a protected field holds (119), and what MongoDB cannot do is a 102.

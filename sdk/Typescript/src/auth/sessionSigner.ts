@@ -1,9 +1,9 @@
 /**
- * The browser key of a cookie session (`persist: "cookie"`), as an interface: the SDK carries no signature code.
+ * The browser key of a cookie session (`persist: "cookie"`), as an interface: the SDK's core carries no signature code.
  *
  * The server checks a composite ML-DSA-65 + Ed25519 signature (RFC 10073, `mldsa65-ed25519`) with engine-auth's
- * `signatures` capability. The implementation is syncbin's `sign` (`@zuccadev-labs/syncbin-sign`); once it is on npm,
- * `@zuccadev-labs/zenith-client/pq` will ship a ready signer for it. Until then the app passes its own.
+ * `signatures` capability. `@zuccadev-labs/zenith-client/pq` has a signer ready, with syncbin's `sign`
+ * (`@zuccadev-labs/syncbin-sign`); an app may pass its own.
  */
 
 /** The only algorithm the server takes for the browser key. */
@@ -30,8 +30,13 @@ export interface ZenithSessionSigner {
    * signature as bytes, or as base64url without padding.
    */
   sign(message: Uint8Array, ctx: string): Promise<Uint8Array | string>;
-  /** Optional: replaces the key with a fresh one. Called before each cookie sign-in, so each session has its own key. */
-  rotate?(): Promise<void>;
+  /**
+   * Optional: a fresh key for a sign-in, called before each one, so each session has its own. Return it and keep using
+   * the current one until `commit`: the sign-in may fail. A signer that returns nothing has replaced its key already.
+   */
+  rotate?(): Promise<{ pub: string; kid: string } | void>;
+  /** Optional: the server accepted the sign-in made with the key `kid` that `rotate` returned: use it from now on. */
+  commit?(kid: string): Promise<void>;
 }
 
 /** A signer, or a function that loads one (`() => import("…").then((m) => m.signer())`). */
