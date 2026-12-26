@@ -90,8 +90,53 @@ const LABEL: Record<string, string> = {
   Deal: "title",
   Supplier: "name",
   ErpOrder: "number",
+  ForumCategory: "name",
 };
 const MAX_BODY_ROWS = 1000;
+
+/** The names of what a page of records points at: `{ Account: { <id>: "Aceros" } }`. */
+export async function namesOf(
+  db: any,
+  list: Doc[],
+): Promise<Record<string, Record<string, string>>> {
+  const wanted = new Map<string, Set<string>>();
+  for (const doc of list) {
+    for (const v of Object.values(doc)) {
+      if (v?.__type !== "Pointer" || !LABEL[v.className] || typeof v.objectId !== "string") {
+        continue;
+      }
+      wanted.set(v.className, (wanted.get(v.className) ?? new Set()).add(v.objectId));
+    }
+  }
+  const names: Record<string, Record<string, string>> = {};
+  for (const [className, ids] of wanted) {
+    const found = await db.find(className, { objectId: { $in: [...ids] } }, {
+      limit: MAX_BODY_ROWS,
+    });
+    names[className] = Object.fromEntries(
+      found.map((d: Doc) => [d.objectId, String(d[LABEL[className]] ?? "")]),
+    );
+  }
+  return names;
+}
+
+/** The people of the team who hold `permission`: their id and their name. */
+export async function teamOf(
+  db: any,
+  membersOf: BusinessDeps["membersOf"],
+  ctx: any,
+  permission: string,
+): Promise<{ objectId: string; username: string }[]> {
+  const people = new Map<string, string>();
+  for (const role of await db.find("_Role", {}, { limit: 1000 })) {
+    if (!can(role.permissions ?? [], permission)) continue;
+    for (const u of await membersOf(ctx, role.objectId)) {
+      people.set(u.objectId, String(u.username ?? ""));
+    }
+  }
+  return [...people].map(([objectId, username]) => ({ objectId, username }))
+    .sort((a, b) => a.username.localeCompare(b.username));
+}
 
 export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDeps) {
   /** The caller, with master rights over the records of the piece; the piece still names the fields. */
@@ -123,30 +168,9 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     return b as Doc;
   };
 
-  /** The names of what a page of records points at: `{ Account: { <id>: "Aceros" } }`. */
-  const namesOf = async (list: Doc[]) => {
-    const wanted = new Map<string, Set<string>>();
-    for (const doc of list) {
-      for (const v of Object.values(doc)) {
-        if (v?.__type !== "Pointer" || !LABEL[v.className] || typeof v.objectId !== "string") {
-          continue;
-        }
-        wanted.set(v.className, (wanted.get(v.className) ?? new Set()).add(v.objectId));
-      }
-    }
-    const names: Record<string, Record<string, string>> = {};
-    for (const [className, ids] of wanted) {
-      const found = await traits()["db"].find(className, { objectId: { $in: [...ids] } }, {
-        limit: MAX_BODY_ROWS,
-      });
-      names[className] = Object.fromEntries(
-        found.map((d: Doc) => [d.objectId, String(d[LABEL[className]] ?? "")]),
-      );
-    }
-    return names;
-  };
-  const named = async (page: Doc) => ({ ...page, names: await namesOf(page.results) });
-  const one = async (doc: Doc) => ({ ...doc, names: await namesOf([doc]) });
+  const namesIn = (list: Doc[]) => namesOf(traits()["db"], list);
+  const named = async (page: Doc) => ({ ...page, names: await namesIn(page.results) });
+  const one = async (doc: Doc) => ({ ...doc, names: await namesIn([doc]) });
 
   const crmDetail = "Los registros de todos los dueños; ejecuta la pieza crm.";
   const erpDetail = "Ejecuta la pieza erp y deja un registro en ERP_Audit.";
@@ -240,17 +264,7 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
       "crm:manage",
       async (_r, ctx) => {
         crm();
-        const db = traits()["db"];
-        const people = new Map<string, string>();
-        for (const role of await db.find("_Role", {}, { limit: 1000 })) {
-          if (!can(role.permissions ?? [], "crm:read")) continue;
-          const members = await membersOf(ctx, role.objectId);
-          for (const u of members) people.set(u.objectId, String(u.username ?? ""));
-        }
-        return {
-          results: [...people].map(([objectId, username]) => ({ objectId, username }))
-            .sort((a, b) => a.username.localeCompare(b.username)),
-        };
+        return { results: await teamOf(traits()["db"], membersOf, ctx, "crm:read") };
       },
       200,
       "Solo el identificador y el nombre de usuario de quien tiene un rol con crm:read.",

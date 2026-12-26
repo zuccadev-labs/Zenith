@@ -18,6 +18,12 @@ export const slugOf = (path: string | null): string | null => {
   }
 };
 export const slugAtom = atom((get) => slugOf(get(pathAtom)));
+/** Which one of an area is on screen, by the address. */
+export const idAtom = (area: string) =>
+  atom((get) => {
+    const [, , , here, id] = get(pathAtom)?.split("/") ?? [];
+    return here === area && id ? decodeURIComponent(id) : null;
+  });
 export const appAtom = atom((get) => get(appsAtom).data?.find((a) => a.slug === get(slugAtom)) ?? null);
 
 type SessionState =

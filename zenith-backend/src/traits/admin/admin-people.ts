@@ -54,6 +54,15 @@ export async function roleGraph(db: any, everything: readonly string[]): Promise
   };
 }
 
+/** The roles somebody holds themselves, not through another role. */
+export async function rolesOf(db: any, g: RoleGraph, userId: string): Promise<Doc[]> {
+  const joined: Doc[] = await db.find("_Join:users:_Role", { relatedId: userId }, {
+    limit: MAX_ROLES,
+  });
+  const direct = new Set(joined.map((j) => String(j.owningId)));
+  return g.roles.filter((r) => direct.has(r.objectId) || ids(r.users).includes(userId));
+}
+
 /** Whether an account that exists manages the roles, with the role `without` or as if it were not there. */
 export async function someoneManages(
   db: any,
@@ -85,7 +94,7 @@ export type Outcome = "success" | "failure" | "denied";
 /** `/admin/crm/deals/:id` is about `crm/deals`; `/admin/tenants/:tenantId/members`, about `tenants`. */
 export const resourceOf = (path: string): string => {
   const [, , area, list] = path.split("/");
-  return ["crm", "erp", "billing"].includes(area) && list ? `${area}/${list}` : area;
+  return ["crm", "erp", "billing", "community"].includes(area) && list ? `${area}/${list}` : area;
 };
 
 /** Writes what somebody of the team did. A trail that cannot be written is said in the log: the change is made. */

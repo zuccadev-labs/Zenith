@@ -9,6 +9,7 @@ import { accessAtom, appAtom, permissionsAtom, unreadAtom } from "../state";
 import { useMoney } from "../books/show";
 import { useLinks } from "../ui/links";
 import { Screen } from "../ui/Screen";
+import { AboutLink } from "../books/show";
 import { customersAtom, licencesAtom, peopleAtom, stagesAtom, tasksAtom, usageAtom } from "./home-data";
 import { listAtom } from "./notifications-data";
 
@@ -120,7 +121,7 @@ function Tasks() {
           <Item
             key={task.objectId}
             size="sm"
-            title={task.title}
+            title={<AboutLink of={task}>{task.title}</AboutLink>}
             description={dateOf(task.dueAt) ? t("due", { date: f.day(task.dueAt) }) : undefined}
           />
         ))}
@@ -144,7 +145,7 @@ function Latest() {
       action={<a className="z-link" {...links.to("notifications")}>{t("seeAll")}</a>}
     >
       <ItemGroup divided aria-label={t("latest")}>
-        {news.map((n) => <Item key={n.objectId} size="sm" title={n.title || n.body} description={n.title ? n.body : undefined} />)}
+        {news.map((n) => <Item key={n.objectId} size="sm" title={<AboutLink of={n}>{n.title || n.body}</AboutLink>} description={n.title ? n.body : undefined} />)}
       </ItemGroup>
     </Panel>
   );

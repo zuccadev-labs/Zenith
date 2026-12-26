@@ -87,6 +87,9 @@ export interface Task {
   title: string;
   status: string;
   dueAt?: string | { iso: string };
+  /** The record it is about. */
+  targetClassName?: string;
+  targetId?: string;
 }
 export const tasksAtom = figure(null, async (zenith, signal) => {
   const { results } = await zenith.call<{ results: Task[] }>("/zen/tasks", { signal });

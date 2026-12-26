@@ -6,9 +6,9 @@ import type { IconName } from "@zuccadev-labs/zuix/zicon/core";
 
 import { type BookId, BOOKS } from "./books/definitions";
 
-export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | "users" | "roles-area" | "audit" | BookId;
+export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | "users" | "roles-area" | "audit" | "automations" | "workflows" | "campaigns" | "blog" | "forum" | "premium" | "workspaces" | BookId;
 /** What the areas of the menu have in common. */
-export type GroupId = "sales" | "operations" | "contentGroup" | "customersGroup" | "team";
+export type GroupId = "sales" | "operations" | "contentGroup" | "community" | "reach" | "customersGroup" | "team";
 
 export interface Module {
   id: ModuleId;
@@ -45,6 +45,13 @@ export const MODULES: readonly Module[] = [
   { id: "content", path: "content", icon: "newspaper", needs: "cms:read", piece: "cms", group: "contentGroup" },
   { id: "media", path: "media", icon: "photo", needs: "cms:read", piece: "cms", group: "contentGroup" },
   { id: "content-types", path: "content-types", icon: "rectangle-stack", needs: "cms:types", piece: "cms", group: "contentGroup" },
+  { id: "blog", path: "blog", icon: "document-text", needs: "community:read", piece: "blogForum", group: "community" },
+  { id: "forum", path: "forum", icon: "chat-bubble-left-right", needs: "community:read", piece: "blogForum", group: "community" },
+  { id: "premium", path: "paid-access", icon: "ticket", needs: "community:read", piece: "blogForum", group: "community" },
+  { id: "workspaces", path: "workspaces", icon: "user-group", needs: "workspaces:read", piece: "workspace", group: "community" },
+  { id: "automations", path: "automations", icon: "bolt", needs: "automation:read", piece: "automation", group: "reach" },
+  { id: "workflows", path: "workflows", icon: "arrows-right-left", needs: "automation:read", piece: "workflow", group: "reach" },
+  { id: "campaigns", path: "campaigns", icon: "paper-airplane", needs: "push:read", piece: "push", group: "reach" },
   { id: "users", path: "people", icon: "users", needs: "users:read", group: "team" },
   { id: "roles-area", path: "roles", icon: "shield-check", needs: "roles:read", group: "team" },
   { id: "audit", path: "activity-log", icon: "clipboard", needs: "audit:read", piece: "compliance", group: "team" },

@@ -24,12 +24,36 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Publica una release y cambia su despliegue, versión mínima o notas](#put-admin-apps-releases-releaseid)        | `PUT /admin/apps/releases/{releaseId}`                        | Usuario |
 | [Retira una release](#delete-admin-apps-releases-releaseid)                                                     | `DELETE /admin/apps/releases/{releaseId}`                     | Usuario |
 | [Qué ha hecho el equipo por /admin, con la comprobación de cada firma](#get-admin-audit)                        | `GET /admin/audit`                                            | Usuario |
+| [Lista las automatizaciones](#get-admin-automations)                                                            | `GET /admin/automations`                                      | Usuario |
+| [Crea una automatización del CRM](#post-admin-automations)                                                      | `POST /admin/automations`                                     | Usuario |
+| [Lee una automatización](#get-admin-automations-objectid)                                                       | `GET /admin/automations/{objectId}`                           | Usuario |
+| [Cambia una automatización, o la enciende y la apaga](#put-admin-automations-objectid)                          | `PUT /admin/automations/{objectId}`                           | Usuario |
+| [Borra una automatización editable](#delete-admin-automations-objectid)                                         | `DELETE /admin/automations/{objectId}`                        | Usuario |
+| [Historial de una automatización](#get-admin-automations-objectid-runs)                                         | `GET /admin/automations/{objectId}/runs`                      | Usuario |
+| [A quién puede nombrar una automatización](#get-admin-automations-people)                                       | `GET /admin/automations/people`                               | Usuario |
 | [Busca a quién suscribir, por su nombre o su email](#get-admin-billing-people)                                  | `GET /admin/billing/people`                                   | Usuario |
 | [Lista los precios a los que se puede suscribir a alguien](#get-admin-billing-prices)                           | `GET /admin/billing/prices`                                   | Usuario |
 | [Lista las suscripciones, con el nombre de cada persona](#get-admin-billing-subscriptions)                      | `GET /admin/billing/subscriptions`                            | Usuario |
 | [Suscribe a una persona a un precio](#post-admin-billing-subscriptions)                                         | `POST /admin/billing/subscriptions`                           | Usuario |
 | [Cancela una suscripción al acabar el periodo pagado](#post-admin-billing-subscriptions-subscriptionid-cancel)  | `POST /admin/billing/subscriptions/{subscriptionId}/cancel`   | Usuario |
 | [Las últimas facturas de quien tiene una suscripción](#get-admin-billing-subscriptions-subscriptionid-invoices) | `GET /admin/billing/subscriptions/{subscriptionId}/invoices`  | Usuario |
+| [Lista las categorías del foro](#get-admin-community-categories)                                                | `GET /admin/community/categories`                             | Usuario |
+| [Crea una categoría del foro](#post-admin-community-categories)                                                 | `POST /admin/community/categories`                            | Usuario |
+| [Cambia una categoría del foro](#put-admin-community-categories-objectid)                                       | `PUT /admin/community/categories/{objectId}`                  | Usuario |
+| [Busca a quién dar acceso, por su nombre o su email](#get-admin-community-people)                               | `GET /admin/community/people`                                 | Usuario |
+| [Lista los artículos del blog, de cualquier autor](#get-admin-community-posts)                                  | `GET /admin/community/posts`                                  | Usuario |
+| [Lee un artículo del blog, con su texto](#get-admin-community-posts-objectid)                                   | `GET /admin/community/posts/{objectId}`                       | Usuario |
+| [Publica, retira o hace de pago un artículo](#put-admin-community-posts-objectid)                               | `PUT /admin/community/posts/{objectId}`                       | Usuario |
+| [Borra un artículo del blog](#delete-admin-community-posts-objectid)                                            | `DELETE /admin/community/posts/{objectId}`                    | Usuario |
+| [A quién se ha dado acceso al contenido de pago](#get-admin-community-premium)                                  | `GET /admin/community/premium`                                | Usuario |
+| [Da a una persona acceso al contenido de pago](#put-admin-community-premium-userid)                             | `PUT /admin/community/premium/{userId}`                       | Usuario |
+| [Quita a una persona el acceso que se le dio](#delete-admin-community-premium-userid)                           | `DELETE /admin/community/premium/{userId}`                    | Usuario |
+| [Borra una respuesta](#delete-admin-community-replies-objectid)                                                 | `DELETE /admin/community/replies/{objectId}`                  | Usuario |
+| [Lista los hilos del foro, los de categorías privadas también](#get-admin-community-threads)                    | `GET /admin/community/threads`                                | Usuario |
+| [Lee un hilo, sin sus respuestas](#get-admin-community-threads-objectid)                                        | `GET /admin/community/threads/{objectId}`                     | Usuario |
+| [Cierra, abre, fija o hace de pago un hilo](#put-admin-community-threads-objectid)                              | `PUT /admin/community/threads/{objectId}`                     | Usuario |
+| [Borra un hilo con sus respuestas](#delete-admin-community-threads-objectid)                                    | `DELETE /admin/community/threads/{objectId}`                  | Usuario |
+| [Las respuestas de un hilo, por páginas](#get-admin-community-threads-objectid-replies)                         | `GET /admin/community/threads/{objectId}/replies`             | Usuario |
 | [Lista las empresas](#get-admin-crm-accounts)                                                                   | `GET /admin/crm/accounts`                                     | Usuario |
 | [Crea una empresa](#post-admin-crm-accounts)                                                                    | `POST /admin/crm/accounts`                                    | Usuario |
 | [Lee una empresa](#get-admin-crm-accounts-objectid)                                                             | `GET /admin/crm/accounts/{objectId}`                          | Usuario |
@@ -101,6 +125,11 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Lee un plan](#get-admin-plans-app-plan)                                                                        | `GET /admin/plans/{app}/{plan}`                               | Usuario |
 | [Cambia los límites de un plan](#put-admin-plans-app-plan)                                                      | `PUT /admin/plans/{app}/{plan}`                               | Usuario |
 | [Devuelve un plan a lo declarado](#delete-admin-plans-app-plan)                                                 | `DELETE /admin/plans/{app}/{plan}`                            | Usuario |
+| [Lista los avisos enviados a los móviles](#get-admin-push)                                                      | `GET /admin/push`                                             | Usuario |
+| [Envía o programa un aviso a los móviles](#post-admin-push)                                                     | `POST /admin/push`                                            | Usuario |
+| [Cancela un aviso programado que no ha salido](#delete-admin-push-objectid)                                     | `DELETE /admin/push/{objectId}`                               | Usuario |
+| [Lista las audiencias guardadas](#get-admin-push-audiences)                                                     | `GET /admin/push/audiences`                                   | Usuario |
+| [A cuántos móviles llegaría un aviso](#get-admin-push-reach)                                                    | `GET /admin/push/reach`                                       | Usuario |
 | [Lista los roles, sus permisos y sus usuarios](#get-admin-roles)                                                | `GET /admin/roles`                                            | Usuario |
 | [Crea un rol personalizado](#post-admin-roles)                                                                  | `POST /admin/roles`                                           | Usuario |
 | [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)                                         | `PUT /admin/roles/{role}`                                     | Usuario |
@@ -128,6 +157,20 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Cierra una sesión de un usuario](#delete-admin-users-objectid-sessions-sid)                                    | `DELETE /admin/users/{objectId}/sessions/{sid}`               | Usuario |
 | [Cierra todas las sesiones de un usuario](#post-admin-users-objectid-sessions-revoke)                           | `POST /admin/users/{objectId}/sessions/revoke`                | Usuario |
 | [Los roles de una persona y lo que puede hacer con ellos](#get-admin-users-userid-roles)                        | `GET /admin/users/{userId}/roles`                             | Usuario |
+| [Lista los procesos](#get-admin-workflows)                                                                      | `GET /admin/workflows`                                        | Usuario |
+| [Lee un proceso](#get-admin-workflows-name)                                                                     | `GET /admin/workflows/{name}`                                 | Usuario |
+| [Enciende o apaga un proceso](#put-admin-workflows-name)                                                        | `PUT /admin/workflows/{name}`                                 | Usuario |
+| [Lanza un proceso a mano](#post-admin-workflows-name-run)                                                       | `POST /admin/workflows/{name}/run`                            | Usuario |
+| [Historial de un proceso](#get-admin-workflows-name-runs)                                                       | `GET /admin/workflows/{name}/runs`                            | Usuario |
+| [Reintenta una ejecución fallida](#post-admin-workflows-name-runs-runid-retry)                                  | `POST /admin/workflows/{name}/runs/{runId}/retry`             | Usuario |
+| [Lista los espacios de trabajo](#get-admin-workspaces)                                                          | `GET /admin/workspaces`                                       | Usuario |
+| [Las invitaciones pendientes de un espacio de trabajo](#get-admin-workspaces-workspaceid-invitations)           | `GET /admin/workspaces/{workspaceId}/invitations`             | Usuario |
+| [Lista los miembros de un espacio de trabajo](#get-admin-workspaces-workspaceid-members)                        | `GET /admin/workspaces/{workspaceId}/members`                 | Usuario |
+| [Añade a una persona a un espacio de trabajo](#post-admin-workspaces-workspaceid-members)                       | `POST /admin/workspaces/{workspaceId}/members`                | Usuario |
+| [Anula una invitación pendiente](#delete-admin-workspaces-invitations-invitationid)                             | `DELETE /admin/workspaces/invitations/{invitationId}`         | Usuario |
+| [Cambia el papel o el estado de un miembro](#put-admin-workspaces-members-memberid)                             | `PUT /admin/workspaces/members/{memberId}`                    | Usuario |
+| [Quita a un miembro de su espacio de trabajo](#delete-admin-workspaces-members-memberid)                        | `DELETE /admin/workspaces/members/{memberId}`                 | Usuario |
+| [Busca a quién añadir, por su nombre o su email](#get-admin-workspaces-people)                                  | `GET /admin/workspaces/people`                                | Usuario |
 
 ## Lista las apps del catálogo con sus releases {#get-admin-apps}
 
@@ -339,6 +382,217 @@ curl "http://localhost:1409/admin/audit" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Lista las automatizaciones {#get-admin-automations}
+
+`GET /admin/automations`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:read (RBAC). q, active (1 o 0), limit (100 como mucho) y skip. Solo se escriben desde aquí las que miran el CRM y crean una tarea o un aviso para alguien del equipo (editable). De las demás no se dice qué llevan sus pasos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].description`, `results[].isActive`, `results[].editable`, `results[].conditions`, `results[].conditions[].field`, `results[].conditions[].op`, `results[].conditions[].value`, `results[].actions`, `results[].actions[].type`, `results[].actions[].title`, `results[].actions[].body`, `results[].actions[].assignTo`, `results[].actions[].userId`, `results[].actions[].priority`, `results[].actions[].dueInDays`, `results[].about`, `results[].when`, `results[].event`, `results[].steps`, `results[].runCount`, `results[].errorCount`, `results[].lastRunAt`, `results[].lastError`, `results[].createdAt`, `results[].updatedAt`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/automations" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una automatización del CRM {#post-admin-automations}
+
+`POST /admin/automations`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:manage (RBAC). Pide también crm:read. Solo se escriben desde aquí las que miran el CRM y crean una tarea o un aviso para alguien del equipo (editable). De las demás no se dice qué llevan sus pasos.
+
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo                                          | Requerido | Descripción                 |
+| --------------------- | --------------------------------------------- | --------- | --------------------------- |
+| `name`                | `string`                                      | Sí        |                             |
+| `description`         | `string`                                      | No        |                             |
+| `isActive`            | `boolean`                                     | No        |                             |
+| `about`               | `"contact" \| "lead" \| "deal" \| "account"`  | Sí        |                             |
+| `when`                | `"created" \| "updated"`                      | Sí        |                             |
+| `conditions`          | `object[]`                                    | No        | Se tienen que cumplir todas |
+| `conditions[].field`  | `string`                                      | Sí        |                             |
+| `conditions[].op`     | `"eq" \| "neq" \| "gt" \| "lt" \| "contains"` | Sí        |                             |
+| `conditions[].value`  |                                               | Sí        |                             |
+| `actions`             | `object[]`                                    | Sí        |                             |
+| `actions[].type`      | `"create_task" \| "send_notification"`        | Sí        |                             |
+| `actions[].title`     | `string`                                      | No        |                             |
+| `actions[].body`      | `string`                                      | No        |                             |
+| `actions[].assignTo`  | `string`                                      | No        |                             |
+| `actions[].userId`    | `string`                                      | No        |                             |
+| `actions[].priority`  | `string`                                      | No        |                             |
+| `actions[].dueInDays` | `integer`                                     | No        |                             |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `name`, `description`, `isActive`, `editable`, `conditions`, `conditions[].field`, `conditions[].op`, `conditions[].value`, `actions`, `actions[].type`, `actions[].title`, `actions[].body`, `actions[].assignTo`, `actions[].userId`, `actions[].priority`, `actions[].dueInDays`, `about`, `when`, `event`, `steps`, `runCount`, `errorCount`, `lastRunAt`, `lastError`, `createdAt`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/automations" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>","about":"contact","when":"created","actions":[]}'
+```
+
+## Lee una automatización {#get-admin-automations-objectid}
+
+`GET /admin/automations/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:read (RBAC). Solo se escriben desde aquí las que miran el CRM y crean una tarea o un aviso para alguien del equipo (editable). De las demás no se dice qué llevan sus pasos.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `isActive`, `editable`, `conditions`, `conditions[].field`, `conditions[].op`, `conditions[].value`, `actions`, `actions[].type`, `actions[].title`, `actions[].body`, `actions[].assignTo`, `actions[].userId`, `actions[].priority`, `actions[].dueInDays`, `about`, `when`, `event`, `steps`, `runCount`, `errorCount`, `lastRunAt`, `lastError`, `createdAt`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/automations/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia una automatización, o la enciende y la apaga {#put-admin-automations-objectid}
+
+`PUT /admin/automations/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:manage (RBAC). De una que no es editable, solo isActive. Solo se escriben desde aquí las que miran el CRM y crean una tarea o un aviso para alguien del equipo (editable). De las demás no se dice qué llevan sus pasos.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre                | Tipo                                          | Requerido | Descripción                 |
+| --------------------- | --------------------------------------------- | --------- | --------------------------- |
+| `name`                | `string`                                      | No        |                             |
+| `description`         | `string`                                      | No        |                             |
+| `isActive`            | `boolean`                                     | No        |                             |
+| `about`               | `"contact" \| "lead" \| "deal" \| "account"`  | No        |                             |
+| `when`                | `"created" \| "updated"`                      | No        |                             |
+| `conditions`          | `object[]`                                    | No        | Se tienen que cumplir todas |
+| `conditions[].field`  | `string`                                      | Sí        |                             |
+| `conditions[].op`     | `"eq" \| "neq" \| "gt" \| "lt" \| "contains"` | Sí        |                             |
+| `conditions[].value`  |                                               | Sí        |                             |
+| `actions`             | `object[]`                                    | No        |                             |
+| `actions[].type`      | `"create_task" \| "send_notification"`        | Sí        |                             |
+| `actions[].title`     | `string`                                      | No        |                             |
+| `actions[].body`      | `string`                                      | No        |                             |
+| `actions[].assignTo`  | `string`                                      | No        |                             |
+| `actions[].userId`    | `string`                                      | No        |                             |
+| `actions[].priority`  | `string`                                      | No        |                             |
+| `actions[].dueInDays` | `integer`                                     | No        |                             |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `isActive`, `editable`, `conditions`, `conditions[].field`, `conditions[].op`, `conditions[].value`, `actions`, `actions[].type`, `actions[].title`, `actions[].body`, `actions[].assignTo`, `actions[].userId`, `actions[].priority`, `actions[].dueInDays`, `about`, `when`, `event`, `steps`, `runCount`, `errorCount`, `lastRunAt`, `lastError`, `createdAt`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/automations/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra una automatización editable {#delete-admin-automations-objectid}
+
+`DELETE /admin/automations/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:manage (RBAC). Su historial se queda.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/automations/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Historial de una automatización {#get-admin-automations-objectid-runs}
+
+`GET /admin/automations/{objectId}/runs`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:read (RBAC). De la más nueva a la más antigua. Los errores salen sin credenciales.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].status`, `results[].actionsRun`, `results[].durationMs`, `results[].error`, `results[].attempts`, `results[].nextAttemptAt`, `results[].createdAt`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/automations/xWMyZ4YYGX/runs" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## A quién puede nombrar una automatización {#get-admin-automations-people}
+
+`GET /admin/automations/people`
+
+**Acceso:** usuario con sesión.
+
+A quién puede nombrar una automatización: las personas del equipo que ven el CRM
+
+Con el permiso automation:manage (RBAC). Solo su identificador y su nombre.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].username`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/automations/people" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Busca a quién suscribir, por su nombre o su email {#get-admin-billing-people}
 
 `GET /admin/billing/people`
@@ -473,6 +727,455 @@ Con el permiso licenses:read (RBAC). Las 24 últimas, tal como están en Stripe.
 
 ```bash
 curl "http://localhost:1409/admin/billing/subscriptions/<subscriptionId>/invoices" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista las categorías del foro {#get-admin-community-categories}
+
+`GET /admin/community/categories`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:read (RBAC). superadmin nunca.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].description`, `results[].position`, `results[].isPrivate`, `results[].postCount`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/community/categories" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una categoría del foro {#post-admin-community-categories}
+
+`POST /admin/community/categories`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). superadmin nunca.
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo      | Requerido |
+| ------------- | --------- | --------- |
+| `name`        | `string`  | Sí        |
+| `description` | `string`  | No        |
+| `position`    | `number`  | No        |
+| `isPrivate`   | `boolean` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `name`, `description`, `position`, `isPrivate`, `postCount`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/community/categories" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
+```
+
+## Cambia una categoría del foro {#put-admin-community-categories-objectid}
+
+`PUT /admin/community/categories/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). Hacerla privada la esconde a quien no es miembro.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo      | Requerido |
+| ------------- | --------- | --------- |
+| `name`        | `string`  | No        |
+| `description` | `string`  | No        |
+| `position`    | `number`  | No        |
+| `isPrivate`   | `boolean` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `position`, `isPrivate`, `postCount`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/community/categories/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Busca a quién dar acceso, por su nombre o su email {#get-admin-community-people}
+
+`GET /admin/community/people`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). Los 20 primeros: solo su identificador, su nombre y su email.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].username`, `results[].email`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/community/people" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los artículos del blog, de cualquier autor {#get-admin-community-posts}
+
+`GET /admin/community/posts`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:read (RBAC). q, status, limit y skip. También los borradores.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].slug`, `results[].status`, `results[].isPremium`, `results[].author`, `results[].excerpt`, `results[].viewCount`, `results[].voteCount`, `results[].publishedAt`, `results[].createdAt`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/community/posts" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee un artículo del blog, con su texto {#get-admin-community-posts-objectid}
+
+`GET /admin/community/posts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:read (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `title`, `slug`, `status`, `isPremium`, `author`, `excerpt`, `viewCount`, `voteCount`, `publishedAt`, `createdAt`, `text`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/community/posts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Publica, retira o hace de pago un artículo {#put-admin-community-posts-objectid}
+
+`PUT /admin/community/posts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). status e isPremium: el texto es de su autor.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                                   | Requerido |
+| ----------- | -------------------------------------- | --------- |
+| `status`    | `"draft" \| "published" \| "archived"` | No        |
+| `isPremium` | `boolean`                              | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `title`, `slug`, `status`, `isPremium`, `author`, `excerpt`, `viewCount`, `voteCount`, `publishedAt`, `createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/community/posts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra un artículo del blog {#delete-admin-community-posts-objectid}
+
+`DELETE /admin/community/posts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/community/posts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## A quién se ha dado acceso al contenido de pago {#get-admin-community-premium}
+
+`GET /admin/community/premium`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:read (RBAC). Quien paga una suscripción no sale: tiene acceso por ella.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].userId`, `results[].user`, `results[].note`, `results[].expiresAt`, `results[].createdAt`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/community/premium" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Da a una persona acceso al contenido de pago {#put-admin-community-premium-userid}
+
+`PUT /admin/community/premium/{userId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). expiresAt, si acaba algún día. Una por persona: la nueva sustituye a la anterior.
+
+**Parámetros**
+
+| Nombre   | En   | Tipo     | Requerido | Descripción            |
+| -------- | ---- | -------- | --------- | ---------------------- |
+| `userId` | ruta | `string` | Sí        | Ejemplo: `uWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo                         | Requerido |
+| ----------- | ---------------------------- | --------- |
+| `expiresAt` | `string \| null (date-time)` | No        |
+| `note`      | `string`                     | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `userId`, `user`, `note`, `expiresAt`, `createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/community/premium/uWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Quita a una persona el acceso que se le dio {#delete-admin-community-premium-userid}
+
+`DELETE /admin/community/premium/{userId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). Una suscripción en vigor le sigue dando acceso.
+
+**Parámetros**
+
+| Nombre   | En   | Tipo     | Requerido | Descripción            |
+| -------- | ---- | -------- | --------- | ---------------------- |
+| `userId` | ruta | `string` | Sí        | Ejemplo: `uWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/community/premium/uWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra una respuesta {#delete-admin-community-replies-objectid}
+
+`DELETE /admin/community/replies/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/community/replies/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los hilos del foro, los de categorías privadas también {#get-admin-community-threads}
+
+`GET /admin/community/threads`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:read (RBAC). q, category, state (open, closed, solved o pinned), limit y skip.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].closed`, `results[].solved`, `results[].isPinned`, `results[].isPremium`, `results[].author`, `results[].category`, `results[].replyCount`, `results[].viewCount`, `results[].lastReplyAt`, `results[].createdAt`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/community/threads" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee un hilo, sin sus respuestas {#get-admin-community-threads-objectid}
+
+`GET /admin/community/threads/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:read (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `title`, `closed`, `solved`, `isPinned`, `isPremium`, `author`, `category`, `replyCount`, `viewCount`, `lastReplyAt`, `createdAt`, `text`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/community/threads/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cierra, abre, fija o hace de pago un hilo {#put-admin-community-threads-objectid}
+
+`PUT /admin/community/threads/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre      | Tipo      | Requerido |
+| ----------- | --------- | --------- |
+| `closed`    | `boolean` | No        |
+| `isPinned`  | `boolean` | No        |
+| `isPremium` | `boolean` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `title`, `closed`, `solved`, `isPinned`, `isPremium`, `author`, `category`, `replyCount`, `viewCount`, `lastReplyAt`, `createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/community/threads/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra un hilo con sus respuestas {#delete-admin-community-threads-objectid}
+
+`DELETE /admin/community/threads/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/community/threads/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Las respuestas de un hilo, por páginas {#get-admin-community-threads-objectid-replies}
+
+`GET /admin/community/threads/{objectId}/replies`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso community:read (RBAC). De la más antigua a la más nueva.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].text`, `results[].author`, `results[].isAccepted`, `results[].voteCount`, `results[].createdAt`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/community/threads/xWMyZ4YYGX/replies" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -2616,6 +3319,122 @@ curl -X DELETE "http://localhost:1409/admin/plans/<app>/<plan>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Lista los avisos enviados a los móviles {#get-admin-push}
+
+`GET /admin/push`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso push:read (RBAC). available: si hay ahora con qué entregarlos (engine-push).
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].message`, `results[].status`, `results[].to`, `results[].audience`, `results[].pushTime`, `results[].count`, `results[].numSent`, `results[].numFailed`, `results[].errors`, `results[].errors[].error`, `results[].errors[].count`, `results[].errorMessage`, `results[].createdAt`, `count`, `available`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/push" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Envía o programa un aviso a los móviles {#post-admin-push}
+
+`POST /admin/push`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso push:send (RBAC). A todos (everyone: true) o a una audiencia guardada (audienceId). requestId: el mismo dos veces es un 409, para que un doble envío no lo repita.
+
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo                 | Requerido |
+| ------------ | -------------------- | --------- |
+| `title`      | `string`             | No        |
+| `message`    | `string`             | Sí        |
+| `audienceId` | `string`             | No        |
+| `everyone`   | `boolean`            | No        |
+| `sendAt`     | `string (date-time)` | No        |
+| `requestId`  | `string`             | Sí        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `status`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/push" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"message":"<message>","requestId":"<requestId>"}'
+```
+
+## Cancela un aviso programado que no ha salido {#delete-admin-push-objectid}
+
+`DELETE /admin/push/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso push:send (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/push/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista las audiencias guardadas {#get-admin-push-audiences}
+
+`GET /admin/push/audiences`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso push:read (RBAC). Su nombre. La consulta de cada una se cambia con la master key.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/push/audiences" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## A cuántos móviles llegaría un aviso {#get-admin-push-reach}
+
+`GET /admin/push/reach`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso push:send (RBAC). everyone=1 o audienceId.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `devices`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/push/reach" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Lista los roles, sus permisos y sus usuarios {#get-admin-roles}
 
 `GET /admin/roles`
@@ -3350,6 +4169,373 @@ Con el permiso roles:read (RBAC). permissions: todo lo que le dan, también por 
 
 ```bash
 curl "http://localhost:1409/admin/users/uWMyZ4YYGX/roles" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los procesos {#get-admin-workflows}
+
+`GET /admin/workflows`
+
+**Acceso:** usuario con sesión.
+
+Lista los procesos (workflows)
+
+Con el permiso automation:read (RBAC). Por nombre, 1000 como mucho. No dice las URL ni los datos de sus pasos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].name`, `results[].description`, `results[].enabled`, `results[].trigger`, `results[].trigger.type`, `results[].trigger.eventName`, `results[].trigger.schedule`, `results[].trigger.timezone`, `results[].steps`, `results[].runnable`, `results[].nextRunAt`, `results[].updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/workflows" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee un proceso {#get-admin-workflows-name}
+
+`GET /admin/workflows/{name}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:read (RBAC). No dice las URL ni los datos de sus pasos.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `name` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `name`, `description`, `enabled`, `trigger`, `trigger.type`, `trigger.eventName`, `trigger.schedule`, `trigger.timezone`, `steps`, `runnable`, `nextRunAt`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/workflows/<name>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Enciende o apaga un proceso {#put-admin-workflows-name}
+
+`PUT /admin/workflows/{name}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:manage (RBAC). Los pasos se cambian con la master key.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `name` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre    | Tipo      | Requerido |
+| --------- | --------- | --------- |
+| `enabled` | `boolean` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `name`, `description`, `enabled`, `trigger`, `trigger.type`, `trigger.eventName`, `trigger.schedule`, `trigger.timezone`, `steps`, `runnable`, `nextRunAt`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/workflows/<name>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled":true}'
+```
+
+## Lanza un proceso a mano {#post-admin-workflows-name-run}
+
+`POST /admin/workflows/{name}/run`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:manage (RBAC). Solo los de disparo manual o con horario. Responde la ejecución tras su primer intento.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `name` | ruta | `string` | Sí        |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `trigger`, `trigger.type`, `status`, `steps`, `steps[].action`, `steps[].skipped`, `steps[].error`, `stoppedAt`, `attempts`, `error`, `nextAttemptAt`, `completedAt`, `createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/workflows/<name>/run" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Historial de un proceso {#get-admin-workflows-name-runs}
+
+`GET /admin/workflows/{name}/runs`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:read (RBAC). status, limit y skip. Sin los datos de entrada ni lo que devolvió cada paso.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `name` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].trigger`, `results[].trigger.type`, `results[].status`, `results[].steps`, `results[].steps[].action`, `results[].steps[].skipped`, `results[].steps[].error`, `results[].stoppedAt`, `results[].attempts`, `results[].error`, `results[].nextAttemptAt`, `results[].completedAt`, `results[].createdAt`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/workflows/<name>/runs" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Reintenta una ejecución fallida {#post-admin-workflows-name-runs-runid-retry}
+
+`POST /admin/workflows/{name}/runs/{runId}/retry`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso automation:manage (RBAC). Desde el paso que falló.
+
+**Parámetros**
+
+| Nombre  | En   | Tipo     | Requerido |
+| ------- | ---- | -------- | --------- |
+| `name`  | ruta | `string` | Sí        |
+| `runId` | ruta | `string` | Sí        |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `trigger`, `trigger.type`, `status`, `steps`, `steps[].action`, `steps[].skipped`, `steps[].error`, `stoppedAt`, `attempts`, `error`, `nextAttemptAt`, `completedAt`, `createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/workflows/<name>/runs/<runId>/retry" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los espacios de trabajo {#get-admin-workspaces}
+
+`GET /admin/workspaces`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso workspaces:read (RBAC). Los que tienen algún miembro, por su nombre. Necesita una base de datos con agregación (MongoDB).
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].workspaceId`, `results[].members`, `results[].admins`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/workspaces" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Las invitaciones pendientes de un espacio de trabajo {#get-admin-workspaces-workspaceid-invitations}
+
+`GET /admin/workspaces/{workspaceId}/invitations`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso workspaces:read (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre        | En   | Tipo     | Requerido |
+| ------------- | ---- | -------- | --------- |
+| `workspaceId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].email`, `results[].role`, `results[].expiresAt`, `results[].invitedBy`, `results[].createdAt`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/workspaces/<workspaceId>/invitations" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los miembros de un espacio de trabajo {#get-admin-workspaces-workspaceid-members}
+
+`GET /admin/workspaces/{workspaceId}/members`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso workspaces:read (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre        | En   | Tipo     | Requerido |
+| ------------- | ---- | -------- | --------- |
+| `workspaceId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].user`, `results[].role`, `results[].status`, `results[].joinedAt`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/workspaces/<workspaceId>/members" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Añade a una persona a un espacio de trabajo {#post-admin-workspaces-workspaceid-members}
+
+`POST /admin/workspaces/{workspaceId}/members`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso workspaces:manage (RBAC). Sin invitación: entra ya. 409 si ya es miembro.
+
+**Parámetros**
+
+| Nombre        | En   | Tipo     | Requerido |
+| ------------- | ---- | -------- | --------- |
+| `workspaceId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo                             | Requerido |
+| -------- | -------------------------------- | --------- |
+| `userId` | `string`                         | Sí        |
+| `role`   | `"admin" \| "member" \| "guest"` | Sí        |
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `user`, `role`, `status`, `joinedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/workspaces/<workspaceId>/members" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>","role":"admin"}'
+```
+
+## Anula una invitación pendiente {#delete-admin-workspaces-invitations-invitationid}
+
+`DELETE /admin/workspaces/invitations/{invitationId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso workspaces:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre         | En   | Tipo     | Requerido |
+| -------------- | ---- | -------- | --------- |
+| `invitationId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/workspaces/invitations/<invitationId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia el papel o el estado de un miembro {#put-admin-workspaces-members-memberid}
+
+`PUT /admin/workspaces/members/{memberId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso workspaces:manage (RBAC). 409 si dejaría el espacio sin ningún administrador activo.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `memberId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre   | Tipo                                    | Requerido |
+| -------- | --------------------------------------- | --------- |
+| `role`   | `"admin" \| "member" \| "guest"`        | No        |
+| `status` | `"active" \| "inactive" \| "suspended"` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `user`, `role`, `status`, `joinedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/workspaces/members/<memberId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Quita a un miembro de su espacio de trabajo {#delete-admin-workspaces-members-memberid}
+
+`DELETE /admin/workspaces/members/{memberId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso workspaces:manage (RBAC). 409 si es el último administrador activo.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `memberId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/workspaces/members/<memberId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Busca a quién añadir, por su nombre o su email {#get-admin-workspaces-people}
+
+`GET /admin/workspaces/people`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso workspaces:manage (RBAC). Los 20 primeros: solo su identificador, su nombre y su email.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].username`, `results[].email`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/workspaces/people" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

@@ -17,8 +17,9 @@ actividad.
 | Registro de actividad | `compliance`               | `audit:read` | No se cambia ni se borra desde aquí |
 
 `superadmin` y `admin` los tienen todos. `viewer` ve personas y roles, y no el registro: enseña desde qué dirección
-trabaja cada uno, así que `audit:read` se da por su nombre y `*:read` no lo incluye. Si tu rol `admin` es de una versión
-anterior, añádeselo.
+trabaja cada uno, así que `audit:read` se da por su nombre y `*:read` no lo incluye. Zenith no cambia los roles que ya
+existen: **si tu rol `admin` es de una versión anterior, añádele `audit:read`** (lo hace un `superadmin`, porque nadie da lo
+que no tiene).
 
 Para el registro, pon además una clave fija en el servidor, la misma en todas las réplicas:
 
@@ -64,13 +65,17 @@ quien tiene `roles:manage` puede darlo.
 Su ficha dice dónde tiene abierta la cuenta: el navegador y el sistema, cómo entró y cuándo estuvo activa. Puedes cerrar
 una o todas. Úsalo si perdió el móvil o crees que hay alguien más en su cuenta.
 
+Solo si puedes todo lo que puede esa persona: nadie cierra las sesiones de quien tiene más permisos (un 403, como al dar
+roles). `viewer` lo ve todo y `admin` no, así que las de un `viewer` las cierra un `superadmin`. Cada uno cierra siempre
+las suyas en Mi cuenta.
+
 Zenith solo guarda esas dos palabras del dispositivo, y las dice el propio navegador: sirven para reconocerlo, no como
 prueba.
 
 ## El registro de actividad
 
-Apunta **lo que el equipo cambia por `/admin`** (clientes, licencias, planes, suscripciones, ventas, gestión, roles y
-sesiones) y lo que se le deniega: quién, qué, sobre qué, cuándo, desde qué dirección y cómo acabó. Se filtra por persona,
+Apunta **lo que el equipo cambia por `/admin`** (clientes, licencias, planes, suscripciones, ventas, gestión, comunidad,
+automatizaciones, mensajes, roles y sesiones) y lo que se le deniega: quién, qué, sobre qué, cuándo, desde qué dirección y cómo acabó. Se filtra por persona,
 por área, por resultado y por fechas.
 
 No apunta:

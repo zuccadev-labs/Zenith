@@ -1455,7 +1455,7 @@ describe("content", () => {
     await dialog.getByRole("button", { name: "Delete" }).click();
     await dialog.getByRole("button", { name: "Delete" }).click();
     await told("“Price list 2027” has been deleted");
-    expect(await page.getByRole("button", { name: "Open Price list 2027" }).count()).toBe(0);
+    await page.getByRole("button", { name: "Open Price list 2027" }).waitFor({ state: "detached" });
   });
 
   it("a type is made without knowing how it is kept", async () => {
@@ -1603,6 +1603,343 @@ describe("content", () => {
         await shot(`${name}-${width}-${scheme}`);
         expect([name, await page.evaluate(() => [...document.querySelectorAll(".screen")].every((s) => s.scrollWidth <= s.clientWidth))]).toEqual([name, true]);
       }
+      expect(await page.locator("body").innerText()).not.toMatch(/undefined|\[object|NaN/);
+    });
+  }
+});
+
+describe("automation, messages and community", () => {
+  const visit = async (path: string, title: string) => {
+    await page.goto(`${url}/apps/lumen/${path}`);
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+  };
+  const dialog = () => page.getByRole("dialog");
+  const confirm = (name: string) => page.getByRole("alertdialog").getByRole("button", { name, exact: true }).click();
+  const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const told = (text: string) => page.getByText(text).first().waitFor();
+  const rowOf = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const json = async (path: string) => JSON.parse((await direct("GET", path)).text);
+
+  it("an automation gives somebody a task when an opportunity is won, and the task opens it", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Automations", exact: true }).click();
+    await rowOf("Tell the warehouse").waitFor();
+    await press("New automation");
+    await dialog().getByRole("button", { name: "Create the automation" }).click();
+    expect(await dialog().getByText("Fill in this field.").count()).toBe(3);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("name"))).toBe("name");
+    await dialog().locator("input[name=name]").fill("Thank whoever buys");
+    await dialog().getByRole("button", { name: "Add a condition" }).click();
+    const condition = dialog().getByRole("group", { name: "Condition 1" });
+    expect(await condition.getByLabel("Compared").locator("option").allTextContents()).toEqual(["is"]);
+    await condition.getByLabel("With").selectOption({ label: "Won" });
+    const step = dialog().getByRole("group", { name: "Step 1" });
+    await step.getByRole("combobox", { name: "For whom" }).fill("sofia");
+    await page.getByRole("option", { name: "sofia" }).click();
+    await step.getByLabel(/^Task/).fill("Write to thank them");
+    await step.getByLabel("Days to do it").fill("2");
+    await dialog().getByRole("button", { name: "Add another step" }).click();
+    const second = dialog().getByRole("group", { name: "Step 2" });
+    await second.getByLabel("What to do").selectOption({ label: "Notify somebody" });
+    await second.getByRole("combobox", { name: "For whom" }).fill("andres");
+    await page.getByRole("option", { name: "andres" }).click();
+    await second.getByLabel(/^Title/).fill("Another one won");
+    await second.getByLabel(/^What it says/).fill("Ring the bell.");
+    await shot("rule-form-1440-light");
+    await dialog().getByRole("button", { name: "Create the automation" }).click();
+    await page.getByRole("heading", { level: 1, name: "Thank whoever buys" }).waitFor();
+    await page.getByText("Give sofia the task “Write to thank them”").waitFor();
+    await page.getByText("It has not run yet.").waitFor();
+
+    const [deal] = (await json("/admin/crm/deals?limit=1")).results;
+    expect((await direct("PUT", `/admin/crm/deals/${deal.objectId}`, { stage: "won" })).status).toBe(200);
+    await expect.poll(async () => (await json("/admin/automations?q=Thank")).results[0].runCount, { timeout: 8000 }).toBe(1);
+    await page.reload();
+    await page.getByRole("cell", { name: "Done" }).waitFor();
+    await shot("rule-1440-light");
+    await page.getByRole("link", { name: "Home", exact: true }).click();
+    await page.getByRole("link", { name: "Write to thank them" }).click();
+    await page.getByRole("heading", { level: 1, name: deal.name }).waitFor();
+
+    // It is written again without losing anything, turned off, and deleted after asking.
+    await visit("automations", "Automations");
+    await shot("automations-1440-light");
+    await page.getByRole("link", { name: "Thank whoever buys" }).click();
+    await press("Edit");
+    await dialog().locator("input[name=name]").fill("Thank the buyer");
+    await dialog().getByRole("button", { name: "Save the changes" }).click();
+    await page.getByRole("heading", { level: 1, name: "Thank the buyer" }).waitFor();
+    const [rule] = (await json("/admin/automations?q=Thank")).results;
+    expect(rule.conditions).toEqual([{ field: "stage", op: "eq", value: "won" }]);
+    expect(rule.actions.map((a: { type: string }) => a.type)).toEqual(["create_task", "send_notification"]);
+    await press("Turn off");
+    await told("“Thank the buyer” is off");
+    await press("Delete");
+    await confirm("Delete");
+    await told("Automation deleted");
+
+    // What it does on the server is not told, only that it is there.
+    await page.getByRole("link", { name: "Tell the warehouse" }).click();
+    await page.getByText("Made on the server").waitFor();
+    await page.getByText("Tell another system").waitFor();
+    expect(await page.getByRole("button", { name: "Edit" }).count()).toBe(0);
+    expect((await direct("GET", "/admin/automations")).text).not.toMatch(/not-to-be-seen|\/hook/);
+  });
+
+  it("a process that failed is tried again and run by hand", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Processes", exact: true }).click();
+    await rowOf("close-the-day").getByText("At set times").waitFor();
+    await shot("workflows-1440-light");
+    await page.getByRole("link", { name: "close-the-day" }).click();
+    await page.getByText("It stopped at step 1: Run code of the app").waitFor();
+    await page.getByText("The till has not answered").waitFor();
+    await shot("workflow-1440-light");
+    await page.getByRole("button", { name: /^Try again the one of/ }).click();
+    await told("“close-the-day” finished well");
+    await press("Run it now");
+    await confirm("Run it now");
+    await expect.poll(async () => (await json("/admin/workflows/close-the-day/runs")).count).toBe(2);
+    await press("Turn off");
+    await confirm("Turn off");
+    await told("“close-the-day” is off");
+    await press("Turn on");
+    await told("“close-the-day” is on");
+    // One that waits for something to happen is not run by hand.
+    await visit("workflows/welcome", "welcome");
+    expect(await page.getByRole("button", { name: "Run it now" }).count()).toBe(0);
+  });
+
+  it("a message to the phones is reviewed, goes out once, and a scheduled one is cancelled", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Messages to phones", exact: true }).click();
+    await page.getByText("No message has been sent yet").waitFor();
+    await press("New message");
+    await dialog().getByRole("button", { name: "Review" }).click();
+    await dialog().getByText("Fill in this field.").waitFor();
+    await dialog().locator("input[name=title]").fill("Open this Sunday");
+    await dialog().locator("textarea[name=message]").fill("From ten to two, with coffee.");
+    await dialog().getByRole("radio", { name: "A saved audience" }).click();
+    await dialog().locator("select[name=audience]").selectOption({ label: "People in Vigo" });
+    await shot("campaign-1440-light");
+    await dialog().getByRole("button", { name: "Review" }).click();
+    await dialog().getByText("Send it to 2 phones?").waitFor();
+    await shot("campaign-review-1440-light");
+    await dialog().getByRole("button", { name: "Send it" }).click();
+    await told("The message is going out");
+    await expect.poll(async () => (await json("/admin/push")).results[0].status).toBe("succeeded");
+
+    await press("New message");
+    await dialog().locator("textarea[name=message]").fill("The sale ends today.");
+    await dialog().getByRole("radio", { name: "On a date" }).click();
+    await dialog().locator("input[name=sendAt]").fill("2020-01-01T10:00");
+    await dialog().getByRole("button", { name: "Review" }).click();
+    await dialog().getByText("Choose a moment from now on.").waitFor();
+    await dialog().locator("input[name=sendAt]").fill(`${new Date().getFullYear() + 1}-03-01T10:00`);
+    await dialog().getByRole("button", { name: "Review" }).click();
+    await dialog().getByText("3 phones would get it now").waitFor();
+    await dialog().getByRole("button", { name: "Schedule it" }).click();
+    await told("The message is scheduled");
+    await rowOf("The sale ends today.").getByText("Scheduled").waitFor();
+    await shot("campaigns-1440-light");
+    await page.getByRole("button", { name: "Cancel it: The sale ends today." }).click();
+    await confirm("Cancel it");
+    await told("The message will not go out");
+    await rowOf("The sale ends today.").waitFor({ state: "detached" });
+    const once = { message: "x", everyone: true, requestId: "the same one" };
+    expect((await direct("POST", "/admin/push", once)).status).toBe(201);
+    expect((await direct("POST", "/admin/push", once)).status).toBe(409);
+  });
+
+  it("the blog and the forum are looked after, whoever wrote in them", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Blog", exact: true }).click();
+    await rowOf("Notes for a second part").getByText("Draft").waitFor();
+    await shot("blog-1440-light");
+    await page.getByRole("link", { name: "A darker workshop" }).click();
+    await page.getByText("This is what we changed, bench by bench.").waitFor();
+    await page.getByRole("link", { name: "carla" }).waitFor();
+    await shot("post-1440-light");
+    await press("Withdraw");
+    await confirm("Withdraw");
+    await told("The post is withdrawn");
+    await press("Publish");
+    await told("The post is published");
+
+    await page.getByRole("link", { name: "Forum", exact: true }).click();
+    await shot("forum-1440-light");
+    await page.getByRole("link", { name: "Which screws for a plaster wall?" }).click();
+    await page.getByText("BUY CHEAP WATCHES").waitFor();
+    await shot("thread-1440-light");
+    await page.getByRole("button", { name: "Delete the answer by carla" }).last().click();
+    await confirm("Delete");
+    await told("Answer deleted");
+    await page.getByText("BUY CHEAP WATCHES").waitFor({ state: "detached" });
+    await page.getByText("Eight millimetre plugs.").waitFor();
+    await page.locator(".screen").getByRole("button", { name: "Close", exact: true }).click();
+    await told("Nobody can answer it now");
+    await page.getByRole("button", { name: /^Actions for/ }).click();
+    await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
+    await told("It goes first in the list");
+    await visit("forum", "Forum");
+    await rowOf("Which screws").getByText("Pinned").waitFor();
+
+    await press("Categories");
+    await press("New category");
+    await dialog().locator("input[name=name]").fill("Ideas");
+    await dialog().getByRole("button", { name: "Create the category" }).click();
+    await told("Category saved");
+    await rowOf("Ideas").waitFor();
+    await shot("categories-1440-light");
+
+    await page.getByRole("link", { name: "Paid access", exact: true }).click();
+    await press("Give access");
+    await dialog().getByRole("combobox", { name: "Person" }).fill("nadia");
+    await page.getByRole("option", { name: /^nadia/ }).click();
+    await dialog().locator("input[name=note]").fill("Writes for the trade magazine");
+    await dialog().getByRole("button", { name: "Give access" }).click();
+    await told("nadia now has access");
+    await rowOf("Writes for the trade magazine").waitFor();
+    await shot("premium-1440-light");
+    await page.getByRole("button", { name: "Take the access away: nadia" }).click();
+    await confirm("Take the access away");
+    await told("Nobody has been given access");
+  });
+
+  it("a screen that does not download says so, with the menu in place", async () => {
+    await open();
+    await enter("sofia");
+    await page.route("**/assets/ForumPage*", (r) => r.abort());
+    await page.getByRole("link", { name: "Forum", exact: true }).click();
+    await page.getByText("This screen could not be opened").waitFor();
+    await shot("broken-1440-light");
+    await page.unroute("**/assets/ForumPage*");
+    await page.getByRole("button", { name: "Load it again" }).click();
+    await page.getByRole("heading", { level: 1, name: "Forum" }).waitFor();
+    problems = problems.filter((p) => !p.includes("ForumPage"));
+  });
+
+  it("a workspace gains and loses people, and always keeps an administrator", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+    await page.getByRole("link", { name: "showroom" }).click();
+    await page.getByText("marco@example.test").waitFor();
+    await shot("workspace-1440-light");
+    await page.getByRole("button", { name: "Actions for carla" }).click();
+    await page.getByRole("menuitem", { name: "Take out" }).click();
+    await confirm("Take out");
+    await told("It is the only active administrator.");
+    await press("Add somebody");
+    await dialog().getByRole("combobox", { name: "Person" }).fill("nadia");
+    await page.getByRole("option", { name: /^nadia/ }).click();
+    await dialog().locator("select[name=role]").selectOption({ label: "Administrator" });
+    await dialog().getByRole("button", { name: "Add", exact: true }).click();
+    await told("nadia is now in the workspace");
+    await page.getByRole("button", { name: "Actions for nadia" }).click();
+    await page.getByRole("menuitem", { name: "Change" }).click();
+    await dialog().locator("select[name=status]").selectOption({ label: "Suspended" });
+    await dialog().getByRole("button", { name: "Save the changes" }).click();
+    await rowOf("nadia").getByText("Suspended").waitFor();
+    await page.getByRole("button", { name: "Withdraw the invitation to marco@example.test" }).click();
+    await page.getByText("marco@example.test").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Actions for nadia" }).click();
+    await page.getByRole("menuitem", { name: "Take out" }).click();
+    await confirm("Take out");
+    await rowOf("nadia").waitFor({ state: "detached" });
+  });
+
+  it("who only looks changes nothing, who has no role sees nothing, and nobody closes the sessions of whoever may do more", async () => {
+    await open();
+    await enter("vera");
+    for (
+      const [path, title] of [
+        ["automations", "Automations"],
+        ["workflows/close-the-day", "close-the-day"],
+        ["campaigns", "Messages to phones"],
+        ["forum", "Forum"],
+        ["workspaces/showroom", "showroom"],
+      ]
+    ) {
+      await visit(path!, title!);
+      await page.waitForLoadState("networkidle");
+      expect([path, await page.getByRole("button", { name: /^(New|Run|Turn|Add|Delete|Close|Actions for)/ }).count()]).toEqual([path, 0]);
+    }
+    const { objectId } = (await json("/admin/community/threads")).results[0];
+    const refused = async (list: (readonly [string, string, unknown?])[]) => {
+      for (const [method, path, body] of list) expect([method, path, (await direct(method, path, body)).status]).toEqual([method, path, 403]);
+    };
+    await refused([
+      ["POST", "/admin/push", { message: "x", everyone: true, requestId: "y" }],
+      ["GET", "/admin/push/reach?everyone=1"],
+      ["PUT", `/admin/community/threads/${objectId}`, { closed: true }],
+      ["POST", "/admin/workflows/close-the-day/run"],
+      ["PUT", "/admin/workflows/welcome", { enabled: true }],
+      ["POST", "/admin/workspaces/showroom/members", { userId: "x", role: "admin" }],
+    ]);
+    await signOut("vera");
+    await enter("samuel");
+    expect(await page.getByRole("link", { name: "Forum" }).count()).toBe(0);
+    await refused(["automations", "workflows", "push", "community/posts", "workspaces"].map((a) => ["GET", `/admin/${a}`] as const));
+    await signOut("samuel");
+    await enter("andres");
+    const { results: [sofia] } = await json("/admin/users?q=sofia");
+    await visit(`people/${sofia.objectId}`, "sofia");
+    await page.getByText("Only somebody who may do as much as this person can close them.").waitFor();
+    expect(await page.getByRole("button", { name: /^Close/ }).count()).toBe(0);
+    await refused([["POST", `/admin/users/${sofia.objectId}/sessions/revoke`]]);
+  });
+
+  for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
+    it(`fits ${width} px, ${scheme}, ${locale}`, async () => {
+      const es = locale === "es-ES";
+      await open({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: scheme, locale });
+      await page.goto(`${url}/apps/lumen/`);
+      await page.locator("input[name=username]").fill("sofia");
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await page.locator("button[type=submit]").click();
+      await ledger().waitFor();
+      const [post] = (await json("/admin/community/posts")).results;
+      const [thread] = (await json("/admin/community/threads")).results;
+      const [rule] = (await json("/admin/automations")).results;
+      const fits = () => page.evaluate(() => [...document.querySelectorAll(".screen, [role=dialog]")].every((s) => s.scrollWidth <= s.clientWidth));
+      const looks = async (name: string) => {
+        await page.waitForLoadState("networkidle");
+        await shot(`${name}-${width}-${scheme}`);
+        expect([name, await fits()]).toEqual([name, true]);
+      };
+      for (
+        const [name, path] of Object.entries({
+          automations: "automations",
+          rule: `automations/${rule.objectId}`,
+          workflows: "workflows",
+          workflow: "workflows/close-the-day",
+          campaigns: "campaigns",
+          blog: "blog",
+          post: `blog/${post.objectId}`,
+          forum: "forum",
+          thread: `forum/${thread.objectId}`,
+          categories: "forum/categories",
+          premium: "paid-access",
+          workspaces: "workspaces",
+          workspace: "workspaces/showroom",
+        })
+      ) {
+        await page.goto(`${url}/apps/lumen/${path}`);
+        await page.locator("h1").waitFor();
+        await looks(name);
+      }
+      await page.goto(`${url}/apps/lumen/automations`);
+      await press(es ? "Nueva automatización" : "New automation");
+      await dialog().getByRole("button", { name: es ? "Añadir una condición" : "Add a condition" }).click();
+      await looks("rule-form");
+      await page.goto(`${url}/apps/lumen/campaigns`);
+      await press(es ? "Nuevo mensaje" : "New message");
+      await looks("campaign");
       expect(await page.locator("body").innerText()).not.toMatch(/undefined|\[object|NaN/);
     });
   }

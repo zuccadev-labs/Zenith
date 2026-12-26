@@ -426,7 +426,12 @@ function registerBuiltinActions(
 
   ACTIONS.set(
     "send_notification",
-    async ({ userId, title, body, type, link }: any, _ctx) => {
+    async ({ userId, title, body, type, link }: any, ctx) => {
+      // What it is about, so that whoever gets it can open it.
+      const about = {
+        targetClassName: ctx.record?.className,
+        targetId: ctx.record?.objectId,
+      };
       const notificationsApi = deps.traits["notifications"];
       if (notificationsApi) {
         return notificationsApi.create(userId, {
@@ -434,6 +439,7 @@ function registerBuiltinActions(
           body,
           type: type ?? "info",
           link,
+          ...about,
           source: "automation",
         });
       }
@@ -443,6 +449,7 @@ function registerBuiltinActions(
         body,
         type: type ?? "info",
         link,
+        ...about,
         source: "automation",
         isRead: false,
         createdAt: now(),
