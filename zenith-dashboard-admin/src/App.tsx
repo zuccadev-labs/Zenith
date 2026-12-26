@@ -1,7 +1,7 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
-import { Button, EmptyState, ErrorState, Spinner } from "@zuccadev-labs/zuix/zui";
+import { Button, EmptyState, ErrorBoundary, ErrorState, Spinner } from "@zuccadev-labs/zuix/zui";
 import { whenSignedOut } from "@core/api/client";
 import { coreTexts } from "@core/i18n/core";
 import { BOOKS } from "./books/definitions";
@@ -28,6 +28,22 @@ const Licences = lazy(() => import("./customers/LicencesPage"));
 const Plans = lazy(() => import("./customers/PlansPage"));
 const Usage = lazy(() => import("./customers/UsagePage"));
 const Subscriptions = lazy(() => import("./customers/SubscriptionsPage"));
+const Automations = lazy(() => import("./engage/AutomationsPage"));
+const Automation = lazy(() => import("./engage/AutomationPage"));
+const Workflows = lazy(() => import("./engage/WorkflowsPage"));
+const Workflow = lazy(() => import("./engage/WorkflowPage"));
+const Campaigns = lazy(() => import("./engage/CampaignsPage"));
+const Blog = lazy(() => import("./engage/BlogPage"));
+const Post = lazy(() => import("./engage/PostPage"));
+const Forum = lazy(() => import("./engage/ForumPage"));
+const Thread = lazy(() => import("./engage/ThreadPage"));
+const ForumCategories = lazy(() => import("./engage/CategoriesPage"));
+const Premium = lazy(() => import("./engage/PremiumPage"));
+const Workspaces = lazy(() => import("./engage/WorkspacesPage"));
+const Workspace = lazy(() => import("./engage/WorkspacePage"));
+const Server = lazy(() => import("./operate/ServerPage"));
+const Background = lazy(() => import("./operate/BackgroundPage"));
+const ServerLog = lazy(() => import("./operate/LogPage"));
 const People = lazy(() => import("./team/PeoplePage"));
 const Person = lazy(() => import("./team/PersonPage"));
 const Roles = lazy(() => import("./team/RolesPage"));
@@ -70,7 +86,7 @@ function InApp() {
   if (access.data.kind === "secondFactor") return <Suspense fallback={loading}><SetUp /></Suspense>;
   return (
     <AppShell>
-      <Suspense fallback={loading}>
+      <Guarded><Suspense fallback={loading}>
         <Routes>
           <Route index element={<Home />} />
           <Route path="notifications" element={<Notifications />} />
@@ -99,6 +115,32 @@ function InApp() {
           <Route path="plans" element={<Plans />} />
           <Route path="usage" element={<Usage />} />
           <Route path="billing" element={<Subscriptions />} />
+          <Route path="automations">
+            <Route index element={<Automations />} />
+            <Route path=":id" element={<Automation />} />
+          </Route>
+          <Route path="workflows">
+            <Route index element={<Workflows />} />
+            <Route path=":name" element={<Workflow />} />
+          </Route>
+          <Route path="campaigns" element={<Campaigns />} />
+          <Route path="blog">
+            <Route index element={<Blog />} />
+            <Route path=":id" element={<Post />} />
+          </Route>
+          <Route path="forum">
+            <Route index element={<Forum />} />
+            <Route path="categories" element={<ForumCategories />} />
+            <Route path=":id" element={<Thread />} />
+          </Route>
+          <Route path="paid-access" element={<Premium />} />
+          <Route path="workspaces">
+            <Route index element={<Workspaces />} />
+            <Route path=":id" element={<Workspace />} />
+          </Route>
+          <Route path="server" element={<Server />} />
+          <Route path="background" element={<Background />} />
+          <Route path="server-log" element={<ServerLog />} />
           <Route path="people">
             <Route index element={<People />} />
             <Route path=":id" element={<Person />} />
@@ -114,8 +156,26 @@ function InApp() {
             element={<NotFound title={t("pageNotFound")} action={<Button onClick={() => links.go("")}>{t("goHome")}</Button>} />}
           />
         </Routes>
-      </Suspense>
+      </Suspense></Guarded>
     </AppShell>
+  );
+}
+
+/** A screen that does not open leaves the menu in place, and says it. Its file is asked for again only with the page. */
+function Guarded({ children }: { children: ReactNode }) {
+  const t = texts.useText();
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary
+      resetKey={pathname}
+      fallback={() => (
+        <div className="dash-center">
+          <ErrorState title={t("screenBroken")} message={t("screenBrokenHint")} retryLabel={t("reloadPage")} onRetry={() => window.location.reload()} />
+        </div>
+      )}
+    >
+      {children}
+    </ErrorBoundary>
   );
 }
 

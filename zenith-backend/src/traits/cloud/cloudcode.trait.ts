@@ -30,7 +30,12 @@ import { appOfFunction } from "../../core/micro-apps.ts";
 import { redactParams, scrubText, sensitiveValues } from "../../security/sanitize.ts";
 import { createScheduler, SCHEDULE_CLASS } from "./scheduler.ts";
 import { cloudCodeListingRoutes, type SourceOptions } from "./cloud-code-listing.ts";
-import { jobScheduleRoutes, storedSchedule } from "./job-schedules.ts";
+import {
+  jobScheduleRoutes,
+  jobSchedules,
+  type JobSchedulesDeps,
+  storedSchedule,
+} from "./job-schedules.ts";
 import {
   JOB_STATUS_FIRST_PURGE_MS,
   JOB_STATUS_INDEXES,
@@ -667,6 +672,16 @@ export const CloudCodeTrait = createTraitDescriptor({
       },
     };
 
+    const scheduleDeps: JobSchedulesDeps = {
+      db,
+      jobs: () => _cloudCodeRegistry.listJobs(),
+      declared: () => _cloudCodeRegistry.listSchedules(),
+      recordOf: scheduler.recordOf,
+      startJob: (name, params, origin) => traitApi.startJob(name, params, origin),
+    };
+    /** Read and run by the operator's team too (`/admin/system`). */
+    const schedules = jobSchedules(scheduleDeps);
+    Object.assign(traitApi, { schedules });
     const cloudcode_routes = [
       ...cloudCodeListingRoutes(() => source),
       {
@@ -821,13 +836,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           });
         },
       },
-      ...jobScheduleRoutes({
-        db,
-        jobs: () => _cloudCodeRegistry.listJobs(),
-        declared: () => _cloudCodeRegistry.listSchedules(),
-        recordOf: scheduler.recordOf,
-        startJob: (name, params, origin) => traitApi.startJob(name, params, origin),
-      }),
+      ...jobScheduleRoutes(scheduleDeps, schedules),
     ];
 
     describeBodies(cloudcode_routes, {

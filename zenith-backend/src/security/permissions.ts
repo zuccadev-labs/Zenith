@@ -129,6 +129,13 @@ export const BASE_ROLES: ReadonlyArray<
       "crm:*",
       "erp:*",
       "employees:*",
+      "automation:*",
+      "push:read",
+      "push:send",
+      "community:*",
+      "workspaces:*",
+      "system:*",
+      "logs:read",
       "roles:read",
       "roles:manage",
       "audit:read",
@@ -157,13 +164,15 @@ const PERMISSION = /^(\*|\*:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*:(\*|[a-z][a-z0-9-]*)
 /**
  * Permissions only `*` (superadmin), the exact name or their own namespace (`plans:*`) give: a pattern like
  * `*:manage` or `*:read` does not, so a role that manages everything else does not lift caps, nor one that sees
- * everything else sees salaries or what each person of the team does.
+ * everything else sees salaries, what each person of the team does or the server's log.
  */
 export const EXPLICIT_PERMISSIONS: ReadonlySet<string> = new Set([
   "plans:manage",
   "employees:read",
   "employees:manage",
   "audit:read",
+  "logs:read",
+  "push:send",
 ]);
 
 /** Whether `granted` (one permission or pattern) gives `wanted`. */

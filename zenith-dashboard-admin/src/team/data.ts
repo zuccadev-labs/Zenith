@@ -5,7 +5,7 @@ import { isMissing, type Zenith } from "@core/api/zenith";
 import { resourceAtom } from "@core/state/resource";
 import type { When } from "../format";
 import { can } from "../permissions";
-import { meAtom, ownerOf, pathAtom, permissionsAtom, zenithAtom } from "../state";
+import { idAtom, meAtom, ownerOf, permissionsAtom, zenithAtom } from "../state";
 import { type Page, pageQuery, viewAtom } from "../ui/list";
 import type { OpenSession } from "../ui/sessions";
 
@@ -70,12 +70,6 @@ export const peopleAtom = resourceAtom<Page<Account>>((get, signal) => {
   return get(zenithAtom)?.call(USERS, { query: { q: q.trim() || undefined, order: "username", ...pageQuery(page) }, signal });
 }, ownerOf);
 
-/** Which one of an area is on screen, by the address. */
-const idAtom = (area: string) =>
-  atom((get) => {
-    const [, , , here, id] = get(pathAtom)?.split("/") ?? [];
-    return here === area && id ? decodeURIComponent(id) : null;
-  });
 export const personIdAtom = idAtom("people");
 export const roleNameAtom = idAtom("roles");
 

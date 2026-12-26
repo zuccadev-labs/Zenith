@@ -189,7 +189,44 @@ actualizar no se validan.
   `_AuditLog`: actor, ruta, a quién afecta, dirección y resultado, nunca los valores. Si no se puede guardar, el cambio
   queda hecho y el log lo dice.
 
+- **Las sesiones de otro** (`users:manage`) se cierran solo si quien llama tiene todos los permisos de esa persona, con lo
+  que hereda: si no, un 403.
+
 Pruebas: `tests/integration/admin-people-mongo.test.ts`.
+
+## Automatización, mensajes y comunidad del operador
+
+`src/traits/admin/admin-engage.ts`, con la pieza `admin`. Cada ruta pide su permiso y, si su pieza está apagada, responde
+404:
+
+- **Automatizaciones** (`/admin/automations`, `automation:read` y `automation:manage`). Una regla actúa con la autoridad
+  del servidor, así que solo se escriben las formadas por `create_task` y `send_notification` sobre altas y cambios del
+  CRM, con condiciones sobre sus campos, y para alguien del equipo con `crm:read`; pide también `crm:read`. Lo decide el
+  motor al leer la regla guardada (`simpleRule`), no una marca en ella. De cualquier otra se cambia solo `isActive`, y se
+  dicen los tipos de sus pasos, nunca sus parámetros.
+- **Workflows** (`/admin/workflows`, los mismos permisos): encender, apagar, reintentar y lanzar los manuales o con
+  horario. Sin URL, cabeceras, entrada ni resultados.
+- **Push** (`/admin/push`, `push:read` y `push:send`): un texto para todos o para una `_Audience`. No admite `where`.
+  `requestId` se reserva en la base de datos (`claimDelivery`): dos veces, aunque sea en otra réplica, es un 409.
+- **Blog y foro** (`/admin/community`, `community:read` y `community:manage`): todo, sea de quien sea.
+- **Workspaces** (`/admin/workspaces`, `workspaces:read` y `workspaces:manage`): el último `admin` activo se queda (409),
+  comprobado después de escribir.
+
+Los errores salen sin credenciales ni direcciones completas. Pruebas: `tests/integration/admin-engage-mongo.test.ts`.
+
+## El servidor para el operador
+
+`src/traits/admin/admin-operate.ts`, con la pieza `admin`:
+
+- **Estado, tráfico y trabajos** (`/admin/system/…`, `system:read`). El tráfico son los contadores del proceso, por
+  plantilla de ruta y nunca por dirección. De un trabajo se dice el tipo, el estado y el error sin credenciales; ni sus
+  datos, ni su resultado, ni los parámetros de un horario.
+- **Reintentar y lanzar** (`system:manage`): solo un trabajo que falló, o un horario que ya existe con sus parámetros. No se
+  encola nada nuevo ni se eligen parámetros. Un horario por cliente es un 142.
+- **Registro** (`/admin/logs`, `logs:read`): el que ya guarda el motor sin credenciales. Es texto libre, así que ningún
+  patrón lo abre.
+
+Pruebas: `tests/integration/admin-operate-mongo.test.ts`.
 
 ## Los clientes y el dinero del operador
 

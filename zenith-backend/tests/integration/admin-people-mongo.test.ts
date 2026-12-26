@@ -172,6 +172,11 @@ Deno.test({
         const { results } = (await admin("GET", path)).body;
         assertEquals(results.length, 1);
         assert(!JSON.stringify(results).includes(lola.token), "never the token");
+        // She is a superadministrator by now, through another role.
+        assertEquals((await admin("DELETE", `${path}/${results[0].sid}`)).status, 403);
+        await asMaster("PUT", `/classes/_Role/${await idOf("helpers")}`, {
+          users: { ...relation("_User", lola.id), __op: "RemoveRelation" },
+        });
         assertEquals((await admin("DELETE", `${path}/${results[0].sid}`)).status, 200);
         assertEquals((await call("GET", "/users/me", { token: lola.token })).body.code, 209);
       });

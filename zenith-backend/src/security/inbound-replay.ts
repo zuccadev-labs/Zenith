@@ -152,15 +152,19 @@ export async function claimDelivery(
     return updated ? won : null;
   };
 
-  const existing = await db.read(INBOUND_DELIVERY_CLASS, id);
-  if (existing) return await takeOver(existing);
-  try {
-    await db.create(INBOUND_DELIVERY_CLASS, { objectId: id, scope, ...record });
-  } catch {
-    // Another replica inserted it between the read and the insert (duplicate key).
-    const now2 = await db.read(INBOUND_DELIVERY_CLASS, id);
-    if (now2) return await takeOver(now2);
-    throw new Error("claimDelivery: the delivery could not be recorded.");
+  for (let attempt = 0;; attempt++) {
+    const existing = await db.read(INBOUND_DELIVERY_CLASS, id);
+    if (existing) return await takeOver(existing);
+    try {
+      await db.create(INBOUND_DELIVERY_CLASS, { objectId: id, scope, ...record });
+      break;
+    } catch (e) {
+      // Another replica inserted it between the read and the insert (duplicate key): the next turn sees its claim, or
+      // that it has already released it, and then it is free again.
+      if (attempt === 4) {
+        throw new Error("claimDelivery: the delivery could not be recorded.", { cause: e });
+      }
+    }
   }
   // Without a TTL index, drop expired claims now and then so the class does not grow without end.
   if (!canIndex(db) && db.find && Math.random() < 0.01) {

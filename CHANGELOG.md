@@ -14,6 +14,16 @@
   month with its CSV, for all or for one customer; and Stripe subscriptions. By the permissions that already existed.
 - **Business dashboard: people and security.** Who has an account and where it is open, by browser and system, and closing
   it; roles made with boxes; and what the team has done, with filters and each signature checked.
+- **Business dashboard: automation, messages and community.** Automations of the CRM written with a form (a task or a
+  notice for somebody of the team), the runs of the workflows, push messages to everybody or to a saved audience, the
+  blog and the forum, paid access given by hand, and the workspaces. New permissions `automation:read`,
+  `automation:manage`, `push:read`, `push:send` (no pattern such as `*:send` gives it), `community:read`,
+  `community:manage`, `workspaces:read` and `workspaces:manage`, in the base role `admin` of new projects.
+- **`/admin/automations`, `/admin/workflows`, `/admin/push`, `/admin/community` and `/admin/workspaces`**, by permission.
+- **Business dashboard: the server.** Whether it works, what it answers and what fails, its background jobs and its log, over
+  `/admin/system/…` and `/admin/logs`. New permissions `system:read`, `system:manage` (try a failed job again, run a
+  scheduled one now) and `logs:read` (no pattern such as `*:read` gives it), in the base role `admin` of new projects.
+- **A notice sent by an automation says what record it is about** (`targetClassName`, `targetId`).
 - **`GET /admin/audit`** (new permission `audit:read`, in the base role `admin`; a pattern such as `*:read` does not give
   it). With the `compliance` piece, what is changed through `/admin`, and what is refused to somebody of the team, is a
   signed entry of `_AuditLog`: until now nothing was written there unless Cloud Code did it.
@@ -47,6 +57,8 @@
 
 - **An order is `fulfilling` while its products move**, and cannot be changed meanwhile. A change of an order that somebody
   moved at the same time is a 409, also with the master key.
+- **Roles that already exist are not touched.** Add `audit:read` to an `admin` role made by an earlier version, and
+  `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` and `logs:read` for the new areas. A `superadmin` has to do it.
 - **Signature of the audit trail:** over the fields in a fixed order, so that a database that changes it does not spoil
   them. The entries signed before are still valid.
 - **Dashboards:** Zenith knows a session opened from a dashboard by the person's browser.
@@ -58,8 +70,15 @@
   they left. A database that does not answer takes out nobody. An access token of engine-auth has no session in Zenith: its
   owner leaves when it expires, unless the client sends the next one, as the SDK now does in these rooms too.
 
+### Fixed
+
+- **A 500 instead of a 409 when several requests ask at once for something done once** (a subscription, an invoice): if the
+  first one had just finished, the others failed. Nothing was done twice.
+
 ### Security
 
+- **Somebody with `users:manage` could close the sessions of whoever holds more permissions**, a `superadmin` included.
+  `POST /admin/users/:id/sessions/revoke` and `DELETE /admin/users/:id/sessions/:sid` now answer 403.
 - **A role could be handed out by somebody with fewer permissions** when it took them from another role (its place in the
   `roles` of that one). What it inherits now counts, in `/admin/roles`.
 - **The last person who manages the roles stays.** Taking the role away from them, unticking `roles:manage` or deleting

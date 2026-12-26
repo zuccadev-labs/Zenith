@@ -12,6 +12,7 @@
 import { createZenithApp } from "../../zenith-backend/src/mod.ts";
 import { createStripeAdapter } from "../../zenith-backend/src/adapters/billing/stripe.adapter.ts";
 import { stripe } from "../../zenith-backend/tests/integration/_stripe_double.ts";
+import { fakeEnginePush } from "../../zenith-backend/tests/unit/_fake_engine_push.ts";
 import { AUD, EngineAuth, LIB_DIR, PASSWORD } from "../../zenith-backend/tests/integration/_engine_auth_lab.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO") ?? "mongodb://127.0.0.1:27017";
@@ -22,11 +23,24 @@ const masterKey = crypto.randomUUID() + crypto.randomUUID();
 
 const ea = await EngineAuth.start({
   mfa: { totp: true, providers: ["local"], issuerLabel: "Zenith test" },
-  webauthn: { rpId: "localhost", rpName: "Zenith test", origins: [origin], passwordless: true, secondFactor: true },
+  webauthn: {
+    rpId: "localhost",
+    rpName: "Zenith test",
+    origins: [origin],
+    passwordless: true,
+    secondFactor: true,
+  },
 }, { socket: true });
 
+// What delivers to the phones, in memory: nothing leaves this computer either.
+const phones = await fakeEnginePush();
+
 const nothing = () => Promise.resolve();
-const nowhere = { sendMail: nothing, sendPasswordResetEmail: nothing, sendVerificationEmail: nothing };
+const nowhere = {
+  sendMail: nothing,
+  sendPasswordResetEmail: nothing,
+  sendVerificationEmail: nothing,
+};
 
 // A CAPTCHA provider of our own, for the widget that the test puts in place of hCaptcha's. Off until a test turns it on.
 Deno.env.set("ZENITH_CAPTCHA_SECRET", "for the double");
@@ -54,19 +68,26 @@ const { handler, engine } = await createZenithApp({
   captcha,
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"segmentation":true,"featureFlags":true,"captcha":true,"saas":true}',
+      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"push":true,"segmentation":true,"featureFlags":true,"captcha":true,"saas":true}',
   ),
   // Without them the engine does not let anyone change their password: it has to tell them by mail.
   email: { from: "Lumen <no-reply@example.test>", adapter: nowhere },
-  accountLinks: { resetPassword: `${origin}/r?t={token}`, verifyEmail: `${origin}/v?t={token}` },
+  accountLinks: {
+    resetPassword: `${origin}/r?t={token}`,
+    verifyEmail: `${origin}/v?t={token}`,
+  },
   cms: { panel: true, tenantRoles: { admin: ["cms:read", "cms:edit"] } },
+  logs: { store: true },
+  enginePush: { socket: phones.path },
   engineAuth: {
     issuer: ea.url,
     accountSocket: ea.socket,
     clientId: "zenith",
     audience: AUD,
     libDir: LIB_DIR,
-    sessionKey: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
+    sessionKey: btoa(
+      String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
+    ),
     passkeys: true,
     mfa: { enabled: true, requiredRoles: ["must-have-code"] },
   },
@@ -75,28 +96,49 @@ const { handler, engine } = await createZenithApp({
 
 // The real adapter, against a Stripe of our own: nothing leaves this computer.
 // deno-lint-ignore no-explicit-any
-(engine as any).billing.useAdapter(createStripeAdapter("sk_test_not_a_key", { fetch: stripe().fetch }));
+(engine as any).billing.useAdapter(
+  createStripeAdapter("sk_test_not_a_key", { fetch: stripe().fetch }),
+);
 
-const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, (req, info) => {
+const server = Deno.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  onListen: () => {},
+}, (req, info) => {
   // deno-lint-ignore no-explicit-any
   (req as any).__socketAddr = info.remoteAddr;
   return handler!(req);
 });
 const url = `http://127.0.0.1:${server.addr.port}`;
 
-const call = async (method: string, path: string, body?: unknown, token?: string, tenant?: string) => {
+/** Zenith counts the requests of each address: the seed's sessions come from several. The master key has no proxy in front. */
+let calls = 0;
+const call = async (
+  method: string,
+  path: string,
+  body?: unknown,
+  token?: string,
+  tenant?: string,
+) => {
   const res = await fetch(url + path, {
     method,
     headers: {
       "X-Parse-Application-Id": appId,
       "content-type": "application/json",
       ...(tenant ? { "Zen-Tenant-Id": tenant } : {}),
-      ...(token === undefined ? { "X-Parse-Master-Key": masterKey } : token ? { "X-Parse-Session-Token": token } : {}),
+      ...(token === undefined ? { "X-Parse-Master-Key": masterKey } : token
+        ? {
+          "X-Parse-Session-Token": token,
+          "x-forwarded-for": `198.51.100.${Math.floor(calls++ / 40)}`,
+        }
+        : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(data)}`);
+  if (!res.ok) {
+    throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(data)}`);
+  }
   return data;
 };
 
@@ -119,8 +161,16 @@ const PEOPLE: Record<string, string | null> = {
 };
 
 async function seed() {
-  await call("POST", "/roles", { name: "must-have-code", ACL: {}, permissions: ["users:read"] });
-  await call("POST", "/roles", { name: "writer", ACL: {}, permissions: ["cms:read", "cms:edit"] });
+  await call("POST", "/roles", {
+    name: "must-have-code",
+    ACL: {},
+    permissions: ["users:read"],
+  });
+  await call("POST", "/roles", {
+    name: "writer",
+    ACL: {},
+    permissions: ["cms:read", "cms:edit"],
+  });
   const ids: Record<string, string> = {};
   let carla = "", sofia = "";
   for (const [username, role] of Object.entries(PEOPLE)) {
@@ -134,45 +184,89 @@ async function seed() {
     else if (username === "carla") carla = sessionToken;
     else await call("POST", "/logout", {}, sessionToken);
     if (!role) continue;
-    const { results } = await call("GET", `/roles?where=${encodeURIComponent(JSON.stringify({ name: role }))}`);
+    const { results } = await call(
+      "GET",
+      `/roles?where=${encodeURIComponent(JSON.stringify({ name: role }))}`,
+    );
     await call("PUT", `/roles/${results[0].objectId}`, {
-      users: { __op: "AddRelation", objects: [{ __type: "Pointer", className: "_User", objectId }] },
+      users: {
+        __op: "AddRelation",
+        objects: [{ __type: "Pointer", className: "_User", objectId }],
+      },
     });
   }
   await business(sofia, ids);
   await content(sofia);
-  const { results: [writer] } = await call("GET", `/roles?where=${encodeURIComponent('{"name":"writer"}')}`);
+  await around(sofia, carla, ids);
+  const { results: [writer] } = await call(
+    "GET",
+    `/roles?where=${encodeURIComponent('{"name":"writer"}')}`,
+  );
   await call("PUT", `/roles/${writer.objectId}`, {
-    users: { __op: "AddRelation", objects: [{ __type: "Pointer", className: "_User", objectId: ids.samuel }] },
+    users: {
+      __op: "AddRelation",
+      objects: [{
+        __type: "Pointer",
+        className: "_User",
+        objectId: ids.samuel,
+      }],
+    },
   });
-  await call("POST", "/tenants", { tenantId: "acme", name: "Aceros del Norte" });
+  await call("POST", "/tenants", {
+    tenantId: "acme",
+    name: "Aceros del Norte",
+  });
   await call("POST", "/tenants", { tenantId: "globex", name: "Lumen Works" });
   await call("POST", "/tenants", { tenantId: "ribera", name: "Taller Ribera" });
   await call("PUT", "/tenants/ribera", { status: "suspended" });
-  await call("POST", "/tenants/acme/members", { userId: ids.carla, role: "admin" });
-  await call("POST", "/licenses", { tenantId: "acme", app: "store", plan: "team" });
-  await call("POST", "/licenses", { tenantId: "globex", app: "store", plan: "solo" });
+  await call("POST", "/tenants/acme/members", {
+    userId: ids.carla,
+    role: "admin",
+  });
+  await call("POST", "/licenses", {
+    tenantId: "acme",
+    app: "store",
+    plan: "team",
+  });
+  await call("POST", "/licenses", {
+    tenantId: "globex",
+    app: "store",
+    plan: "solo",
+  });
   // A customer at work: carla, in her company.
-  for (let i = 0; i < 3; i++) await call("GET", "/zen/notifications", undefined, carla, "acme");
+  for (let i = 0; i < 3; i++) {
+    await call("GET", "/zen/notifications", undefined, carla, "acme");
+  }
   // What her company writes is hers: the project's own team does not see it from here.
   await call(
     "POST",
     "/zen/cms/entries",
     {
       type: "article",
-      fields: { title: { en: "Plans of Aceros" }, body: { en: paragraph("For Aceros only.") } },
+      fields: {
+        title: { en: "Plans of Aceros" },
+        body: { en: paragraph("For Aceros only.") },
+      },
     },
     carla,
     "acme",
   );
   await call("POST", "/logout", {}, carla);
   for (
-    const [title, body] of [["Order 1042 is ready", "Pick it up from Monday."], [
-      "New price list",
-      "Valid from January.",
-    ]]
+    const [title, body] of [
+      ["Order 1042 is ready", "Pick it up from Monday."],
+      [
+        "New price list",
+        "Valid from January.",
+      ],
+    ]
   ) {
-    await call("POST", "/zen/notifications", { userId: ids.sofia, type: "info", title, body });
+    await call("POST", "/zen/notifications", {
+      userId: ids.sofia,
+      type: "info",
+      title,
+      body,
+    });
   }
   return ids;
 }
@@ -197,7 +291,11 @@ async function business(token: string, ids: Record<string, string>) {
     industry: "Joinery",
     email: "hola@tallerribera.test",
   });
-  const delta = await add("crm/accounts", { name: "Hotel Delta", industry: "Hospitality", ownerId: ids.andres });
+  const delta = await add("crm/accounts", {
+    name: "Hotel Delta",
+    industry: "Hospitality",
+    ownerId: ids.andres,
+  });
   const elena = await add("crm/contacts", {
     name: "Elena Ruiz",
     email: "elena@acerosnorte.test",
@@ -246,10 +344,28 @@ async function business(token: string, ids: Record<string, string>) {
       ["Emergency lights", "won", 1890, "EUR", delta, ids.andres],
     ]
   ) {
-    await add("crm/deals", { title, stage, amount, currency, accountId, ownerId });
+    await add("crm/deals", {
+      title,
+      stage,
+      amount,
+      currency,
+      accountId,
+      ownerId,
+    });
   }
-  await add("crm/leads", { contactId: pablo, stage: "contacted", value: 5200, currency: "EUR" });
-  await add("crm/leads", { contactId: marta, stage: "new", value: 900, currency: "EUR", ownerId: ids.andres });
+  await add("crm/leads", {
+    contactId: pablo,
+    stage: "contacted",
+    value: 5200,
+    currency: "EUR",
+  });
+  await add("crm/leads", {
+    contactId: marta,
+    stage: "new",
+    value: 900,
+    currency: "EUR",
+    ownerId: ids.andres,
+  });
   await add("crm/activities", {
     type: "meeting",
     subject: "Visit to measure the hall",
@@ -319,7 +435,144 @@ async function business(token: string, ids: Record<string, string>) {
     currency: "EUR",
     startDate: "2021-03-01T12:00:00.000Z",
   });
-  await call("POST", "/zen/tasks", { title: "Call Aceros del Norte", status: "todo" }, token);
+  await call("POST", "/zen/tasks", {
+    title: "Call Aceros del Norte",
+    status: "todo",
+  }, token);
+}
+
+/** What goes on around the app: what its people write, where they work, and what runs on its own. */
+async function around(
+  sofia: string,
+  carla: string,
+  ids: Record<string, string>,
+) {
+  const text = "Our workshop faces north and we never had enough light.\n\nThis is what we changed, bench by bench.";
+  const post = async (title: string, publish: boolean) => {
+    const { objectId } = await call("POST", "/zen/blog/posts", {
+      title,
+      body: {},
+      bodyText: text,
+    }, carla);
+    if (publish) {
+      await call(
+        "PUT",
+        `/zen/blog/posts/${objectId}`,
+        { status: "published" },
+        carla,
+      );
+    }
+  };
+  await post("A darker workshop", true);
+  await post("Notes for a second part", false);
+  const help = await call("POST", "/zen/forum/categories", {
+    name: "Installation",
+    description: "How to put it up, and what to do when it does not fit.",
+    position: 1,
+  });
+  await call("POST", "/zen/forum/categories", {
+    name: "Trade",
+    description: "Prices and terms.",
+    position: 2,
+    isPrivate: true,
+  });
+  const { objectId: thread } = await call("POST", "/zen/forum/threads", {
+    title: "Which screws for a plaster wall?",
+    categoryId: help.objectId,
+    bodyText: "The lamp weighs four kilos.",
+  }, carla);
+  for (const bodyText of ["Eight millimetre plugs.", "BUY CHEAP WATCHES"]) {
+    await call("POST", `/zen/forum/threads/${thread}/replies`, {
+      body: {},
+      bodyText,
+    }, carla);
+  }
+  await call("POST", "/zen/workspace/showroom/invitations", {
+    email: "marco@example.test",
+    role: "member",
+  });
+  for (
+    const [user, role] of [["carla", "admin"], ["tomas", "member"]] as const
+  ) {
+    await call("POST", "/admin/workspaces/showroom/members", {
+      userId: ids[user],
+      role,
+    }, sofia);
+  }
+
+  // Runs that the business only follows. The first one fails until somebody tries it again.
+  let answers = 0;
+  // deno-lint-ignore no-explicit-any
+  (engine as any).cloud.define("closeTheDay", () => {
+    if (!answers++) throw new Error("The till has not answered");
+    return { ok: true };
+  });
+  const run = { type: "cloud-function", config: { function: "closeTheDay" } };
+  await call("POST", "/workflows", {
+    name: "close-the-day",
+    description: "Adds up the sales and sends them to accounting.",
+    trigger: {
+      type: "schedule",
+      schedule: "0 21 * * 1-5",
+      timezone: "Europe/Madrid",
+    },
+    retry: { maxAttempts: 1 },
+    actions: [run, {
+      type: "db-write",
+      config: { className: "Till", data: { closed: true } },
+    }],
+  });
+  await call("POST", "/workflows/close-the-day/execute", {});
+  await call("POST", "/workflows", {
+    name: "welcome",
+    trigger: { type: "event", eventName: "User.created" },
+    actions: [run],
+    enabled: false,
+  });
+  await call("POST", "/zen/automation/rules", {
+    name: "Tell the warehouse",
+    trigger: { event: "ERP.orderCreated" },
+    actions: [{
+      type: "send_webhook",
+      params: { url: "https://warehouse.example.test/hook?key=not-to-be-seen" },
+    }],
+  });
+
+  for (const [i, city] of ["Vigo", "Vigo", "Lugo"].entries()) {
+    await call("POST", "/installations", {
+      installationId: `phone-${i}`,
+      deviceType: "android",
+      pushType: "fcm",
+      deviceToken: `token-of-phone-${i}`,
+      city,
+    });
+  }
+  // What happens in the server: a job of the queue that nobody could do, and one at its time.
+  // deno-lint-ignore no-explicit-any
+  const { queue, observability } = engine as any;
+  let paper = false;
+  queue.registerWorker("print-invoice", () => {
+    if (paper) return "done";
+    paper = true;
+    throw new Error("The printer has no paper");
+  });
+  await queue.enqueue("print-invoice", { card: "not-to-be-seen" }, { maxAttempts: 1 });
+  await queue.enqueue("send-newsletter", {}, { delayMs: 3_600_000 });
+  await call("POST", "/cloud_code/jobs", {
+    job_schedule: {
+      jobName: "tidyUp",
+      description: "Deletes what nobody uses.",
+      cron: "0 4 * * *",
+      params: { key: "not-to-be-seen" },
+    },
+  });
+  observability.logger.warn("The till of the showroom is offline");
+  observability.logger.error("Payment refused", { url: "https://u:not-to-be-seen@bank.example.test" });
+
+  await call("POST", "/push_audiences", {
+    name: "People in Vigo",
+    query: { city: "Vigo" },
+  });
 }
 
 const paragraph = (text: string) => ({
@@ -330,9 +583,23 @@ const paragraph = (text: string) => ({
 /** What the company publishes: two types and a few entries, in both languages. */
 async function content(token: string) {
   const type = (body: unknown) => call("POST", "/zen/cms/types", body, token);
-  const entry = async (type: string, fields: unknown, publish = true): Promise<string> => {
-    const { objectId, rev } = await call("POST", "/zen/cms/entries", { type, fields }, token);
-    if (publish) await call("POST", `/zen/cms/entries/${objectId}/publish`, { rev }, token);
+  const entry = async (
+    type: string,
+    fields: unknown,
+    publish = true,
+  ): Promise<string> => {
+    const { objectId, rev } = await call("POST", "/zen/cms/entries", {
+      type,
+      fields,
+    }, token);
+    if (publish) {
+      await call(
+        "POST",
+        `/zen/cms/entries/${objectId}/publish`,
+        { rev },
+        token,
+      );
+    }
     return objectId;
   };
   await type({
@@ -355,7 +622,14 @@ async function content(token: string) {
     slug: true,
     slugFrom: "title",
     fields: [
-      { name: "title", type: "String", label: "Title", required: true, localized: true, maxLength: 120 },
+      {
+        name: "title",
+        type: "String",
+        label: "Title",
+        required: true,
+        localized: true,
+        maxLength: 120,
+      },
       {
         name: "summary",
         type: "Text",
@@ -363,26 +637,51 @@ async function content(token: string) {
         localized: true,
         description: "Two lines for the list of news.",
       },
-      { name: "body", type: "RichText", label: "Text", required: true, localized: true },
+      {
+        name: "body",
+        type: "RichText",
+        label: "Text",
+        required: true,
+        localized: true,
+      },
       { name: "cover", type: "File", label: "Cover" },
       {
         name: "topic",
         type: "Select",
         label: "Topic",
-        options: [{ value: "advice", label: "Advice" }, { value: "news", label: "News" }],
+        options: [{ value: "advice", label: "Advice" }, {
+          value: "news",
+          label: "News",
+        }],
       },
-      { name: "author", type: "Pointer", label: "Author", targetClass: "author" },
+      {
+        name: "author",
+        type: "Pointer",
+        label: "Author",
+        targetClass: "author",
+      },
       { name: "tags", type: "Array", label: "Keywords" },
-      { name: "notes", type: "Text", label: "Notes for the team", private: true },
+      {
+        name: "notes",
+        type: "Text",
+        label: "Notes for the team",
+        private: true,
+      },
       { name: "extra", type: "JSON", label: "Extra data" },
     ],
   });
-  const rosa = await entry("author", { name: "Rosa Pla", bio: "Lighting designer." });
+  const rosa = await entry("author", {
+    name: "Rosa Pla",
+    bio: "Lighting designer.",
+  });
   await entry("author", { name: "Iván Costa" });
   await entry("article", {
     title: { en: "How to light a workshop", es: "Cómo iluminar un taller" },
     summary: { en: "Where the light should come from, and how much of it." },
-    body: { en: paragraph("Start with the bench."), es: paragraph("Empieza por el banco.") },
+    body: {
+      en: paragraph("Start with the bench."),
+      es: paragraph("Empieza por el banco."),
+    },
     topic: "advice",
     author: rosa,
     tags: ["workshop", "light"],
@@ -394,7 +693,10 @@ async function content(token: string) {
     body: {
       en: {
         type: "doc",
-        content: [...paragraph("We close on the 25th.").content, { type: "callout", attrs: { tone: "warm" } }],
+        content: [...paragraph("We close on the 25th.").content, {
+          type: "callout",
+          attrs: { tone: "warm" },
+        }],
       },
     },
     topic: "news",
@@ -413,19 +715,25 @@ async function close() {
   closing = true;
   await server.shutdown().catch(() => {});
   const { MongoClient } = await import("mongodb");
-  const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+  const client = await new MongoClient(`${MONGO}/?directConnection=true`)
+    .connect();
   await client.db(appId).dropDatabase();
   await client.close();
+  await phones.close();
   await ea.stop();
   Deno.exit(0);
 }
-for (const s of ["SIGINT", "SIGTERM"] as const) Deno.addSignalListener(s, close);
+for (const s of ["SIGINT", "SIGTERM"] as const) {
+  Deno.addSignalListener(s, close);
+}
 
 try {
   // People sign in while the data is written.
   await call("PUT", "/zen/features/captcha", { enabled: false });
   const ids = await seed();
-  console.log(`ready ${JSON.stringify({ url, appId, masterKey, password: PASSWORD, ids })}`);
+  console.log(
+    `ready ${JSON.stringify({ url, appId, masterKey, password: PASSWORD, ids })}`,
+  );
 } catch (e) {
   console.error(e);
   await close();

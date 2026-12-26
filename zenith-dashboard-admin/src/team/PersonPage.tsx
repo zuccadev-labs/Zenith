@@ -13,7 +13,8 @@ import {
 } from "@zuccadev-labs/zuix/zui";
 import { useFormat } from "../format";
 import { texts } from "../i18n";
-import { zenithAtom } from "../state";
+import { covers } from "../permissions";
+import { permissionsAtom, zenithAtom } from "../state";
 import { useLinks } from "../ui/links";
 import { Loaded } from "../ui/Loaded";
 import { Screen } from "../ui/Screen";
@@ -105,6 +106,11 @@ function Sessions({ person }: { person: Account }) {
   const reload = useSetAtom(personSessionsAtom);
   const [asking, setAsking] = useState(false);
   const [closing, setClosing] = useState<OpenSession | "all">("all");
+  const held = useAtomValue(permissionsAtom);
+  const theirs = useAtomValue(personRolesAtom).data?.permissions;
+  // Zenith does not let anyone close the sessions of whoever may do more. Unknown, it is Zenith that says.
+  const above = !!theirs?.some((p) => !covers(held, p));
+  const mayClose = may.sessions && !above;
   const name = nameOf(person);
   const all = closing === "all";
   const ask = (what: typeof closing) => {
@@ -121,9 +127,9 @@ function Sessions({ person }: { person: Account }) {
     <section className="panel">
       <div className="panel__head">
         <h2>{c("sessions")}</h2>
-        {may.sessions && open.data?.results.length ? <Button size="sm" onClick={() => ask("all")}>{t("closeAll")}</Button> : null}
+        {mayClose && open.data?.results.length ? <Button size="sm" onClick={() => ask("all")}>{t("closeAll")}</Button> : null}
       </div>
-      <p className="quiet">{t(open.data === null ? "noSessionsHere" : "sessionsHint")}</p>
+      <p className="quiet">{t(open.data === null ? "noSessionsHere" : "sessionsHint")}{may.sessions && above ? ` ${t("notToClose")}` : ""}</p>
       {open.data === null
         ? null
         : (
@@ -134,7 +140,7 @@ function Sessions({ person }: { person: Account }) {
                   <SessionRow
                     key={s.sid}
                     session={s}
-                    control={may.sessions
+                    control={mayClose
                       ? <Button size="sm" aria-label={t("closeOne", { device: device(s) })} onClick={() => ask(s)}>{c("close")}</Button>
                       : null}
                   />

@@ -24,7 +24,7 @@ Sin `admin`, el panel deja entrar pero no enseña el negocio, y lo dice. Sin `tr
 equipo entra desde la misma dirección y los intentos fallidos de uno acaban frenando a los demás.
 
 Lo demás aparece según lo que tengas encendido: `multiTenant` (clientes), `licenses` (licencias y planes), `metering`
-(consumo), `saas` (suscripciones de Stripe), `compliance` (registro de actividad), `crm`, `erp`, `cms` (contenido), `collaboration` (tareas) y `notifications`.
+(consumo), `saas` (suscripciones de Stripe), `compliance` (registro de actividad), `crm`, `erp`, `cms` (contenido), `blogForum`, `workspace`, `automation`, `workflow`, `push`, `collaboration` (tareas) y `notifications`.
 
 Cambiar la contraseña desde el panel necesita además los correos de cuenta
 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)), porque Zenith avisa a la persona por correo.
@@ -102,7 +102,7 @@ Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde
 | `viewer`     | Lo ve todo, sin cambiarlo                           | Lo ve todo menos los empleados, sin cambiarlo      |
 | Ninguno      | Nada del negocio; solo sus avisos y cuenta          | Nada                                               |
 
-Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*`, `cms:*` y `audit:read`.
+Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*`, `cms:*`, `audit:read`, `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` y `logs:read`.
 
 Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se notan al abrir la siguiente pantalla.
 
@@ -118,8 +118,13 @@ Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se no
   [¿Cómo llevo las ventas y la gestión?](./61-ventas-y-gestion.md).
 - **Contenido**: escribir, publicar y programar entradas, la biblioteca de archivos y los tipos. Tiene la suya:
   [¿Cómo escribo y publico contenido?](./62-contenidos.md).
+- **Comunidad y automatización**: moderar el blog y el foro, los espacios de trabajo, tareas que se crean solas, los
+  procesos de la app y los mensajes a los móviles. Tienen la suya:
+  [¿Cómo automatizo tareas, aviso y modero?](./72-automatizacion-y-comunidad.md).
 - **Personas y seguridad**: quién tiene cuenta, qué permite cada rol, las sesiones de otra persona y lo que ha hecho el
   equipo. Tiene la suya: [¿Cómo decido quién puede hacer qué?](./71-personas-y-permisos.md).
+- **Servidor**: si funciona, qué falla, los trabajos en segundo plano y su registro. Tiene la suya:
+  [¿Cómo sé si el servidor funciona?](./73-el-servidor-en-el-panel.md).
 - **Avisos**: los tuyos; marcarlos como leídos y borrarlos.
 - **Mi cuenta**: contraseña, segundo factor con sus códigos de recuperación, llaves de acceso (passkeys) y sesiones
   abiertas, que puedes cerrar.
@@ -172,6 +177,8 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 ## Relacionado
 
 - [Personas y permisos en el panel](./71-personas-y-permisos.md).
+- [Automatización y comunidad en el panel](./72-automatizacion-y-comunidad.md).
+- [El servidor en el panel](./73-el-servidor-en-el-panel.md).
 - [Clientes y dinero en el panel](./64-clientes-y-dinero.md).
 - [Ventas y gestión en el panel](./61-ventas-y-gestion.md).
 - [Contenidos en el panel](./62-contenidos.md).
