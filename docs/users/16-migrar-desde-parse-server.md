@@ -59,6 +59,19 @@ los CLP, las lecturas sin sesión y las API keys; [Objetos](./02-objetos.md) par
 cuentas y el perfil; [Archivos](./06-archivos.md) para las URL; [Objetos](./02-objetos.md#lotes) para el registro
 dentro de un lote.
 
+### Consultas que responden distinto
+
+`$text`, `$containedBy` y `$geoIntersects` responden como en Parse Server 9.11.0, comparado consulta a consulta, salvo donde él
+calla o falla:
+
+| Consulta                                                               | En Parse Server                      | En Zenith          |
+| ---------------------------------------------------------------------- | ------------------------------------ | ------------------ |
+| `$text` en un campo que el índice de texto no tiene                    | Busca en los otros campos del índice | 102                |
+| `$text` en `$nor`, junto a `$nearSphere` o con un idioma que no existe | 500                                  | 102                |
+| Dos `$text` en una consulta                                            | Vale el último                       | 102                |
+| `$containedBy` con otra condición del mismo campo                      | La otra condición se olvida          | Se cumplen las dos |
+| Un `Polygon` que no lo es, o con una latitud de más de 90              | 500, o lo guarda                     | 111                |
+
 ### ¿Por qué?
 
 Parse Server confía en que la master key no salga del servidor y en que el cliente no invente clases ni olvide un
@@ -69,13 +82,13 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 
 ## Lo que falta
 
-| Qué                                                 | Qué pasa hoy                                                                                                                            |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Registro sin email y usuarios anónimos              | No existen: engine-auth pide el email al registrar                                                                                      |
-| `authData` de un proveedor que engine-auth no tiene | 252, o 501 si está en la lista y engine-auth no                                                                                         |
-| Lotes de más de 50 operaciones                      | Responden 400; un lote no es una transacción                                                                                            |
-| Listar `/sessions`                                  | No existe: las sesiones están en engine-auth                                                                                            |
-| Esquema GraphQL de Parse                            | Está ([GraphQL](./63-graphql.md)), salvo `challenge`, `createUser` sin master key y los filtros `text`, `containedBy` y `geoIntersects` |
+| Qué                                                 | Qué pasa hoy                                                                       |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Registro sin email y usuarios anónimos              | No existen: engine-auth pide el email al registrar                                 |
+| `authData` de un proveedor que engine-auth no tiene | 252, o 501 si está en la lista y engine-auth no                                    |
+| Lotes de más de 50 operaciones                      | Responden 400; un lote no es una transacción                                       |
+| Listar `/sessions`                                  | No existe: las sesiones están en engine-auth                                       |
+| Esquema GraphQL de Parse                            | Está ([GraphQL](./63-graphql.md)), salvo `challenge` y `createUser` sin master key |
 
 Los usuarios anónimos no existen por diseño, no por falta de tiempo: `POST /users` y `POST /login` con
 `authData.anonymous` responden 400, 252, como Parse Server con `enableAnonymousUsers: false`. engine-auth puede crear
@@ -140,6 +153,9 @@ son puntos GeoJSON con un índice `2dsphere`, y cada relación vive en su colecc
 `owningId` y `relatedId`. Lo que cambia respecto a una base de Parse Server son los nombres: `objectId` es `_id` y
 `createdAt` y `updatedAt` se llaman así, no `_created_at` y `_updated_at`.
 
+Un `Polygon` es un polígono GeoJSON que conserva su `__type`. Hasta la versión 0.11 se guardaba como lo mandaba el cliente; la
+migración `004_polygons_as_geojson` los convierte al arrancar.
+
 Hasta la versión 0.2, Zenith guardaba `createdAt` como texto y las fechas y los `GeoPoint` como el objeto JSON que
 mandaba el cliente. La migración `002_parse_values_as_bson` los convierte al arrancar, una sola vez, y el servidor lee
 los dos formatos, así que responde lo mismo antes y después. Un campo de texto que no es `createdAt` ni `updatedAt`
@@ -182,7 +198,8 @@ después con `zen fields encrypt` ([Cifrado de campos](./22-cifrado-de-campos.md
 | `_acl` (o, sin él, `_rperm` y `_wperm`)                                        | `ACL`, con los mismos usuarios, roles y `*`                              |
 | Un `GeoPoint` (`[longitud, latitud]`)                                          | Un punto GeoJSON, con su índice `2dsphere`                               |
 | Un `File` (el nombre)                                                          | `{"__type": "File", "name": …}`                                          |
-| Un `Polygon` y unos `Bytes`                                                    | Sus valores de Parse (`{"__type": "Polygon"}`, `{"__type": "Bytes"}`)    |
+| Un `Polygon`                                                                   | El mismo polígono GeoJSON, con `"__type": "Polygon"`                     |
+| Unos `Bytes`                                                                   | Su valor de Parse (`{"__type": "Bytes"}`)                                |
 | Las fechas, números, textos, listas y objetos                                  | Igual                                                                    |
 | Un campo relación (Parse no lo guarda en el objeto)                            | Su marca, `{"__type": "Relation", "className": …}`                       |
 | `_Join:<campo>:<Clase>` (relaciones, también `users` y `roles` de `_Role`)     | Igual, `{owningId, relatedId}`                                           |

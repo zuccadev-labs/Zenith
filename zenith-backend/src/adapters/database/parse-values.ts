@@ -5,6 +5,7 @@
  * conditions of a query and the Relation operations of a write. Pure functions, no database. The MongoDB adapter
  * (mongo-values.ts) and the ScyllaDB adapter (scylla.adapter.ts) build their storage on them.
  */
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 
 type Doc = Record<string, any>;
 
@@ -42,6 +43,69 @@ export const isGeoPoint = (
 ): v is { __type: "GeoPoint"; latitude: number; longitude: number } =>
   isPlain(v) && v.__type === "GeoPoint" && typeof v.latitude === "number" &&
   typeof v.longitude === "number" && Math.abs(v.latitude) <= 90 && Math.abs(v.longitude) <= 180;
+
+const isLatLng = (p: unknown): p is [number, number] =>
+  Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number") &&
+  Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
+
+/** A Parse Polygon: `coordinates` are `[latitude, longitude]` points in range, three different ones at least. */
+export const isPolygon = (
+  v: unknown,
+): v is { __type: "Polygon"; coordinates: [number, number][] } =>
+  isPlain(v) && v.__type === "Polygon" && Array.isArray(v.coordinates) &&
+  v.coordinates.every(isLatLng) && new Set(v.coordinates.map(String)).size >= 3;
+
+/** A malformed value of an operator, with the code and the words of Parse Server. */
+const badValue = (message: string) => new ZenithError(ZenithErrorCode.INVALID_JSON, message, 400);
+
+/** The list of a `$containedBy`. */
+export function containedByOf(v: unknown): unknown[] {
+  if (!Array.isArray(v)) throw badValue("bad $containedBy: should be an array");
+  return v;
+}
+
+/** The point of a `$geoIntersects: {$point}`, as `[longitude, latitude]`. */
+export function intersectsOf(v: unknown): [number, number] {
+  const point = isPlain(v) ? v.$point : undefined;
+  if (!isGeoPoint(point)) throw badValue("bad $geoIntersect value; $point should be GeoPoint");
+  return [point.longitude, point.latitude];
+}
+
+/** A `$text` as MongoDB takes it. */
+export function textOf(v: unknown): {
+  $search: string;
+  $language?: string;
+  $caseSensitive?: boolean;
+  $diacriticSensitive?: boolean;
+} {
+  const search = isPlain(v) ? v.$search : undefined;
+  if (!isPlain(search)) throw badValue("bad $text: $search, should be object");
+  const { $term, $language, $caseSensitive, $diacriticSensitive } = search;
+  if (!$term || typeof $term !== "string") throw badValue("bad $text: $term, should be string");
+  if ($language && typeof $language !== "string") {
+    throw badValue("bad $text: $language, should be string");
+  }
+  for (const [name, flag] of Object.entries({ $caseSensitive, $diacriticSensitive })) {
+    if (flag && typeof flag !== "boolean") throw badValue(`bad $text: ${name}, should be boolean`);
+  }
+  return {
+    $search: $term,
+    ...($language ? { $language } : {}),
+    ...($caseSensitive ? { $caseSensitive } : {}),
+    ...($diacriticSensitive ? { $diacriticSensitive } : {}),
+  };
+}
+
+/** The fields a `where` runs a `$text` on, at any depth. */
+export function textFields(where: unknown): string[] {
+  return Object.entries(isPlain(where) ? where : {}).flatMap(([k, v]) =>
+    k === "$and" || k === "$or" || k === "$nor"
+      ? Array.isArray(v) ? v.flatMap(textFields) : []
+      : isPlain(v) && "$text" in v
+      ? [k]
+      : []
+  );
+}
 
 /** A geo condition that cannot be run: the CRUD answers it as 102 (invalid query). */
 export class GeoQueryError extends Error {}
@@ -125,7 +189,7 @@ export function sphereRadians(a: [number, number], b: [number, number]): number 
 }
 
 /** Whether `[lng, lat]` is inside a ring of `[lng, lat]` points (even-odd rule, on the plane of the coordinates). */
-function inRing(p: [number, number], ring: [number, number][]): boolean {
+export function inRing(p: [number, number], ring: [number, number][]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i];

@@ -642,6 +642,8 @@ export interface ZenithQuery {
   readonly where?: Record<string, unknown>;
   /** Comma-separated sort keys; a leading `-` sorts descending. */
   readonly order?: string;
+  /** Whether each object brings `score`, how well it matches the `$text` of `where` (`keys=$score`; MongoDB). */
+  readonly textScore?: boolean;
   /** Maximum number of objects returned. */
   readonly limit?: number;
   /** Number of matching objects skipped before the first one returned. */

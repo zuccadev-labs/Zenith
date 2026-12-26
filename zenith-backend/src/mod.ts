@@ -133,6 +133,7 @@ import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/str
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
 import { noStoredPasswordsMigration } from "./migrations/003_no_stored_passwords.ts";
+import { polygonsAsGeoJsonMigration } from "./migrations/004_polygons_as_geojson.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
@@ -1648,6 +1649,7 @@ export async function createZenithApp(
     if (migrations) {
       migrations.register(parseValuesAsBsonMigration);
       migrations.register(noStoredPasswordsMigration);
+      migrations.register(polygonsAsGeoJsonMigration);
       await migrations.migrate();
     }
 

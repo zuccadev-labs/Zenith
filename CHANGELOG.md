@@ -10,6 +10,10 @@
 
 ### Added
 
+- **`$text`, `$containedBy` and `$geoIntersects`** in `where`, and `text`, `containedBy` and `geoIntersects` in GraphQL, with
+  the answers of Parse Server 9.11.0. The first `$text` of a class makes its text index, as Parse does; `$score` works in
+  `keys` and `order`. A search never tells what a protected field holds (119), and what MongoDB cannot do is a 102.
+- **LiveQuery by area:** `$nearSphere`, `$within`, `$geoWithin` and `$geoIntersects`, and `$containedBy`. `$text` is a 102.
 - **Refusals of the ERP say why in data.** `reason` next to `code` and `error`, and what it is about: for the lack of stock
   (`not_enough_stock`), each product with what there is and what was asked. The business dashboard tells them in the
   person's language.
@@ -61,6 +65,8 @@
 
 ### Changed
 
+- **Polygons are stored as GeoJSON**, and read back closed, as Parse does. Migration `004_polygons_as_geojson` converts the ones
+  there are, once, at boot. One that is not a polygon is a 111. Code that reads them straight from MongoDB sees the new form.
 - **Every message of the ERP, the custom objects, the CSV import, the workspaces and the automations is in English**, as the
   rest of the engine. Some were in Spanish. Their codes and statuses are the same; an app that compared the text has to
   look at `code` or `reason`.
@@ -81,6 +87,8 @@
 
 ### Fixed
 
+- **SurrealDB ignored a query operator it does not have**, and answered objects that did not match. It is a 102.
+- **LiveQuery never matched `$geoWithin`**, without an error.
 - **The extra fields of an error were lost in the routes of the pieces**: a `ZenithError` with `reason` or other data of its
   own answered only `code` and `error`.
 - **An account with too many wrong passwords answers 155**, with its 429, as every other limit. It answered 100 (no

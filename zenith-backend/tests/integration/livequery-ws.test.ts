@@ -164,6 +164,43 @@ Deno.test("livequery: update, enter, leave and delete follow the query before an
   }
 });
 
+Deno.test("livequery: by area and by the values of a list; not by text", async () => {
+  const r = rig();
+  try {
+    const ana = await r.client("t-ana");
+    await ana.nextOf("connected");
+    const geo = (latitude: number) => ({ __type: "GeoPoint", latitude, longitude: 1 });
+    const where = {
+      area: { $geoIntersects: { $point: geo(1) } },
+      at: { $nearSphere: geo(1), $maxDistanceInKilometers: 1 },
+      tags: { $containedBy: ["a", "b"] },
+    };
+    ana.send({ op: "subscribe", requestId: 1, query: { className: "Note", where } });
+    await ana.nextOf("subscribed");
+    const square = (n: number) => ({
+      __type: "Polygon",
+      coordinates: [[n, 0], [n, 2], [n + 2, 2], [n + 2, 0]],
+    });
+    const ACL = { ana: { r: true } };
+    const good = { area: square(0), at: geo(1), tags: ["a"], ACL };
+    await r.lq.publish("create", "Note", note("far", { ...good, area: square(5) }));
+    await r.lq.publish("create", "Note", note("away", { ...good, at: geo(2) }));
+    await r.lq.publish("create", "Note", note("other", { ...good, tags: ["a", "c"] }));
+    await r.lq.publish("create", "Note", note("good", good));
+    assertEquals((await ana.next()).object.objectId, "good");
+    ana.send({
+      op: "subscribe",
+      requestId: 2,
+      query: { className: "Note", where: { title: { $text: { $search: { $term: "x" } } } } },
+    });
+    const refused = await ana.nextOf("error");
+    assertEquals([refused.requestId, refused.code], [2, 102]);
+    await ana.close();
+  } finally {
+    await r.stop();
+  }
+});
+
 Deno.test("livequery: server classes, unknown classes, CLP and sessions", async () => {
   const r = rig();
   try {

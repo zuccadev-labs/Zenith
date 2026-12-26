@@ -276,14 +276,24 @@ Deno.test({
         const path = `/classes/Post?where=${encodeURIComponent(JSON.stringify(where))}`;
         assertEquals((await a.rest("GET", path, undefined, master)).body.results.length, found, op);
       }
-      // What REST cannot filter by either says so.
+      // By area, by text and by the values of a list.
       for (
-        const where of [
-          `{ area: { geoIntersects: { point: { latitude: 0, longitude: 0 } } } }`,
-          `{ title: { text: { search: { term: "one" } } } }`,
-          `{ list: { containedBy: [1] } }`,
+        const [yes, no] of [
+          [
+            `{ area: { geoIntersects: { point: { latitude: 0.2, longitude: 0.6 } } } }`,
+            `{ area: { geoIntersects: { point: { latitude: 0.6, longitude: 0.2 } } } }`,
+          ],
+          [
+            `{ title: { text: { search: { term: "ONE" } } } }`,
+            `{ title: { text: { search: { term: "ONE", caseSensitive: true } } } }`,
+          ],
+          [`{ list: { containedBy: [1, "x", { b: 2 }] } }`, `{ list: { containedBy: [1] } }`],
         ]
-      ) assertEquals(codeOf(await a.gql(`{ posts(where: ${where}) { count } }`, master)), 102);
+      ) assertEquals([await count(yes), await count(no)], [1, 0], yes);
+      assertEquals(
+        codeOf(await a.gql(`{ posts(where: { area: { geoIntersects: {} } }) { count } }`, master)),
+        107,
+      );
 
       // A write with a plain objectId, null removes, and a relation loses a member.
       const t1 = (await a.gql(

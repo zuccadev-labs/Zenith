@@ -281,7 +281,9 @@ Los SDK de Parse mandan así un `Date` de JavaScript. El SDK de Zenith manda un 
 texto: para tener una fecha, pon el objeto `{__type, iso}`.
 
 Un `GeoPoint` se guarda como punto GeoJSON, el que usan las consultas geográficas
-([Consultas](./03-consultas.md#consultas-geográficas)), y vuelve también como `GeoPoint`.
+([Consultas](./03-consultas.md#consultas-geográficas)), y vuelve también como `GeoPoint`. Un `Polygon`,
+`{"__type": "Polygon", "coordinates": [[<latitud>, <longitud>], …]}`, necesita tres puntos distintos como poco (111 si no) y
+vuelve cerrado, con el primero repetido al final, como en Parse.
 
 ## Punteros
 

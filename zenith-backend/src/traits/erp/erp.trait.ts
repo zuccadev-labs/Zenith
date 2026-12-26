@@ -18,7 +18,7 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { type ZenithError, ZenithErrors } from "../../core/errors.ts";
+import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
 import {
   ERP_ORDER_CLASS,
