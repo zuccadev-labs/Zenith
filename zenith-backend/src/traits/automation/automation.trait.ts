@@ -1136,7 +1136,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       async create(body: Record<string, any>, ctx: any) {
         const data = ruleFields(body);
         if (!data.name || !data.trigger || !data.actions) {
-          throw ZenithErrors.validationFailed("name, trigger.event y actions[] son obligatorios.");
+          throw ZenithErrors.validationFailed("name, trigger.event and actions[] are required.");
         }
         return changed(db.create("AutomationRule", {
           ...data,

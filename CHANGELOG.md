@@ -10,6 +10,9 @@
 
 ### Added
 
+- **Refusals of the ERP say why in data.** `reason` next to `code` and `error`, and what it is about: for the lack of stock
+  (`not_enough_stock`), each product with what there is and what was asked. The business dashboard tells them in the
+  person's language.
 - **Business dashboard: customers and money.** Customers with their people, invitations and licences; plans; usage by
   month with its CSV, for all or for one customer; and Stripe subscriptions. By the permissions that already existed.
 - **Business dashboard: people and security.** Who has an account and where it is open, by browser and system, and closing
@@ -58,6 +61,9 @@
 
 ### Changed
 
+- **Every message of the ERP, the custom objects, the CSV import, the workspaces and the automations is in English**, as the
+  rest of the engine. Some were in Spanish. Their codes and statuses are the same; an app that compared the text has to
+  look at `code` or `reason`.
 - **An order is `fulfilling` while its products move**, and cannot be changed meanwhile. A change of an order that somebody
   moved at the same time is a 409, also with the master key.
 - **Roles that already exist are not touched.** Add `audit:read` to an `admin` role made by an earlier version, and
@@ -75,6 +81,8 @@
 
 ### Fixed
 
+- **The extra fields of an error were lost in the routes of the pieces**: a `ZenithError` with `reason` or other data of its
+  own answered only `code` and `error`.
 - **An account with too many wrong passwords answers 155**, with its 429, as every other limit. It answered 100 (no
   connection), so an app could say that the server was down.
 - **A 500 instead of a 409 when several requests ask at once for something done once** (a subscription, an invoice): if the

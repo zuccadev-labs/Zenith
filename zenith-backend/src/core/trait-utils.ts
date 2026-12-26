@@ -58,13 +58,17 @@ export function jsonRes(body: unknown, status = 200): Response {
 
 /**
  * An error as a Parse-style response. An error the code meant for the client (a ZenithError, or any error with a
- * numeric `httpStatus`) goes back with its code and message. Anything else is logged and answered with a generic
+ * numeric `httpStatus`) goes back with its code, its message and the fields it adds (`extra`). Anything else is logged and answered with a generic
  * 500: before, the message of any failure (a driver error, a host, a stack detail) reached the client.
  */
 export function errRes(err: any): Response {
   if (typeof err?.httpStatus === "number") {
     return new Response(
-      JSON.stringify({ code: err?.code ?? 1, error: err?.message ?? "Internal Server Error" }),
+      JSON.stringify({
+        ...err.extra,
+        code: err.code ?? 1,
+        error: err.message ?? "Internal Server Error",
+      }),
       { status: err.httpStatus, headers: { "content-type": "application/json" } },
     );
   }

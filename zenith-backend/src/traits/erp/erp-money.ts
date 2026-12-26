@@ -8,8 +8,9 @@
  * either named by the invoice (it counts, and the next step completes it) or it is not (it never counted, and it is
  * not listed).
  */
-import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
+import { conflict } from "./erp-stock.ts";
 
 type Doc = Record<string, any>;
 
@@ -28,8 +29,6 @@ export const REFUND_RULES: FieldRules = {
   transactionId: { type: "string", max: 200, nullable: true },
 };
 
-const conflict = (message: string) =>
-  new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, message, 409);
 const cents = (n: unknown) => Math.round((Number(n) || 0) * 100);
 const money = (c: number) => c / 100;
 
@@ -113,17 +112,31 @@ export function erpMoney({ db, events, create, audit, send }: MoneyDeps) {
         const from = String(invoice.status);
         if (type === "payment") {
           if (from !== "sent" && from !== "overdue") {
-            throw conflict(`It is ${from}: only an invoice that was sent can be paid.`);
+            throw conflict(
+              `It is ${from}: only an invoice that was sent can be paid.`,
+              "wrong_state",
+              {
+                status: from,
+              },
+            );
           }
           amount ??= s.pending;
-          if (amount > s.pending) throw conflict(`Only ${money(s.pending)} is pending.`);
+          if (amount > s.pending) {
+            throw conflict(`Only ${money(s.pending)} is pending.`, "over_pending", {
+              pending: money(s.pending),
+            });
+          }
         } else {
           if (!["sent", "overdue", "paid"].includes(from)) {
-            throw conflict(`It is ${from}: there is nothing to give back.`);
+            throw conflict(`It is ${from}: there is nothing to give back.`, "wrong_state", {
+              status: from,
+            });
           }
           amount ??= s.held;
           if (!s.held || amount > s.held) {
-            throw conflict(`Only ${money(s.held)} can be given back.`);
+            throw conflict(`Only ${money(s.held)} can be given back.`, "over_held", {
+              held: money(s.held),
+            });
           }
         }
         payment ??= (await create("Payment", {
@@ -179,7 +192,7 @@ export function erpMoney({ db, events, create, audit, send }: MoneyDeps) {
         if (whole) events?.emit?.("ERP.invoicePaid", { invoiceId: id, paymentId: payment });
         return after;
       }
-      throw conflict("Somebody changes it at the same time: try again.");
+      throw conflict("Somebody changes it at the same time: try again.", "changed_meanwhile");
     } catch (e) {
       if (payment && !ask.recorded) await forget(id, payment);
       throw e;
