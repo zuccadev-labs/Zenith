@@ -68,6 +68,14 @@ export function memDb() {
       return 0;
     });
   };
+  const write = (r: Doc, data: Doc) => {
+    for (const [k, v] of Object.entries(structuredClone(data))) {
+      if (v && typeof v === "object" && (v as Doc).__op === "Delete") delete r[k];
+      else if (v && typeof v === "object" && (v as Doc).__op === "Increment") {
+        r[k] = (r[k] ?? 0) + (v as Doc).amount;
+      } else r[k] = v;
+    }
+  };
   const ids = (c: string, f: Doc | string) =>
     typeof f === "string" ? [f] : t(c).filter((r) => match(r, f)).map((r) => r.objectId);
   return {
@@ -98,20 +106,13 @@ export function memDb() {
     update: async (c: string, f: Doc | string, data: Doc) => {
       const [id] = ids(c, f);
       const r = t(c).find((x) => x.objectId === id);
-      if (r) {
-        for (const [k, v] of Object.entries(structuredClone(data))) {
-          if (v && typeof v === "object" && (v as Doc).__op === "Delete") delete r[k];
-          else if (v && typeof v === "object" && (v as Doc).__op === "Increment") {
-            r[k] = (r[k] ?? 0) + (v as Doc).amount;
-          } else r[k] = v;
-        }
-      }
+      if (r) write(r, data);
       return structuredClone(r ?? null);
     },
     updateIf: async (c: string, id: string, cond: Doc, data: Doc) => {
       const r = t(c).find((x) => x.objectId === id);
       if (!r || !match(r, cond)) return null;
-      Object.assign(r, structuredClone(data));
+      write(r, data);
       return structuredClone(r);
     },
     delete: async (c: string, f: Doc | string) => {

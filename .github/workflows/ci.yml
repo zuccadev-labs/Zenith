@@ -266,7 +266,7 @@ jobs:
             tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts \
             tests/integration/engine-auth-identities.test.ts tests/integration/device-cookie-e2e.test.ts \
             tests/integration/native-feature-exit.test.ts tests/integration/parse-mobile-sdks.test.ts \
-            tests/integration/graphql-parse-mongo.test.ts \
+            tests/integration/graphql-parse-mongo.test.ts tests/integration/admin-business-mongo.test.ts \
             tests/integration/media-sfu-livekit.test.ts \
             tests/integration/media-room-tenants-e2e.test.ts
       # The dashboard's browser tests again, here with users who can sign in and have sessions.

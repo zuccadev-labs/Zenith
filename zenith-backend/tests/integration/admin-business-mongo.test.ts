@@ -214,6 +214,64 @@ Deno.test({
         (await call("GET", `/admin/erp/products/${product.objectId}`, { token: t })).body.stockQty,
         1,
       );
+
+      // ── Warehouses: who may look, who may move, and names instead of ids ─────
+      const read = async (path: string, token = t) =>
+        await call("GET", `/admin/erp${path}`, { token });
+      const shop = await post("/admin/erp/warehouses", { name: "Tienda" });
+      const places = `/products/${product.objectId}/warehouses`;
+      for (
+        const path of ["/warehouses", `/warehouses/${shop.objectId}/stock`, places, "/movements"]
+      ) {
+        assertEquals((await read(path, carla.token)).status, 403, path);
+        assertEquals((await read(path, vera.token)).status, 200, path);
+      }
+      const carry = {
+        fromWarehouseId: "main",
+        toWarehouseId: shop.objectId,
+        qty: 1,
+        reason: "tienda",
+      };
+      const move = `/admin/erp/products/${product.objectId}/transfer`;
+      for (
+        const [path, body] of [["/admin/erp/warehouses", { name: "x" }], [move, carry]] as const
+      ) {
+        assertEquals((await call("POST", path, { token: vera.token, body })).status, 403, path);
+      }
+      await post(move, carry, 200);
+      await post(stock, { change: 4, reason: "recuento", warehouseId: shop.objectId }, 200);
+      assertEquals(
+        (await read(places)).body.results.map((w: any) => [w.warehouseName, w.quantity]),
+        [["General", 0], ["Tienda", 5]],
+      );
+      assertEquals(
+        (await read(`/warehouses/${shop.objectId}/stock?count=1`)).body,
+        {
+          results: [{
+            productId: product.objectId,
+            sku: "V-1",
+            name: "Viga",
+            unit: "unit",
+            quantity: 5,
+            total: 5,
+          }],
+          count: 1,
+        },
+      );
+      const moves = (await read(`/movements?warehouseId=${shop.objectId}&count=1`)).body;
+      assertEquals(
+        [moves.count, moves.results.map((m: any) => m.type), moves.names],
+        [2, ["adjustment", "transfer"], {
+          _User: { [team.id]: "team" },
+          Warehouse: { main: "General", [shop.objectId]: "Tienda" },
+        }],
+      );
+      await call("PUT", `/admin/erp/warehouses/${shop.objectId}`, {
+        token: t,
+        body: { status: "inactive" },
+      });
+      assertEquals((await read(`/warehouses/${shop.objectId}`)).body.status, "inactive");
+
       const invoice = await post("/admin/erp/invoices", {
         accountId: company.objectId,
         orderId: order.objectId,

@@ -13,8 +13,13 @@
  * Each change leaves its `ErpStockMovement`, as a payment does (erp-money.ts): it is written first, as `recording`, the
  * product names it in the write that moves the units (`lastMovement`) and only then is it `completed`. One left in
  * `recording` counts only if its product names it.
+ *
+ * An order moves several products, so its fulfilment is a run that anybody can finish: the order is `fulfilling` while it
+ * lasts, and each movement has the id of the run and its product, so doing it again moves nothing twice. Whoever finds a
+ * run that nobody holds any more (`resume`, on any replica) takes it to its end, forwards or back.
  */
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { listOf, object, stored } from "../../core/openapi-body.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { ERP_ORDER_CLASS } from "./erp-migrations.ts";
 
@@ -52,6 +57,11 @@ export const TRANSFER_RULES: FieldRules = {
   qty: { type: "number", min: 0.001, max: 1e9 },
   reason: REASON,
 };
+/** The state of an order while its products move, and how long a run is let alone without news of who started it. */
+export const FULFILLING = "fulfilling";
+const LEASE_MS = 60_000;
+/** The fields of an order that only its run writes. */
+export const RUN_FIELDS = ["stockRun", "stockRunAt", "stockUndo", "stockBy"] as const;
 /** How long a change waits for its turn when many move the same product at once. */
 const PATIENCE_MS = 15_000;
 
@@ -64,6 +74,33 @@ const pointer = (className: string, objectId: string) => ({
 });
 /** Without the noise of adding decimals: 0.1 + 0.2 is 0.3. */
 const units = (n: number) => parseFloat(n.toFixed(6));
+
+/** What the warehouse routes answer, for the OpenAPI document. */
+export const STOCK_ANSWERS = {
+  breakdown: listOf(
+    object({
+      product: "object! Un puntero a Product",
+      warehouse: "object! Un puntero a Warehouse",
+      warehouseName: "string?",
+      status: "string",
+      isDefault: "boolean",
+      quantity: "number!",
+    }),
+    "Lo que hay en cada almacén, el principal primero; vacía sin almacenes",
+  ),
+  content: object({
+    productId: "string!",
+    sku: "string",
+    name: "string",
+    unit: "string",
+    quantity: "number! En este almacén",
+    total: "number! En todos",
+  }),
+  movement: (fields: Parameters<typeof stored>[0]) => {
+    const { status: _status, ...shown } = fields;
+    return stored(shown);
+  },
+};
 
 /** What each warehouse has of a product. The main one, what the others do not. */
 function placesOf(product: Doc): Record<string, number> {
@@ -79,10 +116,17 @@ class Short extends Error {
   }
 }
 
+/** Somebody else ended the run of an order, or turned it back. */
+class Ended extends Error {}
+
 interface Change {
   type: MovementType;
-  /** The units that come in, or go out when negative; or what they are for the stock there is. */
-  change: number | ((stockQty: number) => number);
+  /** The units that come in, or go out when negative; or what they are for the product as it is. */
+  change: number | ((product: Doc) => number | Promise<number>);
+  /** The id of its movement, when it is a step of a run: with one, it moves once however many times it is asked. */
+  id?: string;
+  /** Asked after reading the product: whether the step is still wanted. */
+  wanted?: () => Promise<boolean>;
   /** Where; the main one by default. */
   warehouse?: string;
   /** For a transfer: where the units that go out come in. */
@@ -126,7 +170,10 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
     db.updateIf(MOVEMENT_CLASS, movement, { status: "recording" }, { status: "completed" });
   /** Whether the units of a movement moved: it was completed, or its product still names it. */
   const counted = async (movement: string, productId: string): Promise<boolean> =>
-    (await db.read("Product", productId))?.lastMovement === movement ||
+    await countedIn(await db.read("Product", productId), movement);
+  /** The same for a product already read: a movement is completed before its product names another. */
+  const countedIn = async (product: Doc | null, movement: string): Promise<boolean> =>
+    product?.lastMovement === movement ||
     (await db.read(MOVEMENT_CLASS, movement))?.status === "completed";
 
   /** The only place that changes the stock of a product: all of it in one write, from the stock it read. */
@@ -134,7 +181,8 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
     const at = ask.warehouse ?? MAIN_WAREHOUSE;
     let movement: string | undefined;
     const forget = async () => {
-      if (movement && !await counted(movement, id)) {
+      // The one of a run may be somebody else's too: `turnBack` takes it away.
+      if (movement && !ask.id && !await counted(movement, id)) {
         await db.delete(MOVEMENT_CLASS, { objectId: movement });
       }
       movement = undefined;
@@ -143,9 +191,18 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
       for (const until = Date.now() + PATIENCE_MS; Date.now() < until;) {
         const product = await read("Product", id);
         const before = product.stockQty ?? 0;
+        if (ask.id && await countedIn(product, ask.id)) {
+          await complete(ask.id);
+          return { before, after: product };
+        }
+        // Asked after the read: if the run turns back from here on, the product changes and the write below fails.
+        if (ask.wanted && !await ask.wanted()) throw new Ended();
         const places = placesOf(product);
-        const change = units(typeof ask.change === "function" ? ask.change(before) : ask.change);
-        if (!change) return { before, after: product };
+        const change = units(
+          typeof ask.change === "function" ? await ask.change(product) : ask.change,
+        );
+        // A step of a run that moves nothing still marks the product, so that nobody is half way through the other.
+        if (!change && !ask.id) return { before, after: product };
         const left = units((places[at] ?? 0) + change);
         if (change < 0 && left < 0 && !ask.force) throw new Short(product.name, places[at] ?? 0);
 
@@ -155,7 +212,8 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
           Object.entries(places).filter(([place, qty]) => place !== MAIN_WAREHOUSE && qty !== 0),
         );
         const [from, to] = change < 0 ? [at, ask.to] : [undefined, at];
-        movement ??= (await create(MOVEMENT_CLASS, {
+        const record = () => ({
+          ...(ask.id ? { objectId: ask.id } : {}),
           type: ask.type,
           product: pointer("Product", id),
           productName: product.name,
@@ -168,8 +226,16 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
           ...(ask.user?.objectId ? { user: pointer("_User", ask.user.objectId) } : {}),
           status: "recording",
           ACL: {},
-        })).objectId as string;
-        const mine = movement;
+        });
+        if (ask.id) {
+          movement = ask.id;
+          if (change && !await db.read(MOVEMENT_CLASS, movement)) {
+            await create(MOVEMENT_CLASS, record()).catch(async (e) => {
+              if (!await db.read(MOVEMENT_CLASS, ask.id)) throw e; // another replica made it
+            });
+          }
+        }
+        const mine: string = movement ??= (await create(MOVEMENT_CLASS, record())).objectId;
         // The one before is complete before the product stops naming it.
         if (product.lastMovement) await complete(product.lastMovement);
         const stockQty = ask.to ? before : units(before + change);
@@ -280,8 +346,6 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
     stock: async (id: string, query: Doc, rules?: any): Promise<Doc> => {
       await read("Warehouse", id);
       needsMongo("The stock of a warehouse");
-      // shortcut: it goes through the products without an index; one per warehouse, or its own class, when a catalogue
-      // of hundreds of thousands makes it slow.
       const away = {
         $sum: {
           $map: {
@@ -334,6 +398,213 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
   const reasonOf = (reason: string) => {
     if (!reason.trim()) throw ZenithErrors.validationFailed("reason is required.");
     return reason;
+  };
+
+  // ── The run of an order ─────────────────────────────────────────────────────
+
+  /** The units of each product of an order: two lines of the same product need the sum of both. */
+  const unitsOf = (order: Doc): Map<string, number> => {
+    const wanted = new Map<string, number>();
+    for (const item of order.items ?? []) {
+      const id = item.product?.objectId;
+      if (id) wanted.set(id, (wanted.get(id) ?? 0) + (Number(item.qty) || 0));
+    }
+    return wanted;
+  };
+  const blocked = (short: string[]) =>
+    ZenithErrors.invalidRequest(`Fulfillment bloqueado por stock:\n${short.join("\n")}`);
+  const lacks = (name: string, there: number, qty: number) =>
+    `Stock insuficiente para '${name}': disponible ${there}, requerido ${qty}.`;
+  const gone = (id: string) => `Producto ${id} no encontrado.`;
+  const isMissing = (e: unknown) =>
+    e instanceof ZenithError && e.code === ZenithErrorCode.OBJECT_NOT_FOUND;
+  const busy = (id: string) => ZenithErrors.invalidRequest(`La orden ${id} ya se está cumpliendo.`);
+
+  const release = Object.fromEntries(RUN_FIELDS.map((f) => [f, { __op: "Delete" }]));
+  const inRun = (order: Doc) => ({ status: FULFILLING, stockRun: order.stockRun });
+  const change = (order: Doc, conditions: Doc, patch: Doc) =>
+    db.updateIf(ERP_ORDER_CLASS, order.objectId, { ...inRun(order), ...conditions }, {
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    });
+  /** Leaves the run to nobody else for a while. */
+  const hold = (order: Doc, conditions: Doc = {}) =>
+    change(order, conditions, { stockRunAt: Date.now() + LEASE_MS });
+
+  /** What a run has moved goes back. The order is approved again. */
+  const turnBack = async (order: Doc): Promise<void> => {
+    const sale = order.type !== "purchase";
+    for (const [id, qty] of unitsOf(order)) {
+      await hold(order);
+      const out = `${order.stockRun}-${id}`;
+      let moved = false;
+      await move(id, {
+        id: `${out}-undo`,
+        type: "undo",
+        warehouse: order.warehouse?.objectId,
+        orderId: order.objectId,
+        user: order.stockBy ? { objectId: order.stockBy } : undefined,
+        force: true,
+        change: async (product) => {
+          moved = await countedIn(product, out);
+          return moved ? (sale ? qty : -qty) : 0;
+        },
+      }).catch((e) => {
+        if (!isMissing(e)) throw e; // deleted since: there is no stock to give back to
+      });
+      // Nobody can move it any more: the product changed after the run turned back.
+      if (!moved && (await db.read(MOVEMENT_CLASS, out))?.status === "recording") {
+        await db.delete(MOVEMENT_CLASS, { objectId: out });
+      }
+    }
+    if (await change(order, { stockUndo: true }, { ...release, status: "approved" })) {
+      audit(
+        "ORDER_STOCK_RETURNED",
+        order.objectId,
+        ERP_ORDER_CLASS,
+        order.stockBy ? { objectId: order.stockBy } : undefined,
+        { status: FULFILLING },
+        { status: "approved" },
+      );
+    }
+  };
+
+  /**
+   * Moves what is left of a run and closes the order. When it cannot, it turns back and throws why. A run that is
+   * `resumed` turns back only when there is no stock: any other failure is for the next try.
+   */
+  const carryOn = async (order: Doc, resumed: boolean): Promise<void> => {
+    if (order.stockUndo) return await turnBack(order);
+    const sale = order.type !== "purchase";
+    const user = order.stockBy ? { objectId: order.stockBy } : undefined;
+    const few: Doc[] = [];
+    let short = false;
+    const stop = (why: string) => {
+      short = true;
+      return blocked([why]);
+    };
+    try {
+      for (const [id, qty] of unitsOf(order)) {
+        await hold(order);
+        const moved = await move(id, {
+          id: `${order.stockRun}-${id}`,
+          wanted: async () => {
+            const now = await db.read(ERP_ORDER_CLASS, order.objectId);
+            return now?.stockRun === order.stockRun && !now?.stockUndo;
+          },
+          type: sale ? "sale" : "purchase",
+          change: sale ? -qty : qty,
+          warehouse: order.warehouse?.objectId,
+          orderId: order.objectId,
+          user,
+        }).catch(async (e) => {
+          if (e instanceof Short) throw stop(lacks(e.name, e.there, qty));
+          if (!isMissing(e)) throw e;
+          // Deleted once it was taken, it was taken; and in a purchase there is no stock to add to.
+          if (sale && !await db.read(MOVEMENT_CLASS, `${order.stockRun}-${id}`)) {
+            throw stop(gone(id));
+          }
+        });
+        if (sale && moved && low(moved)) few.push(moved.after);
+      }
+    } catch (e) {
+      if (e instanceof Ended) return await ended(order);
+      if (resumed && !short) throw e;
+      if (await change(order, { stockUndo: null }, { stockUndo: true })) {
+        // If it cannot finish, the run stays and somebody else ends it.
+        await turnBack({ ...order, stockUndo: true }).catch((undo: Error) =>
+          obs?.warn?.(`[ERPTrait] Order ${order.objectId} is still going back: ${undo.message}`)
+        );
+        throw e;
+      }
+      return await ended(order);
+    }
+    if (!await change(order, { stockUndo: null }, { ...release, status: "fulfilled" })) {
+      return await ended(order);
+    }
+    audit("ORDER_FULFILLED", order.objectId, ERP_ORDER_CLASS, user, { status: "approved" }, {
+      status: "fulfilled",
+    });
+    few.forEach(warnLow);
+    events?.emit?.("ERP.orderFulfilled", { orderId: order.objectId });
+  };
+  /** Somebody else ended this run: well, or it cannot be said that it was. */
+  const ended = async (order: Doc): Promise<void> => {
+    const now = await db.read(ERP_ORDER_CLASS, order.objectId);
+    if (now?.stockRun !== order.stockRun) {
+      // Nobody can move anything of it any more: what this one was about to write goes away.
+      for (const id of unitsOf(order).keys()) {
+        const out = `${order.stockRun}-${id}`;
+        if (!await counted(out, id)) await db.delete(MOVEMENT_CLASS, { objectId: out });
+      }
+    }
+    if (now?.status !== "fulfilled") throw busy(order.objectId);
+  };
+
+  /** Ships a sale, or takes in a purchase: all of it or nothing. */
+  const fulfill = async (orderId: string, user: any): Promise<void> => {
+    let order = await read(ERP_ORDER_CLASS, orderId);
+    if (order.status === FULFILLING) {
+      // One that was cut: this request ends it instead of waiting for `resume`.
+      if (!order.stockRun || order.stockRunAt > Date.now()) throw busy(orderId);
+      if (!await hold(order, { stockRunAt: order.stockRunAt })) throw busy(orderId);
+      await carryOn(order, true);
+      order = await read(ERP_ORDER_CLASS, orderId);
+      if (order.status === "fulfilled") return;
+    }
+    if (order.status !== "approved") {
+      throw ZenithErrors.invalidRequest(
+        `La orden ${orderId} no está en estado 'approved'. Estado actual: '${order.status}'.`,
+      );
+    }
+    const warehouse: string | undefined = order.warehouse?.objectId;
+    if (warehouse) await open(warehouse);
+    if (order.type !== "purchase") {
+      // Enough of everything before anything is touched.
+      const short: string[] = [];
+      for (const [id, qty] of unitsOf(order)) {
+        const product = await db.read("Product", id);
+        if (!product) short.push(gone(id));
+        else {
+          const there = placesOf(product)[warehouse ?? MAIN_WAREHOUSE] ?? 0;
+          if (there < qty) short.push(lacks(product.name, there, qty));
+        }
+      }
+      if (short.length) throw blocked(short);
+    }
+    // The order is taken in one step: of two requests at once, only one ships it.
+    const run = crypto.randomUUID();
+    const taken = await db.updateIf(ERP_ORDER_CLASS, orderId, { status: "approved" }, {
+      status: FULFILLING,
+      stockRun: run,
+      stockRunAt: Date.now() + LEASE_MS,
+      ...(user?.objectId ? { stockBy: user.objectId } : {}),
+      updatedAt: new Date().toISOString(),
+    });
+    if (!taken) throw busy(orderId);
+    // As it is now that nobody can change it.
+    order = await read(ERP_ORDER_CLASS, orderId);
+    if (order.stockRun === run) await carryOn(order, false);
+    else await ended({ ...order, stockRun: run });
+  };
+
+  /** Ends the runs whose process died. It may be called on every replica at once. */
+  const resume = async (): Promise<number> => {
+    let done = 0;
+    const cut = await db.find(ERP_ORDER_CLASS, {
+      status: FULFILLING,
+      stockRunAt: { $lt: Date.now() },
+    }, { order: "stockRunAt", limit: 100 });
+    for (const order of cut) {
+      if (!order.stockRun || !await hold(order, { stockRunAt: order.stockRunAt })) continue;
+      try {
+        await carryOn(order, true);
+        done++;
+      } catch (e) {
+        obs?.warn?.(`[ERPTrait] Order ${order.objectId} was cut: ${(e as Error).message}`);
+      }
+    }
+    return done;
   };
 
   return {
@@ -419,7 +690,7 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
       if (typeof stockQty !== "number" && Number.isNaN(by)) return false;
       await move(id, {
         type: "adjustment",
-        change: typeof stockQty === "number" ? (now) => stockQty - now : by,
+        change: typeof stockQty === "number" ? (now) => stockQty - (now.stockQty ?? 0) : by,
         force: true,
         user,
       });
@@ -437,58 +708,8 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
       return pointer("Warehouse", id);
     },
 
-    /**
-     * Ships a sale, or takes in a purchase: all of it or nothing. `take` takes the order, in one step, once there is
-     * enough; if somebody else empties a product meanwhile, what was moved goes back.
-     */
-    fulfill: async (order: Doc, take: () => Promise<void>, user: any): Promise<void> => {
-      const warehouse: string | undefined = order.warehouse?.objectId;
-      if (warehouse) await open(warehouse);
-      const sale = order.type !== "purchase";
-      // One line per product: two lines of the same product need the sum of both.
-      const wanted = new Map<string, number>();
-      for (const item of order.items ?? []) {
-        const id = item.product?.objectId;
-        if (id) wanted.set(id, (wanted.get(id) ?? 0) + (Number(item.qty) || 0));
-      }
-      const blocked = (short: string[]) =>
-        ZenithErrors.invalidRequest(`Fulfillment bloqueado por stock:\n${short.join("\n")}`);
-      const lacks = (name: string, there: number, qty: number) =>
-        `Stock insuficiente para '${name}': disponible ${there}, requerido ${qty}.`;
-
-      const short: string[] = [];
-      for (const [id, qty] of wanted) {
-        const product = await db.read("Product", id);
-        if (!product) {
-          if (sale) short.push(`Producto ${id} no encontrado.`);
-          else wanted.delete(id); // what no longer exists has no stock to add to
-          continue;
-        }
-        const there = placesOf(product)[warehouse ?? MAIN_WAREHOUSE] ?? 0;
-        if (sale && there < qty) short.push(lacks(product.name, there, qty));
-      }
-      if (short.length) throw blocked(short);
-      await take();
-
-      const undo: Array<() => Promise<unknown>> = [];
-      const few: Doc[] = [];
-      const about = { warehouse, orderId: order.objectId, user };
-      try {
-        for (const [id, qty] of wanted) {
-          const change = sale ? -qty : qty;
-          const moved = await move(id, { ...about, type: sale ? "sale" : "purchase", change })
-            .catch((e) => {
-              throw e instanceof Short ? blocked([lacks(e.name, e.there, qty)]) : e;
-            });
-          undo.push(() => move(id, { ...about, type: "undo", change: -change, force: true }));
-          if (sale && low(moved)) few.push(moved.after);
-        }
-      } catch (e) {
-        for (const back of undo) await back();
-        throw e;
-      }
-      few.forEach(warnLow);
-    },
+    fulfill,
+    resume,
 
     /** What came in and went out, the newest first: `productId`, `warehouseId`, `orderId` and `type` narrow it. */
     movements: async (

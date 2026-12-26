@@ -100,6 +100,9 @@ admin GET /zen/erp/inventory/$SILLA/stock
 - Zenith calcula `subtotal`, `tax` y `total`: aquí 320, 67.2 y 387.2. `tax` es el porcentaje de cada línea.
 - `fulfill` solo vale para un pedido `approved`. Descuenta todo el stock o nada: si falta un producto responde 102 y
   devuelve lo que ya había tomado. Dos peticiones a la vez no lo descuentan dos veces.
+- Mientras se mueven sus productos, el pedido está `fulfilling` y no se puede cambiar. Si el servidor muere en ese momento, otra
+  réplica, o él mismo al volver, lo termina en minuto y medio como mucho: mueve lo que falta, sin repetir nada, y lo deja
+  `fulfilled`. Si ya no hay stock para lo que falta, devuelve lo tomado y el pedido vuelve a `approved`.
 - Con `"type": "purchase"`, `fulfill` suma al stock lo comprado.
 - Cuando un producto queda en su mínimo o por debajo, sale el evento `ERP.lowStock`, que puede lanzar una
   [automatización](./28-automatizaciones.md).
@@ -167,10 +170,15 @@ Para que tu personal lleve los registros de todos, con permisos y sin la master 
   ([series](./61-ventas-y-gestion.md)), pero no las firma ni las presenta a nadie.
 - No hay rutas para los cobros: marca la factura con `PUT /zen/erp/invoices/<id>` y `{ "status": "paid" }`.
 - **La lista de movimientos y lo que hay en un almacén** necesitan MongoDB, que es la base de datos con la que arranca Zenith.
-- **Si el servidor muere mientras entrega un pedido de varios productos**, el pedido queda `fulfilled` y puede faltar mover
-  alguno. Los movimientos con su `orderId` dicen cuáles salieron; el resto, con un ajuste a mano.
 - **Al actualizar varias réplicas**, crea el primer almacén cuando todas tengan esta versión: las anteriores solo miran el total.
-- `/zen/erp/warehouses/<id>/stock` recorre todos los productos: no lo he medido con catálogos de cientos de miles.
+- **`count=1` cuesta más que la página.** Con 200.000 productos y un millón de movimientos, en un PC ocupado con otras cosas:
+
+  | Lista                       | Una página | Con `count=1`                  |
+  | --------------------------- | ---------- | ------------------------------ |
+  | Lo que hay en el principal  | 10 a 20 ms | 0,5 a 0,6 s                    |
+  | Lo que hay en otro almacén  | 5 a 10 ms  | menos de 0,1 s                 |
+  | Movimientos, todos          | 5 a 10 ms  | 0,3 a 0,4 s                    |
+  | Los de un almacén o un tipo | 5 a 10 ms  | 1,1 a 1,7 s con más de 500.000 |
 
 ## Lo que no he comprobado
 

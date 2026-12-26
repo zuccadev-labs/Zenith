@@ -16,7 +16,7 @@ Las piezas `admin`, `crm` y `erp` encendidas. Si una está apagada, sus listas n
 | ------------------ | -------------------------------------------------------------------- |
 | `crm:read`         | Ver oportunidades, interesados, contactos, empresas y actividad      |
 | `crm:manage`       | Además, crearlos, cambiarlos, borrarlos y decidir quién los gestiona |
-| `erp:read`         | Ver pedidos, facturas, productos y proveedores                       |
+| `erp:read`         | Ver pedidos, facturas, productos, almacenes y proveedores            |
 | `erp:manage`       | Además, crearlos, cambiarlos, mover existencias, cobrar y numerar    |
 | `employees:read`   | Ver los empleados, con su salario                                    |
 | `employees:manage` | Además, darlos de alta y cambiarlos                                  |

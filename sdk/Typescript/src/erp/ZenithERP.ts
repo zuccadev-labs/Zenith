@@ -52,7 +52,7 @@ export interface ERPOrderLine {
 export interface ERPOrder {
   objectId?: string;
   type: "purchase" | "sale";
-  status?: "draft" | "approved" | "fulfilled" | "cancelled";
+  status?: "draft" | "approved" | "fulfilling" | "fulfilled" | "cancelled";
   customer?: ERPPointer;
   supplier?: ERPPointer;
   items: ERPOrderLine[];
