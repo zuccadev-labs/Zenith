@@ -17,6 +17,15 @@
 - **Refusals of the ERP say why in data.** `reason` next to `code` and `error`, and what it is about: for the lack of stock
   (`not_enough_stock`), each product with what there is and what was asked. The business dashboard tells them in the
   person's language.
+- **Mail and calendar work without an adapter.** A mailbox with the provider `imap` is read by IMAP and sends by SMTP, and a
+  calendar with the provider `caldav` and a `url` is read and written by CalDAV, with the `credentials` its owner gives. Always
+  with TLS and the certificate checked. Only what is new is read (UIDVALIDITY and UID; `sync-token`, or `ctag` and `etag`), by pages:
+  a cut neither loses nor repeats anything, and one replica at a time reads a channel. An adapter of the app for `imap` or `caldav`
+  still wins. New dependencies, pinned: `imapflow` 2.15.2 (MIT) and `nodemailer` 11.1.0 (MIT-0).
+- **`PUT /zen/calendar/channels/:objectId`**, for its owner: name, zone, `url`, `calendarId` and `credentials`.
+- **Adapters that read by pages:** `syncMessages` for mail and `syncEvents` for calendars, from a position the engine keeps. The
+  answer of a sync may carry `more`, `busy`, `removed` and `skipped`.
+- **Mail:** `imapTls` and `smtpTls` in a channel; `truncated` and `rejected` in a message.
 - **Business dashboard: customers and money.** Customers with their people, invitations and licences; plans; usage by
   month with its CSV, for all or for one customer; and Stripe subscriptions. By the permissions that already existed.
 - **Business dashboard: people and security.** Who has an account and where it is open, by browser and system, and closing
@@ -70,6 +79,14 @@
 - **Every message of the ERP, the custom objects, the CSV import, the workspaces and the automations is in English**, as the
   rest of the engine. Some were in Spanish. Their codes and statuses are the same; an app that compared the text has to
   look at `code` or `reason`.
+- **An event that repeats counts each time it happens**: in the conflicts, and in a list with a range, where it comes once with its
+  `occurrences`. Until now only its first date did. New series keep their hour when the clocks change (`timezone` of their channel),
+  and the iCal feed says it with its `VTIMEZONE` and `EXDATE`.
+- **Syncing a channel that is already being synced** answers `busy: true` and does nothing, instead of reading it twice.
+- **An `imap` channel without `imapHost` or `credentials`** answers 400 instead of 501, where the app has no adapter for it.
+- **`messageCount` of a thread** also counts what is sent into it, `lastSyncAt` is when the sync started, and a link to the CRM made
+  by hand is not undone by a sync.
+- **A `url`, `imapHost` or `smtpHost` written with the master key** may be private, but never the metadata address of a cloud.
 - **An order is `fulfilling` while its products move**, and cannot be changed meanwhile. A change of an order that somebody
   moved at the same time is a 409, also with the master key.
 - **Roles that already exist are not touched.** Add `audit:read` to an `admin` role made by an earlier version, and

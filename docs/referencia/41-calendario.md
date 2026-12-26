@@ -17,6 +17,7 @@ Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.
 | [Crea un canal de calendario](#post-zen-calendar-channels)                                | `POST /zen/calendar/channels`                               | Usuario |
 | [Lista los huecos disponibles](#get-zen-calendar-channels-channelid-slots)                | `GET /zen/calendar/channels/{channelId}/slots`              | Usuario |
 | [Crea un hueco de disponibilidad](#post-zen-calendar-channels-channelid-slots)            | `POST /zen/calendar/channels/{channelId}/slots`             | Usuario |
+| [Actualiza un canal de calendario](#put-zen-calendar-channels-objectid)                   | `PUT /zen/calendar/channels/{objectId}`                     | Usuario |
 | [Borra un canal de calendario](#delete-zen-calendar-channels-objectid)                    | `DELETE /zen/calendar/channels/{objectId}`                  | Usuario |
 | [Sincroniza ya un canal de calendario](#post-zen-calendar-channels-objectid-sync)         | `POST /zen/calendar/channels/{objectId}/sync`               | Usuario |
 | [Detecta conflictos de horario](#post-zen-calendar-conflicts)                             | `POST /zen/calendar/conflicts`                              | Usuario |
@@ -62,6 +63,7 @@ curl "http://localhost:1409/zen/calendar/channels" \
 | `timezone`     | `string`                                                  | No        |                        |
 | `syncInterval` | `integer`                                                 | No        |                        |
 | `calendarId`   | `string \| null`                                          | No        |                        |
+| `url`          | `string \| null`                                          | No        |                        |
 | `credentials`  |                                                           | No        | JSON                   |
 | `workspaceId`  | `string \| null`                                          | No        |                        |
 | `ACL`          |                                                           | No        | JSON                   |
@@ -142,6 +144,44 @@ curl -X POST "http://localhost:1409/zen/calendar/channels/<channelId>/slots" \
   -d '{"startAt":"<startAt>","endAt":"<endAt>"}'
 ```
 
+## Actualiza un canal de calendario {#put-zen-calendar-channels-objectid}
+
+`PUT /zen/calendar/channels/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre         | Tipo             | Requerido | Descripción |
+| -------------- | ---------------- | --------- | ----------- |
+| `name`         | `string`         | No        |             |
+| `timezone`     | `string`         | No        |             |
+| `syncInterval` | `integer`        | No        |             |
+| `calendarId`   | `string \| null` | No        |             |
+| `url`          | `string \| null` | No        |             |
+| `credentials`  |                  | No        | JSON        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `provider`, `status`, `timezone`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/zen/calendar/channels/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 ## Borra un canal de calendario {#delete-zen-calendar-channels-objectid}
 
 `DELETE /zen/calendar/channels/{objectId}`
@@ -181,7 +221,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `synced`, `created`, `updated`.
+- `200`: correcto. Campos: `synced`, `created`, `updated`, `removed`, `skipped`, `more`, `busy`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

@@ -17,8 +17,10 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. En l
 `marketplace` solo apuntaba instalaciones (el market del ecosistema es syncbin), `edge` corría WebAssembly sin límite
 de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir sesión. Esto es lo que sigue faltando:
 
-- **Correo y calendario:** `emailSync` y `calendarSync` no traen ningún adaptador (IMAP, SMTP, Google, Outlook,
-  CalDAV): lo pone la app con `registerAdapter`. Sin él, sincronizar o enviar responde 501.
+- **Correo y calendario:** `emailSync` y `calendarSync` traen IMAP, SMTP y CalDAV. Gmail, Google Calendar, Outlook y
+  Microsoft 365 con OAuth, y el feed `ical`, los pone la app con `registerAdapter`
+  ([qué haría falta](../users/68-correo-y-calendario.md#gmail-google-calendar-outlook-y-microsoft-365-con-oauth)). Los de Zenith no se han
+  probado contra ningún servicio comercial.
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora

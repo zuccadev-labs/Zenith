@@ -136,6 +136,10 @@ jobs:
           echo "WORKERD_BIN=$RUNNER_TEMP/workerd/package/bin/workerd" >> "$GITHUB_ENV"
         env:
           WORKERD_SHA512: 6ireDdUoF4mykvpddXSOxGRAnsYAAtEHTNhKgM5fJOinZalq27RsMBib6pkKtEIhhsrECpRr3kO/T/fe/hOEWA==
+      - name: Start the mail and calendar servers (Dovecot, Mailpit, Radicale)
+        run: |
+          ../tools/mail-lab.sh up "$RUNNER_TEMP/mail-lab"
+          cat "$RUNNER_TEMP/mail-lab/ca.pem" >> "$RUNNER_TEMP/vault-ca.pem"
       - name: Integration tests
         env:
           ZENITH_TEST_S3_URL: http://127.0.0.1:29001
@@ -151,6 +155,7 @@ jobs:
           ZENITH_STRESS_MONGO_CONTAINER: mongors
         run: |
           export DENO_CERT="$RUNNER_TEMP/vault-ca.pem"
+          source "$RUNNER_TEMP/mail-lab/env"
           deno test --allow-all --no-check --unstable-kv --frozen \
             tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
 

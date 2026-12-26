@@ -16707,6 +16707,48 @@
           "response": []
         },
         {
+          "name": "Actualiza un canal de calendario",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/calendar/channels/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "calendar",
+                "channels",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Borra un canal de calendario",
           "request": {
             "method": "DELETE",

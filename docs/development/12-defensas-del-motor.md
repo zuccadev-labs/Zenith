@@ -98,7 +98,9 @@ mensaje genérico y el detalle va al log.
   no lo son, pliega las líneas a 75 octetos, y las rutas rechazan esos valores al escribir.
 - **IMAP y SMTP.** Un host comprobado al escribirlo podía resolver después a una dirección interna. Si no lo
   escribió la master key, el motor lo resuelve otra vez antes de cada conexión y pasa las direcciones comprobadas al
-  adaptador en `channel.resolvedHosts`.
+  adaptador en `channel.resolvedHosts`. Los adaptadores del motor (IMAP, SMTP y CalDAV) conectan solo a esas
+  direcciones, siempre con TLS y con el certificado comprobado contra el nombre; en CalDAV van en
+  `channel.resolvedAddresses`. Quien no es la master key solo puede usar los puertos del correo.
 
 ## Zen-Internal-Token
 

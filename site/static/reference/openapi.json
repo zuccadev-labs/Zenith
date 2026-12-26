@@ -70852,6 +70852,13 @@
                     ],
                     "maxLength": 256
                   },
+                  "url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 2000
+                  },
                   "credentials": {
                     "description": "JSON"
                   },
@@ -71376,6 +71383,197 @@
       }
     },
     "/zen/calendar/channels/{objectId}": {
+      "put": {
+        "operationId": "put_zen_calendar_channels_By_objectId",
+        "summary": "Actualiza un canal de calendario",
+        "tags": [
+          "Calendar"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "syncInterval": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 86400
+                  },
+                  "calendarId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 256
+                  },
+                  "url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 2000
+                  },
+                  "credentials": {
+                    "description": "JSON"
+                  }
+                },
+                "additionalProperties": false,
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "provider": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "timezone": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ACL": {
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "objectId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
+      },
       "delete": {
         "operationId": "delete_zen_calendar_channels_By_objectId",
         "summary": "Borra un canal de calendario",
@@ -71502,6 +71700,22 @@
                     },
                     "updated": {
                       "type": "integer"
+                    },
+                    "removed": {
+                      "type": "integer",
+                      "description": "Cancelados aquí porque ya no están en el proveedor"
+                    },
+                    "skipped": {
+                      "type": "integer",
+                      "description": "Objetos del proveedor que no se han podido leer"
+                    },
+                    "more": {
+                      "type": "boolean",
+                      "description": "Queda por leer: vuelve a llamar"
+                    },
+                    "busy": {
+                      "type": "boolean",
+                      "description": "Otra sincronización de este canal está en marcha"
                     }
                   },
                   "required": [
@@ -87346,6 +87560,20 @@
                     "minimum": 1,
                     "maximum": 65535
                   },
+                  "imapTls": {
+                    "type": "string",
+                    "enum": [
+                      "implicit",
+                      "starttls"
+                    ]
+                  },
+                  "smtpTls": {
+                    "type": "string",
+                    "enum": [
+                      "implicit",
+                      "starttls"
+                    ]
+                  },
                   "syncInterval": {
                     "type": "integer",
                     "minimum": 60,
@@ -87584,6 +87812,20 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 65535
+                  },
+                  "imapTls": {
+                    "type": "string",
+                    "enum": [
+                      "implicit",
+                      "starttls"
+                    ]
+                  },
+                  "smtpTls": {
+                    "type": "string",
+                    "enum": [
+                      "implicit",
+                      "starttls"
+                    ]
                   },
                   "syncInterval": {
                     "type": "integer",
@@ -87871,6 +88113,14 @@
                     },
                     "threads": {
                       "type": "integer"
+                    },
+                    "more": {
+                      "type": "boolean",
+                      "description": "Queda por leer: vuelve a llamar"
+                    },
+                    "busy": {
+                      "type": "boolean",
+                      "description": "Otra sincronización de este canal está en marcha"
                     }
                   },
                   "required": [
