@@ -31,16 +31,18 @@ import {
   PRODUCT_RULES,
   SUPPLIER_RULES,
 } from "../erp/erp-team.ts";
+import { STOCK_ANSWERS, TRANSFER_RULES, WAREHOUSE_RULES } from "../erp/erp-stock.ts";
 import { PAYMENT_RULES, REFUND_RULES } from "../erp/erp-money.ts";
 import { SERIES_KINDS, SERIES_RULES } from "../erp/erp-numbers.ts";
 
 registerPermissions([
   { name: "crm:read", description: "Ver los contactos, empresas, oportunidades y actividades" },
   { name: "crm:manage", description: "Crear, cambiar y borrar en el CRM, de cualquier dueño" },
-  { name: "erp:read", description: "Ver productos, proveedores, pedidos y facturas" },
+  { name: "erp:read", description: "Ver productos, almacenes, proveedores, pedidos y facturas" },
   {
     name: "erp:manage",
-    description: "Cambiar productos, stock, proveedores, pedidos y facturas, y registrar cobros",
+    description:
+      "Cambiar productos, stock, almacenes, proveedores, pedidos y facturas, y registrar cobros",
   },
   {
     name: "employees:read",
@@ -91,6 +93,7 @@ const LABEL: Record<string, string> = {
   Supplier: "name",
   ErpOrder: "number",
   ForumCategory: "name",
+  Warehouse: "name",
 };
 const MAX_BODY_ROWS = 1000;
 
@@ -273,7 +276,7 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
 
   /** The list, read, create, change and, where there is one, delete of a class of the ERP. */
   const erpCrud = (
-    plural: "products" | "suppliers" | "orders" | "invoices" | "employees",
+    plural: "products" | "suppliers" | "warehouses" | "orders" | "invoices" | "employees",
     all: string,
     single: string,
     area: "erp" | "employees",
@@ -349,6 +352,7 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
   const erpRoutes = [
     ...erpCrud("products", "los productos y su stock", "un producto", "erp", true),
     ...erpCrud("suppliers", "los proveedores", "un proveedor", "erp", true),
+    ...erpCrud("warehouses", "los almacenes", "un almacén", "erp", false),
     ...erpCrud("orders", "los pedidos", "un pedido", "erp", false),
     ...erpCrud("invoices", "las facturas", "una factura", "erp", false),
     ...erpCrud("employees", "los empleados", "un empleado", "employees", false),
@@ -356,6 +360,38 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
       "/admin/erp/products/:objectId/stock",
       "Suma o resta unidades de un producto, con su motivo",
       (api, ctx, body) => api.products.moveStock(ctx.params.objectId, body, ctx),
+    ),
+    act(
+      "/admin/erp/products/:objectId/transfer",
+      "Pasa unidades de un producto de un almacén a otro",
+      (api, ctx, body) => api.products.transfer(ctx.params.objectId, body, ctx),
+    ),
+    guarded(
+      "GET",
+      "/admin/erp/products/:objectId/warehouses",
+      "Lo que hay de un producto en cada almacén",
+      "erp:read",
+      async (_r, ctx) => erp().products.warehouses(ctx.params.objectId),
+      200,
+      erpDetail,
+    ),
+    guarded(
+      "GET",
+      "/admin/erp/warehouses/:objectId/stock",
+      "Los productos que hay en un almacén",
+      "erp:read",
+      async (req, ctx) => erp().warehouses.stock(ctx.params.objectId, queryOf(req)),
+      200,
+      "Acepta where, order, limit, skip y count, sobre los campos del producto.",
+    ),
+    guarded(
+      "GET",
+      "/admin/erp/movements",
+      "Entradas, salidas, ajustes y traspasos del stock, el más reciente primero",
+      "erp:read",
+      async (req) => named(await erp().movements(queryOf(req))),
+      200,
+      "Se filtran con productId, warehouseId, orderId o type, además de where.",
     ),
     act(
       "/admin/erp/orders/:objectId/status",
@@ -471,6 +507,13 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     true,
   );
   crudDocs(
+    "/admin/erp/warehouses",
+    E.Warehouse.fields,
+    ruled(WAREHOUSE_RULES, ["name"]),
+    ruled(WAREHOUSE_RULES),
+    false,
+  );
+  crudDocs(
     "/admin/erp/orders",
     E.ErpOrder.fields,
     ruled({ ...ORDER_RULES, type: { type: "enum", values: ["sale", "purchase"] } }, [
@@ -520,7 +563,12 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     "POST /admin/erp/products/:objectId/stock": object({
       change: "number! Unidades que entran, o salen si es negativo",
       reason: "string!",
+      warehouseId: "string El almacén; sin él, el principal",
     }),
+    "POST /admin/erp/products/:objectId/transfer": ruled(
+      TRANSFER_RULES,
+      Object.keys(TRANSFER_RULES),
+    ),
     "POST /admin/erp/orders/:objectId/status": states(ORDER_STEPS),
     "POST /admin/erp/orders/:objectId/fulfill": null,
     "POST /admin/erp/invoices/:objectId/status": object({
@@ -564,6 +612,19 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
     }),
     "GET /admin/crm/people": results(object({ objectId: "string!", username: "string!" })),
     "POST /admin/erp/products/:objectId/stock": stored(E.Product.fields),
+    "POST /admin/erp/products/:objectId/transfer": object({
+      productId: "string!",
+      stockQty: "number! El total, que no cambia",
+      warehouses: STOCK_ANSWERS.breakdown,
+    }),
+    "GET /admin/erp/products/:objectId/warehouses": object({
+      results: STOCK_ANSWERS.breakdown,
+    }, { required: ["results"] }),
+    "GET /admin/erp/warehouses/:objectId/stock": results(STOCK_ANSWERS.content, { count }),
+    "GET /admin/erp/movements": results(
+      STOCK_ANSWERS.movement(E.ErpStockMovement.fields),
+      { count, names },
+    ),
     "POST /admin/erp/orders/:objectId/status": stored(E.ErpOrder.fields),
     "POST /admin/erp/orders/:objectId/fulfill": stored(E.ErpOrder.fields),
     "POST /admin/erp/invoices/:objectId/status": stored(E.Invoice.fields, pending),

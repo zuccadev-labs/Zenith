@@ -97,6 +97,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Lista los cobros y devoluciones de una factura](#get-admin-erp-invoices-objectid-payments)                     | `GET /admin/erp/invoices/{objectId}/payments`                 | Usuario |
 | [Registra una devolución, hasta lo cobrado](#post-admin-erp-invoices-objectid-refund)                           | `POST /admin/erp/invoices/{objectId}/refund`                  | Usuario |
 | [Marca una factura como enviada](#post-admin-erp-invoices-objectid-status)                                      | `POST /admin/erp/invoices/{objectId}/status`                  | Usuario |
+| [Entradas, salidas, ajustes y traspasos del stock, el más reciente primero](#get-admin-erp-movements)           | `GET /admin/erp/movements`                                    | Usuario |
 | [Lista los pedidos](#get-admin-erp-orders)                                                                      | `GET /admin/erp/orders`                                       | Usuario |
 | [Crea un pedido](#post-admin-erp-orders)                                                                        | `POST /admin/erp/orders`                                      | Usuario |
 | [Lee un pedido](#get-admin-erp-orders-objectid)                                                                 | `GET /admin/erp/orders/{objectId}`                            | Usuario |
@@ -109,6 +110,8 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Cambia un producto](#put-admin-erp-products-objectid)                                                          | `PUT /admin/erp/products/{objectId}`                          | Usuario |
 | [Borra un producto](#delete-admin-erp-products-objectid)                                                        | `DELETE /admin/erp/products/{objectId}`                       | Usuario |
 | [Suma o resta unidades de un producto, con su motivo](#post-admin-erp-products-objectid-stock)                  | `POST /admin/erp/products/{objectId}/stock`                   | Usuario |
+| [Pasa unidades de un producto de un almacén a otro](#post-admin-erp-products-objectid-transfer)                 | `POST /admin/erp/products/{objectId}/transfer`                | Usuario |
+| [Lo que hay de un producto en cada almacén](#get-admin-erp-products-objectid-warehouses)                        | `GET /admin/erp/products/{objectId}/warehouses`               | Usuario |
 | [Lista las series de números de pedidos y facturas, con su siguiente número](#get-admin-erp-series)             | `GET /admin/erp/series`                                       | Usuario |
 | [Crea una serie de números](#post-admin-erp-series)                                                             | `POST /admin/erp/series`                                      | Usuario |
 | [Cambia una serie](#put-admin-erp-series-objectid)                                                              | `PUT /admin/erp/series/{objectId}`                            | Usuario |
@@ -117,6 +120,11 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Lee un proveedor](#get-admin-erp-suppliers-objectid)                                                           | `GET /admin/erp/suppliers/{objectId}`                         | Usuario |
 | [Cambia un proveedor](#put-admin-erp-suppliers-objectid)                                                        | `PUT /admin/erp/suppliers/{objectId}`                         | Usuario |
 | [Borra un proveedor](#delete-admin-erp-suppliers-objectid)                                                      | `DELETE /admin/erp/suppliers/{objectId}`                      | Usuario |
+| [Lista los almacenes](#get-admin-erp-warehouses)                                                                | `GET /admin/erp/warehouses`                                   | Usuario |
+| [Crea un almacén](#post-admin-erp-warehouses)                                                                   | `POST /admin/erp/warehouses`                                  | Usuario |
+| [Lee un almacén](#get-admin-erp-warehouses-objectid)                                                            | `GET /admin/erp/warehouses/{objectId}`                        | Usuario |
+| [Cambia un almacén](#put-admin-erp-warehouses-objectid)                                                         | `PUT /admin/erp/warehouses/{objectId}`                        | Usuario |
+| [Los productos que hay en un almacén](#get-admin-erp-warehouses-objectid-stock)                                 | `GET /admin/erp/warehouses/{objectId}/stock`                  | Usuario |
 | [Lista las licencias](#get-admin-licenses)                                                                      | `GET /admin/licenses`                                         | Usuario |
 | [Da una licencia](#post-admin-licenses)                                                                         | `POST /admin/licenses`                                        | Usuario |
 | [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                                                | `PUT /admin/licenses/{id}`                                    | Usuario |
@@ -2490,6 +2498,25 @@ curl -X POST "http://localhost:1409/admin/erp/invoices/xWMyZ4YYGX/status" \
   -d '{"status":"sent"}'
 ```
 
+## Entradas, salidas, ajustes y traspasos del stock, el más reciente primero {#get-admin-erp-movements}
+
+`GET /admin/erp/movements`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Se filtran con productId, warehouseId, orderId o type, además de where.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].product`, `results[].productName`, `results[].qty`, `results[].change`, `results[].from`, `results[].to`, `results[].order`, `results[].reason`, `results[].user`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/movements" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Lista los pedidos {#get-admin-erp-orders}
 
 `GET /admin/erp/orders`
@@ -2500,7 +2527,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].series`, `results[].seq`, `results[].account`, `results[].vendor`, `results[].warehouse`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].stockRun`, `results[].stockRunAt`, `results[].stockUndo`, `results[].stockBy`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].series`, `results[].seq`, `results[].account`, `results[].vendor`, `results[].warehouse`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2539,7 +2566,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. Campos: `objectId`, `type`, `status`, `stockRun`, `stockRunAt`, `stockUndo`, `stockBy`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2566,7 +2593,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `stockRun`, `stockRunAt`, `stockUndo`, `stockBy`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2610,7 +2637,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `stockRun`, `stockRunAt`, `stockUndo`, `stockBy`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2641,7 +2668,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `stockRun`, `stockRunAt`, `stockUndo`, `stockBy`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2672,7 +2699,7 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `stockRun`, `stockRunAt`, `stockUndo`, `stockBy`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2849,10 +2876,11 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 
 **Cuerpo** (`application/json`)
 
-| Nombre   | Tipo     | Requerido | Descripción                                 |
-| -------- | -------- | --------- | ------------------------------------------- |
-| `change` | `number` | Sí        | Unidades que entran, o salen si es negativo |
-| `reason` | `string` | Sí        |                                             |
+| Nombre        | Tipo     | Requerido | Descripción                                 |
+| ------------- | -------- | --------- | ------------------------------------------- |
+| `change`      | `number` | Sí        | Unidades que entran, o salen si es negativo |
+| `reason`      | `string` | Sí        |                                             |
+| `warehouseId` | `string` | No        | El almacén; sin él, el principal            |
 
 **Respuestas**
 
@@ -2865,6 +2893,69 @@ curl -X POST "http://localhost:1409/admin/erp/products/xWMyZ4YYGX/stock" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"change":0,"reason":"<reason>"}'
+```
+
+## Pasa unidades de un producto de un almacén a otro {#post-admin-erp-products-objectid-transfer}
+
+`POST /admin/erp/products/{objectId}/transfer`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo     | Requerido |
+| ----------------- | -------- | --------- |
+| `fromWarehouseId` | `string` | Sí        |
+| `toWarehouseId`   | `string` | Sí        |
+| `qty`             | `number` | Sí        |
+| `reason`          | `string` | Sí        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `productId`, `stockQty`, `warehouses`, `warehouses[].product`, `warehouses[].warehouse`, `warehouses[].warehouseName`, `warehouses[].status`, `warehouses[].isDefault`, `warehouses[].quantity`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/products/xWMyZ4YYGX/transfer" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"fromWarehouseId":"<fromWarehouseId>","toWarehouseId":"<toWarehouseId>","qty":0,"reason":"<reason>"}'
+```
+
+## Lo que hay de un producto en cada almacén {#get-admin-erp-products-objectid-warehouses}
+
+`GET /admin/erp/products/{objectId}/warehouses`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].product`, `results[].warehouse`, `results[].warehouseName`, `results[].status`, `results[].isDefault`, `results[].quantity`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/products/xWMyZ4YYGX/warehouses" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
 ## Lista las series de números de pedidos y facturas, con su siguiente número {#get-admin-erp-series}
@@ -3104,6 +3195,145 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 
 ```bash
 curl -X DELETE "http://localhost:1409/admin/erp/suppliers/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los almacenes {#get-admin-erp-warehouses}
+
+`GET /admin/erp/warehouses`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].code`, `results[].address`, `results[].manager`, `results[].status`, `results[].isDefault`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/warehouses" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un almacén {#post-admin-erp-warehouses}
+
+`POST /admin/erp/warehouses`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Cuerpo** (`application/json`)
+
+| Nombre    | Tipo                     | Requerido |
+| --------- | ------------------------ | --------- |
+| `name`    | `string`                 | Sí        |
+| `code`    | `string \| null`         | No        |
+| `address` | `string \| null`         | No        |
+| `status`  | `"active" \| "inactive"` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `201`: creado. Campos: `objectId`, `name`, `code`, `address`, `manager`, `status`, `isDefault`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/erp/warehouses" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"<name>"}'
+```
+
+## Lee un almacén {#get-admin-erp-warehouses-objectid}
+
+`GET /admin/erp/warehouses/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `code`, `address`, `manager`, `status`, `isDefault`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/warehouses/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia un almacén {#put-admin-erp-warehouses-objectid}
+
+`PUT /admin/erp/warehouses/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP_Audit.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre    | Tipo                     | Requerido |
+| --------- | ------------------------ | --------- |
+| `name`    | `string`                 | No        |
+| `code`    | `string \| null`         | No        |
+| `address` | `string \| null`         | No        |
+| `status`  | `"active" \| "inactive"` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `code`, `address`, `manager`, `status`, `isDefault`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/erp/warehouses/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Los productos que hay en un almacén {#get-admin-erp-warehouses-objectid-stock}
+
+`GET /admin/erp/warehouses/{objectId}/stock`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso erp:read (RBAC). Acepta where, order, limit, skip y count, sobre los campos del producto.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].productId`, `results[].sku`, `results[].name`, `results[].unit`, `results[].quantity`, `results[].total`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/erp/warehouses/xWMyZ4YYGX/stock" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
