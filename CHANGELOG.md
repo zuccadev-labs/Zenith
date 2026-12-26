@@ -93,6 +93,7 @@
 - **Calls through a media server:** a failure of engine-auth, or a cookie session whose token had just expired, could take a
   member out with their session still alive.
 - **`_Session` has indexes.** Every request with a session looked for its token through all the sessions of the app.
+- **A job that failed could say its last message instead of its error** in `_JobStatus`, when the message was still being stored.
 - **An order whose server died half way** stayed `fulfilled` with some of its products not moved. Now another replica, or the
   same server when it is back, ends it by itself, forwards or giving back, and no product moves twice.
 - **An order with not enough stock** is refused before any product is touched, instead of taking units and giving them back.

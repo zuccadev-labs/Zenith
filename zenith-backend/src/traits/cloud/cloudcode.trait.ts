@@ -437,10 +437,11 @@ export const CloudCodeTrait = createTraitDescriptor({
           startedAt: new Date().toISOString(),
         });
         const jobStatusId = String(status?.objectId ?? crypto.randomUUID());
+        // One write after another: a message still on its way must not land on top of how the job ended.
+        let last: Promise<unknown> = Promise.resolve();
         const record = (data: Record<string, unknown>) =>
-          status
-            ? db.update("_JobStatus", { objectId: jobStatusId }, data).catch(() => {})
-            : Promise.resolve();
+          last = last.then(() => status && db.update("_JobStatus", { objectId: jobStatusId }, data))
+            .catch(() => {});
         // A job is not a request: it runs as the server in the app (and the customer of a scheduled run), never
         // with the identity of whoever started it.
         const jobContext = {

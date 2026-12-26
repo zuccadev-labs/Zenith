@@ -134,3 +134,23 @@ Deno.test("jobs: POST /jobs/:name runs the Zen.Cloud.job, not a function, and re
   assertEquals(fn.status, 400, "a function is not a job");
   assertEquals((await fn.json()).code, 141);
 });
+
+Deno.test("jobs: a message that is slow to be stored does not hide why the job failed", async () => {
+  const db: any = fakeDb();
+  const update = db.update;
+  db.update = async (cls: string, where: unknown, data: any) => {
+    if (data.message === "half way") await new Promise((r) => setTimeout(r, 30));
+    return await update.call(db, cls, where, data);
+  };
+  const name = `slowJob${crypto.randomUUID().slice(0, 8)}`;
+  ZenCloud.job(name, (req) => {
+    req.message("half way");
+    throw new Error("the disk is full");
+  });
+  const t = (CloudCodeTrait as any).create({ traits: { db } });
+  const { done, jobStatusId } = await t.cloud.startJob(name);
+  await done;
+  await new Promise((r) => setTimeout(r, 60));
+  const row = db.rows._JobStatus.find((s: any) => s.objectId === jobStatusId);
+  assertEquals([row.status, row.message], ["failed", "the disk is full"]);
+});

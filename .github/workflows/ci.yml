@@ -59,6 +59,8 @@ env:
     26c9b3f6c88b7d87be090de6bba975aac32cfa50b76d363da75098eb6e277a4b  features/libzutool_vault_keywrap.so
     4d688af751b6dadcd914c4e2b11fe30b3af5334d619ab49d0a8b7b78c262bbae  features/libzutool_vault.so
     704af78d84d2a1e9e62c9eeb43cec581a1f698439a09e8e6e9d6ea764f3ad041  features/libzutool_keyring_hashicorp.so
+  # engine-push, for the notifications that reach a device.
+  ENGINE_PUSH_VERSION: "0.1.5"
   # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
   ORAS_VERSION: "1.4.0"
   ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
@@ -205,8 +207,8 @@ jobs:
             "$OPENSEARCH_IMAGE" "$EMQX_IMAGE" "$KAFKA_IMAGE" | xargs -P 8 -n 1 docker pull -q
           # Redis in clear and with TLS: a CA of this run and a certificate for localhost.
           tls="$RUNNER_TEMP/redis-tls"; mkdir "$tls"
-          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=ci -keyout "$tls/ca.key" -out "$tls/ca.pem"
-          openssl req -newkey rsa:2048 -nodes -subj /CN=localhost -keyout "$tls/redis.key" -out "$tls/redis.csr"
+          openssl req -x509 -newkey rsa -nodes -days 2 -subj /CN=ci -keyout "$tls/ca.key" -out "$tls/ca.pem"
+          openssl req -newkey rsa -nodes -subj /CN=localhost -keyout "$tls/redis.key" -out "$tls/redis.csr"
           openssl x509 -req -in "$tls/redis.csr" -CA "$tls/ca.pem" -CAkey "$tls/ca.key" -days 2 \
             -extfile <(printf 'subjectAltName=DNS:localhost') -out "$tls/redis.pem"
           chmod 0644 "$tls/redis.key"
@@ -335,7 +337,11 @@ jobs:
             "registry.zucca.dev/engines/engine-vault:${ENGINE_VAULT_VERSION}"
           cd "$RUNNER_TEMP/engine-vault"
           printf '%s' "$ENGINE_VAULT_SHA256" | sha256sum --strict -c -
-          oras repo tags --registry-config "$auth" registry.zucca.dev/engines/engine-push || true # PROBE
+          mkdir "$RUNNER_TEMP/engine-push"
+          oras pull --registry-config "$auth" --platform linux/amd64 -o "$RUNNER_TEMP/engine-push" \
+            "registry.zucca.dev/engines/engine-push:${ENGINE_PUSH_VERSION}"
+          cd "$RUNNER_TEMP/engine-push"
+          find . -type f -exec sha256sum {} + # PROBE
       - name: Forget the registry login
         if: always() && steps.creds.outputs.ok == 'true'
         run: rm -f "$RUNNER_TEMP/oras-auth.json"
