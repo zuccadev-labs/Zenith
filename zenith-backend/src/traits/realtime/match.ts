@@ -4,22 +4,24 @@
  * Whether one object matches a Parse `where`, in memory. LiveQuery asks it for every write: the object before and
  * after the change decide between create, enter, update, leave and delete. Pure functions.
  *
- * It understands what `clientWhere` (rest/crud.guard.ts) lets a client send, except the geo operators, which
+ * It understands what `clientWhere` (rest/crud.guard.ts) lets a client send, except `$text`, which
  * {@link liveQueryWhere} refuses: equality (a scalar also matches an array that contains it, a Pointer matches by
- * class and id, a Date by instant), `$eq $ne $lt $lte $gt $gte $in $nin $all $exists`, `$regex` as literal text (with `$options: "i"`), dotted paths
- * and `$or $and $nor`.
+ * class and id, a Date by instant), `$eq $ne $lt $lte $gt $gte $in $nin $all $containedBy $exists`, the geo operators,
+ * `$regex` as literal text (with `$options: "i"`), dotted paths and `$or $and $nor`.
  */
+import {
+  containedByOf,
+  geoCondition,
+  GeoQueryError,
+  inRing,
+  intersectsOf,
+  isGeoOperator,
+  isGeoPoint,
+  isPolygon,
+} from "../../adapters/database/parse-values.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 
 type Doc = Record<string, unknown>;
-
-const GEO = new Set([
-  "$nearSphere",
-  "$maxDistanceInMiles",
-  "$maxDistanceInKilometers",
-  "$maxDistanceInRadians",
-  "$within",
-]);
 
 /** Longest `$regex` a subscription may carry. */
 const MAX_REGEX_SOURCE = 256;
@@ -111,12 +113,20 @@ function matchesLiteral(value: string, p: LiteralPattern, insensitive: boolean):
   return v.includes(t);
 }
 
-/** Throws 102 if `where` uses an operator LiveQuery cannot evaluate in memory (the geo ones). */
+/** Throws if `where` uses an operator LiveQuery cannot evaluate in memory (`$text`: 102), or one with a bad value. */
 export function liveQueryWhere(where: Doc): Doc {
   const walk = (v: unknown, depth: number): void => {
     if (depth > 16 || !v || typeof v !== "object") return;
+    try {
+      geoCondition(v);
+    } catch (e) {
+      if (!(e instanceof GeoQueryError)) throw e;
+      throw new ZenithError(ZenithErrorCode.INVALID_QUERY, e.message);
+    }
     for (const [k, x] of Object.entries(v as Doc)) {
-      if (GEO.has(k)) {
+      if (k === "$containedBy") containedByOf(x);
+      if (k === "$geoIntersects") intersectsOf(x);
+      if (k === "$text") {
         throw new ZenithError(
           ZenithErrorCode.INVALID_QUERY,
           `LiveQuery does not support ${k}.`,
@@ -203,8 +213,28 @@ function condition(field: unknown, cond: unknown): boolean {
     Object.keys(cond as Doc).some((k) => k.startsWith("$"));
   if (!isOps) return holds(field, cond);
   const c = cond as Doc;
+  const near = geoCondition(c);
+  if (near && !(isGeoPoint(field) && near.test([field.longitude, field.latitude]))) return false;
   for (const [op, v] of Object.entries(c)) {
+    if (isGeoOperator(op)) {
+      if (!near) return false; // a distance without its $nearSphere
+      continue;
+    }
     switch (op) {
+      case "$containedBy":
+        // As the database: it also holds for a field that is missing or is not an array.
+        if (
+          Array.isArray(field) && !field.every((e) => containedByOf(v).some((x) => equal(e, x)))
+        ) {
+          return false;
+        }
+        break;
+      case "$geoIntersects":
+        if (
+          !isPolygon(field) ||
+          !inRing(intersectsOf(v), field.coordinates.map(([lat, lng]) => [lng, lat]))
+        ) return false;
+        break;
       case "$eq":
         if (!holds(field, v)) return false;
         break;

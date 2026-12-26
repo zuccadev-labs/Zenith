@@ -74,12 +74,12 @@ new ZenithQuery("Todo").equalTo("owner", ZenithObject.pointer("_User", user.id!)
 
 ### Límites de `where`
 
-- Una lista (`$in`, `$nin`, `$all`) lleva hasta 1000 valores.
+- Una lista (`$in`, `$nin`, `$all`, `$containedBy`) lleva hasta 1000 valores.
 - Una expresión regular tiene hasta 256 caracteres, y `$options` admite `i`, `m`, `x` y `s`.
 - Hasta 6 niveles de anidamiento.
 - No puedes filtrar por `ACL`.
 
-Cualquier otro operador responde 400 con el código 102. No existen `$text` ni `$where`. Las subconsultas (`$inQuery`,
+Cualquier otro operador responde 400 con el código 102. No existe `$where`. Las subconsultas (`$inQuery`,
 `$notInQuery`, `$select` y `$dontSelect`) están en [Subconsultas](#subconsultas).
 
 ### Fechas
@@ -105,6 +105,9 @@ Sobre un campo `GeoPoint`:
 | `{"$geoWithin": {"$polygon": [<GeoPoint>, …]}}`                       | Los que están dentro del polígono (3 puntos o más) |
 | `{"$geoWithin": {"$centerSphere": [<GeoPoint>, <radianes>]}}`         | Los que están dentro del círculo                   |
 
+Sobre un campo `Polygon`, `{"$geoIntersects": {"$point": <GeoPoint>}}` encuentra los polígonos que contienen el punto: las
+zonas de reparto que llegan a una dirección, por ejemplo.
+
 ```json title="where"
 {
   "location": {
@@ -117,7 +120,31 @@ Sobre un campo `GeoPoint`:
 Un campo declarado `GeoPoint` en el esquema tiene su índice `2dsphere` desde que se declara; si falta, la primera
 consulta con `$nearSphere` lo crea, como Parse Server. Los lados de `$box` y `$polygon` son arcos sobre la esfera,
 no líneas rectas en el mapa: en distancias grandes, el borde no coincide con el de Parse. Con `count`, `$nearSphere`
-cuenta los objetos dentro de la distancia máxima. LiveQuery no admite estos operadores.
+cuenta los objetos dentro de la distancia máxima. Un campo `Polygon` no tiene índice si no lo declaras
+(`"indexes": {"zona": {"zona": "2dsphere"}}`): con muchos objetos, hazlo. Con él, un polígono cuyos lados se cruzan responde
+111 al guardarlo.
+
+### Buscar palabras
+
+`$text` busca palabras en un campo de texto, sin distinguir mayúsculas ni acentos, con el índice de texto de MongoDB:
+
+```json title="where"
+{ "titulo": { "$text": { "$search": { "$term": "bicicleta", "$language": "es" } } } }
+```
+
+Con `keys=$score` cada objeto trae en `score` cuánto se parece, y `order=$score` pone primero los que más. `$caseSensitive` y
+`$diacriticSensitive` en `true` distinguen mayúsculas y acentos. Sin `$language`, las palabras se leen como inglés.
+
+- **El índice:** MongoDB admite uno de texto por clase. Si no hay, la primera búsqueda lo crea sobre su campo, como Parse
+  Server, y en una clase grande tarda. Para buscar en varios campos, decláralo antes con todos:
+  `"indexes": {"palabras": {"titulo": "text", "texto": "text"}}`.
+- **Se busca en todos los campos del índice**, no solo en el que nombras. Buscar en uno que el índice no tiene responde 102
+  (Parse Server busca en los otros sin decirlo). Si el índice incluye un campo que el CLP te oculta (`protectedFields`), la
+  búsqueda responde 119, porque un acierto contaría lo que hay en él.
+- **Dónde va:** uno por consulta, arriba o dentro de `$and`. No vale en `$nor` ni junto a `$nearSphere`, y dentro de un `$or`
+  los campos de las otras condiciones necesitan índice. Todo eso es un 102.
+
+Para buscar mientras se escribe, por trozos de palabra o con erratas, está la pieza de [búsqueda](./44-busqueda.md).
 
 ### Objetos de una relación
 

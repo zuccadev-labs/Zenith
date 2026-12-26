@@ -65,8 +65,38 @@ export const RUN_FIELDS = ["stockRun", "stockRunAt", "stockUndo", "stockBy"] as 
 /** How long a change waits for its turn when many move the same product at once. */
 const PATIENCE_MS = 15_000;
 
-const conflict = (message: string) =>
-  new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, message, 409);
+/**
+ * Why the ERP refuses, sent as `reason` next to `code` and `error`: a screen says it in the person's language with it,
+ * and with the data that comes along, without reading the message.
+ */
+export type ErpReason =
+  | "not_enough_stock"
+  | "order_busy"
+  | "wrong_state"
+  | "changed_meanwhile"
+  | "warehouse_inactive"
+  | "main_warehouse"
+  | "over_pending"
+  | "over_held"
+  | "partly_paid"
+  | "number_taken"
+  | "series_used"
+  | "prefix_taken"
+  | "sku_taken";
+/** A product there is not enough of. `there` is null when the product no longer exists. */
+interface ShortOf {
+  productId: string;
+  name: string | null;
+  there: number | null;
+  asked: number;
+}
+
+/** A refusal: 409 and 119, unless told otherwise. */
+export const conflict = (message: string, reason: ErpReason, data: Doc = {}) =>
+  new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, message, 409, { reason, ...data });
+/** The same as 400 and 102, for what already answered so. */
+const refused = (message: string, reason: ErpReason, data: Doc = {}) =>
+  new ZenithError(ZenithErrorCode.INVALID_QUERY, message, 400, { reason, ...data });
 const pointer = (className: string, objectId: string) => ({
   __type: "Pointer",
   className,
@@ -264,7 +294,7 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
         // Somebody else moved it: read again, after a moment so that not all of them ask at once.
         await new Promise((r) => setTimeout(r, Math.random() * 20));
       }
-      throw conflict("The stock changes too fast: try again.");
+      throw conflict("The stock changes too fast: try again.", "changed_meanwhile");
     } catch (e) {
       await forget().catch(() => {});
       throw e;
@@ -290,7 +320,9 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
   const open = async (id: string): Promise<Doc> => {
     const w = shown(await read("Warehouse", id));
     if (w.status !== "active") {
-      throw ZenithErrors.invalidRequest(`The warehouse '${w.name}' is not active.`);
+      throw refused(`The warehouse '${w.name}' is not active.`, "warehouse_inactive", {
+        name: w.name,
+      });
     }
     return w;
   };
@@ -328,7 +360,7 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
       const data = named(pickFields(body, WAREHOUSE_RULES));
       const before = await read("Warehouse", id);
       if (id === MAIN_WAREHOUSE && data.status === "inactive") {
-        throw conflict("The main warehouse is always active.");
+        throw conflict("The main warehouse is always active.", "main_warehouse");
       }
       const after = await db.update("Warehouse", { objectId: id }, data);
       const fields = Object.keys(data);
@@ -411,14 +443,25 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
     }
     return wanted;
   };
-  const blocked = (short: string[]) =>
-    ZenithErrors.invalidRequest(`Fulfillment bloqueado por stock:\n${short.join("\n")}`);
-  const lacks = (name: string, there: number, qty: number) =>
-    `Stock insuficiente para '${name}': disponible ${there}, requerido ${qty}.`;
-  const gone = (id: string) => `Producto ${id} no encontrado.`;
+  const blocked = (short: ShortOf[]) => {
+    const lines = short.map((p) =>
+      p.there === null
+        ? `Product ${p.productId} not found.`
+        : `'${p.name}': there are ${p.there}, ${p.asked} are needed.`
+    );
+    return refused(`Not enough stock:\n${lines.join("\n")}`, "not_enough_stock", {
+      products: short,
+    });
+  };
+  const gone = (productId: string, asked: number): ShortOf => ({
+    productId,
+    name: null,
+    there: null,
+    asked,
+  });
   const isMissing = (e: unknown) =>
     e instanceof ZenithError && e.code === ZenithErrorCode.OBJECT_NOT_FOUND;
-  const busy = (id: string) => ZenithErrors.invalidRequest(`La orden ${id} ya se está cumpliendo.`);
+  const busy = (id: string) => refused(`The order ${id} is already being fulfilled.`, "order_busy");
 
   const release = Object.fromEntries(RUN_FIELDS.map((f) => [f, { __op: "Delete" }]));
   const inRun = (order: Doc) => ({ status: FULFILLING, stockRun: order.stockRun });
@@ -479,7 +522,7 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
     const user = order.stockBy ? { objectId: order.stockBy } : undefined;
     const few: Doc[] = [];
     let short = false;
-    const stop = (why: string) => {
+    const stop = (why: ShortOf) => {
       short = true;
       return blocked([why]);
     };
@@ -498,11 +541,13 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
           orderId: order.objectId,
           user,
         }).catch(async (e) => {
-          if (e instanceof Short) throw stop(lacks(e.name, e.there, qty));
+          if (e instanceof Short) {
+            throw stop({ productId: id, name: e.name, there: e.there, asked: qty });
+          }
           if (!isMissing(e)) throw e;
           // Deleted once it was taken, it was taken; and in a purchase there is no stock to add to.
           if (sale && !await db.read(MOVEMENT_CLASS, `${order.stockRun}-${id}`)) {
-            throw stop(gone(id));
+            throw stop(gone(id, qty));
           }
         });
         if (sale && moved && low(moved)) few.push(moved.after);
@@ -553,21 +598,23 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
       if (order.status === "fulfilled") return;
     }
     if (order.status !== "approved") {
-      throw ZenithErrors.invalidRequest(
-        `La orden ${orderId} no está en estado 'approved'. Estado actual: '${order.status}'.`,
+      throw refused(
+        `The order ${orderId} is ${order.status}: only an approved one can be fulfilled.`,
+        "wrong_state",
+        { status: order.status },
       );
     }
     const warehouse: string | undefined = order.warehouse?.objectId;
     if (warehouse) await open(warehouse);
     if (order.type !== "purchase") {
       // Enough of everything before anything is touched.
-      const short: string[] = [];
+      const short: ShortOf[] = [];
       for (const [id, qty] of unitsOf(order)) {
         const product = await db.read("Product", id);
-        if (!product) short.push(gone(id));
+        if (!product) short.push(gone(id, qty));
         else {
           const there = placesOf(product)[warehouse ?? MAIN_WAREHOUSE] ?? 0;
-          if (there < qty) short.push(lacks(product.name, there, qty));
+          if (there < qty) short.push({ productId: id, name: product.name, there, asked: qty });
         }
       }
       if (short.length) throw blocked(short);
@@ -625,7 +672,9 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
         user: ctx.user,
       }).catch((e) => {
         if (!(e instanceof Short)) throw e;
-        throw conflict(`There are ${e.there}: ${-change} cannot be taken.`);
+        throw conflict(`There are ${e.there}: ${-change} cannot be taken.`, "not_enough_stock", {
+          products: [{ productId: id, name: e.name, there: e.there, asked: -change }],
+        });
       });
       audit("STOCK_MOVED", id, "Product", ctx.user, { stockQty: moved.before }, {
         stockQty: moved.after.stockQty,
@@ -656,7 +705,9 @@ export function erpStock({ db, events, obs, create, list, audit }: ErpStockDeps)
         user: ctx.user,
       }).catch((e) => {
         if (!(e instanceof Short)) throw e;
-        throw conflict(`There are ${e.there} in it: ${qty} cannot be taken.`);
+        throw conflict(`There are ${e.there} in it: ${qty} cannot be taken.`, "not_enough_stock", {
+          products: [{ productId: id, name: e.name, there: e.there, asked: qty }],
+        });
       });
       audit("STOCK_TRANSFERRED", id, "Product", ctx.user, null, { from, to, qty, reason });
       const product = await read("Product", id);

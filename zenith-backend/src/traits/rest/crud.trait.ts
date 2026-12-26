@@ -87,7 +87,13 @@ import {
   refuseCredentials,
   USER,
 } from "./users-self.ts";
-import { checkProtectedQuery, hideProtectedFields } from "./protected-fields.ts";
+import {
+  checkProtectedQuery,
+  classProtectedFields,
+  hideProtectedFields,
+} from "./protected-fields.ts";
+import { textFields } from "../../adapters/database/parse-values.ts";
+import type { StoredIndex } from "../db/db.trait.ts";
 import {
   checkReadOnlyClass,
   checkReadOnlyComparison,
@@ -432,6 +438,46 @@ export const RestCrudTrait = createTraitDescriptor({
     const hiddenOf = async (className: string, caller: Caller) =>
       caller.readOnly ? hiddenFields(className, await fieldsOf(className)) : undefined;
 
+    /**
+     * Checks a `$text`: it matches on every field of the class's text index and not only on the one it names, so all of
+     * them have to be the caller's to read. Read-only master access does not make the index that is missing.
+     */
+    const checkText = async (className: string, where: Doc, caller: Caller) => {
+      const named = textFields(where);
+      if (!named.length) return;
+      if (!db.supports?.("listIndexes")) throw ZenithErrors.invalidQuery("$text needs MongoDB.");
+      const def = await schema.resolve(className);
+      const fields: Doc = def?.fields ?? {};
+      for (const f of named) {
+        const type = fields[f.split(".")[0]]?.type;
+        if (def && !type) {
+          throw ZenithErrors.invalidQuery(`Field ${f} does not exist on class ${className}.`);
+        }
+        if (def && !["String", "Array", "Object"].includes(type)) {
+          throw ZenithErrors.invalidQuery(`$text searches in text: ${f} is a ${type}.`);
+        }
+      }
+      if (caller.master && !caller.readOnly) return;
+      const index: StoredIndex | undefined = (await db.listIndexes(className) as StoredIndex[])
+        .find((i) => Object.values(i.fields).includes("text"));
+      if (caller.readOnly && !index) {
+        throw ZenithErrors.invalidQuery(
+          `$text: class ${className} has no text index, and read-only master access does not make one.`,
+        );
+      }
+      const searched = index ? Object.keys(index.fields) : named;
+      const clp = await clpFor(className, caller, def);
+      if (searched.includes("$**")) {
+        // It holds whatever text the objects have.
+        if (caller.readOnly || classProtectedFields(clp, caller).length) {
+          throw forbidden(`This user is not allowed to query every field on class ${className}`);
+        }
+      } else if (caller.readOnly) {
+        checkReadOnlyFields(className, searched, fields);
+        checkReadOnlyComparison(className, searched, fields);
+      } else checkProtectedQuery(className, clp, caller, {}, undefined, searched);
+    };
+
     /** The `where` of a query as `caller` may send it: only the master key with full access skips the checks. */
     const whereFor = async (
       className: string,
@@ -440,8 +486,10 @@ export const RestCrudTrait = createTraitDescriptor({
       order?: string,
       extra: string[] = [],
     ): Promise<Doc> => {
-      if (caller.master && !caller.readOnly) return (where ?? {}) as Doc;
-      const checked = clientWhere(where);
+      const full = caller.master && !caller.readOnly;
+      const checked = full ? (where ?? {}) as Doc : clientWhere(where);
+      await checkText(className, checked, caller);
+      if (full) return checked;
       if (caller.readOnly) {
         checkReadOnlyFields(className, [
           ...queryKeys(checked),
@@ -951,6 +999,14 @@ export const RestCrudTrait = createTraitDescriptor({
      */
     const duplicateAs137 = (className: string) => (e: unknown): never => {
       const err = e as { code?: number; message?: string };
+      if (/extract geo keys/i.test(String(err?.message ?? ""))) {
+        // The field has a 2dsphere index: a polygon whose sides cross, mostly.
+        throw new ZenithError(
+          ZenithErrorCode.INCORRECT_TYPE,
+          "A GeoPoint or Polygon of the object is not a valid shape for its 2dsphere index.",
+          400,
+        );
+      }
       const dup = err?.code === 11000 || err?.code === 11001 ||
         /\bE11000\b/.test(String(err?.message ?? ""));
       if (dup && className !== INSTALLATION) {
@@ -1287,12 +1343,18 @@ export const RestCrudTrait = createTraitDescriptor({
         const order = clientOrder(query.order);
         const where = await whereFor(className, query.where, caller, order);
         if (caller.readOnly && order) {
-          checkReadOnlyComparison(className, order.split(","), await fieldsOf(className));
+          checkReadOnlyComparison(
+            className,
+            order.split(",").filter((f) => !/^-?\$score$/.test(f)),
+            await fieldsOf(className),
+          );
         }
         checkProtectedQuery(className, clp, caller, where, order);
         const { limit, skip } = clientPaging(query.limit, query.skip);
         const includes = includeList(query.include);
-        const keys = fieldList(query.keys ?? query.fields);
+        const asked = String(query.keys ?? query.fields ?? "").split(",").map((k) => k.trim());
+        const textScore = asked.includes("$score");
+        const keys = fieldList(asked.map((k) => k === "$score" ? "score" : k).join(","));
         await cloud.runBeforeFind(className, {
           query: { where, order, limit, skip },
           ...hooks(caller),
@@ -1300,9 +1362,12 @@ export const RestCrudTrait = createTraitDescriptor({
 
         const resolved = await resolveSubqueries(className, where, caller);
         const filter = readFilter(className, resolved, caller, def, "find");
-        let results: Doc[] = limit === 0
-          ? []
-          : await db.find(className, filter, { limit, skip, order });
+        let results: Doc[] = limit === 0 ? [] : await db.find(className, filter, {
+          limit,
+          skip,
+          order,
+          ...(textScore ? { textScore } : {}),
+        });
         // Defence in depth: the filter already asked the database for all of it.
         results = results.filter((r) => rowReadable(className, r, caller, def, "find"));
         await expandAll(results, includes, caller);

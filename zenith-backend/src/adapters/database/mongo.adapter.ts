@@ -19,6 +19,7 @@ import {
   isPointerValue,
   mongoFilter,
   nearFields,
+  ONE_TEXT,
   pointerForms,
   storedField,
   TIMESTAMPS,
@@ -26,7 +27,7 @@ import {
   toStored,
   toStoredDoc,
 } from "./mongo-values.ts";
-import { orderFields, type RelationWrite, relationWrite } from "./parse-values.ts";
+import { orderFields, type RelationWrite, relationWrite, textFields } from "./parse-values.ts";
 
 /** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
 export interface MongoExtras {
@@ -59,11 +60,20 @@ export interface MongoExtras {
   ): Promise<void>;
   distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
   aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
-  /** Migration 002, on the collections `only` accepts (all by default): see normalizeStoredValues. */
+  /** Migrations 002 and 004, on the collections `only` accepts (all by default): see normalizeStoredValues. */
   normalizeStoredValues(
     only?: (collection: string) => boolean,
   ): Promise<{ collections: number }>;
 }
+
+/** How well an object matches the `$text`: `score` in its answer (`keys=$score`), and an order (`$score`), as in Parse. */
+const TEXT_SCORE = { $meta: "textScore" } as const;
+
+/** Whether MongoDB refused a `$text`: where it stands in the query, or its language. */
+const isTextRefusal = (e: unknown): boolean => {
+  const { code, message } = e as { code?: number; message?: string };
+  return code === 291 || (code === 2 && /\btext\b/i.test(message ?? ""));
+};
 
 /** Default server-side time limit of a read, in ms. */
 export const DEFAULT_MONGO_MAX_TIME_MS = 15_000;
@@ -196,19 +206,67 @@ export function createMongoAdapter(
   const sortOf = (order?: string) => {
     if (!order) return undefined;
     return Object.fromEntries(
-      orderFields(order).map(([name, dir]) => [name === "objectId" ? "_id" : name, dir]),
-    ) as Record<string, 1 | -1>;
+      orderFields(order).map(([name, dir]) =>
+        name === "$score" ? ["score", TEXT_SCORE] : [name === "objectId" ? "_id" : name, dir]
+      ),
+    ) as Record<string, 1 | -1 | typeof TEXT_SCORE>;
   };
 
-  /** Runs `fn`; a `$nearSphere` without its `2dsphere` index creates the index and runs once more (Parse Server). */
-  const withGeoIndex = async <T>(
+  /**
+   * The text index `field` is searched with. A collection has one: it is made for the first field that is searched, as
+   * in Parse Server, and a search on a field it does not hold is refused, where Parse Server answers with what matches
+   * in the others.
+   */
+  const coverText = async (collection: string, field: string) => {
+    const col = db.collection(collection);
+    const indexed = async () => {
+      const all = await col.indexes().catch((e) => {
+        if ((e as { code?: number }).code === 26) return []; // NamespaceNotFound
+        throw e;
+      });
+      return all.find((i) => i.weights)?.weights as Record<string, number> | undefined;
+    };
+    let fields = await indexed();
+    if (!fields) {
+      await col.createIndex({ [field]: "text" }, { name: `${field}_text` }).catch((e) => {
+        // Another request made one meanwhile, of another field.
+        if (![85, 86].includes((e as { code?: number }).code ?? 0)) throw e;
+      });
+      fields = await indexed() ?? {};
+    }
+    if (!(field in fields) && !("$**" in fields)) {
+      throw ZenithErrors.invalidQuery(
+        `The text index of ${collection} is on ${
+          Object.keys(fields).join(", ")
+        }, not on ${field}: ` +
+          `declare one with all the fields to search.`,
+      );
+    }
+  };
+
+  /**
+   * Runs `fn` with the indexes the operators of `where` need: a `$nearSphere` without its `2dsphere` index creates it
+   * and runs once more (Parse Server), and a `$text` has its text index before it runs.
+   */
+  const withIndexes = async <T>(
     collection: string,
     where: Record<string, unknown> | undefined,
     fn: () => Promise<T>,
   ) => {
+    const texts = textFields(where);
+    if (texts.length > 1) throw ZenithErrors.invalidQuery(ONE_TEXT);
+    if (texts.length) await coverText(collection, texts[0]);
     try {
       return await timed(fn);
     } catch (e) {
+      if (texts.length && isTextRefusal(e)) {
+        throw ZenithErrors.invalidQuery(
+          /^unsupported language/i.test((e as Error).message)
+            ? "$text: MongoDB does not know that $language."
+            : "$text goes at the top of the query or in an $and: not in a $nor, with $nearSphere, nor in an $or with " +
+              "a field that has no index.",
+        );
+      }
       const fields = nearFields(where);
       if (!fields.length || !isMissingGeoIndex(e)) throw e;
       for (const f of fields) await db.collection(collection).createIndex({ [f]: "2dsphere" });
@@ -248,8 +306,17 @@ export function createMongoAdapter(
 
     find: async (collection: string, query: ZenithQuery): Promise<ZenithObject[]> => {
       const filter = filterOf(query.where);
-      return await withGeoIndex(collection, query.where, async () => {
-        let cursor = db.collection(collection).find(filter, { maxTimeMS });
+      const order = orderFields(query.order);
+      if (
+        (query.textScore || order.some(([f]) => f === "$score")) && !textFields(query.where).length
+      ) {
+        throw ZenithErrors.invalidQuery("$score needs a $text in the query.");
+      }
+      return await withIndexes(collection, query.where, async () => {
+        let cursor = db.collection(collection).find(filter, {
+          maxTimeMS,
+          ...(query.textScore ? { projection: { score: TEXT_SCORE } } : {}),
+        });
         if (query.limit) cursor = cursor.limit(query.limit);
         if (query.skip) cursor = cursor.skip(query.skip);
         const sort = sortOf(query.order);
@@ -261,13 +328,21 @@ export function createMongoAdapter(
 
     findOne: async (collection: string, query: ZenithQuery): Promise<ZenithObject | null> => {
       const filter = filterOf(query.where);
-      const doc = await timed(() => db.collection(collection).findOne(filter, { maxTimeMS }));
+      const doc = await withIndexes(
+        collection,
+        query.where,
+        () => db.collection(collection).findOne(filter, { maxTimeMS }),
+      );
       return fromStoredDoc(doc) as unknown as ZenithObject | null;
     },
 
     count: async (collection: string, where: Record<string, unknown> = {}): Promise<number> => {
       const filter = filterOf(where, true);
-      return await timed(() => db.collection(collection).countDocuments(filter, { maxTimeMS }));
+      return await withIndexes(
+        collection,
+        where,
+        () => db.collection(collection).countDocuments(filter, { maxTimeMS }),
+      );
     },
 
     insert: async (collection: string, data: ZenithObject): Promise<ZenithObject> => {
@@ -443,10 +518,13 @@ export function createMongoAdapter(
 
     distinct: async (collection, field, where = {}) => {
       const filter = filterOf(where);
-      const values = await timed(() =>
-        db.collection(collection).distinct(field === "objectId" ? "_id" : field, filter, {
-          maxTimeMS,
-        })
+      const values = await withIndexes(
+        collection,
+        where,
+        () =>
+          db.collection(collection).distinct(field === "objectId" ? "_id" : field, filter, {
+            maxTimeMS,
+          }),
       );
       return values.map((v) =>
         v instanceof ObjectId
@@ -475,8 +553,10 @@ export function createMongoAdapter(
         }
         return { [op]: arg };
       });
-      return (await timed(() =>
-        db.collection(collection).aggregate(stages, { maxTimeMS }).toArray()
+      return (await withIndexes(
+        collection,
+        pipeline[0]?.$match as Record<string, unknown> | undefined,
+        () => db.collection(collection).aggregate(stages, { maxTimeMS }).toArray(),
       )).map((d) => fromAggregate(d) as ZenithObject);
     },
 
@@ -485,10 +565,11 @@ export function createMongoAdapter(
 }
 
 /**
- * Migration 002 (`002_parse_values_as_bson`): in every collection, `createdAt`/`updatedAt` stored as ISO strings
- * become dates, and top-level fields stored as `{__type: "Date"}` or `{__type: "GeoPoint"}` objects become dates and
- * GeoJSON points (the storage of mongo-values.ts). A string that is not a date stays as it is. Idempotent. `only`
- * leaves out the collections it refuses.
+ * Migrations 002 (`002_parse_values_as_bson`) and 004 (`004_polygons_as_geojson`): in every collection,
+ * `createdAt`/`updatedAt` stored as ISO strings become dates, and top-level fields stored as `{__type: "Date"}`,
+ * `{__type: "GeoPoint"}` or `{__type: "Polygon"}` objects become dates, GeoJSON points and polygons (the storage of
+ * mongo-values.ts). A string that is not a date stays as it is. Idempotent. `only` leaves out the collections it
+ * refuses.
  */
 export async function normalizeStoredValues(
   db: Db,
@@ -508,11 +589,22 @@ export async function normalizeStoredValues(
     const typed = await col.aggregate([
       { $project: { kv: { $objectToArray: "$$ROOT" } } },
       { $unwind: "$kv" },
-      { $match: { "kv.v.__type": { $in: ["Date", "GeoPoint"] } } },
+      { $match: { "kv.v.__type": { $in: ["Date", "GeoPoint", "Polygon"] } } },
       { $group: { _id: { k: "$kv.k", t: "$kv.v.__type" } } },
     ]).toArray() as unknown as Array<{ _id: { k: string; t: string } }>;
     for (const { _id: { k, t } } of typed) {
       if (k.startsWith("$") || k.includes(".")) continue;
+      if (t === "Polygon") {
+        // One by one: one that is not a polygon stays as it is.
+        const plain = { [`${k}.__type`]: "Polygon", [`${k}.type`]: { $exists: false } };
+        for await (const doc of col.find(plain, { projection: { [k]: 1 } })) {
+          const value = toStored(doc[k]) as { type?: string };
+          if (value.type === "Polygon") {
+            await col.updateOne({ _id: doc._id, ...plain }, { $set: { [k]: value } });
+          }
+        }
+        continue;
+      }
       const value = t === "Date"
         ? { $convert: { input: `$${k}.iso`, to: "date", onError: `$${k}` } }
         : {

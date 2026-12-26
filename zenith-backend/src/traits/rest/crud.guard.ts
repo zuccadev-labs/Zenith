@@ -17,6 +17,7 @@
  * - ACLs have the Parse shape: `{"*" | <userId> | "role:<name>": {r?: true, w?: true}}`, plus `tenant:<id>`: the
  *   members of that customer (security/tenant-acl.ts).
  */
+import { containedByOf, intersectsOf, textOf } from "../../adapters/database/parse-values.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { isTenantEntry, TENANT_ACL_PREFIX, TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
@@ -195,6 +196,13 @@ const GEO_OPS = new Set([
   "$within",
   "$geoWithin",
 ]);
+/** Operators whose shape the adapters' own reading of them checks (adapters/database/parse-values.ts). */
+const READ_BY = new Map<string, (v: unknown) => unknown>([
+  ["$text", textOf],
+  ["$containedBy", containedByOf],
+  ["$geoIntersects", intersectsOf],
+]);
+const MAX_TEXT = 1000;
 const LOGIC_OPS = new Set(["$or", "$and", "$nor"]);
 /**
  * Parse subqueries: on a Pointer field, `{ field: { $inQuery: { className, where } } }`; on any field,
@@ -274,6 +282,15 @@ function checkCondition(field: string, cond: unknown, depth: number): void {
           depth + 1,
         );
       } else checkValue(v, depth + 1);
+      continue;
+    }
+    const readBy = READ_BY.get(op);
+    if (readBy) {
+      const read = readBy(v);
+      if (op === "$containedBy") checkValue(v, depth + 1);
+      else if (op === "$text" && (read as Doc).$search.length > MAX_TEXT) {
+        throw fail(ZenithErrorCode.INVALID_QUERY, `$text: $term takes ${MAX_TEXT} characters.`);
+      }
       continue;
     }
     if (SELECT_OPS.has(op)) {
@@ -377,7 +394,7 @@ export function relatedTo(v: unknown): { object: Doc; key: string } {
   return { object: { __type: "Pointer", className, objectId }, key: r.key };
 }
 
-/** `order` as Parse sends it (`"-score,name"`), validated. */
+/** `order` as Parse sends it (`"-score,name"`), validated. `$score` is how well an object matches the `$text`. */
 export function clientOrder(order: unknown): string | undefined {
   if (order === undefined || order === "") return undefined;
   if (typeof order !== "string") {
@@ -385,7 +402,7 @@ export function clientOrder(order: unknown): string | undefined {
   }
   for (const f of order.split(",")) {
     const name = f.replace(/^-/, "");
-    if (!FIELD_PATH.test(name) || name === "ACL") {
+    if (name !== "$score" && (!FIELD_PATH.test(name) || name === "ACL")) {
       throw fail(ZenithErrorCode.INVALID_KEY_NAME, `Invalid order key: ${JSON.stringify(f)}.`);
     }
   }

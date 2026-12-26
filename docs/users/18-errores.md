@@ -138,6 +138,7 @@ cambia y que tu interfaz traduce:
 Cualquier otra palabra viene tal cual de engine-auth: enseña un mensaje general. Lo que rechaza el router antes de
 llegar a la ruta (401 sin sesión, 403 con una API key) y el límite general de peticiones llevan solo `code` y `error`.
 `/login`, `/users` y las demás rutas de Parse responden como antes: llevan `reason` solo donde su guía lo dice.
+Los rechazos del ERP lo llevan en su [guía](./65-crm-y-erp.md#un-pedido-que-descuenta-el-stock).
 
 Una clave de dispositivo (`dk_…`) caducada responde 401, código 212, con `reason: "device_key_expired"`: el
 dispositivo vuelve a pedir acceso. Una clave desconocida o revocada responde 212 sin `reason`. `POST /device/token`

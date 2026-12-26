@@ -47,12 +47,51 @@ Deno.test("livequery match: $regex and logic", () => {
   assert(!matchesWhere(obj, { n: { $unknown: 1 } }), "an unknown operator never matches");
 });
 
-Deno.test("livequery match: geo operators are refused at subscribe time", () => {
-  const e = assertThrows(
-    () => liveQueryWhere({ loc: { $nearSphere: { latitude: 1, longitude: 2 } } }),
-    ZenithError,
-  );
-  assertEquals(e.code, 102);
+Deno.test("livequery match: geo operators, as the database answers them", () => {
+  const geo = (latitude: number, longitude: number) => ({
+    __type: "GeoPoint",
+    latitude,
+    longitude,
+  });
+  const at = { loc: geo(40.41, -3.7) };
+  const is = (o: Record<string, unknown>, where: Record<string, unknown>) =>
+    matchesWhere(o, liveQueryWhere(where));
+  assert(is(at, { loc: { $nearSphere: geo(40.4, -3.7), $maxDistanceInKilometers: 5 } }));
+  assert(!is(at, { loc: { $nearSphere: geo(41.4, -3.7), $maxDistanceInKilometers: 5 } }));
+  assert(!is({}, { loc: { $nearSphere: geo(40.4, -3.7) } }));
+  assert(is(at, { loc: { $within: { $box: [geo(40, -4), geo(41, -3)] } } }));
+  const triangle = [geo(40, -4), geo(42, -4), geo(40, -2)];
+  assert(is(at, { loc: { $geoWithin: { $polygon: triangle } } }));
+  assert(!is({ loc: geo(10, 10) }, { loc: { $geoWithin: { $polygon: triangle } } }));
+  assert(!is(at, { loc: { $maxDistance: 1 } }), "a distance to nothing");
+
+  const zone = {
+    area: { __type: "Polygon", coordinates: [[40, 100], [40, 101], [60, 101], [60, 100]] },
+  };
+  assert(is(zone, { area: { $geoIntersects: { $point: geo(55, 100.5) } } }));
+  assert(!is(zone, { area: { $geoIntersects: { $point: geo(39, 100.5) } } }));
+  assert(!is({}, { area: { $geoIntersects: { $point: geo(39, 100.5) } } }));
+});
+
+Deno.test("livequery match: $containedBy, as the database answers it", () => {
+  const has = (tags: unknown, more = {}) =>
+    matchesWhere({ tags }, { tags: { $containedBy: ["a", "b"], ...more } });
+  assertEquals([has(["a", "b"]), has(["a", "c"]), has([]), has(undefined)], [
+    true,
+    false,
+    true,
+    true,
+  ]);
+  assertEquals(has(undefined, { $exists: true }), false);
+});
+
+Deno.test("livequery match: $text and malformed values are refused at subscribe time", () => {
+  const codeOf = (where: Record<string, unknown>) =>
+    assertThrows(() => liveQueryWhere({ $and: [where] }), ZenithError).code;
+  assertEquals(codeOf({ title: { $text: { $search: { $term: "x" } } } }), 102);
+  assertEquals(codeOf({ loc: { $nearSphere: "here" } }), 102);
+  assertEquals(codeOf({ tags: { $containedBy: "a" } }), 107);
+  assertEquals(codeOf({ area: { $geoIntersects: { $point: [1, 2] } } }), 107);
   assertEquals(liveQueryWhere({ n: 1 }), { n: 1 });
 });
 

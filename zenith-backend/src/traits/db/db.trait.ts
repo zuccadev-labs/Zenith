@@ -115,7 +115,7 @@ export function createDb(crud: () => Crud) {
     find: (
       cls: string,
       where: Where = {},
-      opts: { limit?: number; skip?: number; order?: string } = {},
+      opts: { limit?: number; skip?: number; order?: string; textScore?: boolean } = {},
     ) => c().find(cls, { where, ...opts }),
     findOne: (cls: string, where: Where) => c().findOne(cls, { where }),
     read: (cls: string, objectId: string) =>

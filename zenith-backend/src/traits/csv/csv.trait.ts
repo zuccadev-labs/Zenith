@@ -54,15 +54,15 @@ function cellValue(text: string, field: CloudSchemaField): unknown {
   switch (field.type) {
     case "Number": {
       const n = Number(text);
-      if (!Number.isFinite(n)) throw new Error("no es un número");
+      if (!Number.isFinite(n)) throw new Error("is not a number");
       return n;
     }
     case "Boolean":
-      if (text !== "true" && text !== "false") throw new Error("tiene que ser true o false");
+      if (text !== "true" && text !== "false") throw new Error("must be true or false");
       return text === "true";
     case "Date": {
       const at = new Date(text);
-      if (Number.isNaN(at.getTime())) throw new Error("no es una fecha (2027-01-31)");
+      if (Number.isNaN(at.getTime())) throw new Error("is not a date (2027-01-31)");
       return at.toISOString();
     }
     case "Pointer":
@@ -74,12 +74,12 @@ function cellValue(text: string, field: CloudSchemaField): unknown {
         v = JSON.parse(text);
       } catch { /* below */ }
       if (field.type === "Array" ? Array.isArray(v) : v && typeof v === "object") return v;
-      throw new Error("no es JSON de su tipo");
+      throw new Error("is not JSON of its type");
     }
     case "String":
       return text;
     default:
-      throw new Error("no se importa desde un CSV");
+      throw new Error("cannot be imported from a CSV");
   }
 }
 
@@ -150,11 +150,11 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
       ) {
         if (!IMPORTABLE.includes(className)) {
           throw ZenithErrors.validationFailed(
-            `Clase '${className}' no soportada para importación.`,
+            `The class '${className}' cannot be imported.`,
           );
         }
         const rows = parseCsvObjects(csvText);
-        if (!rows.length) throw ZenithErrors.validationFailed("El CSV no contiene datos válidos.");
+        if (!rows.length) throw ZenithErrors.validationFailed("The CSV has no rows.");
 
         const fields = await importFields(className);
         // A file this server exported brings them; the server sets its own.
@@ -162,7 +162,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         const unknown = columns.filter((c) => !fields.has(c));
         if (unknown.length) {
           throw ZenithErrors.validationFailed(
-            `${className} no tiene estos campos: ${unknown.join(", ")}.`,
+            `${className} does not have these fields: ${unknown.join(", ")}.`,
           );
         }
         const required = [...fields].filter(([, f]) => isRequired(f)).map(([name]) => name);
@@ -175,7 +175,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
           const wrong = (field: string, message: string) =>
             errors.push({ row: i + 2, field, message });
           for (const field of required) {
-            if (!rows[i][field]) wrong(field, `Campo '${field}' es requerido.`);
+            if (!rows[i][field]) wrong(field, `The field '${field}' is required.`);
           }
           for (const name of columns) {
             const text = rows[i][name];

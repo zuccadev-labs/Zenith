@@ -12,6 +12,7 @@
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { ERP_ORDER_CLASS } from "./erp-migrations.ts";
+import { conflict } from "./erp-stock.ts";
 
 type Doc = Record<string, any>;
 
@@ -36,8 +37,6 @@ const FIXED = ["prefix", "start", "digits"];
 /** How long a document waits for its turn when many are numbered at once. */
 const PATIENCE_MS = 15_000;
 
-const conflict = (message: string) =>
-  new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, message, 409);
 const isDuplicate = (e: unknown) =>
   (e as { code?: unknown })?.code === 11000 ||
   /\bE11000\b/.test(String((e as Error)?.message ?? ""));
@@ -144,7 +143,11 @@ export function erpNumbers(db: any, create: (cls: string, doc: Doc) => Promise<D
       const number = numberOf(series, seq);
       const twin = await db.findOne(className, { number });
       if (twin && !(twin.series === series.objectId && twin.seq === seq)) {
-        throw conflict(`Another document already has the number ${number}: use another series.`);
+        throw conflict(
+          `Another document already has the number ${number}: use another series.`,
+          "number_taken",
+          { number },
+        );
       }
       if (!twin) {
         try {
@@ -156,7 +159,10 @@ export function erpNumbers(db: any, create: (cls: string, doc: Doc) => Promise<D
       // Somebody took it: the next one, after a moment so that not all of them ask at once.
       await new Promise((r) => setTimeout(r, Math.random() * 20));
     }
-    throw conflict("Too many documents are being numbered at once: try again.");
+    throw conflict(
+      "Too many documents are being numbered at once: try again.",
+      "changed_meanwhile",
+    );
   };
 
   const shown = async (s: Doc): Promise<Doc> => {
@@ -200,6 +206,7 @@ export function erpNumbers(db: any, create: (cls: string, doc: Doc) => Promise<D
         ZenithErrorCode.DUPLICATE_VALUE,
         "Another series of the same kind has this prefix.",
         400,
+        { reason: "prefix_taken" },
       )
       : e;
   };
@@ -251,6 +258,7 @@ export function erpNumbers(db: any, create: (cls: string, doc: Doc) => Promise<D
         if (!done) {
           throw conflict(
             "This series has already given a number: its prefix, start and digits stay. Make another one.",
+            "series_used",
           );
         }
         const after = await db.read(SERIES_CLASS, id);

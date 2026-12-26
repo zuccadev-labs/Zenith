@@ -539,5 +539,7 @@ Deno.test("graphql: ids, cursors, pages, ACLs and constraints are Parse's", () =
   assertEquals(where({ OR: [{ title: { equalTo: "a" } }], title: null }), {
     $or: [{ title: { $eq: "a" } }],
   });
-  assertThrows(() => where({ title: { text: { search: { term: "x" } } } }), Error, "text");
+  assertEquals(where({ title: { text: { search: { term: "x", caseSensitive: true } } } }), {
+    title: { $text: { $search: { $term: "x", $caseSensitive: true } } },
+  });
 });

@@ -489,7 +489,7 @@ describe("sales and operations", () => {
     await dialog.waitFor({ state: "detached" });
     await page.getByText("€426.28").first().waitFor();
     // With something paid, the way out is to give it back.
-    expect(await page.getByRole("button", { name: "Cancel the invoice" }).count()).toBe(0);
+    await page.getByRole("button", { name: "Cancel the invoice" }).waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Record the payment" }).click();
     await dialog.getByRole("button", { name: "Record the payment" }).click();
     await dialog.waitFor({ state: "detached" });
@@ -614,6 +614,21 @@ describe("sales and operations", () => {
     await page.getByRole("option", { name: "Ruzafa shop" }).click();
     await rowOf("Stock count").waitFor({ state: "detached" });
     expect(await page.getByRole("row").count()).toBe(4);
+
+    // More than the shop has: it says what there is, and the order stays as it was.
+    await visit("orders", "Orders");
+    await page.getByRole("button", { name: "New order" }).click();
+    await dialog.getByRole("combobox", { name: "Type" }).selectOption({ label: "Sale" });
+    await choose("Warehouse", "Ruzafa shop");
+    await choose("Product", "Steel shelf 200");
+    await dialog.getByLabel("Quantity").fill("20");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Complete the sale" }).click();
+    await dialog.getByRole("button", { name: "Complete the sale" }).click();
+    await dialog.getByText("There is not enough stock. Steel shelf 200: there are 14 and 20 are needed.").waitFor();
+    await shot("order-short-1440-light");
+    await dialog.getByRole("button", { name: "Go back" }).click();
 
     // Switched off, it is not offered and Zenith does not fill it.
     await visit("warehouses", "Warehouses");

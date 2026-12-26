@@ -10,7 +10,7 @@ import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { ERP_ORDER_CLASS } from "./erp-migrations.ts";
 import { asRead, type erpMoney, sumsOf, withSums } from "./erp-money.ts";
 import type { erpNumbers } from "./erp-numbers.ts";
-import type { erpStock } from "./erp-stock.ts";
+import { conflict, type erpStock } from "./erp-stock.ts";
 
 type Doc = Record<string, any>;
 
@@ -130,8 +130,6 @@ export interface ErpTeamDeps {
   api: Doc;
 }
 
-const conflict = (message: string) =>
-  new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, message, 409);
 const now = () => new Date().toISOString();
 
 /** As many as the least it should have, or fewer; one without a least is not watched. The database compares them. */
@@ -202,10 +200,12 @@ export function erpTeam(
     if (typeof status !== "string" || !steps[from]?.includes(status)) {
       throw conflict(
         `It is ${from}: it can go to ${steps[from]?.join(" or ") ?? "no other state"}.`,
+        "wrong_state",
+        { status: from },
       );
     }
     if (!(await write(doc, { status, updatedAt: now() }))) {
-      throw conflict("Somebody changed it at the same time: read it again.");
+      throw conflict("Somebody changed it at the same time: read it again.", "changed_meanwhile");
     }
     const after = await read(cls, id);
     audit(action, id, cls, ctx.user, { status: from }, {
@@ -220,7 +220,11 @@ export function erpTeam(
   };
 
   const onlyDraft = (doc: Doc) => {
-    if (doc.status !== "draft") throw conflict(`It is ${doc.status}: only a draft can be changed.`);
+    if (doc.status !== "draft") {
+      throw conflict(`It is ${doc.status}: only a draft can be changed.`, "wrong_state", {
+        status: doc.status,
+      });
+    }
   };
 
   /** A plain record: its fields, its audit and nothing else. */
@@ -277,6 +281,7 @@ export function erpTeam(
         ZenithErrorCode.DUPLICATE_VALUE,
         `Another product has the reference ${sku}.`,
         400,
+        { reason: "sku_taken", sku },
       );
     }
   };
@@ -453,7 +458,10 @@ export function erpTeam(
             // Nobody paid it meanwhile: what was paid is given back before it is cancelled.
             const as = asRead(doc);
             if (status === "cancelled" && sumsOf(doc).held > 0) {
-              throw conflict("Something of it is paid: give it back before you cancel it.");
+              throw conflict(
+                "Something of it is paid: give it back before you cancel it.",
+                "partly_paid",
+              );
             }
             return doc.status === "draft" && status === "sent"
               ? issue(doc, as, patch, seriesId)

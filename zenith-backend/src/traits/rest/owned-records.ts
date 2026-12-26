@@ -233,12 +233,15 @@ export function listQuery(q: Record<string, any>, rules?: ReadOnlyRules): {
   return { where: checked, order, limit, skip };
 }
 
-/** Subqueries (`$inQuery`, `$notInQuery`, `$select`, `$dontSelect`) are resolved by the `/classes` CRUD only; here they would reach the database. */
+/**
+ * Subqueries (`$inQuery`, `$notInQuery`, `$select`, `$dontSelect`) are resolved by the `/classes` CRUD only, and it
+ * checks what a `$text` matches on; here they would reach the database.
+ */
 function noSubqueries(v: unknown): void {
   if (Array.isArray(v)) return v.forEach(noSubqueries);
   if (!v || typeof v !== "object") return;
   for (const [k, x] of Object.entries(v)) {
-    if (SUBQUERY_OPS.has(k)) {
+    if (SUBQUERY_OPS.has(k) || k === "$text") {
       throw new ZenithError(ZenithErrorCode.INVALID_QUERY, `${k} is not supported here.`, 400);
     }
     noSubqueries(x);

@@ -3,6 +3,7 @@
  * literal and append SurrealQL of its own (which would also skip the ACL clause the CRUD adds).
  */
 import { assertEquals, assertRejects, assertThrows } from "@std/assert";
+import { ZenithError } from "../../src/core/errors.ts";
 import {
   createSurrealAdapter,
   surrealRegexLiteral,
@@ -32,4 +33,22 @@ Deno.test("surreal $regex: the query keeps the pattern inside its literal", asyn
   // Every slash of the pattern is escaped: the literal ends where the adapter ends it.
   assertEquals(q.includes("/x\\/) OR true OR string::matches(title, \\//"), true);
   await assertRejects(() => db.find("Note", { where: { title: { $regex: "a\\" } } }));
+});
+
+Deno.test("surreal: an operator it does not have is a 102, never left out of the query", async () => {
+  const seen: string[] = [];
+  const client = { query: async (q: string) => (seen.push(q), []), ping: async () => true };
+  const db = createSurrealAdapter(client as any);
+  for (
+    const where of [
+      { title: { $text: { $search: { $term: "x" } } } },
+      { tags: { $containedBy: ["a"] } },
+      { area: { $geoIntersects: {} } },
+      { $or: [{ n: { $gt: 1, $all: [1] } }] },
+      { $nor: [{ n: 1 }] },
+    ]
+  ) assertEquals((await assertRejects(() => db.find("Note", { where }), ZenithError)).code, 102);
+  assertEquals(seen, []);
+  await db.find("Note", { where: { n: { $eq: 1 }, who: { __type: "Pointer", objectId: "a" } } });
+  assertEquals(seen[0].includes(`n = 1 AND who = {"__type":"Pointer","objectId":"a"}`), true);
 });

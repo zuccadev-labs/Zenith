@@ -61,7 +61,7 @@ suscriptor, contra el CLP de la clase y el ACL del objeto.
   ([LiveQuery con una sesión limitada](./04-usuarios-y-sesiones.md#livequery-con-una-sesión-limitada)).
 - Las clases que empiezan por `_` son de la master key, que va en las cabeceras de la petición del WebSocket y solo
   vale desde localhost.
-- `where` admite los mismos operadores que en [Consultas](./03-consultas.md), menos los geográficos (102).
+- `where` admite los mismos operadores que en [Consultas](./03-consultas.md), también los geográficos, menos `$text` (102).
 - `$regex` solo admite texto literal, con `^` al principio o `$` al final si quieres: lo que generan
   `startsWith`, `endsWith` y `contains` de los SDK. `$options` solo puede ser `i`. Una expresión con clases,
   cuantificadores o grupos se rechaza al suscribirse (102), porque el servidor la evaluaría con cada escritura. Un
@@ -202,7 +202,7 @@ relojes de las réplicas tienen que coincidir dentro de ese margen (NTP).
 | Tiempo para mandar `connect`   | 10 s                                               |
 | Socket que no contesta al ping | Se cierra a los 60 s                               |
 | Comprobación de sesiones       | Cada 5 minutos; una sesión cerrada corta su socket |
-| Consultas geográficas          | No (`$nearSphere`, `$within`)                      |
+| Buscar palabras                | No (`$text`)                                       |
 
 Medido el 2026-12-25 en un PC, con clientes y servidor en la misma máquina, y un solo proceso, con 65 a 85 escrituras por segundo
 salvo donde se indica:
