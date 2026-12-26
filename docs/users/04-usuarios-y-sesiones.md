@@ -349,16 +349,36 @@ Zenith.initialize({
   appId: "miapp",
   serverURL: "https://api.ejemplo.com",
   persist: "cookie",
-  sessionSigner: () => import("./firmador.js").then((m) => m.firmador()), // se carga al primer uso
+  sessionSigner: () => import("@zuccadev-labs/zenith-client/pq").then((m) => m.sessionSigner()), // se carga al primer uso
 });
 await ZenithUser.logIn("ana", "s3cret");
 await ZenithUser.logOut(); // POST /session/logout
 ```
 
-El SDK no trae código de firma. El firmador cumple `ZenithSessionSigner`: `alg: "mldsa65-ed25519"`, `publicKey()` con
-`{pub, kid}`, `sign(mensaje, ctx)` y, si quiere, `rotate()` para usar una clave nueva en cada inicio de sesión. La
-implementación es `@zuccadev-labs/syncbin-sign`, que aún no está en npm. Cuando syncbin lo publique, el subpath
-`@zuccadev-labs/zenith-client/pq` traerá un firmador listo.
+La firma la hace `syncbin-sign`, que está en JSR y se instala aparte:
+
+```sh
+echo '@jsr:registry=https://npm.jsr.io' >> .npmrc
+npm install @jsr/zuccadev-labs__syncbin-sign
+```
+
+Usa ese nombre, no el alias que crea `npx jsr add`: el SDK no lo encontraría, y npm 12 se niega a instalarlo.
+
+Cada inicio de sesión estrena una clave, que sustituye a la anterior cuando el servidor lo acepta: una contraseña mal
+escrita no cierra la sesión que ya estaba abierta. La clave vive en IndexedDB, compartida por las pestañas. Su mitad
+Ed25519 es una clave de WebCrypto que no se puede extraer; la mitad ML-DSA es una semilla que un script de la página sí
+podría leer. Por eso la página necesita una CSP, con `'wasm-unsafe-eval'` en `script-src` para poder cargar WebAssembly.
+
+También puedes pasar un firmador tuyo que cumpla `ZenithSessionSigner`: `alg: "mldsa65-ed25519"`, `publicKey()` con
+`{pub, kid}`, `sign(mensaje, ctx)` y, si quiere, `rotate()`, que devuelve la clave del próximo inicio de sesión, y
+`commit(kid)`, que la pone en uso.
+
+:::caution
+
+`syncbin-sign` no ha pasado una auditoría externa. La firma aguanta mientras aguante una de sus dos mitades. Está
+probada en Chrome con un Zenith real; en Firefox y Safari no.
+
+:::
 
 :::note
 

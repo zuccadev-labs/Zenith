@@ -387,10 +387,49 @@ WebCrypto no tiene ninguno de los dos, así que el servidor no puede importarlos
 sin relleno y que mide exactamente esos bytes, y la guarda tal cual. Como con las demás, nunca recibe la parte
 privada.
 
-En el SDK, `publishPostQuantumKey({publicKey, algorithm, deviceId})` publica la clave que generó el WASM del motor, y
-`getPeerPostQuantumKeys(userId, algorithm?)` devuelve los bytes de las claves de otro usuario. `getPeerKeys` sigue
-devolviendo solo las que importa WebCrypto. El SDK no guarda la semilla privada: se queda en tu
-código, y conviene guardarla envuelta con una clave AES-GCM no extraíble de WebCrypto.
+Para cifrar mensajes con `X-Wing`, el SDK trae `ZenithPostQuantumE2EE`. Necesita `syncbin-kem`, que está en JSR:
+
+```sh
+echo '@jsr:registry=https://npm.jsr.io' >> .npmrc
+npm install @jsr/zuccadev-labs__syncbin-kem
+```
+
+```ts title="SDK"
+import { ZenithPostQuantumE2EE } from "@zuccadev-labs/zenith-client/pq/e2ee";
+
+const e2ee = new ZenithPostQuantumE2EE();
+await e2ee.ensureDeviceKey(); // crea y publica la clave de este dispositivo la primera vez
+
+// Un mensaje por cada dispositivo de Luis. Es JSON: guárdalo o mándalo como quieras.
+const mensajes = [];
+for (const clave of await e2ee.getPeerKeys(luisId)) mensajes.push(await e2ee.encrypt(clave, "hola"));
+
+// En un dispositivo de Luis, con el mensaje que le toca (su `to` es el `kid` de la clave de ese dispositivo).
+const texto = new TextDecoder().decode(await e2ee.decrypt(mensaje));
+```
+
+- La clave va con un dispositivo propio, `default.xwing`, para no jubilar la clásica. Cuenta entre los 20.
+- La privada se guarda en IndexedDB, cifrada con una clave AES-GCM de WebCrypto que no se puede extraer.
+- `createDeviceKey()` la cambia. La anterior se queda en el dispositivo para leer lo que ya le mandaron, hasta que
+  llames a `forgetKey(kid)`. `revokeDeviceKey()` la retira del directorio.
+- Si se borran los datos del navegador, se pierde la privada y lo cifrado para ella ya no se puede leer.
+- La página necesita `'wasm-unsafe-eval'` en el `script-src` de su CSP.
+
+:::caution
+
+- **No dice quién mandó el mensaje.** Cualquiera puede cifrar para una clave pública, y `from` es lo que dice quien
+  envía.
+- **El directorio es del servidor.** Para estar seguro de quién es una clave, compara su `kid` con esa persona por otro
+  medio.
+- **Quien consiga la clave privada de un dispositivo lee todo lo que se le mandó.**
+- `syncbin-kem` sigue un borrador (draft-connolly-cfrg-xwing-kem-11) y no ha pasado una auditoría externa. Está
+  probado en Chrome; en Firefox y Safari no.
+
+:::
+
+Con otra implementación, `ZenithE2EE.publishPostQuantumKey({publicKey, algorithm, deviceId})` publica una clave cruda y
+`getPeerPostQuantumKeys(userId, algorithm?)` devuelve las de otro usuario. `getPeerKeys` de `ZenithE2EE` solo devuelve
+las que importa WebCrypto.
 
 El cifrado de los datos sigue siendo AES-GCM de 256 bits, que ya resiste: lo que cambia es cómo se acuerda la clave.
 Ese cifrado ocurre en el navegador. Si lo hiciera el servidor, vería los datos en claro.

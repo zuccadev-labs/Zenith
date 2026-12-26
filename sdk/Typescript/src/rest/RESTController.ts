@@ -130,10 +130,12 @@ export class RESTController {
     if (opts.headers) Object.assign(headers, opts.headers);
     if (opts.signal) fetchOptions.signal = opts.signal;
 
+    let signInKid: string | undefined;
     if (cookieSignIn) {
       // Ask for a cookie session: the browser key's public half goes with the sign-in, and the answer's cookie is kept.
       const cookie = await Zenith.cookieSession();
       const parts = await cookie.signInParts();
+      signInKid = parts.kid;
       Object.assign(headers, parts.header);
       fetchOptions.body = JSON.stringify({ ...((opts.body as object) ?? {}), sessionKey: parts.sessionKey });
       fetchOptions.credentials = "include";
@@ -172,7 +174,7 @@ export class RESTController {
     if (opts.as === "text") return await response.text();
     const result = await response.json().catch(() => null);
     if (cookieSignIn && result && typeof result === "object") {
-      await (await Zenith.cookieSession()).granted(result, "signin");
+      await (await Zenith.cookieSession()).granted(result, "signin", signInKid);
     }
     return result;
   }

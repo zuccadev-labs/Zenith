@@ -76,7 +76,7 @@ Zenith.initialize({
   appId: "myapp",
   serverURL: "https://api.example.com",
   persist: "cookie",
-  sessionSigner: () => import("./mi-firmador.js").then((m) => m.firmador()), // se carga al primer uso
+  sessionSigner: () => import("@zuccadev-labs/zenith-client/pq").then((m) => m.sessionSigner()), // se carga al primer uso
 });
 await ZenithUser.logIn("ana", "s3cret"); // el token corto queda en memoria; la cookie, en el navegador
 await Zenith.refreshSession(); // renovar ya (el SDK también lo hace solo)
@@ -84,9 +84,11 @@ await ZenithUser.logOut(); // POST /session/logout: cierra la sesión y borra la
 ```
 
 La firma es la compuesta ML-DSA-65 + Ed25519 (`mldsa65-ed25519`, contexto `zenith-session-refresh-v1`, base64url sin
-relleno). El SDK no trae código de firma: recibe un `ZenithSessionSigner` (`alg`, `publicKey()` con `{pub, kid}`,
-`sign(mensaje, ctx)` y, si quiere, `rotate()`). La implementación es `@zuccadev-labs/syncbin-sign`, que aún no está en
-npm. Cuando syncbin lo publique, llegará el subpath `@zuccadev-labs/zenith-client/pq` con un firmador listo. Solo
+relleno) y la hace `syncbin-sign`, una dependencia opcional que está en JSR. Con `@jsr:registry=https://npm.jsr.io` en
+`.npmrc`, `npm install @jsr/zuccadev-labs__syncbin-sign` (con ese nombre, no con el alias de `npx jsr add`). No ha
+pasado una auditoría externa y solo está probado en Chrome. Una página con CSP necesita `'wasm-unsafe-eval'` en
+`script-src`. Un firmador tuyo es un `ZenithSessionSigner` (`alg`, `publicKey()` con `{pub, kid}`, `sign(mensaje, ctx)`
+y, si quiere, `rotate()` y `commit(kid)`). Solo
 funciona en una página de navegador de un origen listado en `engineAuth.cookieSessions.origins`. Después de recargar,
 la primera petición renueva el token desde la cookie. `Zenith.setPersistence()` no se aplica en este modo.
 
@@ -305,6 +307,27 @@ Algoritmos: `ECDH-P256`, `ECDH-P384`, `X25519` (acuerdo de claves) y `ECDSA-P256
 deriva una clave por participante (o envuelve una clave de sala con la clave compartida de cada uno) e instálala en
 tu propia transformación SFrame o de Insertable Streams, con `extractable: true` si esa transformación necesita la
 clave en bruto.
+
+### Mensajes poscuánticos
+
+`ZenithPostQuantumE2EE` cifra mensajes con X-Wing (X25519 + ML-KEM-768), HKDF-SHA-256 y AES-256-GCM. Necesita
+`syncbin-kem`: con `@jsr:registry=https://npm.jsr.io` en `.npmrc`, `npm install @jsr/zuccadev-labs__syncbin-kem`.
+
+```ts
+import { ZenithPostQuantumE2EE } from "@zuccadev-labs/zenith-client/pq/e2ee";
+
+const e2ee = new ZenithPostQuantumE2EE();
+await e2ee.ensureDeviceKey(); // se crea y se publica la primera vez
+const [peer] = await e2ee.getPeerKeys(bobId); // una por dispositivo: cifra una vez para cada una
+const sealed = await e2ee.encrypt(peer, "hola"); // JSON, para guardar o mandar
+// En ese dispositivo de Bob:
+new TextDecoder().decode(await e2ee.decrypt(sealed));
+```
+
+La clave privada se queda en IndexedDB, cifrada con una clave no extraíble; si se borran los datos del navegador, se
+pierde. No demuestra quién mandó un mensaje, y el directorio es del servidor: compara el `kid` de una clave con esa
+persona por otro medio. `syncbin-kem` sigue un borrador y no ha pasado una auditoría externa; solo está probado en
+Chrome.
 
 ## Licencia
 

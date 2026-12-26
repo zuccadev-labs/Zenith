@@ -85,18 +85,21 @@ export class CookieSession {
   }
 
   /** What a cookie sign-in adds: the header, and `sessionKey` in the body. */
-  async signInParts(): Promise<{ header: Record<string, string>; sessionKey: { alg: string; pub: string } }> {
+  async signInParts(): Promise<{ header: Record<string, string>; sessionKey: { alg: string; pub: string }; kid: string }> {
     const s = await this.signer();
-    await s.rotate?.();
-    const { pub } = await s.publicKey();
-    return { header: { [MODE_HEADER]: "cookie" }, sessionKey: { alg: SESSION_KEY_ALG, pub } };
+    const { pub, kid } = await s.rotate?.() ?? await s.publicKey();
+    return { header: { [MODE_HEADER]: "cookie" }, sessionKey: { alg: SESSION_KEY_ALG, pub }, kid };
   }
 
-  /** A sign-in or renewal answer: keeps its token in memory, marks the session and plans the next renewal. */
-  async granted(answer: Record<string, unknown>, reason: "signin" | "refresh"): Promise<void> {
+  /**
+   * A sign-in or renewal answer: keeps its token in memory, marks the session and plans the next renewal. `kid` is the
+   * key a sign-in was made with.
+   */
+  async granted(answer: Record<string, unknown>, reason: "signin" | "refresh", kid?: string): Promise<void> {
     const token = typeof answer.sessionToken === "string" ? answer.sessionToken : "";
     const accessUntil = isoMs(answer.accessExpiresAt);
     if (!token || !accessUntil) return;
+    if (kid) await (await this.signer()).commit?.(kid);
     const grant = { token, accessUntil, sessionUntil: isoMs(answer.sessionExpiresAt) };
     this.adopt(grant);
     // Not a secret: tells a reloaded page that a cookie may be there to renew from.

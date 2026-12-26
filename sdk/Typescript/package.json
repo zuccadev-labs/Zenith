@@ -21,6 +21,14 @@
     "./livekit": {
       "types": "./dist/livekit/mod.d.ts",
       "import": "./dist/livekit/mod.js"
+    },
+    "./pq": {
+      "types": "./dist/pq/mod.d.ts",
+      "import": "./dist/pq/mod.js"
+    },
+    "./pq/e2ee": {
+      "types": "./dist/pq/e2ee.d.ts",
+      "import": "./dist/pq/e2ee.js"
     }
   },
   "files": [
@@ -33,9 +41,12 @@
     "test": "tsc && node --test test/",
     "e2e": "tsc && node --test --test-timeout=180000 e2e/offline.e2e.mjs",
     "e2e:sfu": "tsc && node --test --test-timeout=300000 e2e/sfu.e2e.mjs",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "e2e:pq": "tsc && node --test --test-timeout=180000 e2e/pq.e2e.mjs"
   },
   "devDependencies": {
+    "@jsr/zuccadev-labs__syncbin-kem": "1.0.0",
+    "@jsr/zuccadev-labs__syncbin-sign": "1.0.0",
     "@types/react": "^19.3.3",
     "livekit-client": "^2.26.3",
     "playwright-core": "^1.66.1",
@@ -45,6 +56,8 @@
   "author": "Zuccadev Labs",
   "license": "MIT",
   "peerDependencies": {
+    "@jsr/zuccadev-labs__syncbin-kem": "^1.0.0",
+    "@jsr/zuccadev-labs__syncbin-sign": "^1.0.0",
     "@types/react": "^19.0.0",
     "livekit-client": "^2.26.3",
     "react": "^19.0.0"
@@ -57,6 +70,12 @@
       "optional": true
     },
     "livekit-client": {
+      "optional": true
+    },
+    "@jsr/zuccadev-labs__syncbin-sign": {
+      "optional": true
+    },
+    "@jsr/zuccadev-labs__syncbin-kem": {
       "optional": true
     }
   },

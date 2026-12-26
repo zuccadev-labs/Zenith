@@ -1,6 +1,7 @@
 /**
  * A real Zenith for the browser tests of the SDK: the engine of this repository on MongoDB, with two classes anyone may
- * write. With ENGINE_AUTH_BIN and ZUTOOL_LIB_DIR it also has two users who can sign in.
+ * write. With ENGINE_AUTH_BIN and ZUTOOL_LIB_DIR it also has two users who can sign in; with an origin as its argument,
+ * pages of that origin may have cookie sessions.
  *
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27017 deno run -A --unstable-kv --config zenith-backend/deno.json \
  *     sdk/Typescript/e2e/zenith.ts
@@ -14,7 +15,8 @@ import { AUD, BIN, EngineAuth, LIB_DIR, PASSWORD } from "../../../zenith-backend
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO") ?? "mongodb://127.0.0.1:27017";
 const appId = `sdk${Date.now()}`;
 const masterKey = crypto.randomUUID() + crypto.randomUUID();
-const ea = BIN && LIB_DIR ? await EngineAuth.start() : null;
+const origin = Deno.args[0];
+const ea = !BIN || !LIB_DIR ? null : await (origin ? EngineAuth.start({ sign: {} }, { socket: true }) : EngineAuth.start());
 // deno-lint-ignore no-explicit-any
 const { handler } = await createZenithApp({
   appId,
@@ -22,7 +24,7 @@ const { handler } = await createZenithApp({
   serverURL: "http://127.0.0.1:1",
   port: 1,
   databaseURI: `${MONGO}/${appId}?directConnection=true`,
-  features: {},
+  features: { e2ee_media: true },
   // The tests may be repeated in a row, all from this machine.
   rateLimit: { requestsPerMinute: 100_000 },
   ...(ea
@@ -33,6 +35,7 @@ const { handler } = await createZenithApp({
         audience: AUD,
         libDir: LIB_DIR,
         sessionKey: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
+        ...(origin ? { accountSocket: ea.socket, cookieSessions: { origins: [origin], accessSeconds: 60 } } : {}),
       },
     }
     : {}),

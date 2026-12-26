@@ -26,7 +26,8 @@ export type E2EEAlgorithm =
 
 /**
  * Post-quantum algorithms the server also accepts. WebCrypto has neither yet: the keys come from syncbin's `kem` and
- * `sign` (WASM) and travel raw, in base64url without padding.
+ * `sign` (WASM) and travel raw, in base64url without padding. `ZenithPostQuantumE2EE`
+ * (`@zuccadev-labs/zenith-client/pq/e2ee`) makes, keeps and uses the X-Wing ones.
  * - "X-Wing": X25519 + ML-KEM-768 (draft-connolly-cfrg-xwing-kem), key agreement; 1216-byte public key.
  * - "MLDSA65-Ed25519": the composite signature of RFC 10073; 1984-byte public key.
  */
