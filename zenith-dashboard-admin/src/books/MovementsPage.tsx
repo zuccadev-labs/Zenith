@@ -24,7 +24,8 @@ export default function MovementsPage() {
   const [view, setView] = useAtom(movementsViewAtom);
   const list = useAtomValue(movementsAtom);
   const reload = useSetAtom(movementsAtom);
-  const several = !!useAtomValue(mainAtom).data;
+  const main = useAtomValue(mainAtom);
+  const several = !!main.data || main.status === "error";
   const goTo = useCallback((page: number) => setView({ page }), [setView]);
   const filtered = !!(view.type || view.productId || view.warehouseId || view.orderId);
   const clear = () => setView(NO_FILTERS);

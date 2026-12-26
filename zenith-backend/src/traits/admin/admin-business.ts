@@ -92,8 +92,8 @@ const LABEL: Record<string, string> = {
   Deal: "title",
   Supplier: "name",
   ErpOrder: "number",
-  ForumCategory: "name",
   Warehouse: "name",
+  ForumCategory: "name",
 };
 const MAX_BODY_ROWS = 1000;
 

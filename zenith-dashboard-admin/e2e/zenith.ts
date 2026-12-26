@@ -65,6 +65,8 @@ const { handler, engine } = await createZenithApp({
   cloudCodePath: new URL("./cloud/main.ts", import.meta.url).pathname,
   // The dashboard's server is the proxy in front: the caller's address comes from it.
   trustedProxies: ["127.0.0.1"],
+  // A person does not open twenty pages in a minute; these tests do, all from one address.
+  rateLimit: { requestsPerMinute: 1000 },
   captcha,
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??

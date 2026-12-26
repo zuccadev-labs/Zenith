@@ -35,8 +35,9 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
   const session = useAtomValue(sessionAtom)!;
   const permissions = useAtomValue(permissionsAtom);
   const recordName = useRecordName();
-  // Without warehouses there is nothing to choose.
-  const several = !!useAtomValue(mainFor(book)).data;
+  // Without warehouses there is nothing to choose; if it cannot be known, it is asked.
+  const main = useAtomValue(mainFor(book));
+  const several = !!main.data || main.status === "error";
   const reloadMain = useSetAtom(mainAtom);
   const id = useId();
   const element = useRef<HTMLFormElement>(null);

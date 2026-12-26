@@ -58,10 +58,10 @@
 
 ### Changed
 
-- **Roles that already exist are not touched.** Add `audit:read` to an `admin` role made by an earlier version, and
-  `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` and `logs:read` for the new areas. A `superadmin` has to do it.
 - **An order is `fulfilling` while its products move**, and cannot be changed meanwhile. A change of an order that somebody
   moved at the same time is a 409, also with the master key.
+- **Roles that already exist are not touched.** Add `audit:read` to an `admin` role made by an earlier version, and
+  `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` and `logs:read` for the new areas. A `superadmin` has to do it.
 - **Signature of the audit trail:** over the fields in a fixed order, so that a database that changes it does not spoil
   them. The entries signed before are still valid.
 - **Dashboards:** Zenith knows a session opened from a dashboard by the person's browser.
