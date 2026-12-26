@@ -146,18 +146,18 @@ const columnOptions = (f: MetaField) => ({
 /** A field as a request sends it, or 142. */
 function checkField(field: MetaField): void {
   if (!field?.name || !field.type) {
-    throw ZenithErrors.validationFailed("name y type son obligatorios para el campo.");
+    throw ZenithErrors.validationFailed("A field needs name and type.");
   }
   if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(field.name)) {
-    throw ZenithErrors.validationFailed(`'${field.name}' no es un nombre de campo válido.`);
+    throw ZenithErrors.validationFailed(`'${field.name}' is not a valid field name.`);
   }
   if (!FIELD_TYPES.includes(field.type)) {
     throw ZenithErrors.validationFailed(
-      `Tipo '${field.type}' no soportado. Usa: ${FIELD_TYPES.join(", ")}`,
+      `The type '${field.type}' is not supported. Use: ${FIELD_TYPES.join(", ")}`,
     );
   }
   if ((field.type === "Pointer" || field.type === "Relation") && !field.targetClass) {
-    throw ZenithErrors.validationFailed(`El campo '${field.name}' necesita targetClass.`);
+    throw ZenithErrors.validationFailed(`The field '${field.name}' needs targetClass.`);
   }
 }
 
@@ -254,19 +254,19 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       ): Promise<MetaObject> {
         const name = data.name?.trim();
-        if (!name) throw ZenithErrors.validationFailed("name es obligatorio.");
+        if (!name) throw ZenithErrors.validationFailed("name is required.");
         if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) {
-          throw ZenithErrors.validationFailed("name debe ser PascalCase (ej: CustomerOrder).");
+          throw ZenithErrors.validationFailed("name must be PascalCase, such as CustomerOrder.");
         }
         // A class an engine trait keeps its data in is reserved too (core/cloud-schema.ts).
         if (SYSTEM_CLASSES.has(name) || traitClassOwner(name)) {
-          throw ZenithErrors.forbidden(`'${name}' es un sistema de clase reservado.`);
+          throw ZenithErrors.forbidden(`'${name}' is a reserved class.`);
         }
         const [taken] = await db.find("_CustomObject", { name });
-        if (taken) throw ZenithErrors.validationFailed(`El objeto '${name}' ya existe.`);
+        if (taken) throw ZenithErrors.validationFailed(`The object '${name}' already exists.`);
         // Defining it again would replace its fields and open its permissions (CLP).
         if (await schema.resolve(name)) {
-          throw ZenithErrors.validationFailed(`Ya hay una clase '${name}'.`);
+          throw ZenithErrors.validationFailed(`There is already a class '${name}'.`);
         }
         (data.fields ?? []).forEach(checkField);
 
@@ -319,7 +319,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       async deleteObject(name: string): Promise<{ success: boolean }> {
         const obj = await objectNamed(name);
         if (!obj.isCustom) {
-          throw ZenithErrors.forbidden(`No se puede eliminar un objeto de sistema.`);
+          throw ZenithErrors.forbidden("A system object cannot be deleted.");
         }
         await db.delete("_CustomObject", { objectId: obj.objectId });
         return { success: true };
@@ -332,7 +332,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         checkField(field);
         if (obj.fields.find((f) => f.name === field.name)) {
           throw ZenithErrors.validationFailed(
-            `El campo '${field.name}' ya existe en '${objectName}'.`,
+            `The field '${field.name}' already exists in '${objectName}'.`,
           );
         }
 
@@ -357,7 +357,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         const idx = obj.fields.findIndex((f) => f.name === fieldName);
         if (idx < 0) throw ZenithErrors.notFound("Field", fieldName);
         if (obj.fields[idx].isSystem) {
-          throw ZenithErrors.forbidden("Los campos de sistema no se pueden modificar.");
+          throw ZenithErrors.forbidden("System fields cannot be changed.");
         }
         const field: MetaField = { ...obj.fields[idx], ...data, name: fieldName };
         checkField(field);
@@ -373,7 +373,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
         const field = obj.fields.find((f) => f.name === fieldName);
         if (!field) throw ZenithErrors.notFound("Field", fieldName);
         if (field.isSystem) {
-          throw ZenithErrors.forbidden("Los campos de sistema no se pueden eliminar.");
+          throw ZenithErrors.forbidden("System fields cannot be deleted.");
         }
         await schema.deleteColumn(objectName, fieldName);
         obj.fields = obj.fields.filter((f) => f.name !== fieldName);

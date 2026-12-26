@@ -103,9 +103,39 @@ admin GET /zen/erp/inventory/$SILLA/stock
 - Mientras se mueven sus productos, el pedido está `fulfilling` y no se puede cambiar. Si el servidor muere en ese momento, otra
   réplica, o él mismo al volver, lo termina en minuto y medio como mucho: mueve lo que falta, sin repetir nada, y lo deja
   `fulfilled`. Si ya no hay stock para lo que falta, devuelve lo tomado y el pedido vuelve a `approved`.
+- Un rechazo del ERP lleva `reason` además de `code` y `error`, para que tu pantalla lo diga en el idioma de la persona. Si
+  falta stock es `not_enough_stock`, con cada producto:
+
+  ```json
+  {
+    "reason": "not_enough_stock",
+    "products": [{ "productId": "…", "name": "Silla", "there": 1, "asked": 4 }],
+    "code": 102,
+    "error": "Not enough stock:\n'Silla': there are 1, 4 are needed."
+  }
+  ```
+
+  `there` y `name` son `null` si el producto ya no existe.
 - Con `"type": "purchase"`, `fulfill` suma al stock lo comprado.
 - Cuando un producto queda en su mínimo o por debajo, sale el evento `ERP.lowStock`, que puede lanzar una
   [automatización](./28-automatizaciones.md).
+
+Los demás `reason` del ERP:
+
+| `reason`             | Qué pasa                                                                     |
+| -------------------- | ---------------------------------------------------------------------------- |
+| `wrong_state`        | El pedido o la factura está en otro estado (`status`) y ya no admite eso     |
+| `order_busy`         | El pedido se está completando en este momento                                |
+| `changed_meanwhile`  | Otra petición lo cambió a la vez: vuelve a leerlo                            |
+| `over_pending`       | El pago pasa de lo que falta por cobrar (`pending`)                          |
+| `over_held`          | La devolución pasa de lo cobrado (`held`)                                    |
+| `partly_paid`        | Hay algo cobrado: se devuelve antes de anular la factura                     |
+| `number_taken`       | Otro documento tiene ese número (`number`)                                   |
+| `series_used`        | La serie ya ha dado un número: su prefijo, su inicio y sus cifras no cambian |
+| `prefix_taken`       | Otra serie del mismo tipo usa ese prefijo                                    |
+| `sku_taken`          | Otro producto tiene esa referencia (`sku`)                                   |
+| `warehouse_inactive` | El almacén (`name`) está desactivado                                         |
+| `main_warehouse`     | El almacén principal no se desactiva                                         |
 
 ## Varios almacenes
 

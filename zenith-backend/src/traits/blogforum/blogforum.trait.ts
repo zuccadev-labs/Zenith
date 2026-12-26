@@ -758,7 +758,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       async acceptReply(replyId: string, ctx: any) {
         const { thread } = await replyFor(replyId, ctx);
         if (!ctx?.master && !isAuthor(thread, ctx)) {
-          throw ZenithErrors.forbidden("Solo el autor del hilo puede aceptar una respuesta.");
+          throw ZenithErrors.forbidden("Only the author of the thread can accept an answer.");
         }
         if (thread.solvedReply?.objectId && thread.solvedReply.objectId !== replyId) {
           await db.update("ForumReply", { objectId: thread.solvedReply.objectId }, {

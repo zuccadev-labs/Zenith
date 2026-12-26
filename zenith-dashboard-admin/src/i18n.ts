@@ -5,6 +5,7 @@ import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 import { type Locale, localeAtom } from "@core/state/preferences";
 import { CancelledError, RepeatedError } from "./passkeys";
+import { refusal } from "./refusals";
 
 export const texts = defineTexts({
   // Shell
@@ -449,6 +450,8 @@ export function describe(error: unknown, locale: Locale): string {
   if (error instanceof ApiError) {
     const key = error.reason && REASONS[error.reason];
     if (key) return t(key);
+    const why = refusal(error, locale);
+    if (why) return why;
     if (error.status === 403) return t("noAccess");
     if (error.status === 501) return t("notAvailable");
     if (error.status >= 500) return t("serverFailed");

@@ -9,8 +9,8 @@
  * What it copies, per class in Parse's `_SCHEMA`:
  * - the objects, converted to how Zenith stores them (adapters/database/mongo-values.ts in the engine):
  *   `_created_at`/`_updated_at` → `createdAt`/`updatedAt`, `_p_<field>` (`Class$id`) → a Pointer, `_acl` (or
- *   `_rperm`/`_wperm`) → `ACL`, GeoPoints (`[lng, lat]`) → GeoJSON points, File names → `{__type: "File", name}`,
- *   Polygons and Bytes to their Parse values. Every other field whose name starts with `_` is Parse Server's own
+ *   `_rperm`/`_wperm`) → `ACL`, GeoPoints (`[lng, lat]`) → GeoJSON points, Polygons keep their GeoJSON with a
+ *   `__type`, File names → `{__type: "File", name}`, Bytes to their Parse value. Every other field whose name starts with `_` is Parse Server's own
  *   (password hash, tokens, `authData`, lockout counters) and is dropped without being read further;
  * - the class definition into `_SCHEMA` (fields, CLP and indexes), except for the classes the engine defines itself;
  * - its Relations, the `_Join:<field>:<Class>` collections, as `{owningId, relatedId}`.
@@ -309,10 +309,7 @@ function convertValue(v: unknown, type: string | undefined): unknown {
     type === "Polygon" && isPlain(v) && v.type === "Polygon" && Array.isArray(v.coordinates) &&
     Array.isArray(v.coordinates[0])
   ) {
-    return {
-      __type: "Polygon",
-      coordinates: (v.coordinates[0] as unknown[]).filter(isLngLat).map(([lng, lat]) => [lat, lng]),
-    };
+    return { __type: "Polygon", type: "Polygon", coordinates: v.coordinates };
   }
   return interior(v);
 }

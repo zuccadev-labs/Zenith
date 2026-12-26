@@ -18,7 +18,7 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
 import {
   ERP_ORDER_CLASS,
@@ -44,6 +44,7 @@ import { erpNumbers } from "./erp-numbers.ts";
 import { erpMoney, withSums } from "./erp-money.ts";
 import {
   ADJUST_RULES,
+  conflict,
   erpStock,
   FULFILLING,
   MOVEMENT_CLASS,
@@ -465,11 +466,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       if (!isTeam(ctx) && cls !== ERP_ORDER_CLASS) return await db.update(cls, { objectId }, patch);
       const updated = await db.updateIf(cls, objectId, { status }, patch);
       if (!updated) {
-        throw new ZenithError(
-          ZenithErrorCode.OPERATION_FORBIDDEN,
-          "Somebody changed it at the same time: read it again.",
-          409,
-        );
+        throw conflict("Somebody changed it at the same time: read it again.", "changed_meanwhile");
       }
       return await db.read(cls, objectId);
     };
@@ -480,7 +477,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       cloud.beforeSave("Invoice", async (request: any) => {
         const invoice = request.object;
         if (!invoice.customer && !invoice.account) {
-          throw ZenithErrors.validationFailed("Toda factura debe tener un cliente asignado.");
+          throw ZenithErrors.validationFailed("customer or account is required.");
         }
         if (invoice.lines && Array.isArray(invoice.lines) && invoice.lines.length > 0) {
           const totals = recalculateTotals(invoice.lines);
@@ -538,7 +535,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       createProduct: async (body: Record<string, any>, ctx: any) => {
         const { stockElsewhere: _s, lastMovement: _m, ...data } = body;
         if (!data.sku || !data.name || data.salePrice === undefined) {
-          throw ZenithErrors.validationFailed("sku, name y salePrice son obligatorios.");
+          throw ZenithErrors.validationFailed("sku, name and salePrice are required.");
         }
         await cloud?.runBeforeSave?.("Product", {
           object: data,
@@ -637,7 +634,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       createOrder: async (data: Record<string, any>, ctx: any) => {
         if (!data.type || !data.items?.length) {
           throw ZenithErrors.validationFailed(
-            "type e items son obligatorios para crear una Orden.",
+            "type and items are required.",
           );
         }
         data = orderData(data);
@@ -683,7 +680,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         data = orderData(data);
         if (["fulfilled", "cancelled", FULFILLING].includes(existing.status)) {
           throw ZenithErrors.invalidRequest(
-            `No se puede modificar una orden en estado '${existing.status}'.`,
+            `The order is ${existing.status}: it can no longer be changed.`,
           );
         }
         if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
@@ -726,7 +723,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       createInvoice: async (data: Record<string, any>, ctx: any) => {
         if (!(data.customer || data.account) || !data.lines?.length) {
-          throw ZenithErrors.validationFailed("customer (o account) y lines son obligatorios.");
+          throw ZenithErrors.validationFailed("customer (or account) and lines are required.");
         }
         // beforeSave trigger calculará totales; el número lo toma al enviarse
         await cloud?.runBeforeSave?.("Invoice", {
@@ -753,7 +750,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const existing = await db.read("Invoice", objectId);
         if (!existing) throw ZenithErrors.notFound("Invoice", objectId);
         if (existing.status === "paid") {
-          throw ZenithErrors.invalidRequest("No se puede modificar una factura pagada.");
+          throw ZenithErrors.invalidRequest("A paid invoice cannot be changed.");
         }
         if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
         const patch = { ...data };
@@ -765,10 +762,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!existing.number && !patch.number && status !== "draft" && status !== "cancelled") {
           // The master key sends it by changing its state: it takes its number in the same write.
           if (!(await issue(existing, { status: existing.status }, patch))) {
-            throw new ZenithError(
-              ZenithErrorCode.OPERATION_FORBIDDEN,
+            throw conflict(
               "Somebody changed it at the same time: read it again.",
-              409,
+              "changed_meanwhile",
             );
           }
         } else {
@@ -796,7 +792,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           data.salary === undefined || !data.startDate
         ) {
           throw ZenithErrors.validationFailed(
-            "name, email, role, department, salary y startDate son obligatorios.",
+            "name, email, role, department, salary and startDate are required.",
           );
         }
         await cloud?.runBeforeSave?.("Employee", {

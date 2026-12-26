@@ -398,3 +398,293 @@ test("field types: writes are checked against the schema (111); stored mismatche
   assertEquals((await crud.updateObject("Typed", id, { s: "ok" }, master)).n, "seven");
   assertEquals(await code(crud.updateObject("Typed", id, { n: "eight" }, master)), 111);
 });
+
+// The answers below were compared with a Parse Server 9.11.0 on the same data.
+const code = async (p: Promise<unknown>): Promise<unknown> => {
+  const e = await assertRejects(() => p, ZenithError);
+  return [e.code, e.httpStatus];
+};
+const term = ($term: string, more = {}) => ({ $text: { $search: { $term, ...more } } });
+const names = (r: { results: any[] }) => r.results.map((x) => x.name);
+
+test("$containedBy: no value outside the list, with the other conditions of the field", async ({ schema, crud }) => {
+  await schema.defineClass("Box", {
+    name: { type: "String" },
+    tags: { type: "Array" },
+    days: { type: "Array" },
+    who: { type: "Array" },
+  });
+  const d = (n: number) => date(`2026-01-0${n}T00:00:00.000Z`);
+  for (
+    const row of [
+      { name: "ab", tags: ["a", "b"], days: [d(1)], who: [ptr("T", "x1"), ptr("T", "x2")] },
+      { name: "a", tags: ["a"], who: [ptr("T", "x1")] },
+      { name: "ac", tags: ["a", "c"] },
+      { name: "empty", tags: [] },
+      { name: "none" },
+    ]
+  ) await crud.createObject("Box", { ...row, ACL: PUBLIC }, ana);
+  await crud.createObject("Box", { name: "hidden", tags: ["a"], ACL: { u2: { read: true } } }, ben);
+  const find = async (where: unknown) =>
+    names(await crud.listClass("Box", { where, order: "createdAt" }, ana));
+  assertEquals(await find({ tags: { $containedBy: ["a", "b"] } }), ["ab", "a", "empty", "none"]);
+  assertEquals(await find({ tags: { $containedBy: ["a", "b"], $all: ["b"] } }), ["ab"]);
+  assertEquals(await find({ tags: { $containedBy: [], $exists: true } }), ["empty"]);
+  assertEquals(await find({ days: { $exists: true, $containedBy: [d(1), d(2)] } }), ["ab"]);
+  assertEquals(await find({ days: { $exists: true, $containedBy: [d(2)] } }), []);
+  assertEquals(await find({ who: { $exists: true, $containedBy: [ptr("T", "x1")] } }), ["a"]);
+  assertEquals(
+    await find({ $nor: [{ name: "a" }], tags: { $containedBy: ["a"], $ne: [] } }),
+    ["none"],
+  );
+  const counted = await crud.listClass("Box", {
+    where: { tags: { $containedBy: ["a", "b"] } },
+    count: 1,
+    limit: 0,
+  }, ana);
+  assertEquals(counted.count, 4);
+  for (const who of [ana, master]) {
+    assertEquals(
+      await code(crud.listClass("Box", { where: { tags: { $containedBy: "a" } } }, who)),
+      [107, 400],
+    );
+  }
+  assertEquals(
+    await code(crud.listClass("Box", { where: { tags: { $containedBy: [{ $gt: 1 }] } } }, ana)),
+    [102, 400],
+  );
+});
+
+test("$geoIntersects: a Polygon is GeoJSON, also the ones from before migration 004", async ({ mdb, db, schema, crud }) => {
+  await schema.defineClass("Zone", { name: { type: "String" }, area: { type: "Polygon" } });
+  const square = (a: number, b: number) => ({
+    __type: "Polygon",
+    coordinates: [[a, a], [a, b], [b, b], [b, a]],
+  });
+  const shut = (a: number, b: number) => ({
+    __type: "Polygon",
+    coordinates: [[a, a], [a, b], [b, b], [b, a], [a, a]],
+  });
+  const point = (latitude: number, longitude: number) => ({
+    $geoIntersects: { $point: { __type: "GeoPoint", latitude, longitude } },
+  });
+  const one = await crud.createObject("Zone", { name: "1", area: square(0, 10), ACL: PUBLIC }, ana);
+  await crud.createObject("Zone", { name: "2", area: square(5, 15), ACL: PUBLIC }, ana);
+  await crud.createObject("Zone", { name: "3", ACL: PUBLIC }, ana);
+  const raw = await mdb.collection("Zone").findOne({ name: "1" });
+  assertEquals(raw!.area, {
+    __type: "Polygon",
+    type: "Polygon",
+    coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]],
+  });
+  assertEquals((await crud.getObject("Zone", one.objectId, {}, ana)).area, shut(0, 10));
+
+  const old = { name: "old", area: square(20, 30), ACL: { "*": { r: true } } };
+  await mdb.collection("Zone").insertMany([old, {
+    name: "broken",
+    area: { __type: "Polygon", coordinates: [[1, 1]] },
+  }]);
+  const find = async (lat: number, lng: number) =>
+    names(await crud.listClass("Zone", { where: { area: point(lat, lng) }, order: "name" }, ana));
+  assertEquals(await find(25, 25), []);
+  await db.normalizeStoredValues();
+  await db.normalizeStoredValues(); // idempotent
+  assertEquals(await find(25, 25), ["old"]);
+  assertEquals((await mdb.collection("Zone").findOne({ name: "broken" }))!.area.type, undefined);
+  // GeoJSON of the app's own is not a Parse Polygon.
+  await schema.defineClass("Shape", { geo: { type: "Object" } });
+  const geo = { type: "Polygon", coordinates: [[[1, 2], [3, 4], [5, 6], [1, 2]]] };
+  const shape = await crud.createObject("Shape", { geo, ACL: PUBLIC }, ana);
+  assertEquals((await crud.getObject("Shape", shape.objectId, {}, ana)).geo, geo);
+  assertEquals(await find(7, 7), ["1", "2"]);
+  assertEquals(await find(50, 50), []);
+  // Latitude and longitude are not swapped.
+  await crud.createObject("Zone", {
+    name: "tall",
+    area: { __type: "Polygon", coordinates: [[40, 100], [40, 101], [60, 101], [60, 100]] },
+    ACL: PUBLIC,
+  }, ana);
+  assertEquals(await find(55, 100.5), ["tall"]);
+
+  for (
+    const bad of [{}, { $point: [1, 2] }, {
+      $point: { __type: "GeoPoint", latitude: 100, longitude: 0 },
+    }]
+  ) {
+    assertEquals(
+      await code(crud.listClass("Zone", { where: { area: { $geoIntersects: bad } } }, ana)),
+      [107, 400],
+    );
+  }
+  for (const coordinates of [[[0, 0], [1, 1]], [[0, 0], [95, 0], [0, 1]], "x"]) {
+    assertEquals(
+      await code(
+        crud.createObject("Zone", { area: { __type: "Polygon", coordinates }, ACL: PUBLIC }, ana),
+      ),
+      [111, 400],
+    );
+  }
+  // With its own index, a polygon whose sides cross is refused, not a 500.
+  await mdb.collection("Zone").deleteOne({ name: "broken" });
+  await db.createIndex("Zone", { area: "2dsphere" });
+  assertEquals(
+    await code(crud.createObject("Zone", {
+      area: { __type: "Polygon", coordinates: [[0, 0], [10, 10], [0, 10], [10, 0]] },
+      ACL: PUBLIC,
+    }, ana)),
+    [111, 400],
+  );
+});
+
+test("$text: makes its index, scores, and says what it cannot do", async ({ mdb, db, schema, crud }) => {
+  await schema.defineClass("Page", {
+    name: { type: "String" },
+    title: { type: "String" },
+    body: { type: "String" },
+    n: { type: "Number" },
+    at: { type: "GeoPoint" },
+  });
+  for (
+    const row of [
+      { name: "bike", title: "Red bicycle", body: "coffee", n: 0 },
+      { name: "table", title: "Café table", n: 1 },
+      { name: "pot", title: "Coffee pot", n: 2 },
+      { name: "chair", title: "cafe chair", n: 3 },
+    ]
+  ) await crud.createObject("Page", { ...row, ACL: PUBLIC }, ana);
+  await crud.createObject(
+    "Page",
+    { name: "mine", title: "cafe", ACL: { u2: { read: true } } },
+    ben,
+  );
+  const list = (query: Record<string, unknown>, who: unknown = ana) =>
+    crud.listClass("Page", { order: "name", ...query }, who);
+  const find = async (where: unknown) => names(await list({ where }));
+
+  // Several at once, on two fields: one of them has its index, and the other is told.
+  const race = await Promise.allSettled(
+    [1, 2, 3].flatMap(() => [
+      list({ where: { title: term("bicycles") } }),
+      list({ where: { title: term("bicycles") } }, master),
+    ]),
+  );
+  for (const r of race) {
+    assertEquals(r.status === "fulfilled" && names(r.value), ["bike"]);
+  }
+  assertEquals((await db.listIndexes("Page")).map((i: any) => i.name).includes("title_text"), true);
+
+  assertEquals(await find({ title: term("cafe") }), ["chair", "table"], "ben's is not told");
+  assertEquals(await find({ title: term("café", { $diacriticSensitive: true }) }), ["table"]);
+  assertEquals(await find({ title: term("coffee", { $caseSensitive: true }) }), []);
+  assertEquals(await find({ title: term("bicycles", { $language: "none" }) }), []);
+  assertEquals(await find({ title: { ...term("cafe"), $regex: "^cafe" } }), ["chair"]);
+  assertEquals(await find({ $and: [{ title: term("cafe") }, { n: { $gt: 1 } }] }), ["chair"]);
+  const counted = await list({ where: { title: term("cafe") }, count: 1, limit: 1 });
+  assertEquals([counted.count, counted.results.length], [2, 1]);
+
+  const best = await list({
+    where: { title: term("coffee cafe pot") },
+    keys: "$score,name",
+    order: "$score,name",
+  });
+  assertEquals(best.results.map((x: any) => [x.name, x.score, x.title]), [
+    ["pot", 1.5, undefined],
+    ["chair", 0.75, undefined],
+    ["table", 0.75, undefined],
+  ]);
+  assertEquals("score" in (await list({ where: { title: term("pot") } })).results[0], false);
+  // In a subquery, a distinct and a pipeline too.
+  const same = {
+    $select: { query: { className: "Page", where: { title: term("pot") } }, key: "n" },
+  };
+  assertEquals(await find({ n: same }), ["pot"]);
+  const agg = (q: unknown) => crud.aggregate("Page", q, master);
+  assertEquals(
+    (await agg({ distinct: "name", where: JSON.stringify({ title: term("pot") }) })).results,
+    ["pot"],
+  );
+  assertEquals(
+    (await agg({ pipeline: JSON.stringify([{ $match: { title: term("pot") } }]) })).results.length,
+    1,
+  );
+
+  const near = { __type: "GeoPoint", latitude: 1, longitude: 1 };
+  for (
+    const where of [
+      { body: term("coffee") }, // the index is of another field
+      { title: term("a"), body: term("b") },
+      { $or: [{ title: term("cafe") }, { body: "x" }] },
+      { $nor: [{ title: term("cafe") }] },
+      { title: term("cafe"), at: { $nearSphere: near } },
+      { title: term("x", { $language: "klingon" }) },
+      { title: term("x".repeat(1001)) },
+      { nope: term("x") },
+      { n: term("x") },
+    ]
+  ) assertEquals(await code(list({ where })), [102, 400], JSON.stringify(where).slice(0, 80));
+  for (const more of [{ order: "$score" }, { keys: "$score" }]) {
+    assertEquals(await code(list({ where: { n: 1 }, ...more })), [102, 400]);
+  }
+  for (
+    const $text of [{}, { $search: "x" }, { $search: { $term: 1 } }, {
+      $search: { $term: "x", $language: 1 },
+    }, { $search: { $term: "x", $caseSensitive: "y" } }]
+  ) {
+    for (const who of [ana, master]) {
+      assertEquals(await code(list({ where: { title: { $text } } }, who)), [107, 400]);
+    }
+  }
+  await mdb.collection("Page").dropIndex("title_text");
+  await db.createIndex("Page", { title: "text", body: "text" }, { name: "words" });
+  assertEquals(await find({ body: term("coffee") }), ["bike", "pot"], "the index has both fields");
+});
+
+test("$text: never on a field the caller may not read, nor with an index read-only access makes", async ({ db, schema, crud }) => {
+  const readOnly = { master: true, readOnly: true };
+  const open = Object.fromEntries(
+    ["find", "count", "get", "create", "update", "delete"].map((op) => [op, { "*": true }]),
+  );
+  const fields = {
+    title: { type: "String" },
+    notes: { type: "String" },
+    extra: { type: "Object" },
+  };
+  await schema.defineClass("Client", fields, {
+    clp: { ...open, protectedFields: { "*": ["notes"] } },
+  });
+  await crud.createObject("Client", { title: "Acme", notes: "bankrupt", ACL: PUBLIC }, master);
+  const list = (where: unknown, who: unknown = ana) =>
+    crud.listClass("Client", { where }, who).then((r: any) => r.results.length);
+  assertEquals(await code(list({ title: term("acme") }, readOnly)), [102, 400]);
+  assertEquals((await db.listIndexes("Client")).length, 1, "nothing was made");
+  assertEquals(await code(list({ notes: term("bankrupt") })), [119, 403]);
+  assertEquals((await db.listIndexes("Client")).length, 1);
+  assertEquals(await list({ title: term("acme") }), 1);
+
+  // An index with the hidden field too: matching through the other would tell it.
+  const reindex = async (spec: Record<string, "text">) => {
+    const text = (await db.listIndexes("Client")).find((i: any) =>
+      Object.values(i.fields).includes("text")
+    );
+    await db.dropIndex("Client", text.name);
+    await db.createIndex("Client", spec, { name: "words" });
+  };
+  await reindex({ title: "text", notes: "text" });
+  assertEquals(await code(list({ title: term("bankrupt") })), [119, 403]);
+  assertEquals(await list({ title: term("bankrupt") }, master), 1);
+  assertEquals(await list({ title: term("bankrupt") }, readOnly), 1);
+  await reindex({ "$**": "text" });
+  for (const who of [ana, readOnly]) {
+    assertEquals(await code(list({ title: term("bankrupt") }, who)), [119, 403]);
+  }
+  assertEquals(await list({ title: term("bankrupt") }, master), 1);
+  await reindex({ title: "text", "extra.token": "text" });
+  assertEquals(await code(list({ title: term("acme") }, readOnly)), [119, 403]);
+  // Without the CLP's permission there is no search, and no index.
+  await schema.defineClass("Closed", fields, { clp: { ...open, find: {} } });
+  assertEquals(await code(crud.listClass("Closed", { where: { title: term("x") } }, ana)), [
+    119,
+    403,
+  ]);
+  assertEquals((await db.listIndexes("Closed")).length <= 1, true);
+});

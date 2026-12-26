@@ -124,7 +124,8 @@ Al cambiar una clase, la réplica que recibe el cambio lo sirve al momento, y la
 - `createUser` responde 119 sin la master key: las cuentas se crean con `signUp`.
 - `confirmResetPassword` espera el correo de la cuenta en `username`.
 - Sin sesión no se lee nada, ni una clase pública.
-- `text`, `containedBy` y `geoIntersects` están en los tipos y responden 102: REST tampoco los tiene.
+- `text`, `containedBy` y `geoIntersects` responden como en REST, con las diferencias de
+  [Migrar desde Parse Server](./16-migrar-desde-parse-server.md#consultas-que-responden-distinto).
 - Un campo obligatorio que el CLP protege puede venir `null`, en lugar de anular el objeto entero.
 - `readPreference` y las demás de `options` se aceptan y no hacen nada.
 - `{ health }` a solas responde `"ok"`, del esquema genérico; junto a una operación tipada, `true`.

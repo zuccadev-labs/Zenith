@@ -64,16 +64,16 @@ export function invitedMember(body: { userId?: unknown }, ctx: any): string {
   const self = ctx?.user?.objectId ? String(ctx.user.objectId) : undefined;
   const named = body?.userId;
   if (named !== undefined && (typeof named !== "string" || !named)) {
-    throw ZenithErrors.validationFailed("userId debe ser un texto.");
+    throw ZenithErrors.validationFailed("userId must be a string.");
   }
   if (ctx?.master === true) {
     const member = (named as string | undefined) ?? self;
-    if (!member) throw ZenithErrors.validationFailed("userId es obligatorio con la master key.");
+    if (!member) throw ZenithErrors.validationFailed("userId is required with the master key.");
     return member;
   }
-  if (!self) throw ZenithErrors.unauthorized("Hace falta una sesión para aceptar la invitación.");
+  if (!self) throw ZenithErrors.unauthorized("A session is needed to accept the invitation.");
   if (named !== undefined && named !== self) {
-    throw ZenithErrors.forbidden("Solo puedes aceptar una invitación para ti.");
+    throw ZenithErrors.forbidden("You can only accept an invitation for yourself.");
   }
   return self;
 }
@@ -144,7 +144,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Invitations ───────────────────────────────────────────────────────────
 
       async invite(workspaceId: string, email: string, role: string, ctx: any) {
-        if (!email) throw ZenithErrors.validationFailed("email es obligatorio para invitar.");
+        if (!email) throw ZenithErrors.validationFailed("email is required.");
         const token = randomHex(32);
         const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 días
         const invitation = await db.create("WorkspaceInvitation", {
@@ -171,10 +171,10 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
        */
       async acceptInvitation(token: string, userId: string, opts: { forUser?: boolean } = {}) {
         if (typeof token !== "string" || !token) {
-          throw ZenithErrors.validationFailed("token es obligatorio.");
+          throw ZenithErrors.validationFailed("token is required.");
         }
         if (typeof userId !== "string" || !userId) {
-          throw ZenithErrors.validationFailed("userId es obligatorio.");
+          throw ZenithErrors.validationFailed("userId is required.");
         }
         const invitations = await db.find("WorkspaceInvitation", {
           tokenHash: await sha256Hex(token),
@@ -184,7 +184,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!inv) throw ZenithErrors.notFound("WorkspaceInvitation");
         if (new Date(inv.expiresAt) < new Date()) {
           await db.update("WorkspaceInvitation", { objectId: inv.objectId }, { status: "expired" });
-          throw ZenithErrors.invalidRequest("La invitación ha expirado.");
+          throw ZenithErrors.invalidRequest("The invitation has expired.");
         }
         if (opts.forUser) {
           const profile = await db.read("_User", userId).catch(() => null);
@@ -492,7 +492,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
             await requireMember(p.workspaceId, ctx, true);
             const b = await req.json();
             if (typeof b?.email !== "string") {
-              throw ZenithErrors.validationFailed("email es obligatorio para invitar.");
+              throw ZenithErrors.validationFailed("email is required.");
             }
             if (b.role !== undefined && !ROLES.includes(b.role)) {
               throw ZenithErrors.validationFailed(`role must be one of ${ROLES.join(", ")}.`);

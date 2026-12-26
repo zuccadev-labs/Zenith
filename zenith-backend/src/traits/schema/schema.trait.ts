@@ -15,6 +15,7 @@ import {
   getSchemaOptions,
 } from "../../core/cloud-schema.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { isPolygon } from "../../adapters/database/parse-values.ts";
 import { sensitiveOptionError } from "../fieldencryption/field-crypto.ts";
 import { clientClassName, isImplicitDefaultClp } from "../rest/crud.guard.ts";
 import { validateClpFields } from "../rest/protected-fields.ts";
@@ -175,7 +176,7 @@ export function parseTypeOf(v: unknown): ParseType | null {
         if (typeof o.base64 === "string") return { type: "Bytes" };
         break;
       case "Polygon":
-        if (Array.isArray(o.coordinates)) return { type: "Polygon" };
+        if (isPolygon(o)) return { type: "Polygon" };
         break;
     }
     throw incorrectType(`This is not a valid ${o.__type}`);

@@ -272,4 +272,7 @@ Deno.test("the business pieces' lists refuse every subquery: only the /classes C
     const err = assertThrows(() => listQuery({ where }), ZenithError);
     assertEquals(err.code, 102, op);
   }
+  // What it matches on is checked by /classes only.
+  const text = { $and: [{ name: { $text: { $search: { $term: "x" } } } }] };
+  assertEquals(assertThrows(() => listQuery({ where: text }), ZenithError).code, 102);
 });

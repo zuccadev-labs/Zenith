@@ -153,7 +153,13 @@ Deno.test({
       );
       const after = await places(b, chair);
       assertEquals([after.main, after[north] + after[south]], [0, 90]);
-      assertEquals((await transfer(a, chair, "main", north, 1)).status, 409);
+      const none = await transfer(a, chair, "main", north, 1);
+      assertEquals([none.status, none.body], [409, {
+        reason: "not_enough_stock",
+        products: [{ productId: chair, name: "chair", there: 0, asked: 1 }],
+        code: 119,
+        error: "There are 0 in it: 1 cannot be taken.",
+      }]);
 
       // Sales, purchases, counts and transfers of the same product, all at once.
       const table = await product("table", 0);
@@ -191,12 +197,25 @@ Deno.test({
 
       // Another warehouse has them, not this one.
       const far = await order("sale", chair, 5);
-      assertEquals((await ship(a, far)).status, 400);
+      const short = await ship(a, far);
+      assertEquals([short.status, short.body], [400, {
+        reason: "not_enough_stock",
+        products: [{ productId: chair, name: "chair", there: 0, asked: 5 }],
+        code: 102,
+        error: "Not enough stock:\n'chair': there are 0, 5 are needed.",
+      }]);
       assertEquals(
         (await a("PUT", `/orders/${far}`, { warehouse: point("Warehouse", south) })).status,
         200,
       );
       assertEquals((await ship(a, far)).status, 200);
+      const twice = await ship(a, far);
+      assertEquals([twice.status, twice.body.code, twice.body.reason, twice.body.status], [
+        400,
+        102,
+        "wrong_state",
+        "fulfilled",
+      ]);
       const [m] = (await a("GET", `/inventory/movements?orderId=${far}`)).body.results;
       assertEquals(
         [m.type, m.qty, m.change, m.from.objectId, m.to, m.product.objectId],

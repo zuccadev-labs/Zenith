@@ -99,7 +99,7 @@ curl -sS "$ZEN/zen/csv/import/Product?dryRun=true" \
   "dryRun": true,
   "totalRows": 2,
   "valid": 1,
-  "errors": [{ "row": 3, "field": "salePrice", "message": "'barata' no es un número." }]
+  "errors": [{ "row": 3, "field": "salePrice", "message": "'barata' is not a number." }]
 }
 ```
 

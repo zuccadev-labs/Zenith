@@ -190,6 +190,7 @@ const OPERATORS: Record<string, string> = {
   notIn: "$nin",
   exists: "$exists",
   contains: "$all",
+  containedBy: "$containedBy",
   matchesRegex: "$regex",
   options: "$options",
   maxDistance: "$maxDistance",
@@ -197,8 +198,6 @@ const OPERATORS: Record<string, string> = {
   maxDistanceInMiles: "$maxDistanceInMiles",
   maxDistanceInKilometers: "$maxDistanceInKilometers",
 };
-/** Constraints of Parse's schema whose operator the REST API of Zenith does not have either. */
-const UNSUPPORTED = new Set(["text", "containedBy", "geoIntersects"]);
 const LOGIC: Record<string, string> = { OR: "$or", AND: "$and", NOR: "$nor" };
 
 const geoPoint = (p: Doc) => ({
@@ -294,8 +293,12 @@ function constraint(field: string, c: Doc, className: string, classes: ClassMap)
           ? { $centerSphere: [geoPoint(v.centerSphere.center), v.centerSphere.distance] }
           : {}),
       };
-    } else if (UNSUPPORTED.has(name)) {
-      throw ZenithErrors.invalidQuery(`The constraint ${name} is not available on this server.`);
+    } else if (name === "geoIntersects" && isObject(v)) {
+      ops.$geoIntersects = v.point ? { $point: geoPoint(v.point) } : {};
+    } else if (name === "text" && isObject(v?.search)) {
+      ops.$text = {
+        $search: Object.fromEntries(Object.entries(v.search).map(([k, x]) => [`$${k}`, x])),
+      };
     } else ops[name] = v;
   }
   return Object.keys(ops).length || !apart.length ? [{ [key]: ops }, ...apart] : apart;

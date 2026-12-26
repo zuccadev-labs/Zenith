@@ -157,6 +157,9 @@ Deno.test("scylla: a query CQL would answer wrong is refused with 102, and nothi
       { a: { $ne: 1 } },
       { $or: [{ a: 1 }] },
       { "a.b": 1 },
+      { a: { $text: { $search: { $term: "x" } } } },
+      { a: { $containedBy: ["x"] } },
+      { a: { $geoIntersects: { $point: { __type: "GeoPoint", latitude: 1, longitude: 1 } } } },
     ]
   ) {
     const e = await assertRejects(() => db.find("T", { where }));

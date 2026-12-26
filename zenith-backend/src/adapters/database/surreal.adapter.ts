@@ -3,6 +3,7 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
+import { ZenithErrors } from "../../core/errors.ts";
 
 /**
  * @module @zenith/adapters/database/surreal
@@ -214,9 +215,13 @@ export function surrealRegexLiteral(pattern: unknown): string {
   return `/${out}/`;
 }
 
+const OPERATORS = new Set([
+  ...["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists", "$regex", "$options"],
+]);
+
 /**
  * Convierte los operadores de query Zenith/Parse a SurrealQL WHERE clause.
- * Soporta: $gt, $gte, $lt, $lte, $ne, $in, $nin, $exists, $regex, $or, $and
+ * Soporta: $eq, $gt, $gte, $lt, $lte, $ne, $in, $nin, $exists, $regex, $or, $and. Cualquier otro, un 102.
  */
 const buildWhereClause = (
   where: Record<string, any>,
@@ -250,7 +255,17 @@ const buildWhereClause = (
 
     const field = key === "objectId" ? "id" : `${prefix}${key}`;
 
-    if (val && typeof val === "object" && !Array.isArray(val)) {
+    const ops = val && typeof val === "object" && !Array.isArray(val)
+      ? Object.keys(val).filter((k) => k.startsWith("$"))
+      : [];
+    // An operator left out of the query would answer objects that do not match.
+    const unknown = key.startsWith("$") ? key : ops.find((op) => !OPERATORS.has(op));
+    if (unknown) {
+      throw ZenithErrors.invalidQuery(`SurrealDB: the ${unknown} operator is not supported here.`);
+    }
+
+    if (ops.length) {
+      if (val.$eq !== undefined) clauses.push(`${field} = ${JSON.stringify(val.$eq)}`);
       if (val.$gt !== undefined) clauses.push(`${field} > ${JSON.stringify(val.$gt)}`);
       if (val.$gte !== undefined) clauses.push(`${field} >= ${JSON.stringify(val.$gte)}`);
       if (val.$lt !== undefined) clauses.push(`${field} < ${JSON.stringify(val.$lt)}`);

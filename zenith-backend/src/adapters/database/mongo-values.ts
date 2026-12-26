@@ -14,18 +14,26 @@
  *   (`{type: "Point", coordinates: [longitude, latitude]}`), which a `2dsphere` index can serve. It is read back as
  *   the Parse GeoPoint. A plain object with exactly `type: "Point"` and two numeric coordinates is read as a
  *   GeoPoint too.
+ * - A Parse Polygon (`{__type: "Polygon", coordinates: [[latitude, longitude], …]}`): a GeoJSON polygon of one ring,
+ *   closed, that is read back closed. It keeps its `__type`, so that the GeoJSON an app stores as an object of its own
+ *   is not taken for one.
  */
 import { ObjectId } from "mongodb";
 import {
   boxOf,
+  containedByOf,
   EARTH_RADIUS_M,
   GEO_DISTANCE,
+  GeoQueryError,
   geoWithinOf,
+  intersectsOf,
   isGeoPoint,
   isoDate,
   isPlain,
+  isPolygon,
   lngLat,
   maxRadians,
+  textOf,
   TIMESTAMPS,
 } from "./parse-values.ts";
 
@@ -44,6 +52,15 @@ type Doc = Record<string, any>;
 const isStoredPoint = (v: unknown): v is { type: "Point"; coordinates: [number, number] } =>
   isPlain(v) && v.type === "Point" && Object.keys(v).length === 2 && Array.isArray(v.coordinates) &&
   v.coordinates.length === 2 && v.coordinates.every((n: unknown) => typeof n === "number");
+
+const isStoredPolygon = (v: Doc): v is { coordinates: [[number, number][]] } =>
+  v.__type === "Polygon" && v.type === "Polygon" && Array.isArray(v.coordinates?.[0]);
+
+/** The ring, ending where it starts. */
+const closed = (ring: [number, number][]): [number, number][] => {
+  const [a, z] = [ring[0], ring[ring.length - 1]];
+  return a[0] === z[0] && a[1] === z[1] ? ring : [...ring, a];
+};
 
 /** A bare Parse Pointer: exactly `__type`, `className` and `objectId`, in any order. */
 const isBarePointer = (v: Doc): boolean =>
@@ -85,18 +102,28 @@ export function toStored(v: unknown): unknown {
   if (!isPlain(v)) return v;
   if (v.__type === "Date") return isoDate(v.iso) ?? v;
   if (isGeoPoint(v)) return { type: "Point", coordinates: [v.longitude, v.latitude] };
+  if (isPolygon(v)) {
+    return {
+      __type: "Polygon",
+      type: "Polygon",
+      coordinates: [closed(v.coordinates).map(([lat, lng]) => [lng, lat])],
+    };
+  }
   if (isBarePointer(v)) return { __type: "Pointer", className: v.className, objectId: v.objectId };
   const out: Doc = {};
   for (const [k, x] of Object.entries(v)) out[k] = toStored(x);
   return out;
 }
 
-/** A stored value as Zenith reads it: GeoJSON points become GeoPoints; dates stay `Date`. */
+/** A stored value as Zenith reads it: GeoJSON points become GeoPoints, polygons Polygons; dates stay `Date`. */
 export function fromStored(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(fromStored);
   if (!isPlain(v)) return v;
   if (isStoredPoint(v)) {
     return { __type: "GeoPoint", latitude: v.coordinates[1], longitude: v.coordinates[0] };
+  }
+  if (isStoredPolygon(v)) {
+    return { __type: "Polygon", coordinates: v.coordinates[0].map(([lng, lat]) => [lat, lng]) };
   }
   const out: Doc = {};
   for (const [k, x] of Object.entries(v)) out[k] = fromStored(x);
@@ -155,12 +182,9 @@ export const toId = (id: unknown): unknown =>
   typeof id === "string" && /^[0-9a-f]{24}$/i.test(id) ? new ObjectId(id) : id;
 
 const ID_OPS = new Set(["$eq", "$ne", "$in", "$nin"]);
-const polygon = (ring: [number, number][]) => {
-  const closed = [...ring];
-  const [a, z] = [ring[0], ring[ring.length - 1]];
-  if (a[0] !== z[0] || a[1] !== z[1]) closed.push(a);
-  return { $geometry: { type: "Polygon", coordinates: [closed] } };
-};
+const polygon = (ring: [number, number][]) => ({
+  $geometry: { type: "Polygon", coordinates: [closed(ring)] },
+});
 
 /**
  * One field's condition as MongoDB runs it. `count`: `countDocuments` does not take `$nearSphere`, so a near
@@ -194,6 +218,12 @@ function fieldCondition(key: string, cond: unknown, count: boolean): unknown {
       out.$geoWithin = "polygon" in g
         ? polygon(g.polygon)
         : { $centerSphere: [g.center, g.radians] };
+    } else if (op === "$geoIntersects") {
+      out.$geoIntersects = { $geometry: { type: "Point", coordinates: intersectsOf(v) } };
+    } else if (op === "$containedBy") {
+      // No value outside the list. As in Parse Server, it also holds for a field that is missing or is not an array.
+      const list = containedByOf(v).flatMap((x) => queryForms(x, value));
+      out.$not = { $elemMatch: { $nin: list } };
     } else if (
       op === "$inQuery" || op === "$notInQuery" || op === "$select" || op === "$dontSelect"
     ) {
@@ -226,6 +256,8 @@ function fieldCondition(key: string, cond: unknown, count: boolean): unknown {
 
 const idValue = (v: unknown) => toId(v);
 
+export const ONE_TEXT = "A query takes one $text at most.";
+
 /** A Parse `where` as a MongoDB filter: `objectId` → `_id`, Parse values as stored, geo operators as GeoJSON. */
 export function mongoFilter(where: Doc | undefined, opts: { count?: boolean } = {}): Doc {
   const out: Doc = {};
@@ -236,6 +268,12 @@ export function mongoFilter(where: Doc | undefined, opts: { count?: boolean } = 
       throw new Error("$relatedTo reaches the database adapter unresolved: resolve it in the CRUD");
     } else if (k.startsWith("$")) {
       out[k] = v;
+    } else if (isPlain(v) && "$text" in v) {
+      // MongoDB has one `$text` per query, that names no field: it searches the text index of the collection.
+      if (out.$text) throw new GeoQueryError(ONE_TEXT);
+      const { $text, ...rest } = v;
+      out.$text = textOf($text);
+      if (Object.keys(rest).length) Object.assign(out, mongoFilter({ [k]: rest }, opts));
     } else {
       out[k === "objectId" ? "_id" : k] = fieldCondition(k, v, opts.count === true);
     }

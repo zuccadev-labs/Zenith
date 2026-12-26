@@ -107,7 +107,11 @@ Deno.test("parse import: an object as Zenith stores it; internal fields dropped"
   assertEquals(out.owner, { __type: "Pointer", className: "_User", objectId: "u2" });
   assertEquals(out.loc, { type: "Point", coordinates: [-3.7, 40.4] });
   assertEquals(out.photo, { __type: "File", name: "abc_photo.jpg" });
-  assertEquals(out.area, { __type: "Polygon", coordinates: [[2, 1], [4, 3], [6, 5], [2, 1]] });
+  assertEquals(out.area, {
+    __type: "Polygon",
+    type: "Polygon",
+    coordinates: [[[1, 2], [3, 4], [5, 6], [1, 2]]],
+  });
   assertEquals(out.blob, { __type: "Bytes", base64: "aGk=" });
   assertEquals(out.nested.when, new Date("2024-05-06T00:00:00.000Z"));
   assertEquals(out.nested.at, { type: "Point", coordinates: [2, 1] });
