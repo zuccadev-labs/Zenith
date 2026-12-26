@@ -23,6 +23,9 @@
 - **Business dashboard: the server.** Whether it works, what it answers and what fails, its background jobs and its log, over
   `/admin/system/…` and `/admin/logs`. New permissions `system:read`, `system:manage` (try a failed job again, run a
   scheduled one now) and `logs:read` (no pattern such as `*:read` gives it), in the base role `admin` of new projects.
+- **Business dashboard: warehouses.** Create, rename and switch off warehouses; what each one has and where each product is;
+  taking units from one to another; the movements of the stock with their filters; and the warehouse of an order, a
+  purchase and a change by hand.
 - **A notice sent by an automation says what record it is about** (`targetClassName`, `targetId`).
 - **`GET /admin/audit`** (new permission `audit:read`, in the base role `admin`; a pattern such as `*:read` does not give
   it). With the `compliance` piece, what is changed through `/admin`, and what is refused to somebody of the team, is a
@@ -72,6 +75,8 @@
 
 ### Fixed
 
+- **An account with too many wrong passwords answers 155**, with its 429, as every other limit. It answered 100 (no
+  connection), so an app could say that the server was down.
 - **A 500 instead of a 409 when several requests ask at once for something done once** (a subscription, an invoice): if the
   first one had just finished, the others failed. Nothing was done twice.
 

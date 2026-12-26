@@ -435,8 +435,9 @@ function parseErrorOf(
     // `accounts.identifiers: ["email"]`: this server takes no usernames (142, with the reason, like the others).
     case "identifier_not_allowed":
       return usernameRefusal("identifier_not_allowed", msg);
+    // Too many wrong passwords for this account; the message says how long to wait.
     case "slow_down":
-      return new ParseError(P.CONNECTION_FAILED, msg, 429);
+      return new ParseError(P.REQUEST_LIMIT_EXCEEDED, msg, 429);
     case "rate_limited":
       return new ParseError(P.REQUEST_LIMIT_EXCEEDED, "Too many requests; try again later.", 429);
     // Social sign-in (engine-auth 0.2.3). Parse answers a token its adapter refuses with 101.

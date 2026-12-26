@@ -11,6 +11,7 @@ export type BookId =
   | "leads"
   | "activities"
   | "products"
+  | "warehouses"
   | "suppliers"
   | "orders"
   | "invoices"
@@ -252,6 +253,28 @@ const LIST: readonly Book[] = [
     imports: true,
   },
   {
+    id: "warehouses",
+    icon: "inbox-stack",
+    area: "erp",
+    piece: "erp",
+    className: "Warehouse",
+    title: "name",
+    fields: [
+      { name: "name", kind: "text", required: true, max: 200 },
+      { name: "code", kind: "text", max: 40 },
+      { name: "address", kind: "text", max: 500 },
+      // It changes with a step of its own, that says what it does.
+      { name: "status", kind: "choice", choices: ["active", "inactive"], fixed: true },
+      created,
+    ],
+    columns: ["code", "address", "status"],
+    search: ["name", "code", "address"],
+    filters: ["status"],
+    order: "createdAt",
+    canDelete: false,
+    imports: false,
+  },
+  {
     id: "orders",
     icon: "shopping-cart",
     area: "erp",
@@ -261,9 +284,10 @@ const LIST: readonly Book[] = [
     fields: [
       { name: "number", kind: "text", fixed: true },
       { name: "type", kind: "choice", required: true, choices: ["sale", "purchase"], once: true, start: "sale" },
-      { name: "status", kind: "choice", choices: ["draft", "approved", "fulfilled", "cancelled"], fixed: true },
+      { name: "status", kind: "choice", choices: ["draft", "approved", "fulfilling", "fulfilled", "cancelled"], fixed: true },
       { name: "account", kind: "link", to: "accounts", when: ["type", "sale"] },
       { name: "vendor", kind: "link", to: "suppliers", when: ["type", "purchase"] },
+      { name: "warehouse", kind: "link", to: "warehouses" },
       { name: "items", kind: "items", required: true },
       currency,
       { name: "expectedAt", kind: "day" },

@@ -50,6 +50,9 @@ type Where = Record<string, unknown>;
 /** What a person typed, to be found as it is. */
 const containing = (text: string) => ({ $regex: text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" });
 
+/** The warehouses that are not switched off. */
+export const IN_USE: Where = { status: { $ne: "inactive" } };
+
 interface Asker {
   zenith: Zenith;
   permissions: readonly string[];
@@ -65,6 +68,8 @@ export async function whereOf(book: Book, view: Pick<View, "q" | "filters">, ask
     if (!value || name === "low") continue;
     if (name === "owner") all.push({ "owner.objectId": ask.me });
     else if (name === "pending") all.push({ dueAt: { $ne: null }, completedAt: null });
+    // The main warehouse, that Zenith makes by itself, has no state written.
+    else if (book.id === "warehouses" && value === "active") all.push(IN_USE);
     else all.push({ [name]: value });
   }
   const text = view.q.trim();

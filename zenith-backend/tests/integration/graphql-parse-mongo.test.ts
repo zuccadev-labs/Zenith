@@ -513,12 +513,30 @@ Deno.test({
         );
       assertEquals((await logIn(PASSWORD)).data.logIn.viewer.user, { username: "ann", nick: "A" });
       const from = { ip: "203.0.113.9" };
-      const codes = [];
-      for (let i = 0; i < 12; i++) codes.push(codeOf(await logIn("wrong", from)));
-      assertEquals(codes.slice(0, 10), Array(10).fill(101));
-      assertEquals(codes.slice(10), [155, 155], "ten sign-ins a minute per address, as REST");
-      const rest = await s.rest("POST", "/login", { username: "ann", password: "x" }, from);
-      assertEquals(rest.body.code, 155, "and the same count");
+      // The clock of this process stands still, so that the limit's minute does not turn half way.
+      const clock = Date.now;
+      const now = clock();
+      Date.now = () => now;
+      try {
+        const answers = [];
+        for (let i = 0; i < 12; i++) answers.push((await logIn("wrong", from)).errors[0]);
+        const codes = answers.map((e) => e.extensions.code);
+        assertEquals(codes.slice(0, 10), Array(10).fill(101));
+        assertEquals(codes.slice(10), [155, 155], "ten sign-ins a minute per address, as REST");
+        const login = () => s.rest("POST", "/login", { username: "ann", password: "x" }, from);
+        const rest = await login();
+        assertEquals([rest.status, rest.body.code], [429, 155], "and the same count");
+        // A minute later Zenith asks again, and it is engine-auth that has had enough of this account.
+        Date.now = () => now + 60_000;
+        const later = (await logIn("wrong", from)).errors[0];
+        assertEquals(later.extensions.code, 155, "too many attempts, not a failed connection");
+        assertStringIncludes(later.message, "Too many failed attempts");
+        assert(answers[11].message !== later.message, "the limit before was Zenith's own");
+        const held = await login();
+        assertEquals([held.status, held.body.code], [429, 155]);
+      } finally {
+        Date.now = clock;
+      }
       const cookie = await logIn(PASSWORD, { headers: { "Zen-Session-Mode": "cookie" } });
       assertEquals(codeOf(cookie), 119, "a cookie session is not handed over in the body");
 
