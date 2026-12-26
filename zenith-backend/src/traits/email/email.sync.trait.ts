@@ -6,9 +6,9 @@
  *   MessageThread → hilo de conversación vinculado a Contact/Lead/Deal/Account
  *   Message       → email individual dentro del hilo
  *
- * Patrón adaptador: el trait define el contrato; el adaptador real (imap.adapter.ts)
- * puede ser sustituido por SendGrid, Mailgun, AWS SES, Postmark, etc.
- * zen plugin install @zenith/imap-adapter
+ * Patrón adaptador: el trait define el contrato y trae el de IMAP y SMTP (imap-smtp.adapter.ts, provider `imap`);
+ * los demás (SendGrid, Mailgun, AWS SES, Postmark…) los registra la app con `registerAdapter`, que también puede
+ * sustituir el de `imap`.
  *
  * Flujo de sync:
  *   1. El usuario crea un EmailChannel con credenciales
@@ -29,6 +29,16 @@ import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/b
 import { ZenithError, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { channelCredentials } from "../rest/channel-credentials.ts";
+import {
+  AdapterFailure,
+  isDuplicate,
+  leaseChannel,
+  LeaseLostError,
+  stableId,
+  SYNC_BUDGET_MS,
+  SYNC_HARD_MS,
+} from "../rest/channel-sync.ts";
+import { imapSmtpAdapter } from "./imap-smtp.adapter.ts";
 import { newObjectId } from "../fieldencryption/field-crypto.ts";
 import {
   checkOutboundUrl,
@@ -92,6 +102,13 @@ export interface EmailChannel {
   smtpHost?: string;
   /** SMTP server port. */
   smtpPort?: number;
+  /**
+   * TLS from the first byte (`implicit`) or by STARTTLS, required. Left out, by the port: STARTTLS on 143, 25, 587 and
+   * 2525, `implicit` on any other.
+   */
+  imapTls?: "implicit" | "starttls";
+  /** Like `imapTls`, for sending. */
+  smtpTls?: "implicit" | "starttls";
   /** ISO timestamp of the last completed sync; the next sync fetches messages since then. */
   lastSyncAt?: string;
   /** Error message of the last failed fetch, cleared by the next successful sync. */
@@ -171,12 +188,54 @@ export interface EmailMessage {
   sentAt: string;
   /** Whether the message has been read; outbound messages are created as read. */
   isRead: boolean;
-  /** Attached files with their name, size in bytes, MIME type and download URL. */
+  /**
+   * Attached files with their name, size in bytes, MIME type and download URL. The adapter of `imap` does not
+   * download them: its `url` is empty.
+   */
   attachments: Array<{ name: string; size: number; mimeType: string; url: string }>;
+  /**
+   * What tells this message from any other of its mailbox, for an adapter that has something better than
+   * `messageId`, which is chosen by the sender. A message with a `sourceId` already filed is not filed again.
+   */
+  sourceId?: string;
+  /**
+   * `Message-ID`s this message answers. An adapter that sets it (even empty) has its messages filed with the ones they
+   * answer; without it, they are filed by subject.
+   */
+  references?: string[];
+  /** Part of the body was left out: it is larger than what is kept, or could not be read. */
+  truncated?: boolean;
+  /** Recipients the server refused, when it took the message for others. */
+  rejected?: string[];
 }
 
-/** Registry of pluggable email adapters, keyed by provider. */
+/** Registry of the email adapters of the app, keyed by provider. They win over the ones of the engine. */
 const EMAIL_ADAPTERS = new Map<string, EmailAdapterDef>();
+/** The adapters the engine brings. */
+const BUILT_IN = new Map<string, EmailAdapterDef>([["imap", imapSmtpAdapter()]]);
+
+/** Where a mailbox was left, for {@linkcode EmailAdapterDef.syncMessages}. */
+export interface EmailSyncPosition {
+  /** The `state` of the last page that was filed; `null` the first time, or when the account changed. */
+  state: unknown;
+  /** Without `state`: read what arrived after this. */
+  since: Date;
+  /** Aborted when the sync has taken too long. */
+  signal: AbortSignal;
+}
+
+/** A batch of new messages and where the mailbox is left after them. */
+export interface EmailSyncPage {
+  messages: Partial<EmailMessage>[];
+  /** Saved once `messages` are filed (a small JSON value): after a cut, the next sync goes on from it. */
+  state: unknown;
+}
+
+/** The message an outgoing one answers. */
+export interface EmailReply {
+  inReplyTo: string;
+  references: string[];
+}
 
 /**
  * Contract of an email provider adapter (IMAP, Gmail, SendGrid, SES, ...). Register one with
@@ -188,14 +247,26 @@ export interface EmailAdapterDef {
   provider: string;
   /** Fetches the messages received on `channel` since `since`. */
   fetchMessages: (channel: EmailChannel, since: Date) => Promise<Partial<EmailMessage>[]>;
-  /** Sends a message through `channel` and resolves to the provider's message id. */
+  /**
+   * Optional, and used instead of `fetchMessages`: reads what is new by pages, from a position the engine keeps. Each
+   * page is filed before the next one is asked for.
+   */
+  syncMessages?: (
+    channel: EmailChannel,
+    position: EmailSyncPosition,
+  ) => AsyncIterable<EmailSyncPage>;
+  /**
+   * Sends a message through `channel` and resolves to the provider's message id. `reply` comes when the message goes
+   * into a thread that has others.
+   */
   sendMessage: (
     channel: EmailChannel,
     to: string[],
     subject: string,
     body: string,
     html?: string,
-  ) => Promise<{ messageId: string }>;
+    reply?: EmailReply,
+  ) => Promise<{ messageId: string; rejected?: string[] }>;
 }
 
 const EMAIL_SCHEMA = {
@@ -232,6 +303,7 @@ const EMAIL_SCHEMA = {
 };
 
 const OPT_TEXT = (max: number) => ({ type: "string", max, nullable: true }) as const;
+const TLS = { type: "enum", values: ["implicit", "starttls"] } as const;
 const PORT = { type: "number", min: 1, max: 65_535, integer: true } as const;
 
 /**
@@ -249,6 +321,8 @@ export const CHANNEL_RULES: FieldRules = {
   imapPort: PORT,
   smtpHost: OPT_TEXT(253),
   smtpPort: PORT,
+  imapTls: TLS,
+  smtpTls: TLS,
   syncInterval: { type: "number", min: 60, max: 86_400, integer: true },
   /** The mailbox's credentials or OAuth tokens, for the adapter. Written, never returned, encrypted at rest. */
   credentials: { type: "json", maxBytes: 16 * 1024 },
@@ -267,6 +341,22 @@ const SEND_RULES: FieldRules = {
 };
 
 const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+$/;
+const MESSAGE_ID = /^<[^<>\s]{1,900}>$/;
+const DAY_MS = 86_400_000;
+
+/** What a sync did. */
+export interface EmailSyncResult {
+  /** Messages filed now, and threads opened for them. */
+  synced: number;
+  threads: number;
+  /** It ran out of time: another sync goes on from where this one stopped. */
+  more?: boolean;
+  /** Another sync of this channel is running, here or on another replica. */
+  busy?: boolean;
+}
+
+/** The fields that say which mailbox it is and how to enter: once changed, how far it was read is not known. */
+const ACCOUNT_FIELDS = ["email", "provider", "imapHost", "imapPort", "credentials"];
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
 
 /**
@@ -296,7 +386,23 @@ export async function connectableChannel(
   use: Array<"imap" | "smtp">,
   resolve?: (host: string) => Promise<string[]>,
 ): Promise<EmailChannel> {
-  if (channel.hostsTrusted === true) return channel;
+  if (channel.hostsTrusted === true) {
+    for (const kind of use) {
+      const host = kind === "imap" ? channel.imapHost : channel.smtpHost;
+      if (!host) continue;
+      // Private is fine here; the metadata of the cloud never is.
+      await checkOutboundUrl(`https://${host}`, {
+        allowPrivate: true,
+        ...(resolve ? { resolve } : {}),
+      }).catch((e) => {
+        if (e instanceof OutboundBlockedError) {
+          throw ZenithErrors.validationFailed(`${kind}Host: ${e.message}`);
+        }
+        throw e;
+      });
+    }
+    return channel;
+  }
   const resolvedHosts: { imap?: string[]; smtp?: string[] } = {};
   for (const kind of use) {
     const host = kind === "imap" ? channel.imapHost : channel.smtpHost;
@@ -332,7 +438,7 @@ export const emailOwnerAclMigration = aclBackfillMigration(
 
 /**
  * Email sync trait: connects mailboxes ({@linkcode EmailChannel}), fetches new mail through the
- * registered {@linkcode EmailAdapterDef}, matches senders to CRM records and files messages into
+ * {@linkcode EmailAdapterDef} of its provider (the engine brings the one of `imap`), matches senders to CRM records and files messages into
  * {@linkcode MessageThread}s. Provides the `emailSync` API (adapters, channels, threads, send,
  * sync) and the `/zen/email/*` routes (channels CRUD and manual sync, threads list/detail/close/
  * assign, thread messages and send).
@@ -378,10 +484,10 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     const credentials = channelCredentials(db, "EmailChannel");
 
-    /** A channel as the routes return it: never its credentials. */
+    /** A channel as the routes return it: never its credentials, nor how far its sync is. */
     const publicChannel = (c: any) => {
       if (!c || typeof c !== "object") return c;
-      const { credentials: _hidden, ...rest } = c;
+      const { credentials: _hidden, syncState: _state, syncLease: _lease, ...rest } = c;
       return rest;
     };
 
@@ -426,131 +532,192 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     ): Promise<{ className: string; objectId: string } | null> {
       const scope = (where: Record<string, any>) => owner ? readQuery(where, owner) : where;
       // Two reads for a lead, not one `$or`: an encrypted `email` takes equality only.
-      for (
-        const [className, field] of [
-          ["Contact", "email"],
-          ["Lead", "email"],
-          ["Lead", "contact.email"],
-          ["Account", "email"],
-        ]
-      ) {
-        const [found] = await db.find(className, scope({ [field]: email }), { limit: 1 })
-          .catch(() => []);
-        if (found) return { className, objectId: found.objectId };
+      // As it came, then in lower case: Marta@Example.com is marta@example.com.
+      for (const address of new Set([email, email.toLowerCase()])) {
+        for (
+          const [className, field] of [
+            ["Contact", "email"],
+            ["Lead", "email"],
+            ["Lead", "contact.email"],
+            ["Account", "email"],
+          ]
+        ) {
+          const [found] = await db.find(className, scope({ [field]: address }), { limit: 1 })
+            .catch(() => []);
+          if (found) return { className, objectId: found.objectId };
+        }
       }
       return null;
     }
 
     // ── Obtener o crear hilo ──────────────────────────────────────────────────
 
+    const PREFIX = /^(?:(?:re|rv|fwd?|aw|sv)\s{0,3}:\s{0,3})+/i;
+
+    /** A thread written before the channel's access last changed takes the channel's current one. */
+    async function withAccess(channel: any, thread: any): Promise<any> {
+      const current = inherited(channel);
+      if (JSON.stringify(thread.ACL ?? null) === JSON.stringify(current.ACL ?? null)) return thread;
+      const access = { ACL: current.ACL ?? null, workspaceId: current.workspaceId ?? null };
+      await db.update("MessageThread", { objectId: thread.objectId }, access);
+      return { ...thread, ...access };
+    }
+
+    /**
+     * The thread of a message. With `references` (even empty), the one of a message it answers; else, for an answer
+     * whose program did not say to what, the one of that subject with that person. Without `references`, the one of
+     * that subject. A new one takes `objectId`, when given: filing the same message twice does not open two.
+     */
     async function getOrCreateThread(
       channel: any,
       subject: string,
       participants: string[],
       target: { className: string; objectId: string } | null,
-    ): Promise<MessageThread> {
+      by: { references?: string[]; answer?: boolean; objectId?: string } = {},
+    ): Promise<any> {
       const channelId = channel.objectId;
-      const baseSubject = subject.replace(/^(re:|fwd?:)\s*/i, "").trim();
-      const existing = await db.find("MessageThread", { channelId, subject: baseSubject });
-      if (existing[0]) {
-        // A thread written before the channel's access last changed takes the channel's current one.
-        const current = inherited(channel);
-        if (JSON.stringify(existing[0].ACL ?? null) !== JSON.stringify(current.ACL ?? null)) {
-          await db.update("MessageThread", { objectId: existing[0].objectId }, {
-            ACL: current.ACL ?? null,
-            workspaceId: current.workspaceId ?? null,
-          });
-          return { ...existing[0], ACL: current.ACL, workspaceId: current.workspaceId };
-        }
-        return existing[0];
+      const byReference = by.references !== undefined;
+      const baseSubject = byReference
+        ? subject.replace(PREFIX, "").trim() || subject
+        : subject.replace(/^(re:|fwd?:)\s*/i, "").trim();
+      if (by.references?.length) {
+        const [answered] = await db.find("EmailMessage", {
+          channelId,
+          messageId: { $in: by.references },
+        }, { limit: 1, order: "-sentAt" });
+        const thread = answered && await db.read("MessageThread", answered.threadId);
+        if (thread) return await withAccess(channel, thread);
       }
-      return db.create("MessageThread", {
-        subject: baseSubject,
-        channelId,
-        targetClassName: target?.className ?? "Contact",
-        targetId: target?.objectId ?? "unknown",
-        participants,
-        messageCount: 0,
-        status: "open",
-        isRead: false,
-        lastMessageAt: now(),
-        ...inherited(channel),
-        createdAt: now(),
+      if (!byReference || by.answer) {
+        const same = await db.find("MessageThread", {
+          channelId,
+          subject: baseSubject,
+          ...(byReference ? { participants: participants[0] } : {}),
+        }, { limit: 1, order: "-lastMessageAt" });
+        if (same[0]) return await withAccess(channel, same[0]);
+      }
+      try {
+        return await db.create("MessageThread", {
+          ...(by.objectId ? { objectId: by.objectId } : {}),
+          subject: baseSubject,
+          channelId,
+          targetClassName: target?.className ?? "Contact",
+          targetId: target?.objectId ?? "unknown",
+          participants,
+          messageCount: 0,
+          status: "open",
+          isRead: false,
+          lastMessageAt: now(),
+          ...inherited(channel),
+          createdAt: now(),
+          updatedAt: now(),
+        });
+      } catch (e) {
+        // A cut after opening the thread and before filing its message.
+        const opened = by.objectId && isDuplicate(e) && await db.read("MessageThread", by.objectId);
+        if (opened) return opened;
+        throw e;
+      }
+    }
+
+    /** What a thread says of its messages, from the messages: right again after a cut half way. */
+    async function refreshThread(thread: any, extra: Record<string, unknown> = {}) {
+      const threadId = thread.objectId;
+      const [last] = await db.find("EmailMessage", { threadId }, { order: "-sentAt", limit: 1 });
+      await db.update("MessageThread", { objectId: threadId }, {
+        messageCount: await db.count("EmailMessage", { threadId }),
+        lastMessageAt: last?.sentAt ?? thread.lastMessageAt ?? now(),
+        ...extra,
         updatedAt: now(),
       });
     }
 
     // ── Sync job ──────────────────────────────────────────────────────────────
 
-    /** The adapter of the channel's provider. Without one nothing is read or sent, and the answer says so. */
+    /** The adapter of the channel's provider: the app's, or the engine's. Without one, the answer says so. */
     const adapterFor = (channel: any): EmailAdapterDef => {
-      const adapter = EMAIL_ADAPTERS.get(channel.provider);
+      const adapter = EMAIL_ADAPTERS.get(channel.provider) ?? BUILT_IN.get(channel.provider);
       if (adapter) return adapter;
       throw ZenithErrors.missingProvider(
         `There is no adapter for the mail provider ${channel.provider} (emailSync.registerAdapter).`,
       );
     };
 
-    async function syncChannel(channelId: string): Promise<{ synced: number; threads: number }> {
-      const channel = await db.read("EmailChannel", channelId);
-      if (!channel) throw ZenithErrors.notFound("EmailChannel", channelId);
-      if (channel.status === "paused") return { synced: 0, threads: 0 };
-
-      const adapter = adapterFor(channel);
-
-      const since = channel.lastSyncAt
-        ? new Date(channel.lastSyncAt)
-        : new Date(Date.now() - 7 * 86400000);
-      let messages: Partial<EmailMessage>[];
-      let opened = channel;
+    /** The new messages of a channel by pages. What the adapter throws comes as an {@link AdapterFailure}. */
+    async function* pagesOf(
+      adapter: EmailAdapterDef,
+      channel: any,
+      open: () => Promise<any>,
+    ): AsyncGenerator<EmailSyncPage> {
+      const last = channel.lastSyncAt ? new Date(channel.lastSyncAt).getTime() : NaN;
+      const first = Date.now() - 7 * DAY_MS;
       try {
-        opened = await credentials.open(channel);
-        messages = await adapter.fetchMessages(
-          await connectableChannel(opened, ["imap"], hostResolver),
-          since,
-        );
-      } catch (e) {
-        // The failure stays as the channel's state: before, the end of the sync set it back to active.
-        await db.update("EmailChannel", { objectId: channelId }, {
-          status: "error",
-          errorMsg: credentials.redact(opened, (e as Error)?.message ?? String(e)),
-          updatedAt: now(),
-        });
-        // Not "0 synced": the caller would take it for an empty mailbox. The reason is in the channel's errorMsg.
-        if (e instanceof ZenithError) throw e;
-        throw ZenithErrors.providerFailed(
-          "The mailbox could not be read: see the channel's errorMsg.",
-        );
-      }
-
-      const owner = await ownerAccess(channel);
-      let synced = 0, newThreads = 0;
-      for (const msg of messages) {
-        if (!msg.from || !msg.subject) continue;
-        // What an earlier sync already filed: an adapter may answer from a little before `since`.
-        if (msg.messageId) {
-          const [filed] = await db.find("EmailMessage", { channelId, messageId: msg.messageId }, {
-            limit: 1,
-          });
-          if (filed) continue;
+        const ready = await open();
+        if (!adapter.syncMessages) {
+          const since = new Date(Number.isNaN(last) ? first : last);
+          yield { messages: await adapter.fetchMessages(ready, since), state: null };
+          return;
         }
-        const crmRecord = await matchToCRM(msg.from!, owner);
-        const thread = await getOrCreateThread(channel, msg.subject, [
-          msg.from!,
-          ...(msg.to ?? []),
-        ], crmRecord);
-        const isNewThread = thread.messageCount === 0;
+        yield* adapter.syncMessages(ready, {
+          state: channel.syncState ?? null,
+          // Two days before the last one that ended: what is filed already is known.
+          since: new Date(Number.isNaN(last) ? first : last - 2 * DAY_MS),
+          signal: AbortSignal.timeout(SYNC_HARD_MS),
+        });
+      } catch (e) {
+        throw new AdapterFailure(e);
+      }
+    }
 
-        const created = await db.create("EmailMessage", {
+    /** The message of an earlier sync, if this one is filed: a sync may start from a little before. */
+    async function filedMessage(channelId: string, msg: Partial<EmailMessage>, id?: string) {
+      const same = id && await db.read("EmailMessage", id);
+      if (same) return same;
+      if (!msg.messageId) return null;
+      const rows: any[] = await db.find("EmailMessage", { channelId, messageId: msg.messageId }, {
+        limit: 50,
+      });
+      // With a `sourceId`, only a row from before there was one: the sender chooses the Message-ID, and an answer to
+      // yourself or a repeated one is another message.
+      return rows.find((r) => !msg.sourceId || (r.direction === "inbound" && !r.sourceId)) ?? null;
+    }
+
+    /** Files a message in its thread, once. Answers whether it opened the thread, or null if it was filed already. */
+    async function file(channel: any, msg: Partial<EmailMessage>, owner: Access | null) {
+      const channelId = channel.objectId;
+      const key = msg.sourceId ?? msg.messageId;
+      const objectId = key ? stableId("message", channelId, key) : undefined;
+      const filed = await filedMessage(channelId, msg, objectId);
+      if (filed) {
+        const thread = await db.read("MessageThread", filed.threadId);
+        if (thread) await refreshThread(thread);
+        return null;
+      }
+      const from = msg.from!, subject = msg.subject!;
+      const crmRecord = await matchToCRM(from, owner);
+      const participants = [from, ...(msg.to ?? [])];
+      const thread = await getOrCreateThread(channel, subject, participants, crmRecord, {
+        references: msg.references,
+        answer: PREFIX.test(subject),
+        ...(key ? { objectId: stableId("thread", channelId, key) } : {}),
+      });
+      const isNewThread = thread.messageCount === 0;
+      let created;
+      try {
+        created = await db.create("EmailMessage", {
+          ...(objectId ? { objectId } : {}),
           threadId: thread.objectId,
           channelId,
-          from: msg.from,
+          from,
           to: msg.to ?? [],
           cc: msg.cc ?? [],
-          subject: msg.subject,
+          subject,
           bodyText: msg.bodyText ?? "",
           bodyHtml: msg.bodyHtml,
-          messageId: msg.messageId ?? `auto_${Date.now()}`,
+          messageId: msg.messageId ?? `auto_${crypto.randomUUID()}`,
+          ...(msg.sourceId ? { sourceId: msg.sourceId } : {}),
+          ...(msg.references ? { references: msg.references } : {}),
+          ...(msg.truncated ? { truncated: true } : {}),
           direction: "inbound",
           sentAt: msg.sentAt ?? now(),
           isRead: false,
@@ -558,41 +725,95 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...inherited(channel),
           createdAt: now(),
         });
+      } catch (e) {
+        if (isDuplicate(e)) return null;
+        throw e;
+      }
+      const known: string[] = thread.participants ?? [];
+      await refreshThread(thread, {
+        isRead: false,
+        ...(known.includes(from) || known.length >= 200 ? {} : { participants: [...known, from] }),
+      });
 
-        await db.update("MessageThread", { objectId: thread.objectId }, {
-          messageCount: thread.messageCount + 1,
-          lastMessageAt: created.sentAt,
-          isRead: false,
-          updatedAt: now(),
+      if (events) {
+        events.emit("Email.received", {
+          channel: channelId,
+          thread: thread.objectId,
+          message: created.objectId,
+          from,
         });
-
-        if (events) {
-          events.emit("Email.received", {
-            channel: channelId,
-            thread: thread.objectId,
-            message: created.objectId,
-            from: msg.from,
+        if (isNewThread && crmRecord) {
+          events.emit("CRM.emailReceived", {
+            targetClassName: crmRecord.className,
+            targetId: crmRecord.objectId,
+            email: from,
+            subject,
           });
-          if (isNewThread && crmRecord) {
-            events.emit("CRM.emailReceived", {
-              targetClassName: crmRecord.className,
-              targetId: crmRecord.objectId,
-              email: msg.from,
-              subject: msg.subject,
-            });
+        }
+      }
+      return { isNewThread };
+    }
+
+    async function syncChannel(channelId: string): Promise<EmailSyncResult> {
+      const found = await db.read("EmailChannel", channelId);
+      if (!found) throw ZenithErrors.notFound("EmailChannel", channelId);
+      if (found.status === "paused") return { synced: 0, threads: 0 };
+      const adapter = adapterFor(found);
+      const startedAt = now();
+      const lease = await leaseChannel(db, "EmailChannel", channelId);
+      if (!lease) return { synced: 0, threads: 0, busy: true };
+      const channel = lease.channel;
+      const stopAt = Date.now() + SYNC_BUDGET_MS;
+      let opened = channel;
+      let synced = 0, newThreads = 0, more = false;
+      try {
+        const owner = await ownerAccess(channel);
+        const open = async () => {
+          opened = await credentials.open(channel);
+          return await connectableChannel(opened as EmailChannel, ["imap"], hostResolver);
+        };
+        for await (const page of pagesOf(adapter, channel, open)) {
+          for (const msg of page.messages) {
+            if (!msg.from || !msg.subject) continue;
+            const done = await file(channel, msg, owner);
+            if (!done) continue;
+            synced++;
+            if (done.isNewThread) newThreads++;
+          }
+          // Only now: a cut before this repeats the page, and what was filed is known.
+          await lease.save({ syncState: page.state ?? null });
+          if (adapter.syncMessages && Date.now() > stopAt) {
+            more = true;
+            break;
           }
         }
-        synced++;
-        if (isNewThread) newThreads++;
+        await lease.release({
+          // When it started: what arrived meanwhile is for the next one. While there is more, it has not ended.
+          ...(more ? {} : { lastSyncAt: startedAt }),
+          status: "active",
+          errorMsg: null,
+          updatedAt: now(),
+        });
+        return { synced, threads: newThreads, ...(more ? { more } : {}) };
+      } catch (e) {
+        if (e instanceof LeaseLostError) return { synced, threads: newThreads, busy: true };
+        if (!(e instanceof AdapterFailure)) {
+          await lease.release();
+          throw e;
+        }
+        const reason = e.reason as Error;
+        // The failure stays as the channel's state: before, the end of the sync set it back to active.
+        await lease.release({
+          status: "error",
+          errorMsg: credentials.redact(opened, reason?.message ?? String(reason)),
+          updatedAt: now(),
+        });
+        // Not "0 synced": the caller would take it for an empty mailbox. The reason is in the channel's errorMsg.
+        if (reason instanceof ZenithError) throw reason;
+        throw ZenithErrors.providerFailed(
+          "The mailbox could not be read: see the channel's errorMsg.",
+        );
       }
-
-      await db.update("EmailChannel", { objectId: channelId }, {
-        lastSyncAt: now(),
-        status: "active",
-        errorMsg: null,
-        updatedAt: now(),
-      });
-      return { synced, threads: newThreads };
     }
 
     /** Sends through `channel` and files the message in a thread of that channel (with its ACL). */
@@ -608,24 +829,41 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       const adapter = adapterFor(channel);
       const opened = await credentials.open(channel);
       const ready = await connectableChannel(opened, ["smtp"], hostResolver);
-      const { messageId } = await adapter.sendMessage(ready, to, subject, body, html).catch((e) => {
+      // What it answers, so that the other side sees it in the same conversation.
+      const [last] = threadId
+        ? await db.find("EmailMessage", { threadId }, { order: "-sentAt", limit: 1 })
+        : [];
+      const reply = MESSAGE_ID.test(last?.messageId ?? "")
+        ? {
+          inReplyTo: last.messageId,
+          references: [
+            ...(last.references ?? []).filter((r: unknown) => MESSAGE_ID.test(String(r))),
+            last.messageId,
+          ].slice(-20),
+        }
+        : undefined;
+      const { messageId, rejected } = await adapter.sendMessage(
+        ready,
+        to,
+        subject,
+        body,
+        html,
+        reply,
+      ).catch((e) => {
         if (e instanceof ZenithError) throw e;
         const why = credentials.redact(opened, (e as Error)?.message ?? String(e));
         console.warn(`[emailSync] ${channel.provider}: ${why}`);
         throw ZenithErrors.providerFailed("The mail provider did not take the message.");
       });
 
-      let resolvedThreadId = threadId;
-      if (!resolvedThreadId) {
-        const crmRecord = await matchToCRM(to[0], await ownerAccess(channel));
-        const thread = await getOrCreateThread(channel, subject, [channel.email, ...to], crmRecord);
-        resolvedThreadId = thread.objectId;
-        await db.update("MessageThread", { objectId: resolvedThreadId }, {
-          messageCount: thread.messageCount + 1,
-          lastMessageAt: now(),
-          updatedAt: now(),
-        });
-      }
+      const thread = threadId ? await db.read("MessageThread", threadId) : await getOrCreateThread(
+        channel,
+        subject,
+        adapter.syncMessages ? [...to, channel.email] : [channel.email, ...to],
+        await matchToCRM(to[0], await ownerAccess(channel)),
+        adapter.syncMessages ? { references: [], answer: true } : {},
+      );
+      const resolvedThreadId = thread?.objectId ?? threadId;
 
       const message = await db.create("EmailMessage", {
         threadId: resolvedThreadId,
@@ -637,6 +875,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         bodyText: body,
         bodyHtml: html,
         messageId,
+        ...(reply ? { references: reply.references } : {}),
+        ...(rejected?.length ? { rejected } : {}),
         direction: "outbound",
         sentAt: now(),
         isRead: true,
@@ -644,6 +884,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         ...inherited(channel),
         createdAt: now(),
       });
+      if (thread) await refreshThread(thread);
 
       if (events) {
         events.emit("Email.sent", { channelId, threadId: resolvedThreadId, to, subject });
@@ -728,12 +969,22 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (rest.credentials !== undefined) {
           patch.credentials = await credentials.protect(objectId, rest.credentials);
         }
+        if (ACCOUNT_FIELDS.some((k) => rest[k] !== undefined)) {
+          patch.syncState = null;
+          patch.syncLease = null; // a sync of the old account that is running stops at its next page
+        }
         // Hosts are trusted (may be private) only while every host was last written by the master key.
         if (rest.imapHost !== undefined || rest.smtpHost !== undefined) {
           const untouchedUserHost = channel.hostsTrusted !== true &&
             ((channel.imapHost && rest.imapHost === undefined) ||
               (channel.smtpHost && rest.smtpHost === undefined));
           patch.hostsTrusted = a.caller.master && !untouchedUserHost;
+        } else if (
+          !a.caller.master && channel.hostsTrusted === true &&
+          (rest.imapPort !== undefined || rest.smtpPort !== undefined)
+        ) {
+          // Nor another port of a private host: only of a public one.
+          patch.hostsTrusted = false;
         }
         const owner = ownerId !== undefined ? ownerId : (userIdOf(channel, "createdBy") ?? null);
         if (ownerId !== undefined) patch.createdBy = ownerId ? ptr("_User", ownerId) : null;
@@ -978,6 +1229,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/email/channels/:objectId/sync": object({
         synced: "integer!",
         threads: "integer!",
+        more: "boolean Queda por leer: vuelve a llamar",
+        busy: "boolean Otra sincronización de este canal está en marcha",
       }),
       "GET /zen/email/threads": results(thread, { total: "integer!" }),
       "GET /zen/email/threads/:objectId": thread,

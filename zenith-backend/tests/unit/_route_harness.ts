@@ -95,6 +95,9 @@ export function memDb() {
     read: async (c: string, id: string) =>
       structuredClone(t(c).find((r) => r.objectId === id) ?? null),
     create: async (c: string, data: Doc) => {
+      if (data.objectId && t(c).some((r) => r.objectId === data.objectId)) {
+        throw new Error("E11000 duplicate key");
+      }
       const row = {
         createdAt: new Date(Date.now() + seq).toISOString(),
         ...structuredClone(data),

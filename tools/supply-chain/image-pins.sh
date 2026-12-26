@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Container images pinned by digest: the Dockerfile's base images and every image the workflows run.
+# Container images pinned by digest: the Dockerfile's base images and every image the workflows and tools/mail-lab.sh run.
 #
 #   tools/supply-chain/image-pins.sh            # fails if any image is pinned only by tag
 #   tools/supply-chain/image-pins.sh --latest   # also asks the registry whether each tag moved (needs docker buildx)
@@ -11,11 +11,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-files=(.github/workflows/*.yml zenith-backend/Dockerfile)
+files=(.github/workflows/*.yml zenith-backend/Dockerfile tools/mail-lab.sh)
 
 # name:tag where the tag starts with a digit (optionally after a v), not followed by a digest. The lookbehind
-# skips URLs, host:port pairs and JSON such as {ping:1}.
-ref='(?<![\w./@:{-])[a-z][a-z0-9._/-]*:v?[0-9][\w.-]*'
+# skips URLs, host:port pairs and JSON such as {ping:1}; rsa:2048 and localhost:port are not images.
+ref='(?<![\w./@:{-])(?!rsa:|localhost:)[a-z][a-z0-9._/-]*:v?[0-9][\w.-]*'
 
 unpinned="$(grep -HPon "$ref(?!@|[\w.:-])" "${files[@]}" || true)"
 if [ -n "$unpinned" ]; then

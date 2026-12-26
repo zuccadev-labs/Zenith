@@ -434,6 +434,10 @@ export type {
   EmailAdapterDef,
   EmailChannel,
   EmailMessage,
+  EmailReply,
+  EmailSyncPage,
+  EmailSyncPosition,
+  EmailSyncResult,
   MessageThread,
 } from "./traits/email/email.sync.trait.ts";
 export { CalendarSyncTrait } from "./traits/calendar/calendar.sync.trait.ts";

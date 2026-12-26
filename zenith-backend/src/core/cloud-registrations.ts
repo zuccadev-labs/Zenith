@@ -94,7 +94,9 @@ export interface ZenEmailAPI {
   /** Who reads and sends the mail of the channels of `adapter.provider`. */
   registerAdapter(adapter: EmailAdapterDef): void;
   /** Reads the new mail of a channel, as the server: for a scheduled job. */
-  sync(channelId: string): Promise<{ synced: number; threads: number }>;
+  sync(
+    channelId: string,
+  ): Promise<{ synced: number; threads: number; more?: boolean; busy?: boolean }>;
 }
 
 export interface ZenCalendarAPI {
