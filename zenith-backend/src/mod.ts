@@ -446,6 +446,9 @@ export type {
   CalendarChannel,
   CalendarEvent,
   CalendarSlot,
+  CalendarSyncPage,
+  CalendarSyncPosition,
+  CalendarSyncResult,
 } from "./traits/calendar/calendar.sync.trait.ts";
 export { AutomationTrait } from "./traits/automation/automation.trait.ts";
 export type {

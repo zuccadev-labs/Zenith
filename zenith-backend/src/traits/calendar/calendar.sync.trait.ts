@@ -6,9 +6,8 @@
  *   CalendarEvent   → evento sincronizado, vinculado a Contact/Deal/Lead via Target
  *   CalendarSlot    → slot de disponibilidad para meeting booking
  *
- * Patrón adaptador: el núcleo define el contrato; adaptadores externos
- * implementan la integración real (Google, Outlook, Calendly).
- * zen plugin install @zenith/google-calendar-adapter
+ * Patrón adaptador: el núcleo define el contrato y trae el de CalDAV (caldav.adapter.ts, provider `caldav`); los demás
+ * (Google, Outlook, Calendly…) los registra la app con `registerAdapter`, que también puede sustituir el de `caldav`.
  *
  * Capacidades únicas vs. Twenty:
  *   - Vinculación automática evento → CRM record (attendees → Contacts)
@@ -31,6 +30,22 @@ import { ZenithError, ZenithErrors } from "../../core/errors.ts";
 import { checkEventFields, generateICS, validEmail } from "./ics.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { channelCredentials } from "../rest/channel-credentials.ts";
+import {
+  AdapterFailure,
+  isDuplicate,
+  leaseChannel,
+  LeaseLostError,
+  stableId,
+  SYNC_BUDGET_MS,
+  SYNC_HARD_MS,
+} from "../rest/channel-sync.ts";
+import {
+  checkOutboundUrl,
+  OutboundBlockedError,
+  resolvePublicAddresses,
+} from "../../security/outbound-http.ts";
+import { caldavAdapter } from "./caldav.adapter.ts";
+import { knownZone, occurrences } from "./recurrence.ts";
 import { newObjectId } from "../fieldencryption/field-crypto.ts";
 import {
   type Access,
@@ -85,6 +100,20 @@ export interface CalendarChannel {
   lastSyncAt?: string;
   /** Id of the calendar on the provider side. */
   calendarId?: string;
+  /** Address of the calendar (https), for `caldav`. */
+  url?: string;
+  /** Error message of the last failed fetch, cleared by the next successful sync. */
+  errorMsg?: string;
+  /**
+   * Set by the server when the master key wrote `url` last: its host may be private (an internal server). Otherwise it
+   * must be public, and is resolved and checked again each time the server connects.
+   */
+  hostsTrusted?: boolean;
+  /**
+   * Set by the server just before it calls the adapter, for a `url` that is not trusted: the addresses its host resolved to,
+   * all public. An adapter should connect to one of these instead of resolving the name again.
+   */
+  resolvedAddresses?: string[];
   /** What the user wrote to enter its account (a password, OAuth tokens), in clear. Only an adapter gets it. */
   credentials?: any;
 }
@@ -119,8 +148,12 @@ export interface CalendarEvent {
   targetClassName?: string;
   /** Id of the linked CRM record. */
   targetId?: string;
-  /** Recurrence rule as an RFC 5545 RRULE string. */
+  /** Recurrence rule as an RFC 5545 RRULE string. The dates of the event are those of its first time. */
   recurrence?: string;
+  /** IANA time zone of a series: its hour stays when the clocks change. UTC without one. */
+  timezone?: string;
+  /** Starts of a series that do not happen, or that are an event of their own because somebody changed them. */
+  exdates?: string[];
   /** Video meeting link (Google Meet, Teams, Zoom). */
   meetingUrl?: string;
   /** Reminders to fire before the event starts. */
@@ -155,8 +188,51 @@ export interface CalendarSlot {
   bufferMins: number;
 }
 
-/** Registry of pluggable calendar adapters, keyed by provider. */
+/** Registry of the calendar adapters of the app, keyed by provider. They win over the ones of the engine. */
 const CALENDAR_ADAPTERS = new Map<string, CalendarAdapterDef>();
+/** The adapters the engine brings. */
+const BUILT_IN = new Map<string, CalendarAdapterDef>([["caldav", caldavAdapter()]]);
+
+/** Where a calendar was left, for {@link CalendarAdapterDef.syncEvents}. */
+export interface CalendarSyncPosition {
+  /** The last `state` that was saved; `null` the first time, or when the account changed. */
+  state: unknown;
+  /** Without `state`: what ends after this. */
+  since: Date;
+  /** Aborted when the sync has taken too long. */
+  signal: AbortSignal;
+  /** The `version` of the objects of `ids` that are whole here. */
+  versions(ids: string[]): Promise<Map<string, string>>;
+  /** The objects kept here that end after `since`, or repeat. */
+  known(): Promise<string[]>;
+}
+
+/** A batch of changes of a calendar. */
+export interface CalendarSyncPage {
+  /** Objects of the provider as they are now, each with all its events (a series and its changed occurrences). */
+  objects: Array<{ id: string; version: string; events: Array<Record<string, any>> }>;
+  /** Objects that are gone: their events are cancelled. */
+  removed: string[];
+  /** Objects that could not be read. */
+  skipped?: number;
+  /** Saved once the page is written: the next sync goes on from it. Only when nothing before it is missing. */
+  state?: unknown;
+}
+
+/** What a sync of a calendar did. */
+export interface CalendarSyncResult {
+  synced: number;
+  created: number;
+  updated: number;
+  /** Events cancelled because they are not in the provider any more. */
+  removed?: number;
+  /** Objects of the provider that could not be read. */
+  skipped?: number;
+  /** It ran out of time: another sync goes on. */
+  more?: boolean;
+  /** Another sync of this channel is running, here or on another replica. */
+  busy?: boolean;
+}
 
 /**
  * Contract a calendar provider integration implements (Google, Outlook, CalDAV...).
@@ -172,16 +248,28 @@ export interface CalendarAdapterDef {
     from: Date,
     to: Date,
   ) => Promise<Partial<CalendarEvent>[]>;
-  /** Creates the event on the provider and returns its external id and meeting link. */
+  /**
+   * Optional, and used instead of `fetchEvents`: reads what changed by pages, from a position the engine keeps. Each page
+   * is written before the next one is asked for, and what the provider deleted is cancelled here.
+   */
+  syncEvents?: (
+    channel: CalendarChannel,
+    position: CalendarSyncPosition,
+  ) => AsyncIterable<CalendarSyncPage>;
+  /**
+   * Creates the event on the provider and returns its external id and meeting link. With `syncEvents`, `externalId` is the
+   * `id` of its object, and `version` the one it has.
+   */
   createEvent: (
     channel: CalendarChannel,
     event: Partial<CalendarEvent>,
-  ) => Promise<{ externalId: string; meetingUrl?: string }>;
-  /** Pushes changes of a local event to the provider event `externalId`. */
+  ) => Promise<{ externalId: string; meetingUrl?: string; version?: string }>;
+  /** Pushes changes of a local event to the provider event `externalId`. `changes` has only what changes. */
   updateEvent: (
     channel: CalendarChannel,
     externalId: string,
     event: Partial<CalendarEvent>,
+    changes?: Partial<CalendarEvent>,
   ) => Promise<void>;
   /** Deletes the provider event `externalId`. */
   deleteEvent: (channel: CalendarChannel, externalId: string) => Promise<void>;
@@ -225,12 +313,53 @@ export const CHANNEL_RULES: FieldRules = {
   timezone: { type: "string", max: 64 },
   syncInterval: { type: "number", min: 60, max: 86_400, integer: true },
   calendarId: OPT_TEXT(256),
+  /** The address of the calendar, for `caldav`. */
+  url: OPT_TEXT(2000),
   /** The provider's tokens, for the adapter. Written, never returned, encrypted at rest. */
   credentials: { type: "json", maxBytes: 16 * 1024 },
   workspaceId: OPT_TEXT(64),
   ACL: { type: "json", maxBytes: 16 * 1024 },
 };
 const MASTER_CHANNEL_RULES: FieldRules = { ...CHANNEL_RULES, ownerId: OPT_TEXT(64) };
+/** What the owner may change later. Who may see it is chosen when it is created. */
+export const CHANNEL_CHANGES: FieldRules = {
+  name: CHANNEL_RULES.name,
+  timezone: CHANNEL_RULES.timezone,
+  syncInterval: CHANNEL_RULES.syncInterval,
+  calendarId: CHANNEL_RULES.calendarId,
+  url: CHANNEL_RULES.url,
+  credentials: CHANNEL_RULES.credentials,
+};
+
+/** Series looked at to answer a range or a conflict. */
+const MAX_SERIES = 2000;
+
+/** A host refused by the outbound policy, as a 400 of the field. */
+const urlRefused = (e: unknown): never => {
+  if (e instanceof OutboundBlockedError) throw ZenithErrors.validationFailed(`url: ${e.message}`);
+  throw e;
+};
+
+/**
+ * `channel` as the adapter gets it. Unless the master key wrote its `url`, the host is resolved again and must be public;
+ * the addresses go to the adapter, which connects to them.
+ */
+export async function connectableCalendar(
+  channel: CalendarChannel,
+  resolve?: (host: string) => Promise<string[]>,
+): Promise<CalendarChannel> {
+  if (!channel.url) return channel;
+  const dns = resolve ? { resolve } : {};
+  if (channel.hostsTrusted === true) {
+    // Private is fine here; the metadata of the cloud never is.
+    await checkOutboundUrl(channel.url, { allowPrivate: true, ...dns }).catch(urlRefused);
+    return channel;
+  }
+  await checkOutboundUrl(channel.url, dns).catch(urlRefused);
+  const resolvedAddresses = await resolvePublicAddresses(new URL(channel.url).hostname, dns)
+    .catch(urlRefused);
+  return { ...channel, resolvedAddresses };
+}
 
 /** What a user may write on an event. `externalId`, `conflicts`, the ACL and the channel's fields are the server's. */
 export const EVENT_RULES: FieldRules = {
@@ -306,10 +435,19 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
     const events = deps.traits["events"];
+    /** DNS for the check of the host when connecting; tests pass their own. */
+    const hostResolver: ((host: string) => Promise<string[]>) | undefined = deps.resolveHost;
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithCalendarSync", CALENDAR_SCHEMA, {
-      CalendarEvent: ["channelId,startAt", "channelId,endAt", "channelId,externalId", "targetId"],
+      CalendarEvent: [
+        "channelId,startAt",
+        "channelId,endAt",
+        "channelId,externalId",
+        "channelId,providerObject",
+        "channelId,recurrence",
+        "targetId",
+      ],
       CalendarSlot: ["channelId,isBooked,startAt"],
     });
     // Channels, events and slots written before the routes were open to users get the ACL of their owner.
@@ -370,13 +508,21 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         status: "confirmed",
         $and: [near("startAt", "$lte", to), near("endAt", "$gte", from)],
       });
-      return existing.filter((e: any) => {
-        if (excludeId && e.objectId === excludeId) return false;
+      const overlapping = existing.filter((e: any) => {
         const eStart = new Date(e.startAt).getTime();
         const eEnd = new Date(e.endAt).getTime();
-        return !(nEnd <= eStart || nStart >= eEnd); // solapamiento
+        return !e.recurrence && !(nEnd <= eStart || nStart >= eEnd); // solapamiento
       });
+      const repeated = (await seriesUntil({ channelId, status: "confirmed" }, to))
+        .filter((e: any) => occurrences(e, from, to, 1).length > 0);
+      return [...overlapping, ...repeated].filter((e: any) => e.objectId !== excludeId);
     }
+
+    /** The events of `where` that repeat and start before `to`: the last ones, up to a limit. */
+    const seriesUntil = (where: Record<string, any>, to: Date): Promise<any[]> =>
+      db.find("CalendarEvent", {
+        $and: [where, { recurrence: { $ne: null } }, near("startAt", "$lte", to)],
+      }, { order: "-startAt", limit: MAX_SERIES });
 
     // ── Generador iCal: ics.ts (every value escaped for its type, lines folded) ──
 
@@ -390,10 +536,10 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     const credentials = channelCredentials(db, "CalendarChannel");
 
-    /** A channel as the routes return it: never its credentials. */
+    /** A channel as the routes return it: never its credentials, nor how far its sync is. */
     const publicChannel = (c: any) => {
       if (!c || typeof c !== "object") return c;
-      const { credentials: _hidden, ...rest } = c;
+      const { credentials: _hidden, syncState: _state, syncLease: _lease, ...rest } = c;
       return rest;
     };
 
@@ -411,101 +557,271 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // ── Sync job ──────────────────────────────────────────────────────────────
 
+    /** The adapter of the channel's provider: the app's, or the engine's for a channel that says where it is. */
+    const adapterOf = (channel: any): CalendarAdapterDef | undefined =>
+      CALENDAR_ADAPTERS.get(channel.provider) ??
+        (channel.url ? BUILT_IN.get(channel.provider) : undefined);
+
+    /** The channel with what an adapter needs to connect. */
+    const connectable = async (opened: any) => await connectableCalendar(opened, hostResolver);
+
+    /** What an event of the provider writes here. The link somebody made by hand stays. */
+    const payloadOf = (channel: any, ev: any, target: any, before?: any) => ({
+      channelId: channel.objectId,
+      externalId: ev.externalId,
+      title: ev.title ?? "Sin título",
+      description: ev.description,
+      location: ev.location,
+      startAt: ev.startAt,
+      endAt: ev.endAt,
+      isAllDay: ev.isAllDay ?? false,
+      status: ev.status ?? "confirmed",
+      attendees: ev.attendees ?? [],
+      meetingUrl: ev.meetingUrl,
+      recurrence: ev.recurrence,
+      reminders: ev.reminders,
+      targetClassName: target?.className ?? before?.targetClassName ?? null,
+      targetId: target?.objectId ?? before?.targetId ?? null,
+      ...inherited(channel),
+      updatedAt: now(),
+    });
+
+    /** Writes events of the provider, once each: the ones known by their `externalId` are updated. */
+    async function writeEvents(
+      channel: any,
+      list: Array<{ ev: any; extra?: Record<string, unknown> }>,
+      owner: Access | null,
+    ): Promise<{ created: number; updated: number }> {
+      const channelId = channel.objectId;
+      let created = 0, updated = 0;
+      const emailsOf = (ev: any): string[] =>
+        (ev.attendees ?? []).map((a: any) => a.email).filter(Boolean);
+      // Match attendees → CRM records the channel's owner may read
+      const crm = await matchAttendeesToCRM(list.flatMap(({ ev }) => emailsOf(ev)), owner);
+      const known = new Map<string, any>();
+      for (let i = 0; i < list.length; i += 500) {
+        const externalId = { $in: list.slice(i, i + 500).map(({ ev }) => ev.externalId) };
+        for (const row of await db.find("CalendarEvent", { channelId, externalId })) {
+          if (!known.has(row.externalId)) known.set(row.externalId, row);
+        }
+      }
+      for (const { ev, extra = {} } of list) {
+        const target = emailsOf(ev).map((email) => crm.get(email)).find(Boolean);
+        const before = known.get(ev.externalId);
+        if (before) {
+          await db.update("CalendarEvent", { objectId: before.objectId }, {
+            ...payloadOf(channel, ev, target, before),
+            ...extra,
+          });
+          updated++;
+          continue;
+        }
+        const payload = { ...payloadOf(channel, ev, target), ...extra };
+        const objectId = stableId("event", channelId, String(ev.externalId));
+        try {
+          const row = await db.create("CalendarEvent", { ...payload, objectId, createdAt: now() });
+          known.set(ev.externalId, row);
+          created++;
+          if (events) events.emit("Calendar.eventCreated", payload);
+        } catch (e) {
+          // Written meanwhile by whoever created it here.
+          if (!isDuplicate(e)) throw e;
+          await db.update("CalendarEvent", { objectId }, payload);
+          updated++;
+        }
+      }
+      return { created, updated };
+    }
+
+    /** Cancels events that are not in the provider any more. */
+    async function cancelRows(channelId: string, rows: any[]): Promise<number> {
+      let n = 0;
+      for (const row of rows) {
+        await db.update("CalendarEvent", { objectId: row.objectId }, {
+          status: "cancelled",
+          providerVersion: null,
+          updatedAt: now(),
+        });
+        if (row.status === "cancelled") continue;
+        n++;
+        if (events) events.emit("Calendar.eventCancelled", { objectId: row.objectId, channelId });
+      }
+      return n;
+    }
+
+    const rowsOf = (channelId: string, ids: string[]): Promise<any[]> =>
+      ids.length
+        ? db.find("CalendarEvent", { channelId, providerObject: { $in: ids } })
+        : Promise.resolve([]);
+
+    /** Writes a page of an adapter that reads by objects. */
+    async function writePage(channel: any, page: CalendarSyncPage, owner: Access | null) {
+      const channelId = channel.objectId;
+      const before = await rowsOf(channelId, [
+        ...page.removed,
+        ...page.objects.map((o) => o.id),
+      ]);
+      const list = page.objects.flatMap((o) =>
+        o.events.map((ev) => ({
+          ev,
+          extra: {
+            timezone: ev.timezone ?? null,
+            exdates: ev.exdates ?? null,
+            providerObject: o.id,
+            // Of several events, the version is written when all of them are: a cut before that reads it again.
+            providerVersion: o.events.length === 1 ? o.version || null : null,
+          },
+        }))
+      );
+      const kept = new Set(list.map(({ ev }) => ev.externalId));
+      // Before writing the version of their object: after a cut, it is read again and they go.
+      const removed = await cancelRows(channelId, before.filter((r) => !kept.has(r.externalId)));
+      const done = await writeEvents(channel, list, owner);
+      const several = page.objects.filter((o) => o.events.length > 1 && o.version);
+      for (const row of await rowsOf(channelId, several.map((o) => o.id))) {
+        if (!kept.has(row.externalId)) continue;
+        await db.update("CalendarEvent", { objectId: row.objectId }, {
+          providerVersion: several.find((o) => o.id === row.providerObject)!.version,
+        });
+      }
+      return { ...done, removed };
+    }
+
+    /** What the adapter throws comes as an {@link AdapterFailure}, apart from what the engine does. */
+    async function* pagesOf(
+      adapter: CalendarAdapterDef,
+      channel: any,
+      open: () => Promise<any>,
+    ): AsyncGenerator<CalendarSyncPage> {
+      const channelId = channel.objectId;
+      const last = channel.lastSyncAt ? new Date(channel.lastSyncAt).getTime() : NaN;
+      const since = new Date((Number.isNaN(last) ? Date.now() : last) - 7 * DAY_MS);
+      try {
+        yield* adapter.syncEvents!(await open(), {
+          state: channel.syncState ?? null,
+          since,
+          signal: AbortSignal.timeout(SYNC_HARD_MS),
+          async versions(ids) {
+            const found = new Map<string, string>();
+            const partial = new Set<string>();
+            for (const row of await rowsOf(channelId, ids)) {
+              // A changed occurrence that is not in the object any more has no version, and does not count.
+              if (row.status === "cancelled" && !row.providerVersion) continue;
+              if (row.providerVersion) found.set(row.providerObject, row.providerVersion);
+              else partial.add(row.providerObject);
+            }
+            for (const id of partial) found.delete(id);
+            return found;
+          },
+          async known() {
+            const rows: any[] = await db.find("CalendarEvent", {
+              channelId,
+              providerObject: { $ne: null },
+              status: { $ne: "cancelled" },
+            });
+            return [
+              ...new Set(
+                rows.filter((r) => r.recurrence || new Date(r.endAt) > since)
+                  .map((r) => r.providerObject as string),
+              ),
+            ];
+          },
+        });
+      } catch (e) {
+        throw new AdapterFailure(e);
+      }
+    }
+
     async function syncChannel(
       channelId: string,
       fromDays = 7,
       toDays = 30,
-    ): Promise<{ synced: number; created: number; updated: number }> {
-      const channel = await db.read("CalendarChannel", channelId);
-      if (!channel) throw ZenithErrors.notFound("CalendarChannel", channelId);
-      if (channel.status === "paused") return { synced: 0, created: 0, updated: 0 };
+    ): Promise<CalendarSyncResult> {
+      const read = await db.read("CalendarChannel", channelId);
+      if (!read) throw ZenithErrors.notFound("CalendarChannel", channelId);
+      if (read.status === "paused") return { synced: 0, created: 0, updated: 0 };
 
-      const adapter = CALENDAR_ADAPTERS.get(channel.provider);
+      const adapter = adapterOf(read);
       if (!adapter) {
+        if (BUILT_IN.has(read.provider)) {
+          throw ZenithErrors.validationFailed("The channel has no url.");
+        }
         throw ZenithErrors.missingProvider(
-          `There is no adapter for the calendar provider ${channel.provider} (calendarSync.registerAdapter).`,
+          `There is no adapter for the calendar provider ${read.provider} (calendarSync.registerAdapter).`,
         );
       }
-
-      const from = new Date(Date.now() - fromDays * 86400000);
-      const to = new Date(Date.now() + toDays * 86400000);
-      let opened = channel;
-      const fetchRemote = async () => {
+      const startedAt = now();
+      const lease = await leaseChannel(db, "CalendarChannel", channelId);
+      if (!lease) return { synced: 0, created: 0, updated: 0, busy: true };
+      const channel = lease.channel;
+      const stopAt = Date.now() + SYNC_BUDGET_MS;
+      let opened: any = channel;
+      const open = async () => {
         opened = await credentials.open(channel);
-        return await adapter.fetchEvents(opened, from, to);
+        return await connectable(opened);
       };
-      const remote = await fetchRemote().catch(async (e: Error) => {
-        await db.update("CalendarChannel", { objectId: channelId }, {
-          status: "error",
-          errorMsg: credentials.redact(opened, e?.message ?? String(e)),
+      const total: CalendarSyncResult = { synced: 0, created: 0, updated: 0 };
+      try {
+        const owner = await ownerAccess(channel);
+        if (adapter.syncEvents) {
+          let removed = 0, skipped = 0;
+          for await (const page of pagesOf(adapter, channel, open)) {
+            const done = await writePage(channel, page, owner);
+            total.synced += page.objects.reduce((n, o) => n + o.events.length, 0);
+            total.created += done.created;
+            total.updated += done.updated;
+            removed += done.removed;
+            skipped += page.skipped ?? 0;
+            // Only now: a cut before this reads the page again, and what is written is known by its version.
+            await lease.save(page.state === undefined ? {} : { syncState: page.state });
+            if (page.state === undefined && Date.now() > stopAt) {
+              total.more = true;
+              break;
+            }
+          }
+          if (removed) total.removed = removed;
+          if (skipped) total.skipped = skipped;
+        } else {
+          const from = new Date(Date.now() - fromDays * DAY_MS);
+          const to = new Date(Date.now() + toDays * DAY_MS);
+          const fetchRemote = async () => await adapter.fetchEvents(await open(), from, to);
+          const remote = await fetchRemote().catch((e) => {
+            throw new AdapterFailure(e);
+          });
+          const valid = remote.filter((ev: any) => ev.externalId && ev.startAt && ev.endAt);
+          const done = await writeEvents(channel, valid.map((ev) => ({ ev })), owner);
+          Object.assign(total, done, { synced: remote.length });
+        }
+        await lease.release({
+          ...(total.more ? {} : { lastSyncAt: startedAt }),
+          status: "active",
+          errorMsg: null,
           updatedAt: now(),
         });
-        if (e instanceof ZenithError) throw e;
+        return total;
+      } catch (e) {
+        if (e instanceof LeaseLostError) return { ...total, busy: true };
+        if (!(e instanceof AdapterFailure)) {
+          await lease.release();
+          throw e;
+        }
+        const reason = e.reason as Error;
+        await lease.release({
+          status: "error",
+          errorMsg: credentials.redact(opened, reason?.message ?? String(reason)),
+          updatedAt: now(),
+        });
+        if (reason instanceof ZenithError) throw reason;
         // Not "0 synced": the caller would take it for an empty calendar.
         throw ZenithErrors.providerFailed(
           "The calendar could not be read: see the channel's errorMsg.",
         );
-      });
-
-      const owner = await ownerAccess(channel);
-      let created = 0, updated = 0;
-      const valid = remote.filter((ev: any) => ev.externalId && ev.startAt && ev.endAt);
-      const emailsOf = (ev: any): string[] =>
-        (ev.attendees ?? []).map((a: any) => a.email).filter(Boolean);
-      // Match attendees → CRM records the channel's owner may read
-      const crm = await matchAttendeesToCRM(valid.flatMap(emailsOf), owner);
-      const known = new Map<string, string>();
-      for (let i = 0; i < valid.length; i += 500) {
-        const externalId = { $in: valid.slice(i, i + 500).map((ev: any) => ev.externalId) };
-        for (const row of await db.find("CalendarEvent", { channelId, externalId })) {
-          if (!known.has(row.externalId)) known.set(row.externalId, row.objectId);
-        }
       }
-      for (const ev of valid as any[]) {
-        const primaryTarget = emailsOf(ev).map((email) => crm.get(email)).find(Boolean);
-        const payload = {
-          channelId,
-          externalId: ev.externalId,
-          title: ev.title ?? "Sin título",
-          description: ev.description,
-          location: ev.location,
-          startAt: ev.startAt,
-          endAt: ev.endAt,
-          isAllDay: ev.isAllDay ?? false,
-          status: ev.status ?? "confirmed",
-          attendees: ev.attendees ?? [],
-          meetingUrl: ev.meetingUrl,
-          recurrence: ev.recurrence,
-          reminders: ev.reminders,
-          targetClassName: primaryTarget?.className ?? null,
-          targetId: primaryTarget?.objectId ?? null,
-          ...inherited(channel),
-          updatedAt: now(),
-        };
-
-        const objectId = known.get(ev.externalId);
-        if (objectId) {
-          await db.update("CalendarEvent", { objectId }, payload);
-          updated++;
-        } else {
-          const row = await db.create("CalendarEvent", { ...payload, createdAt: now() });
-          known.set(ev.externalId, row.objectId);
-          created++;
-          if (events) events.emit("Calendar.eventCreated", payload);
-        }
-      }
-
-      await db.update("CalendarChannel", { objectId: channelId }, {
-        lastSyncAt: now(),
-        status: "active",
-        errorMsg: null,
-        updatedAt: now(),
-      });
-      return { synced: remote.length, created, updated };
     }
 
     /** An event the provider refused is not changed here either: the two calendars would no longer agree. */
     const refused = (opened: any) => (e: unknown): never => {
+      if (e instanceof ZenithError) throw e;
       const why = credentials.redact(opened, (e as Error)?.message ?? String(e));
       console.warn(`[calendarSync] ${opened.provider}: ${why}`);
       throw ZenithErrors.providerFailed("The calendar provider did not take the change.");
@@ -519,15 +835,26 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       const conflicts = await detectConflicts(channel.objectId, data.startAt, data.endAt);
       let externalId = `zenith_${crypto.randomUUID()}`;
       let meetingUrl: string | undefined;
-      const adapter = CALENDAR_ADAPTERS.get(channel.provider);
+      let ofProvider: Record<string, unknown> = {};
+      const adapter = adapterOf(channel);
       if (adapter) {
         const opened = await credentials.open(channel);
-        const res = await adapter.createEvent(opened, data).catch(refused(opened));
+        const res = await adapter.createEvent(await connectable(opened), data)
+          .catch(refused(opened));
         externalId = res.externalId ?? externalId;
         meetingUrl = res.meetingUrl;
+        if (adapter.syncEvents) {
+          ofProvider = { providerObject: externalId, providerVersion: res.version ?? null };
+        }
       }
-      const created = await db.create("CalendarEvent", {
+      const objectId = stableId("event", channel.objectId, externalId);
+      const row = {
         ...data,
+        ...ofProvider,
+        // The hour of a series is the one of its calendar.
+        ...(data.recurrence && !data.isAllDay && knownZone(channel.timezone)
+          ? { timezone: channel.timezone }
+          : {}),
         channelId: channel.objectId,
         externalId,
         meetingUrl: meetingUrl ?? data.meetingUrl,
@@ -539,15 +866,39 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         ...inherited(channel),
         createdAt: now(),
         updatedAt: now(),
-      });
+      };
+      const created = await db.create("CalendarEvent", { ...row, objectId }).catch(
+        async (e: any) => {
+          // A sync read it from the provider before it was written here: it is the same event.
+          if (!isDuplicate(e)) throw e;
+          const { createdAt: _at, ...changes } = row;
+          return await db.update("CalendarEvent", { objectId }, changes);
+        },
+      );
       if (events) events.emit("Calendar.eventCreated", created);
       return { ...created, conflictsDetected: conflicts.length > 0, conflicts: conflicts.length };
     }
+
+    /** Whether the provider has `ev`: one written before the calendar had an address is only here. */
+    const inProvider = (adapter: CalendarAdapterDef, ev: any) =>
+      !adapter.syncEvents || !!ev.providerObject;
 
     /** A user links an event only to a CRM record it may read; the master key to any record. */
     const checkTarget = async (data: Record<string, any>, a: Access) => {
       if (a.caller.master || !data.targetClassName || !data.targetId) return;
       await recordFor(db, data.targetClassName, data.targetId, a, "r");
+    };
+
+    /** The `url` a user writes must be https to a public host; the master key's may be private. */
+    const checkUrl = async (url: unknown, a: Access) => {
+      if (typeof url !== "string") return;
+      const checked = await checkOutboundUrl(url, {
+        ...(a.caller.master ? { allowPrivate: true } : {}),
+        ...(hostResolver ? { resolve: hostResolver } : {}),
+      }).catch(urlRefused);
+      if (checked.search || checked.hash) {
+        throw ZenithErrors.validationFailed("url is the address of the calendar, without ? nor #.");
+      }
     };
 
     const eventRules = (a: Access) => a.caller.master ? MASTER_EVENT_RULES : EVENT_RULES;
@@ -580,6 +931,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           ? (ownerId ?? (ctx?.user?.objectId ? String(ctx.user.objectId) : null))
           : a.caller.user!.objectId;
         checkWorkspace(a, workspaceId);
+        await checkUrl(rest.url, a);
         const objectId = newObjectId();
         return db.create("CalendarChannel", {
           ...rest,
@@ -587,6 +939,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...(rest.credentials === undefined
             ? {}
             : { credentials: await credentials.protect(objectId, rest.credentials) }),
+          ...(rest.url && a.caller.master ? { hostsTrusted: true } : {}),
           status: "active",
           timezone: rest.timezone ?? "UTC",
           syncInterval: rest.syncInterval ?? 300,
@@ -596,6 +949,28 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           createdAt: now(),
           updatedAt: now(),
         });
+      },
+      async updateChannel(
+        objectId: string,
+        body: Record<string, any>,
+        ctx: any = { master: true },
+      ) {
+        const a = await accessOf(db, ctx);
+        const channel = await recordFor(db, "CalendarChannel", objectId, a, "w");
+        if (!isOwner(channel, a, "createdBy")) {
+          throw ZenithErrors.forbidden("Only the owner of a channel may change it.");
+        }
+        const patch = pickFields(body, CHANNEL_CHANGES);
+        await checkUrl(patch.url, a);
+        if (patch.credentials !== undefined) {
+          patch.credentials = await credentials.protect(objectId, patch.credentials);
+        }
+        if (patch.url !== undefined) patch.hostsTrusted = a.caller.master;
+        if (patch.url !== undefined || patch.credentials !== undefined) {
+          patch.syncState = null;
+          patch.syncLease = null; // a sync of the old account that is running stops at its next page
+        }
+        return await db.update("CalendarChannel", { objectId }, { ...patch, updatedAt: now() });
       },
       async deleteChannel(objectId: string, ctx: any = { master: true }) {
         const a = await accessOf(db, ctx);
@@ -635,9 +1010,18 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...(from ? [near("endAt", "$gte", from)] : []),
           ...(to ? [near("startAt", "$lte", to)] : []),
         ];
-        const filtered = (await db.find("CalendarEvent", readQuery(where, a))).filter((e: any) =>
-          (!from || new Date(e.endAt) >= from) && (!to || new Date(e.startAt) <= to)
+        const once = (await db.find("CalendarEvent", readQuery(where, a))).filter((e: any) =>
+          !e.recurrence && (!from || new Date(e.endAt) >= from) &&
+          (!to || new Date(e.startAt) <= to)
         );
+        // An event that repeats comes once, with the times it happens in the range. Without an end, a year of them.
+        const { $and: _range, ...rest } = where;
+        const start = from ?? new Date(0);
+        const end = to ?? new Date(Math.max(start.getTime(), Date.now()) + 366 * DAY_MS);
+        const series = (await seriesUntil(readQuery(rest, a), end))
+          .map((e: any) => ({ ...e, occurrences: occurrences(e, start, end) }))
+          .filter((e: any) => e.occurrences.length > 0);
+        const filtered = [...once, ...series];
         return {
           results: sortResults(filtered, "startAt").slice(skip, skip + limit),
           total: filtered.length,
@@ -678,12 +1062,15 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
         const channel = await db.read("CalendarChannel", ev.channelId);
         if (channel) {
-          const adapter = CALENDAR_ADAPTERS.get(channel.provider);
-          if (adapter) {
+          const adapter = adapterOf(channel);
+          if (adapter && inProvider(adapter, ev)) {
             const opened = await credentials.open(channel);
-            await adapter.updateEvent(opened, ev.externalId, { ...ev, ...data }).catch(
-              refused(opened),
-            );
+            await adapter.updateEvent(
+              await connectable(opened),
+              ev.externalId,
+              { ...ev, ...data },
+              data,
+            ).catch(refused(opened));
           }
         }
 
@@ -699,10 +1086,11 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const ev = await recordFor(db, "CalendarEvent", objectId, await accessOf(db, ctx), "w");
         const channel = await db.read("CalendarChannel", ev.channelId);
         if (channel) {
-          const adapter = CALENDAR_ADAPTERS.get(channel.provider);
-          if (adapter) {
+          const adapter = adapterOf(channel);
+          if (adapter && inProvider(adapter, ev)) {
             const opened = await credentials.open(channel);
-            await adapter.deleteEvent(opened, ev.externalId).catch(refused(opened));
+            await adapter.deleteEvent(await connectable(opened), ev.externalId)
+              .catch(refused(opened));
           }
         }
         await db.update("CalendarEvent", { objectId }, { status: "cancelled", updatedAt: now() });
@@ -879,6 +1267,13 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         async (r, c) => jsonRes(publicChannel(await api.createChannel(await r.json(), c)), 201),
       ),
       route(
+        "PUT",
+        "/zen/calendar/channels/:objectId",
+        "Actualiza un canal de calendario",
+        async (r, c, p) =>
+          jsonRes(publicChannel(await api.updateChannel(p.objectId, await r.json(), c))),
+      ),
+      route(
         "DELETE",
         "/zen/calendar/channels/:objectId",
         "Borra un canal de calendario",
@@ -979,6 +1374,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/calendar/channels": ruled(CHANNEL_RULES, ["email", "provider"], {
         ownerId: "string Solo con la master key",
       }),
+      "PUT /zen/calendar/channels/:objectId": ruled(CHANNEL_CHANGES),
       "POST /zen/calendar/channels/:objectId/sync": null,
       "POST /zen/calendar/events": ruled(EVENT_RULES, ["title", "startAt", "endAt"], {
         channelId: "string!",
@@ -1002,11 +1398,16 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     describeAnswers(calendar_routes, {
       "GET /zen/calendar/channels": results(channel),
       "POST /zen/calendar/channels": { 201: channel },
+      "PUT /zen/calendar/channels/:objectId": channel,
       "DELETE /zen/calendar/channels/:objectId": null,
       "POST /zen/calendar/channels/:objectId/sync": object({
         synced: "integer!",
         created: "integer!",
         updated: "integer!",
+        removed: "integer Cancelados aquí porque ya no están en el proveedor",
+        skipped: "integer Objetos del proveedor que no se han podido leer",
+        more: "boolean Queda por leer: vuelve a llamar",
+        busy: "boolean Otra sincronización de este canal está en marcha",
       }),
       "GET /zen/calendar/events": results(event, { total: "integer!" }),
       "GET /zen/calendar/events/:objectId": event,

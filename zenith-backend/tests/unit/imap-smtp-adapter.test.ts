@@ -6,29 +6,10 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { imapSmtpAdapter, MAIL_LIMITS } from "../../src/traits/email/imap-smtp.adapter.ts";
+import { testCertificate } from "./_tls.ts";
 
 const LIMITS = { ...MAIL_LIMITS, connectMs: 2000, idleMs: 2000 };
-const tls = await (async () => {
-  const dir = await Deno.makeTempDir();
-  try {
-    const out = await new Deno.Command("openssl", {
-      // deno-fmt-ignore
-      args: ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2",
-        "-subj", "/CN=mail.example.test", "-addext", "subjectAltName=DNS:mail.example.test",
-        "-keyout", `${dir}/k.pem`, "-out", `${dir}/c.pem`],
-      stderr: "null",
-    }).output();
-    if (!out.success) return null;
-    return {
-      cert: await Deno.readTextFile(`${dir}/c.pem`),
-      key: await Deno.readTextFile(`${dir}/k.pem`),
-    };
-  } catch {
-    return null;
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-})();
+const tls = await testCertificate();
 
 /** A server of lines: `answer` gets each one and says what to write back. Keeps what it was sent. */
 function lineServer(

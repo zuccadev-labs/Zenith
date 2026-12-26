@@ -8,6 +8,8 @@
  * events a provider's sync wrote.
  */
 import { ZenithErrors } from "../../core/errors.ts";
+import { knownZone } from "./recurrence.ts";
+import { dateLine, vtimezone } from "./ics-dates.ts";
 
 /** CR, LF and the other control characters, which no single-line value may hold. */
 // deno-lint-ignore no-control-regex
@@ -137,17 +139,14 @@ export interface IcsEvent {
   meetingUrl?: string;
   recurrence?: string;
   attendees?: Array<{ email: string; name?: string }>;
+  /** Zone of a series, so that its hour stays when the clocks change; UTC without one. */
+  timezone?: string | null;
+  /** Starts of a series that do not happen. */
+  exdates?: string[] | null;
 }
 
-const dt = (iso: string, allDay = false) =>
-  allDay
-    ? iso.slice(0, 10).replace(/-/g, "")
-    : iso.replace(/[-:]/g, "").replace(/\.\d{3}/, "") + (iso.endsWith("Z") ? "" : "Z");
-/** A DATE or DATE-TIME as the format writes it, or null if `iso` is not a date. */
-const date = (iso: unknown, allDay = false): string | null => {
-  if (typeof iso !== "string" || Number.isNaN(Date.parse(iso))) return null;
-  return dt(new Date(iso).toISOString(), allDay);
-};
+const isDate = (iso: unknown): iso is string =>
+  typeof iso === "string" && !Number.isNaN(Date.parse(iso));
 const STATUSES = new Set(["CONFIRMED", "TENTATIVE", "CANCELLED"]);
 
 /** A VCALENDAR with `events`, every value escaped for its type and every line folded. */
@@ -160,23 +159,37 @@ export function generateICS(events: IcsEvent[], calName: string, stamp = new Dat
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
   ];
+  const zoneOf = (ev: IcsEvent) =>
+    ev.recurrence && !ev.isAllDay && ev.timezone !== "UTC" && knownZone(ev.timezone)
+      ? ev.timezone
+      : null;
+  const zones = new Map<string, number>();
   for (const ev of events) {
-    const start = date(ev.startAt, ev.isAllDay);
-    const end = date(ev.endAt, ev.isAllDay);
-    if (!start || !end) continue;
+    const zone = zoneOf(ev), at = Date.parse(ev.startAt);
+    if (zone && at) zones.set(zone, Math.min(at, zones.get(zone) ?? at));
+  }
+  for (const [zone, from] of zones) lines.push(...vtimezone(zone, new Date(from)));
+  for (const ev of events) {
+    if (!isDate(ev.startAt) || !isDate(ev.endAt)) continue;
+    const allDay = ev.isAllDay === true, zone = zoneOf(ev);
     const status = String(ev.status ?? "confirmed").toUpperCase();
     lines.push(
       "BEGIN:VEVENT",
       `UID:${icsText(ev.externalId || ev.objectId)}@zenith`,
-      `DTSTAMP:${dt(stamp.toISOString())}`,
-      `DTSTART${ev.isAllDay ? ";VALUE=DATE" : ""}:${start}`,
-      `DTEND${ev.isAllDay ? ";VALUE=DATE" : ""}:${end}`,
+      dateLine("DTSTAMP", stamp.toISOString(), false),
+      dateLine("DTSTART", ev.startAt, allDay, zone),
+      dateLine("DTEND", ev.endAt, allDay, zone),
       `SUMMARY:${icsText(ev.title)}`,
     );
     if (ev.description) lines.push(`DESCRIPTION:${icsText(ev.description)}`);
     if (ev.location) lines.push(`LOCATION:${icsText(ev.location)}`);
     if (ev.meetingUrl && validHttpUrl(ev.meetingUrl)) lines.push(`URL:${ev.meetingUrl}`);
-    if (ev.recurrence && validRRule(ev.recurrence)) lines.push(`RRULE:${ev.recurrence}`);
+    if (ev.recurrence && validRRule(ev.recurrence)) {
+      lines.push(`RRULE:${ev.recurrence}`);
+      for (const at of ev.exdates ?? []) {
+        if (isDate(at)) lines.push(dateLine("EXDATE", at, allDay, zone));
+      }
+    }
     if (STATUSES.has(status)) lines.push(`STATUS:${status}`);
     for (const a of ev.attendees ?? []) {
       if (!validEmail(a?.email)) continue;
