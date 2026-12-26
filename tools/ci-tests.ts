@@ -15,8 +15,6 @@ const OUT: Record<string, string> = {
     "the servers of Cloudflare, hCaptcha and Google: a failure of theirs would stop every pull request",
   "zenith-backend/tests/integration/engine-auth.test.ts ENGINE_AUTH_PURGE_WAIT":
     "waits five minutes for the sweep of engine-auth",
-  "zenith-backend/tests/unit/engine-push.test.ts ENGINE_PUSH_BIN":
-    "the binary of engine-push, which the registry of engines does not have yet",
   "zenith-backend/tests/unit/cells-workerd.test.ts WORKERD_BIN":
     "it hides the variable, does not need it",
   "tests/e2e/crm_erp.test.ts":

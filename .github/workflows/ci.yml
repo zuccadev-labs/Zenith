@@ -61,6 +61,8 @@ env:
     704af78d84d2a1e9e62c9eeb43cec581a1f698439a09e8e6e9d6ea764f3ad041  features/libzutool_keyring_hashicorp.so
   # engine-push, for the notifications that reach a device.
   ENGINE_PUSH_VERSION: "0.1.5"
+  ENGINE_PUSH_SHA256: |
+    cb14dc7abf426a470dd65c7dddbfe07829aae56945350c848b8c1b35907c15f3  bin/engine-push
   # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
   ORAS_VERSION: "1.4.0"
   ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
@@ -341,7 +343,8 @@ jobs:
           oras pull --registry-config "$auth" --platform linux/amd64 -o "$RUNNER_TEMP/engine-push" \
             "registry.zucca.dev/engines/engine-push:${ENGINE_PUSH_VERSION}"
           cd "$RUNNER_TEMP/engine-push"
-          find . -type f -exec sha256sum {} + # PROBE
+          printf '%s' "$ENGINE_PUSH_SHA256" | sha256sum --strict -c -
+          chmod 0755 bin/engine-push
       - name: Forget the registry login
         if: always() && steps.creds.outputs.ok == 'true'
         run: rm -f "$RUNNER_TEMP/oras-auth.json"
@@ -408,8 +411,9 @@ jobs:
             tests/integration/cms-panel-e2e.test.ts \
             tests/integration/media-sfu-livekit.test.ts \
             tests/integration/media-room-tenants-e2e.test.ts
-      # An app with every service at once, and the sensitive fields with their keys in a local keyring and in Vault.
-      - name: The whole lab, and field encryption with engine-vault
+      # An app with every service at once, the sensitive fields with their keys in a local keyring and in Vault, and a
+      # notification that reaches a device's topic.
+      - name: The whole lab, field encryption with engine-vault and notifications with engine-push
         if: steps.creds.outputs.ok == 'true'
         working-directory: zenith-backend
         env:
@@ -422,6 +426,7 @@ jobs:
           RUSTFS_ACCESS_KEY: zenith-ci
           RUSTFS_SECRET_KEY: zenith-ci
           SYNCBIN_LIB_DIR: ${{ runner.temp }}/engine-vault/features
+          ENGINE_PUSH_BIN: ${{ runner.temp }}/engine-push/bin/engine-push
           ZENITH_TEST_MONGO_URI: mongodb://127.0.0.1:27999/?directConnection=true
           ZENITH_TEST_VAULT_TRANSIT: transit
           SYNCBIN_KEYRING_VAULT_ADDR: http://127.0.0.1:28200
@@ -431,7 +436,7 @@ jobs:
           ZENITH_MASTER_KEY=$(openssl rand -hex 40)
           export ZENITH_MASTER_KEY
           deno test --allow-all --no-check --unstable-kv --frozen tests/integration/engine.test.ts \
-            tests/integration/field-encryption-engine-vault.test.ts
+            tests/integration/field-encryption-engine-vault.test.ts tests/unit/engine-push.test.ts
       # The dashboard's browser tests again, here with users who can sign in and have sessions.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.creds.outputs.ok == 'true'
