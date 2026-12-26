@@ -6,7 +6,9 @@
 import { matches } from "../../zenith-dashboard-core/server/access.ts";
 
 const CRM = ["contacts", "accounts", "leads", "deals", "activities"].map((list) => `/admin/crm/${list}`);
-const ERP = ["products", "suppliers", "orders", "invoices", "employees"].map((list) => `/admin/erp/${list}`);
+const ERP = ["products", "suppliers", "warehouses", "orders", "invoices", "employees"].map((list) =>
+  `/admin/erp/${list}`
+);
 
 const CUSTOMER = "/admin/tenants/*";
 const SUBSCRIPTION = "/admin/billing/subscriptions/*";
@@ -25,7 +27,10 @@ const ROUTES: Record<string, string[]> = {
     ...CRM.flatMap((list) => [list, `${list}/*`]),
     ...ERP.flatMap((list) => [list, `${list}/*`]),
     "/admin/erp/invoices/*/payments",
+    "/admin/erp/movements",
+    "/admin/erp/products/*/warehouses",
     "/admin/erp/series",
+    "/admin/erp/warehouses/*/stock",
     "/admin/crm/people",
     "/admin/crm/pipeline/summary",
     // Content. The files are the ones it links to, signed by Zenith.
@@ -120,6 +125,7 @@ const ROUTES: Record<string, string[]> = {
     "/admin/erp/orders/*/fulfill",
     "/admin/erp/orders/*/status",
     "/admin/erp/products/*/stock",
+    "/admin/erp/products/*/transfer",
     "/admin/erp/series",
     "/files/*",
     "/zen/cms/entries",

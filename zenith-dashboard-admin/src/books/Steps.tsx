@@ -1,5 +1,5 @@
 /** What can be done with a record besides changing its fields: each step says what it does before doing it. */
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { useState } from "react";
 import { Alert, Button, Field, Input, Radio, RadioGroup, useToast } from "@zuccadev-labs/zuix/zui";
 import { useFormat } from "../format";
@@ -11,6 +11,8 @@ import { type Book, BOOKS, routeOf } from "./definitions";
 import { mayManage, mayRead, nameOf, type Row } from "./state";
 import { Ask } from "./Ask";
 import { PaymentStep, RefundStep, SendStep } from "./Billing";
+import { MAIN, placesAtom } from "./warehouses";
+import { PlaceSelect } from "./Stock";
 import { bookTexts } from "./texts";
 import { RecordForm } from "./RecordForm";
 
@@ -19,10 +21,15 @@ function StockStep({ row, onClose, onDone }: { row: Row; onClose: () => void; on
   const f = useFormat();
   const { toast } = useToast();
   const zenith = useAtomValue(zenithAtom)!;
+  const places = useAtomValue(placesAtom).data ?? [];
+  const reloadPlaces = useSetAtom(placesAtom);
+  const [warehouse, setWarehouse] = useState(MAIN);
+  const there = places.length ? places.find((p) => p.warehouse.objectId === warehouse)?.quantity ?? 0 : Number(row.stockQty ?? 0);
   const [way, setWay] = useState("in");
   const [units, setUnits] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [tried, setTried] = useState(false);
+  const wrong = !units ? t("requiredField") : way === "out" && units > there ? t("tooManyThere", { n: f.number(there) }) : undefined;
   return (
     <Ask
       title={t("moveStock")}
@@ -31,15 +38,23 @@ function StockStep({ row, onClose, onDone }: { row: Row; onClose: () => void; on
       onClose={onClose}
       run={async () => {
         setTried(true);
-        if (!units || !reason.trim()) return;
+        if (!units || wrong || !reason.trim()) return;
         const now = await zenith.call<Row>(`${routeOf(BOOKS.products, row.objectId)}/stock`, {
           method: "POST",
-          body: { change: way === "in" ? units : -units, reason: reason.trim() },
+          body: { change: way === "in" ? units : -units, reason: reason.trim(), ...(places.length ? { warehouseId: warehouse } : {}) },
         });
+        reloadPlaces();
         toast({ title: t("stockMoved", { n: f.number(Number(now.stockQty)) }), intent: "success" });
         onDone();
       }}
     >
+      {places.length
+        ? (
+          <Field label={t("f_warehouse")} required>
+            <PlaceSelect name="warehouse" places={places} value={warehouse} onChange={setWarehouse} withStock />
+          </Field>
+        )
+        : null}
       <RadioGroup
         aria-label={t("moveStock")}
         value={way}
@@ -48,8 +63,8 @@ function StockStep({ row, onClose, onDone }: { row: Row; onClose: () => void; on
         <Radio value="in">{t("stockIn")}</Radio>
         <Radio value="out">{t("stockOut")}</Radio>
       </RadioGroup>
-      <Field label={t("units")} required error={tried && !units ? t("requiredField") : undefined}>
-        <Figure kind="units" name="units" value={units} onChange={setUnits} />
+      <Field label={t("units")} required error={tried ? wrong : undefined}>
+        <Figure kind="units" name="units" value={units} onChange={setUnits} invalid={tried && !!wrong} />
       </Field>
       <Field label={t("reason")} hint={t("reasonHint")} required error={tried && !reason.trim() ? t("requiredField") : undefined}>
         <Input name="reason" maxLength={300} value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
@@ -97,6 +112,8 @@ interface Step {
   danger?: boolean;
   primary?: boolean;
   route: string;
+  /** The record itself is changed, without a route of its own. */
+  put?: boolean;
   body?: Record<string, unknown>;
   done: string;
 }
@@ -125,15 +142,23 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
       { id: "qualify", label: t("score"), route: "qualify", done: "" },
     );
   }
+  if (book.id === "warehouses" && !row.isDefault) {
+    steps.push(
+      status === "inactive"
+        ? to("on", "active", t("switchOn"), t("switchedOnNow"), { put: true, primary: true })
+        : to("off", "inactive", t("switchOff"), t("switchedOffNow"), { put: true, hint: t("switchOffHint"), danger: true }),
+    );
+  }
   if (book.id === "orders") {
     const sale = row.type === "sale";
+    const place = nameOf(row.warehouse, row.names);
     if (status === "draft") steps.push(to("approve", "approved", t("approve"), t("approved"), { primary: true }));
     if (status === "approved") {
       steps.push(
         {
           id: "fulfil",
           label: t(sale ? "fulfilSale" : "fulfilPurchase"),
-          hint: t(sale ? "fulfilSaleHint" : "fulfilPurchaseHint"),
+          hint: place ? t(sale ? "fulfilSaleFrom" : "fulfilPurchaseInto", { place }) : t(sale ? "fulfilSaleHint" : "fulfilPurchaseHint"),
           primary: true,
           route: "fulfill",
           done: t("fulfilled"),
@@ -154,8 +179,8 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
     }
   }
   const take = async (step: Step) => {
-    const answer = await zenith.call<Record<string, unknown>>(`${routeOf(book, row.objectId)}/${step.route}`, {
-      method: "POST",
+    const answer = await zenith.call<Record<string, unknown>>(step.put ? routeOf(book, row.objectId) : `${routeOf(book, row.objectId)}/${step.route}`, {
+      method: step.put ? "PUT" : "POST",
       ...(step.body ? { body: step.body } : {}),
     });
     toast({ title: step.done || t("scored", { score: Number(answer.score) }), intent: "success" });

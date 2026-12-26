@@ -17,6 +17,7 @@ const Notifications = lazy(() => import("./screens/Notifications"));
 const Book = lazy(() => import("./books/BookPage"));
 const Record = lazy(() => import("./books/RecordPage"));
 const Numbering = lazy(() => import("./books/NumberingPage"));
+const Movements = lazy(() => import("./books/MovementsPage"));
 const Content = lazy(() => import("./content/ContentPage"));
 const Entry = lazy(() => import("./content/EntryPage"));
 const Media = lazy(() => import("./content/MediaPage"));
@@ -97,6 +98,7 @@ function InApp() {
             </Route>
           ))}
           <Route path="numbering" element={<Numbering />} />
+          <Route path="movements" element={<Movements />} />
           <Route path="content">
             <Route index element={<Content />} />
             <Route path="new/:type" element={<Entry />} />

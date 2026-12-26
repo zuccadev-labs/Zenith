@@ -6,7 +6,7 @@ import type { IconName } from "@zuccadev-labs/zuix/zicon/core";
 
 import { type BookId, BOOKS } from "./books/definitions";
 
-export type ModuleId = "home" | "notifications" | "numbering" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | "users" | "roles-area" | "audit" | "automations" | "workflows" | "campaigns" | "blog" | "forum" | "premium" | "workspaces" | "server" | "background" | "serverLog" | BookId;
+export type ModuleId = "home" | "notifications" | "numbering" | "movements" | "content" | "media" | "content-types" | "customers" | "licences" | "plans" | "usage" | "billing" | "users" | "roles-area" | "audit" | "automations" | "workflows" | "campaigns" | "blog" | "forum" | "premium" | "workspaces" | "server" | "background" | "serverLog" | BookId;
 /** What the areas of the menu have in common. */
 export type GroupId = "sales" | "operations" | "contentGroup" | "community" | "reach" | "customersGroup" | "team" | "serverGroup";
 
@@ -40,7 +40,9 @@ export const MODULES: readonly Module[] = [
   { id: "usage", path: "usage", icon: "chart-bar", needs: "usage:read", piece: "metering", group: "customersGroup" },
   { id: "billing", path: "billing", icon: "credit-card", needs: "licenses:read", piece: "billing", group: "customersGroup" },
   ...(["deals", "leads", "contacts", "accounts", "activities"] as const).map((id) => book(id, "sales")),
-  ...(["orders", "invoices", "products", "suppliers", "employees"] as const).map((id) => book(id, "operations")),
+  ...(["orders", "invoices", "products", "warehouses"] as const).map((id) => book(id, "operations")),
+  { id: "movements", path: "movements", icon: "arrows-up-down", needs: "erp:read", piece: "erp", group: "operations" },
+  ...(["suppliers", "employees"] as const).map((id) => book(id, "operations")),
   { id: "numbering", path: "numbering", icon: "numbered-list", needs: "erp:manage", piece: "erp", group: "operations" },
   { id: "content", path: "content", icon: "newspaper", needs: "cms:read", piece: "cms", group: "contentGroup" },
   { id: "media", path: "media", icon: "photo", needs: "cms:read", piece: "cms", group: "contentGroup" },

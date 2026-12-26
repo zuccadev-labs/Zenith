@@ -14,6 +14,7 @@ const TONES: Record<string, Tone> = {
   won: "success",
   lost: "danger",
   approved: "info",
+  fulfilling: "warning",
   fulfilled: "success",
   cancelled: "neutral",
   sent: "info",

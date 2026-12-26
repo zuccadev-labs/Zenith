@@ -2,6 +2,7 @@
 import { type Atom, atom, useAtomValue, useSetAtom, type WritableAtom } from "jotai";
 import { useState } from "react";
 import {
+  Badge,
   Button,
   ConfirmDialog,
   DescriptionList,
@@ -27,6 +28,8 @@ import { ABOUT, History } from "./History";
 import { RecordForm } from "./RecordForm";
 import { mayManage, mayRead, type Page, placeAtom, recordAtom, type Row } from "./state";
 import { FieldValue, RecordLink, useMoney, useRecordName, Value } from "./show";
+import { MAIN, mainFor } from "./warehouses";
+import { MovementsButton, ProductStock, WarehouseStock } from "./Stock";
 import { Steps } from "./Steps";
 import { bookTexts, fieldLabel } from "./texts";
 
@@ -36,6 +39,7 @@ const RELATED: Partial<Record<BookId, [BookId, string][]>> = {
   contacts: [["leads", "contact"], ["deals", "contact"]],
   suppliers: [["orders", "vendor"]],
   orders: [["invoices", "order"]],
+  warehouses: [["orders", "warehouse"]],
 };
 const SHOWN = 5;
 const relatedAtoms = new Map<string, WritableAtom<Resource<Page>, [], void>>();
@@ -49,7 +53,8 @@ const relatedAtom = (of: BookId, field: string) => {
         const id = get(place)?.id;
         if (!id) return undefined;
         return get(zenithAtom)?.call<Page>(routeOf(BOOKS[of]), {
-          query: { where: JSON.stringify({ [`${field}.objectId`]: id }), order: "-createdAt", limit: SHOWN, count: 1 },
+          // An order that names no warehouse is of the main one.
+          query: { where: JSON.stringify({ [`${field}.objectId`]: field === "warehouse" && id === MAIN ? { $in: [MAIN, null] } : id }), order: "-createdAt", limit: SHOWN, count: 1 },
           signal,
         });
       }, (get) => `${ownerOf(get)}\0${get(place)?.id}`),
@@ -152,7 +157,7 @@ function LinesTable({ book, row }: { book: Book; row: Row }) {
   );
 }
 
-function Record({ book, row }: { book: Book; row: Row }) {
+function Record({ book, row: read }: { book: Book; row: Row }) {
   const t = bookTexts.useText();
   const c = texts.useText();
   const links = useLinks();
@@ -164,6 +169,15 @@ function Record({ book, row }: { book: Book; row: Row }) {
   const recordName = useRecordName();
   const [editing, setEditing] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const main = useAtomValue(mainFor(book)).data;
+  // An order that names no warehouse leaves from the main one, or comes into it.
+  const row: Row = book.id === "orders" && main && !read.warehouse
+    ? {
+      ...read,
+      warehouse: { className: BOOKS.warehouses.className, objectId: MAIN },
+      names: { ...read.names, [BOOKS.warehouses.className]: { [MAIN]: String(main.name ?? "") } },
+    }
+    : read;
   const name = recordName(book, row);
   const manages = mayManage(permissions, book);
   // An order or an invoice is closed once it leaves the drafts; what Zenith wrote is not anyone's to change.
@@ -194,7 +208,7 @@ function Record({ book, row }: { book: Book; row: Row }) {
       wide
       title={name}
       above={<a className="z-link" {...links.to(book.id)}>{c(book.id)}</a>}
-      beside={state ? <Value of={row[state.name]} /> : null}
+      beside={state ? <>{row.isDefault ? <Badge tone="info">{t("mainOne")}</Badge> : null}<Value of={row[state.name]} /></> : null}
       actions={
         <div className="dash-row">
           <Steps
@@ -212,18 +226,24 @@ function Record({ book, row }: { book: Book; row: Row }) {
         </div>
       }
     >
-      <div className="record">
+      <div className={`record${book.id === "warehouses" ? " record--list" : ""}`}>
         <div className="record__main">
           <LinesTable book={book} row={row} />
+          {book.id === "warehouses" ? <WarehouseStock key={row.objectId} row={row} /> : null}
           {book.id === "invoices" && row.status !== "draft" ? <Payments row={row} /> : null}
           <section className="panel">
             <h2>{t("details")}</h2>
             <DescriptionList divided items={items} />
+            {row.isDefault ? <p className="quiet">{t("mainHint")}</p> : null}
+            {book.id === "orders" && ["fulfilling", "fulfilled"].includes(String(row.status))
+              ? <div className="dash-row"><MovementsButton of={{ orderId: row.objectId, order: name }} /></div>
+              : null}
           </section>
         </div>
-        {history || related.length
+        {history || related.length || book.id === "products"
           ? (
             <div className="record__side">
+              {book.id === "products" ? <ProductStock key={row.objectId} row={row} /> : null}
               {history ? <History key={row.objectId} of={book.id} id={row.objectId} /> : null}
               {related.map(([of, field]) => <Related key={`${of} ${field}`} of={of} field={field} />)}
             </div>
