@@ -25,7 +25,7 @@ import {
   type Place,
   placesAtom,
   transferProblems,
-} from "./stock";
+} from "./warehouses";
 import { bookTexts } from "./texts";
 
 const idOf = (p: Place) => p.warehouse.objectId;

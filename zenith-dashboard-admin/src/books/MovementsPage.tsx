@@ -10,7 +10,7 @@ import { type Book, BOOKS } from "./definitions";
 import { RecordPicker } from "./Picker";
 import { nameOf, type Pointer } from "./state";
 import { RecordLink, useMoment, useRecordName } from "./show";
-import { mainAtom, type Movement, MOVEMENTS, movementsAtom, movementsViewAtom, NO_FILTERS } from "./stock";
+import { mainAtom, type Movement, MOVEMENTS, movementsAtom, movementsViewAtom, NO_FILTERS } from "./warehouses";
 import { bookTexts } from "./texts";
 
 const TONES = { initial: "neutral", adjustment: "warning", transfer: "info", sale: "accent", purchase: "success", undo: "neutral" } as const;

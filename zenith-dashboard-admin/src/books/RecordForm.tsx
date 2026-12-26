@@ -12,7 +12,7 @@ import { LinesField } from "./Lines";
 import { PersonPicker, RecordPicker } from "./Picker";
 import { IN_USE, mayManage, mayRead, nameOf, type Names, type Row } from "./state";
 import { useRecordName } from "./show";
-import { mainAtom, mainFor } from "./stock";
+import { mainAtom, mainFor } from "./warehouses";
 import { bookTexts, fieldLabel, valueLabel } from "./texts";
 import { bodyOf, type Form, type FormLine, formOf, problemsOf } from "./values";
 

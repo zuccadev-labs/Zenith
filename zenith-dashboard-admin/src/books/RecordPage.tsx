@@ -28,7 +28,7 @@ import { ABOUT, History } from "./History";
 import { RecordForm } from "./RecordForm";
 import { mayManage, mayRead, type Page, placeAtom, recordAtom, type Row } from "./state";
 import { FieldValue, RecordLink, useMoney, useRecordName, Value } from "./show";
-import { MAIN, mainFor } from "./stock";
+import { MAIN, mainFor } from "./warehouses";
 import { MovementsButton, ProductStock, WarehouseStock } from "./Stock";
 import { Steps } from "./Steps";
 import { bookTexts, fieldLabel } from "./texts";

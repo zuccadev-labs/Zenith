@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { planImport } from "../src/books/csv";
 import { BOOKS } from "../src/books/definitions";
 import { whereOf } from "../src/books/state";
-import { MOVEMENTS, type Place, transferProblems } from "../src/books/stock";
+import { MOVEMENTS, type Place, transferProblems } from "../src/books/warehouses";
 import { bookTexts, fieldLabel } from "../src/books/texts";
 import { bodyOf, emptyLine, formOf, problemsOf, sumOf } from "../src/books/values";
 import { can } from "../src/permissions";

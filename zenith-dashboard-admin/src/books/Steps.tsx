@@ -11,7 +11,7 @@ import { type Book, BOOKS, routeOf } from "./definitions";
 import { mayManage, mayRead, nameOf, type Row } from "./state";
 import { Ask } from "./Ask";
 import { PaymentStep, RefundStep, SendStep } from "./Billing";
-import { MAIN, placesAtom } from "./stock";
+import { MAIN, placesAtom } from "./warehouses";
 import { PlaceSelect } from "./Stock";
 import { bookTexts } from "./texts";
 import { RecordForm } from "./RecordForm";
