@@ -200,7 +200,27 @@ Para que tu personal lleve los registros de todos, con permisos y sin la master 
   ([series](./61-ventas-y-gestion.md)), pero no las firma ni las presenta a nadie.
 - No hay rutas para los cobros: marca la factura con `PUT /zen/erp/invoices/<id>` y `{ "status": "paid" }`.
 - **La lista de movimientos y lo que hay en un almacén** necesitan MongoDB, que es la base de datos con la que arranca Zenith.
-- **Al actualizar varias réplicas**, crea el primer almacén cuando todas tengan esta versión: las anteriores solo miran el total.
+- **Al actualizar varias réplicas**, espera a que todas tengan esta versión para entregar pedidos y para crear el primer almacén: las
+  anteriores no conocen `fulfilling` y solo miran el total del stock.
+- **Los pedidos que se cortaron con una versión anterior** no se arreglan solos. Están `fulfilled` y sin su apunte
+  `ORDER_FULFILLED`, que se escribía al final. Esta consulta de `mongosh` los saca; compara el stock de sus productos con un
+  recuento, porque también salen los que se marcaron a mano como entregados:
+
+  ```js
+  db.ErpOrder.aggregate([
+    { $match: { status: "fulfilled" } },
+    {
+      $lookup: {
+        from: "ERP_Audit",
+        let: { id: { $toString: "$_id" } },
+        pipeline: [{ $match: { action: "ORDER_FULFILLED", $expr: { $eq: ["$referenceId", "$$id"] } } }],
+        as: "end",
+      },
+    },
+    { $match: { end: [] } },
+    { $project: { number: 1, type: 1, updatedAt: 1 } },
+  ]);
+  ```
 - **`count=1` cuesta más que la página.** Con 200.000 productos y un millón de movimientos, en un PC ocupado con otras cosas:
 
   | Lista                       | Una página | Con `count=1`                  |
