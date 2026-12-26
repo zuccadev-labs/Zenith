@@ -59,6 +59,8 @@ curl "http://localhost:1409/zen/email/channels" \
 | `imapPort`     | `integer`                                                                        | No        |                        |
 | `smtpHost`     | `string \| null`                                                                 | No        |                        |
 | `smtpPort`     | `integer`                                                                        | No        |                        |
+| `imapTls`      | `"implicit" \| "starttls"`                                                       | No        |                        |
+| `smtpTls`      | `"implicit" \| "starttls"`                                                       | No        |                        |
 | `syncInterval` | `integer`                                                                        | No        |                        |
 | `credentials`  |                                                                                  | No        | JSON                   |
 | `workspaceId`  | `string \| null`                                                                 | No        |                        |
@@ -103,6 +105,8 @@ curl -X POST "http://localhost:1409/zen/email/channels" \
 | `imapPort`     | `integer`                                                                        | No        |             |
 | `smtpHost`     | `string \| null`                                                                 | No        |             |
 | `smtpPort`     | `integer`                                                                        | No        |             |
+| `imapTls`      | `"implicit" \| "starttls"`                                                       | No        |             |
+| `smtpTls`      | `"implicit" \| "starttls"`                                                       | No        |             |
 | `syncInterval` | `integer`                                                                        | No        |             |
 | `credentials`  |                                                                                  | No        | JSON        |
 | `workspaceId`  | `string \| null`                                                                 | No        |             |
@@ -162,7 +166,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `synced`, `threads`.
+- `200`: correcto. Campos: `synced`, `threads`, `more`, `busy`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

@@ -59,7 +59,12 @@ function runs(command: string, dir: string): RegExp[] {
 const steps = read(".github/workflows/ci.yml").split(/^  (?=[\w-]+:$)/m).flatMap((job) => {
   const [head, ...list] = job.split(/^      - /m);
   const dir = /working-directory: (\S+)/;
-  const exported = all(job, /echo "([A-Z_0-9]+)=/g);
+  // Written by the job, or by a script of tools/ that it runs and whose variables it reads (tools/mail-lab.sh).
+  const exported = [
+    ...all(job, /echo "([A-Z_0-9]+)=/g),
+    ...all(job, /\.\.\/(tools\/[\w-]+\.sh) up /g)
+      .flatMap((script) => all(read(script), /^export ([A-Z_0-9]+)=/gm)),
+  ];
   return list.map((step) => ({
     vars: new Set([...exported, ...all(step, /^\s+([A-Z_0-9]+): /gm)]),
     tests: step.replaceAll(/\\\n\s*/g, "").split("\n").flatMap((line) =>

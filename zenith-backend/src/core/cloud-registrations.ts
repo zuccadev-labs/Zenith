@@ -7,8 +7,11 @@
  * As with `Zen.Cloud.define`, every app of the process gets them.
  */
 import { zenithContext } from "./context.ts";
-import type { CalendarAdapterDef } from "../traits/calendar/calendar.sync.trait.ts";
-import type { EmailAdapterDef } from "../traits/email/email.sync.trait.ts";
+import type {
+  CalendarAdapterDef,
+  CalendarSyncResult,
+} from "../traits/calendar/calendar.sync.trait.ts";
+import type { EmailAdapterDef, EmailSyncResult } from "../traits/email/email.sync.trait.ts";
 import type { WorkflowConfig } from "../traits/workflow/workflow.trait.ts";
 import type { EnqueueOptions, Job } from "../traits/queue/job.queue.trait.ts";
 
@@ -94,14 +97,14 @@ export interface ZenEmailAPI {
   /** Who reads and sends the mail of the channels of `adapter.provider`. */
   registerAdapter(adapter: EmailAdapterDef): void;
   /** Reads the new mail of a channel, as the server: for a scheduled job. */
-  sync(channelId: string): Promise<{ synced: number; threads: number }>;
+  sync(channelId: string): Promise<EmailSyncResult>;
 }
 
 export interface ZenCalendarAPI {
   /** Who reads and writes the events of the channels of `adapter.provider`. */
   registerAdapter(adapter: CalendarAdapterDef): void;
   /** Reads the events of a channel, as the server: for a scheduled job. */
-  sync(channelId: string): Promise<{ synced: number; created: number; updated: number }>;
+  sync(channelId: string): Promise<CalendarSyncResult>;
 }
 
 /** What a rule's action knows of the run besides its `params`. */

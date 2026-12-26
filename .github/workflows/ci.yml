@@ -2,7 +2,7 @@
 #
 # - engine:      format, lint, typecheck and unit tests of zenith-backend with deno.lock frozen; JSR dry-run.
 # - integration: integration tests against MongoDB 9.0.8 (standalone, and a one-node replica set for
-#                change streams), SurrealDB 4 and Vault 2 (TLS).
+#                change streams), SurrealDB 4, Vault 2 (TLS), and the mail and calendar servers of tools/mail-lab.sh.
 # - services:    the integration tests that ask for Redis, Kafka, ScyllaDB, OpenSearch, Qdrant or EMQX.
 # - e2e-engine-auth: the tests that also need engine-auth (boot, pieces-e2e…), on engine-auth pulled from
 #                registry.zucca.dev and checked by sha256: see docs/development/02-pruebas.md.
@@ -156,6 +156,10 @@ jobs:
           echo "WORKERD_BIN=$RUNNER_TEMP/workerd/package/bin/workerd" >> "$GITHUB_ENV"
         env:
           WORKERD_SHA512: 6ireDdUoF4mykvpddXSOxGRAnsYAAtEHTNhKgM5fJOinZalq27RsMBib6pkKtEIhhsrECpRr3kO/T/fe/hOEWA==
+      - name: Start the mail and calendar servers (Dovecot, Mailpit, Radicale)
+        run: |
+          ../tools/mail-lab.sh up "$RUNNER_TEMP/mail-lab"
+          cat "$RUNNER_TEMP/mail-lab/ca.pem" >> "$RUNNER_TEMP/vault-ca.pem"
       - name: Integration tests
         env:
           ZENITH_TEST_S3_URL: http://127.0.0.1:29001
@@ -176,6 +180,7 @@ jobs:
           ZENITH_STRESS_MONGO_CONTAINER: mongors
         run: |
           export DENO_CERT="$RUNNER_TEMP/vault-ca.pem"
+          source "$RUNNER_TEMP/mail-lab/env"
           deno test --allow-all --no-check --unstable-kv --frozen \
             tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
 

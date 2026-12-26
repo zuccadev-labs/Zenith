@@ -96,9 +96,15 @@ mensaje genérico y el detalle va al log.
   texto no trataba `\r`: un evento podía cerrar su `VEVENT` y añadir otros en un feed compartido.
   `traits/calendar/ics.ts` escapa cada valor según su tipo (RFC 5545), descarta un `RRULE`, una URL o un email que
   no lo son, pliega las líneas a 75 octetos, y las rutas rechazan esos valores al escribir.
+- **Eventos que se repiten.** La regla puede venir en una invitación de cualquiera, y una hecha para eso tiene al servidor
+  recorriendo siglos. `traits/calendar/recurrence.ts` cuenta los pasos, no el tiempo: 200.000 por evento y un límite para todos los de
+  una petición, cediendo el turno a las demás. Lo que no se llega a mirar se dice (`incomplete`), y un conflicto sin
+  comprobar cuenta como conflicto. Las fechas de un objeto iCalendar tienen su propio límite.
 - **IMAP y SMTP.** Un host comprobado al escribirlo podía resolver después a una dirección interna. Si no lo
   escribió la master key, el motor lo resuelve otra vez antes de cada conexión y pasa las direcciones comprobadas al
-  adaptador en `channel.resolvedHosts`.
+  adaptador en `channel.resolvedHosts`. Los adaptadores del motor (IMAP, SMTP y CalDAV) conectan solo a esas
+  direcciones, siempre con TLS y con el certificado comprobado contra el nombre; en CalDAV van en
+  `channel.resolvedAddresses`. Quien no es la master key solo puede usar los puertos del correo.
 
 ## Zen-Internal-Token
 
