@@ -45,7 +45,7 @@ import {
   resolvePublicAddresses,
 } from "../../security/outbound-http.ts";
 import { caldavAdapter } from "./caldav.adapter.ts";
-import { knownZone, occurrences } from "./recurrence.ts";
+import { CONFLICT_WORK, knownZone, occurrencesOf, Work } from "./recurrence.ts";
 import { newObjectId } from "../fieldencryption/field-crypto.ts";
 import {
   type Access,
@@ -492,12 +492,15 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       return { $or: [{ [field]: { [op]: edge.toISOString() } }, { [field]: { [op]: edge } }] };
     };
 
+    /**
+     * The events that clash. `incomplete` when there were too many repeated ones to look at all: then nobody may say that
+     * the time is free.
+     */
     async function detectConflicts(
       channelId: string,
       startAt: string,
       endAt: string,
-      excludeId?: string,
-    ) {
+    ): Promise<{ conflicts: any[]; incomplete: boolean }> {
       const [from, to] = [new Date(startAt), new Date(endAt)];
       const [nStart, nEnd] = [from.getTime(), to.getTime()];
       if (Number.isNaN(nStart) || Number.isNaN(nEnd)) {
@@ -513,16 +516,39 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const eEnd = new Date(e.endAt).getTime();
         return !e.recurrence && !(nEnd <= eStart || nStart >= eEnd); // solapamiento
       });
-      const repeated = (await seriesUntil({ channelId, status: "confirmed" }, to))
-        .filter((e: any) => occurrences(e, from, to, 1).length > 0);
-      return [...overlapping, ...repeated].filter((e: any) => e.objectId !== excludeId);
+      const { series, incomplete } = await seriesIn(
+        { channelId, status: "confirmed" },
+        from,
+        to,
+        1,
+        new Work(CONFLICT_WORK),
+      );
+      const repeated = series.filter((s) => s.times.length > 0).map((s) => s.event);
+      return {
+        conflicts: [...overlapping, ...repeated],
+        incomplete: incomplete || series.some((s) => s.short),
+      };
     }
 
-    /** The events of `where` that repeat and start before `to`: the last ones, up to a limit. */
-    const seriesUntil = (where: Record<string, any>, to: Date): Promise<any[]> =>
-      db.find("CalendarEvent", {
+    /**
+     * The events of `where` that repeat, with their times in the range. `incomplete` when there are more than the limit:
+     * the last ones that started are the ones that come.
+     */
+    const seriesIn = async (
+      where: Record<string, any>,
+      from: Date,
+      to: Date,
+      max?: number,
+      work?: Work,
+    ) => {
+      const found: any[] = await db.find("CalendarEvent", {
         $and: [where, { recurrence: { $ne: null } }, near("startAt", "$lte", to)],
-      }, { order: "-startAt", limit: MAX_SERIES });
+      }, { order: "-startAt", limit: MAX_SERIES + 1 });
+      return {
+        series: await occurrencesOf(found.slice(0, MAX_SERIES), from, to, max, work),
+        incomplete: found.length > MAX_SERIES,
+      };
+    };
 
     // ── Generador iCal: ics.ts (every value escaped for its type, lines folded) ──
 
@@ -830,9 +856,13 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     /** Creates an event in `channel` (and on the provider), with the channel's ACL and workspace. */
     async function insertEvent(channel: any, data: Record<string, any>, createdBy: string | null) {
       if (new Date(data.startAt) >= new Date(data.endAt)) {
-        throw ZenithErrors.validationFailed("startAt debe ser anterior a endAt.");
+        throw ZenithErrors.validationFailed("startAt must be before endAt.");
       }
-      const conflicts = await detectConflicts(channel.objectId, data.startAt, data.endAt);
+      const { conflicts, incomplete } = await detectConflicts(
+        channel.objectId,
+        data.startAt,
+        data.endAt,
+      );
       let externalId = `zenith_${crypto.randomUUID()}`;
       let meetingUrl: string | undefined;
       let ofProvider: Record<string, unknown> = {};
@@ -876,7 +906,12 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       );
       if (events) events.emit("Calendar.eventCreated", created);
-      return { ...created, conflictsDetected: conflicts.length > 0, conflicts: conflicts.length };
+      return {
+        ...created,
+        conflictsDetected: conflicts.length > 0 || incomplete,
+        conflicts: conflicts.length,
+        ...(incomplete ? { conflictsIncomplete: true } : {}),
+      };
     }
 
     /** Whether the provider has `ev`: one written before the calendar had an address is only here. */
@@ -1018,13 +1053,19 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const { $and: _range, ...rest } = where;
         const start = from ?? new Date(0);
         const end = to ?? new Date(Math.max(start.getTime(), Date.now()) + 366 * DAY_MS);
-        const series = (await seriesUntil(readQuery(rest, a), end))
-          .map((e: any) => ({ ...e, occurrences: occurrences(e, start, end) }))
-          .filter((e: any) => e.occurrences.length > 0);
+        const repeated = await seriesIn(readQuery(rest, a), start, end);
+        // One that was not looked at to the end comes too, and says so.
+        const series = repeated.series.filter((s) => s.times.length > 0 || s.short).map((s) => ({
+          ...s.event,
+          occurrences: s.times,
+          ...(s.short ? { occurrencesIncomplete: true } : {}),
+        }));
         const filtered = [...once, ...series];
+        const incomplete = repeated.incomplete || repeated.series.some((s) => s.short);
         return {
           results: sortResults(filtered, "startAt").slice(skip, skip + limit),
           total: filtered.length,
+          ...(incomplete ? { incomplete: true } : {}),
         };
       },
 
@@ -1057,7 +1098,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const startAt = data.startAt ?? ev.startAt;
         const endAt = data.endAt ?? ev.endAt;
         if (new Date(startAt) >= new Date(endAt)) {
-          throw ZenithErrors.validationFailed("startAt debe ser anterior a endAt.");
+          throw ZenithErrors.validationFailed("startAt must be before endAt.");
         }
 
         const channel = await db.read("CalendarChannel", ev.channelId);
@@ -1105,8 +1146,13 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         ctx: any = { master: true },
       ) {
         await recordFor(db, "CalendarChannel", channelId, await accessOf(db, ctx), "r");
-        const conflicts = await detectConflicts(channelId, startAt, endAt);
-        return { hasConflicts: conflicts.length > 0, conflicts };
+        const { conflicts, incomplete } = await detectConflicts(channelId, startAt, endAt);
+        return {
+          // What was not looked at may clash: never "free".
+          hasConflicts: conflicts.length > 0 || incomplete,
+          conflicts,
+          ...(incomplete ? { incomplete: true } : {}),
+        };
       },
 
       // ── Booking Slots ──────────────────────────────────────────────────────
@@ -1127,7 +1173,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const channel = await recordFor(db, "CalendarChannel", channelId, a, "w");
         const data = pickFields(body, SLOT_RULES, ["startAt", "endAt"]);
         if (new Date(data.startAt) >= new Date(data.endAt)) {
-          throw ZenithErrors.validationFailed("startAt debe ser anterior a endAt.");
+          throw ZenithErrors.validationFailed("startAt must be before endAt.");
         }
         return db.create("CalendarSlot", {
           ...data,
@@ -1409,16 +1455,25 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         more: "boolean Queda por leer: vuelve a llamar",
         busy: "boolean Otra sincronización de este canal está en marcha",
       }),
-      "GET /zen/calendar/events": results(event, { total: "integer!" }),
+      "GET /zen/calendar/events": results(event, {
+        total: "integer!",
+        incomplete: "boolean Con un rango: hay demasiadas repeticiones y no se han mirado todas",
+      }),
       "GET /zen/calendar/events/:objectId": event,
       "POST /zen/calendar/events": {
-        201: stored(CALENDAR_SCHEMA.CalendarEvent, { conflictsDetected: "boolean!" }),
+        201: stored(CALENDAR_SCHEMA.CalendarEvent, {
+          conflictsDetected: "boolean!",
+          conflictsIncomplete:
+            "boolean Hay demasiadas repeticiones y no se han mirado todas: puede que no choque",
+        }),
       },
       "PUT /zen/calendar/events/:objectId": event,
       "DELETE /zen/calendar/events/:objectId": object({ success: "boolean!" }),
       "POST /zen/calendar/conflicts": object({
         hasConflicts: "boolean!",
         conflicts: listOf(event),
+        incomplete:
+          "boolean Hay demasiadas repeticiones y no se han mirado todas: puede que esté libre",
       }),
       "GET /zen/calendar/channels/:channelId/slots": results(slot),
       "POST /zen/calendar/channels/:channelId/slots": { 201: slot },

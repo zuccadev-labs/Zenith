@@ -203,7 +203,9 @@ async function objects(
   limits: CaldavLimits,
 ): Promise<CalendarSyncPage> {
   const page: Required<Omit<CalendarSyncPage, "state">> = { objects: [], removed: [], skipped: 0 };
-  const read = (id: string, version: string, text: string) => {
+  const read = async (id: string, version: string, text: string) => {
+    // Each object may take a while: other requests are attended to between them.
+    await new Promise((done) => setTimeout(done, 0));
     try {
       page.objects.push({ id, version, events: readEvents(id, text, zone) });
     } catch {
@@ -227,7 +229,7 @@ async function objects(
         const res = await client.request(id, { method: "GET", maxBytes: limits.objectBytes });
         if (res.status === 404 || res.status === 410) page.removed.push(id);
         else if (res.status !== 200) throw new DavStatus(res.status);
-        else read(id, res.headers.etag ?? "", new TextDecoder().decode(res.body));
+        else await read(id, res.headers.etag ?? "", new TextDecoder().decode(res.body));
       } catch (one) {
         if (!(one instanceof ResponseTooLargeError)) throw one;
         page.skipped++;
@@ -242,7 +244,7 @@ async function objects(
     const data = r.props.get(`${CALDAV}calendar-data`)?.text;
     if (r.status === 404 || r.status === 410) page.removed.push(id);
     else if (data === undefined || data.length > limits.objectBytes) page.skipped++;
-    else read(id, etagOf(r), data);
+    else await read(id, etagOf(r), data);
   }
   // Asked for and not answered: it is not known to be gone, so it stays as it is here.
   page.skipped += asked.size;

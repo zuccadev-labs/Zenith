@@ -246,7 +246,7 @@ curl -X POST "http://localhost:1409/zen/calendar/channels/xWMyZ4YYGX/sync" \
 
 **Respuestas**
 
-- `200`: correcto. Campos: `hasConflicts`, `conflicts`, `conflicts[].objectId`, `conflicts[].channelId`, `conflicts[].externalId`, `conflicts[].title`, `conflicts[].startAt`, `conflicts[].endAt`, `conflicts[].status`, `conflicts[].isAllDay`, `conflicts[].createdAt`, `conflicts[].updatedAt`, `conflicts[].ACL`.
+- `200`: correcto. Campos: `hasConflicts`, `conflicts`, `conflicts[].objectId`, `conflicts[].channelId`, `conflicts[].externalId`, `conflicts[].title`, `conflicts[].startAt`, `conflicts[].endAt`, `conflicts[].status`, `conflicts[].isAllDay`, `conflicts[].createdAt`, `conflicts[].updatedAt`, `conflicts[].ACL`, `incomplete`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -267,7 +267,7 @@ Lista los eventos (filtros: from, to, targetId, status)
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].channelId`, `results[].externalId`, `results[].title`, `results[].startAt`, `results[].endAt`, `results[].status`, `results[].isAllDay`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `total`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].channelId`, `results[].externalId`, `results[].title`, `results[].startAt`, `results[].endAt`, `results[].status`, `results[].isAllDay`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `total`, `incomplete`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -305,7 +305,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `channelId`, `externalId`, `title`, `startAt`, `endAt`, `status`, `isAllDay`, `createdAt`, `updatedAt`, `ACL`, `conflictsDetected`.
+- `201`: creado. Campos: `objectId`, `channelId`, `externalId`, `title`, `startAt`, `endAt`, `status`, `isAllDay`, `createdAt`, `updatedAt`, `ACL`, `conflictsDetected`, `conflictsIncomplete`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

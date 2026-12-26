@@ -343,3 +343,61 @@ Deno.test("calendar: a change the provider refuses is a 502 and is not made here
   assertEquals(db.rows.CalendarEvent.map((e: any) => [e.title, e.status]), [["Call", "confirmed"]]);
   assertEquals(db.rows.CalendarChannel[0].errorMsg, "401 expired");
 });
+
+Deno.test("calendar: with too many repetitions to look at, nobody is told that the time is free", async () => {
+  const db = memDb();
+  const api = (CalendarSyncTrait as any).create({ traits: { db } }).calendarSync;
+  const master = { master: true };
+  const { objectId: channelId } = await api.createChannel(
+    { email: "ana@example.test", provider: "custom" },
+    master,
+  );
+  const series = (i: number, recurrence: string, startAt: string) => ({
+    objectId: `s${i}`,
+    channelId,
+    title: `s${i}`,
+    status: "confirmed",
+    startAt,
+    endAt: startAt.replace("09:00", "10:00"),
+    recurrence,
+  });
+  const at = ["2027-03-01T12:00:00Z", "2027-03-01T13:00:00Z"] as const;
+  const range = { channelId, from: at[0], to: at[1] };
+  const event = { channelId, title: "x", startAt: at[0], endAt: at[1] };
+
+  db.rows.CalendarEvent = [];
+  // Ordinary ones, at another hour: free, and nothing else is said.
+  for (let i = 0; i < 2000; i++) {
+    db.rows.CalendarEvent.push(series(i, "FREQ=WEEKLY;COUNT=500", "2026-01-05T09:00:00.000Z"));
+  }
+  assertEquals(await api.checkConflicts(channelId, ...at, master), {
+    hasConflicts: false,
+    conflicts: [],
+  });
+  assertEquals(await api.listEvents(range, master), { results: [], total: 0 });
+
+  // One more than the limit: it was not looked at.
+  db.rows.CalendarEvent.push(series(2000, "FREQ=YEARLY", "2020-06-01T09:00:00.000Z"));
+  const over = { hasConflicts: true, conflicts: [], incomplete: true };
+  assertEquals(await api.checkConflicts(channelId, ...at, master), over);
+
+  // One that takes too long is told by its name.
+  const slow = "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;COUNT=999999";
+  db.rows.CalendarEvent.splice(0, 2001, series(0, slow, "1000-01-01T09:00:00.000Z"));
+  assertEquals(await api.checkConflicts(channelId, ...at, master), over);
+  const list = await api.listEvents(range, master);
+  assertEquals([list.incomplete, list.results[0].title, list.results[0].occurrencesIncomplete], [
+    true,
+    "s0",
+    true,
+  ]);
+  const made = await api.createEvent(event, master);
+  assertEquals([made.conflictsDetected, made.conflictsIncomplete, made.conflicts], [true, true, 0]);
+
+  // 2,000 of them, for one check.
+  db.rows.CalendarEvent = Array.from(
+    { length: 2000 },
+    (_, i) => series(i, slow, "1000-01-01T09:00:00.000Z"),
+  );
+  assertEquals(await api.checkConflicts(channelId, ...at, master), over);
+});

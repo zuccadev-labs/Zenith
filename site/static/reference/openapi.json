@@ -71914,6 +71914,10 @@
                           "objectId"
                         ]
                       }
+                    },
+                    "incomplete": {
+                      "type": "boolean",
+                      "description": "Hay demasiadas repeticiones y no se han mirado todas: puede que esté libre"
                     }
                   },
                   "required": [
@@ -72081,6 +72085,10 @@
                     },
                     "total": {
                       "type": "integer"
+                    },
+                    "incomplete": {
+                      "type": "boolean",
+                      "description": "Con un rango: hay demasiadas repeticiones y no se han mirado todas"
                     }
                   },
                   "required": [
@@ -72330,6 +72338,10 @@
                     },
                     "conflictsDetected": {
                       "type": "boolean"
+                    },
+                    "conflictsIncomplete": {
+                      "type": "boolean",
+                      "description": "Hay demasiadas repeticiones y no se han mirado todas: puede que no choque"
                     }
                   },
                   "additionalProperties": true,

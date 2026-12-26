@@ -7,7 +7,7 @@
  */
 import { foldLine, icsParam, icsText, validEmail, validHttpUrl, validRRule } from "./ics.ts";
 import { dateLine, stamp, vtimezone } from "./ics-dates.ts";
-import { fromLocal, knownZone, occurrences, parseIcsDate } from "./recurrence.ts";
+import { fromLocal, knownZone, occurrences, parseIcsDate, Work } from "./recurrence.ts";
 import type { CalendarEvent } from "./calendar.sync.trait.ts";
 
 const MAX_LINES = 50_000;
@@ -16,6 +16,9 @@ const MAX_EVENTS = 1000;
 const MAX_ATTENDEES = 500;
 const MAX_EXDATES = 2000;
 const DAY_MS = 86_400_000;
+/** Steps ({@link Work}) to read the dates of one object, and what asking for the hour of a zone costs. */
+const OBJECT_WORK = 4_000_000;
+const ZONE_STEPS = 450;
 
 export class IcsError extends Error {}
 
@@ -30,6 +33,25 @@ interface Component {
   name: string;
   lines: Line[];
   children: Component[];
+}
+/** What the dates of an object are read with. */
+interface Calendar extends Component {
+  work: Work;
+  /** The zones it defines, read once each. */
+  zones: Map<string, Observance[]>;
+}
+/** The clocks of a zone from `start` on, each year when it has `yearly`. */
+interface Observance {
+  start: number;
+  offset: number;
+  before: number;
+  yearly?: string;
+}
+
+/** Counts `steps` of the work of reading `calendar`: an object made to take long is refused. */
+function spend(calendar: Calendar, steps: number): void {
+  calendar.work.left -= steps;
+  if (calendar.work.left < 0) throw new IcsError("The calendar object takes too long to read.");
 }
 
 /** `NAME;PARAM=VALUE;PARAM="VALUE":value`. */
@@ -65,7 +87,7 @@ function parseLine(raw: string): Line | null {
   return { name: head.toUpperCase(), params, value: raw.slice(at + 1), raw };
 }
 
-export function parseIcs(text: string): Component {
+export function parseIcs(text: string): Calendar {
   const lines = text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/);
   if (lines.length > MAX_LINES) throw new IcsError("The calendar object is too large.");
   const root: Component = { name: "", lines: [], children: [] };
@@ -93,7 +115,7 @@ export function parseIcs(text: string): Component {
   if (stack.length !== 1 || calendar?.name !== "VCALENDAR") {
     throw new IcsError("The calendar object is not well formed.");
   }
-  return calendar;
+  return { ...calendar, work: new Work(OBJECT_WORK), zones: new Map() };
 }
 
 const writeComponent = (c: Component): string[] => [
@@ -127,38 +149,56 @@ const offsetOf = (l: Line | undefined): number | null => {
   return m[1] === "-" ? -ms : ms;
 };
 
-/** Reads a local time of `zone` when the platform does not know its name: with the VTIMEZONE of the object. */
-function fromVtimezone(calendar: Component, zone: string, local: number): number | null {
+/** What the VTIMEZONE of `zone` in the object says. */
+function observances(calendar: Calendar, zone: string): Observance[] {
+  const known = calendar.zones.get(zone);
+  if (known) return known;
+  spend(calendar, 10 * calendar.children.length);
   const definition = calendar.children.find((c) =>
     c.name === "VTIMEZONE" && first(c, "TZID")?.value.trim() === zone
   );
-  let best: { at: number; offset: number } | null = null;
-  let earliest: { at: number; offset: number } | null = null;
-  for (const o of definition?.children.slice(0, 100) ?? []) {
+  const out = definition?.children.slice(0, 100).flatMap((o): Observance[] => {
     const start = parseIcsDate(first(o, "DTSTART")?.value ?? "");
-    const to = offsetOf(first(o, "TZOFFSETTO")), before = offsetOf(first(o, "TZOFFSETFROM"));
-    if (!start || to === null || before === null) continue;
-    if (!earliest || start.at < earliest.at) earliest = { at: start.at, offset: before };
+    const offset = offsetOf(first(o, "TZOFFSETTO")), before = offsetOf(first(o, "TZOFFSETFROM"));
+    if (!start || offset === null || before === null) return [];
     const rule = first(o, "RRULE")?.value.trim();
     // Clocks change once a year: any other rule is not one of a time zone.
-    const yearly = rule && /(?:^|;)FREQ=YEARLY(?:;|$)/i.test(rule) ? rule : undefined;
-    const starts = local < start.at ? [] : yearly
-      ? occurrences(
+    const yearly = rule && validRRule(rule) && /(?:^|;)FREQ=YEARLY(?:;|$)/i.test(rule)
+      ? rule.replace(/(UNTIL=\d{8}T\d{6})Z/i, "$1")
+      : undefined;
+    return [{ start: start.at, offset, before, yearly }];
+  }) ?? [];
+  calendar.zones.set(zone, out);
+  return out;
+}
+
+/** Reads a local time of `zone` when the platform does not know its name: with the VTIMEZONE of the object. */
+function fromVtimezone(calendar: Calendar, zone: string, local: number): number | null {
+  let best: { at: number; offset: number } | null = null;
+  let earliest: Observance | null = null;
+  for (const o of observances(calendar, zone)) {
+    if (!earliest || o.start < earliest.start) earliest = o;
+    if (local < o.start) continue;
+    let at = o.start;
+    if (o.yearly) {
+      const starts = occurrences(
         {
-          startAt: new Date(start.at),
-          endAt: new Date(start.at),
-          recurrence: yearly.replace(/(UNTIL=\d{8}T\d{6})Z/i, "$1"),
+          startAt: new Date(o.start),
+          endAt: new Date(o.start),
+          recurrence: o.yearly,
         },
         new Date(local - 800 * DAY_MS),
         new Date(local + 1),
-      ).map((x) => Date.parse(x.startAt))
-      : [start.at];
-    for (const at of starts.length || local < start.at ? starts : [start.at]) {
-      if (at <= local && (!best || at > best.at)) best = { at, offset: to };
+        undefined,
+        calendar.work,
+      );
+      spend(calendar, 0);
+      at = starts.length ? Date.parse(starts.at(-1)!.startAt) : o.start;
     }
+    if (!best || at > best.at) best = { at, offset: o.offset };
   }
-  const found = best ?? earliest;
-  return found ? local - found.offset : null;
+  const offset = best?.offset ?? earliest?.before;
+  return offset === undefined ? null : local - offset;
 }
 
 interface When {
@@ -169,11 +209,12 @@ interface When {
 }
 
 /** A date of the object. Without a zone (a floating time, or an unknown one), it is of the calendar's. */
-function whenOf(calendar: Component, l: Line | undefined, ownZone: string): When | null {
+function whenOf(calendar: Calendar, l: Line | undefined, ownZone: string): When | null {
   const d = parseIcsDate(l?.value ?? "");
   if (!l || !d) return null;
   if (d.allDay) return { at: d.at, allDay: true };
   if (d.utc) return { at: d.at, allDay: false };
+  spend(calendar, ZONE_STEPS);
   // Some programs write a path before the name: /citadel.org/20210210_1/Europe/Madrid
   const tzid = l.params.get("TZID")?.trim();
   const name = [tzid, tzid?.split("/").slice(-2).join("/")].find((z) => knownZone(z));
@@ -207,7 +248,7 @@ const STATUS: Record<string, CalendarEvent["status"]> = {
 };
 const MEETING = ["URL", "X-GOOGLE-CONFERENCE", "CONFERENCE"];
 
-function readEvent(calendar: Component, c: Component, ownZone: string) {
+function readEvent(calendar: Calendar, c: Component, ownZone: string) {
   const start = whenOf(calendar, first(c, "DTSTART"), ownZone);
   if (!start) return null;
   const until = whenOf(calendar, first(c, "DTEND"), ownZone);

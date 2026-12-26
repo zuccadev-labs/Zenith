@@ -93,7 +93,7 @@ export class ZenithEmail {
  * Channel management + events + slots/booking + iCal feeds
  */
 export interface CalendarChannel { objectId: string; name: string; email: string; provider: string; status: string; timezone: string; lastSyncAt?: string; }
-export interface CalendarEvent   { objectId: string; channelId: string; externalId: string; title: string; startAt: string; endAt: string; isAllDay: boolean; status: string; attendees: any[]; targetClassName?: string; targetId?: string; meetingUrl?: string; conflicts?: number; recurrence?: string; timezone?: string; /** Of one that repeats, in a list with a range: the times it happens in it. */ occurrences?: Array<{ startAt: string; endAt: string }>; }
+export interface CalendarEvent   { objectId: string; channelId: string; externalId: string; title: string; startAt: string; endAt: string; isAllDay: boolean; status: string; attendees: any[]; targetClassName?: string; targetId?: string; meetingUrl?: string; conflicts?: number; recurrence?: string; timezone?: string; /** Of one that repeats, in a list with a range: the times it happens in it. */ occurrences?: Array<{ startAt: string; endAt: string }>; /** Some of them may be missing: the rule takes too long. */ occurrencesIncomplete?: boolean; }
 export interface CalendarSlot    { objectId: string; channelId: string; startAt: string; endAt: string; duration: number; title: string; isBooked: boolean; bookedBy?: string; }
 
 /**
@@ -144,7 +144,7 @@ export class ZenithCalendar {
   }
 
   // ── Events ─────────────────────────────────────────────────────────────────
-  async listEvents(opts?: { channelId?: string; from?: string; to?: string; targetId?: string; status?: string; limit?: number }): Promise<{ results: CalendarEvent[]; total: number }> {
+  async listEvents(opts?: { channelId?: string; from?: string; to?: string; targetId?: string; status?: string; limit?: number }): Promise<{ results: CalendarEvent[]; total: number; incomplete?: boolean }> {
     return await RESTController.send("GET", "/zen/calendar/events", { query: opts });
   }
 
@@ -164,7 +164,8 @@ export class ZenithCalendar {
     return await RESTController.send("DELETE", `/zen/calendar/events/${enc(objectId)}`);
   }
 
-  async checkConflicts(channelId: string, startAt: string, endAt: string): Promise<{ hasConflicts: boolean; conflicts: CalendarEvent[] }> {
+  /** `incomplete`: there are too many repeated events to look at all. Then `hasConflicts` is true, also without any found. */
+  async checkConflicts(channelId: string, startAt: string, endAt: string): Promise<{ hasConflicts: boolean; conflicts: CalendarEvent[]; incomplete?: boolean }> {
     return await RESTController.send("POST", "/zen/calendar/conflicts", { body: { channelId, startAt, endAt } });
   }
 

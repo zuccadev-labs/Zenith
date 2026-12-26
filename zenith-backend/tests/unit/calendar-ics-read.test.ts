@@ -5,7 +5,14 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertStringIncludes, assertThrows } from "@std/assert";
 import { changeObject, newObject, readEvents } from "../../src/traits/calendar/ics-read.ts";
-import { occurrences } from "../../src/traits/calendar/recurrence.ts";
+import {
+  CONFLICT_WORK,
+  occurrences,
+  occurrencesOf,
+  REQUEST_WORK,
+  SERIES_WORK,
+  Work,
+} from "../../src/traits/calendar/recurrence.ts";
 import { multistatus, parseXml } from "../../src/traits/calendar/webdav.ts";
 
 const object = (...lines: string[]) =>
@@ -80,6 +87,104 @@ Deno.test("recurrence: a rule without end, or that never happens, has a limit", 
   assert(performance.now() - started < 5000, `${performance.now() - started} ms`);
 });
 
+const EVERY_DAY = "BYDAY=MO,TU,WE,TH,FR,SA,SU";
+const DAY = 86_400_000;
+/** Series that make whoever answers walk far, each in its own way, for a window of 2027. */
+const HOSTILE = [
+  at("0100-01-01T09:00:00Z", `FREQ=MONTHLY;${EVERY_DAY};COUNT=999999`),
+  at("0100-01-01T09:00:00Z", `FREQ=YEARLY;${EVERY_DAY};COUNT=9999999`),
+  at("0100-01-01T09:00:00Z", "FREQ=DAILY;BYMONTH=1;COUNT=999999"),
+  at("0100-01-01T09:00:00Z", `FREQ=MONTHLY;BYDAY=${Array(110).fill("5SU")};BYSETPOS=9;COUNT=9999`),
+  at("0100-01-01T09:00:00Z", `FREQ=YEARLY;${EVERY_DAY};BYSETPOS=${Array(200).fill(1)};COUNT=9999`),
+  // Each time lasts a century, and none of them happens.
+  at("1990-01-01T09:00:00Z", "FREQ=DAILY", {
+    endAt: "2090-01-01T00:00:00Z",
+    exdates: Array.from(
+      { length: 15_000 },
+      (_, i) => new Date(Date.UTC(1990, 0, 1, 9) + i * DAY).toISOString(),
+    ),
+  }),
+].map((e) => ({ ...e, timezone: "Europe/Madrid" }));
+
+Deno.test("recurrence: 2,000 hostile series share one limit, are told, and leave room for others", async () => {
+  const many = Array.from({ length: 2000 }, (_, i) => HOSTILE[i % HOSTILE.length]);
+  const [from, to] = [new Date("2027-03-01"), new Date("2027-03-02")];
+  const work = new Work();
+  let others = 0;
+  const other = setInterval(() => others++, 0);
+  const looked = await occurrencesOf(many, from, to, 1, work);
+  clearInterval(other);
+  assertEquals(looked.length, 2000);
+  // Steps, not time: the last one may pass the limit by what one step costs, and no more.
+  const spent = REQUEST_WORK - work.left;
+  assert(spent <= REQUEST_WORK + 2000 * 1000, `${spent} steps`);
+  assert(others >= REQUEST_WORK / SERIES_WORK / 4, `${others} turns for others`);
+  // Whatever was not looked at to the end says so.
+  assert(looked.every((s) => s.short || s.times.length === 1));
+  assert(looked.at(-1)!.short);
+  // Alone, each has its own limit.
+  for (const e of HOSTILE) {
+    const own = new Work();
+    occurrences(e, from, to, 1, own);
+    assert(REQUEST_WORK - own.left <= SERIES_WORK + 1000);
+  }
+});
+
+Deno.test("recurrence: 2,000 ordinary series fit in the limit, over a whole year", async () => {
+  const rules = [
+    "FREQ=DAILY",
+    "FREQ=WEEKLY;BYDAY=MO,WE,FR",
+    "FREQ=WEEKLY;COUNT=500",
+    "FREQ=DAILY;COUNT=5000",
+    "FREQ=MONTHLY;BYDAY=-1FR;COUNT=300",
+    "FREQ=YEARLY",
+  ];
+  const many = Array.from(
+    { length: 2000 },
+    (_, i) =>
+      at(new Date(Date.UTC(2018, 0, 1 + i % 600, 9)).toISOString(), rules[i % rules.length], {
+        timezone: "Europe/Madrid",
+      }),
+  );
+  const work = new Work();
+  const looked = await occurrencesOf(
+    many,
+    new Date("2027-01-01"),
+    new Date("2028-01-01"),
+    366,
+    work,
+  );
+  assertEquals(looked.filter((s) => s.short).length, 0);
+  assert(work.left > 0);
+  const check = new Work(CONFLICT_WORK);
+  await occurrencesOf(many, new Date("2027-03-01"), new Date("2027-03-02"), 1, check);
+  assert(check.left > CONFLICT_WORK / 2, `${CONFLICT_WORK - check.left} steps`);
+});
+
+Deno.test("recurrence: COUNT by arithmetic gives the same as walking", () => {
+  for (
+    const [rule, walked] of [
+      // The same rule, with a filter that takes nothing out and makes it walk.
+      ["FREQ=DAILY;INTERVAL=3;COUNT=700", "BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12"],
+      ["FREQ=WEEKLY;BYDAY=TU,TH;COUNT=600", "BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12"],
+      [
+        "FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,SA;COUNT=301",
+        "BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12",
+      ],
+      ["FREQ=WEEKLY;COUNT=313", "BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12"],
+    ]
+  ) {
+    for (let year = 2015; year < 2028; year++) {
+      const window = [`${year}-01-01`, `${year}-12-31`] as const;
+      assertEquals(
+        starts(at("2015-01-07T09:00:00Z", rule), ...window),
+        starts(at("2015-01-07T09:00:00Z", `${rule};${walked}`), ...window),
+        `${rule} ${year}`,
+      );
+    }
+  }
+});
+
 Deno.test("ics: zones the platform does not know, and values that are not what they say", () => {
   const [outlook] = readEvents(
     "/c/1.ics",
@@ -152,6 +257,20 @@ Deno.test("ics: an object that is not one, too deep or too large is refused", ()
       "BEGIN:X\r\n".repeat(100_000),
       object(...Array(1001).fill("BEGIN:VEVENT\r\nDTSTART:20270101T000000Z\r\nEND:VEVENT")),
       object("X:1\r\n".repeat(60_000)),
+      // A zone of its own that makes each date walk centuries.
+      object(
+        "BEGIN:VTIMEZONE",
+        "TZID:Mine",
+        ...Array(100).fill(
+          `BEGIN:STANDARD\r\nDTSTART:10000101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0100\r\n` +
+            `RRULE:FREQ=YEARLY;${EVERY_DAY};COUNT=999999\r\nEND:STANDARD`,
+        ),
+        "END:VTIMEZONE",
+        "BEGIN:VEVENT",
+        "DTSTART;TZID=Mine:20270101T100000",
+        `EXDATE;TZID=Mine:${Array(2000).fill("20270101T100000")}`,
+        "END:VEVENT",
+      ),
     ]
   ) assertThrows(() => readEvents("x", text, "UTC"));
 });

@@ -132,6 +132,10 @@ zen PUT /zen/calendar/channels/$CAL '{ "credentials": { "password": "la-nueva" }
 - **Un evento que se repite es una sola fila**, con su `recurrence` y las fechas de la primera vez. Al pedir un rango trae
   `occurrences`, las veces que cae en él (366 como mucho), y cuenta para los conflictos. Una ocasión que alguien cambió es otra
   fila.
+- **Hay un límite de repeticiones por petición**, de sobra para 2000 eventos que se repiten en un año entero. Si no se han mirado
+  todas, la respuesta lo dice: `incomplete: true` y, en el evento que no se terminó, `occurrencesIncomplete: true`. Entonces
+  `conflicts` responde `hasConflicts: true` aunque no haya encontrado ninguno, y crear un evento, `conflictsDetected` y
+  `conflictsIncomplete`: nunca dice que está libre sin haberlo mirado.
 - **Al cambiar un evento** se conserva lo que Zenith no conoce de él, como los avisos. Si alguien lo cambió a la vez, se vuelve a
   intentar encima de lo suyo.
 - **Con asistentes, el servidor puede mandarles la invitación**: depende de cómo esté configurado.

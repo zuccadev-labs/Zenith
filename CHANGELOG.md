@@ -81,7 +81,8 @@
   look at `code` or `reason`.
 - **An event that repeats counts each time it happens**: in the conflicts, and in a list with a range, where it comes once with its
   `occurrences`. Until now only its first date did. New series keep their hour when the clocks change (`timezone` of their channel),
-  and the iCal feed says it with its `VTIMEZONE` and `EXDATE`.
+  and the iCal feed says it with its `VTIMEZONE` and `EXDATE`. The work of one request has a limit, that 2,000 series over a year do
+  not reach; past it the answer says `incomplete`, and a conflict check never says that the time is free.
 - **Syncing a channel that is already being synced** answers `busy: true` and does nothing, instead of reading it twice.
 - **An `imap` channel without `imapHost` or `credentials`** answers 400 instead of 501, where the app has no adapter for it.
 - **`messageCount` of a thread** also counts what is sent into it, `lastSyncAt` is when the sync started, and a link to the CRM made
