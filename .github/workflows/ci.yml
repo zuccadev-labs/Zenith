@@ -3,10 +3,14 @@
 # - engine:      format, lint, typecheck and unit tests of zenith-backend with deno.lock frozen; JSR dry-run.
 # - integration: integration tests against MongoDB 9.0.8 (standalone, and a one-node replica set for
 #                change streams), SurrealDB 4 and Vault 2 (TLS).
+# - services:    the integration tests that ask for Redis, Kafka, ScyllaDB, OpenSearch, Qdrant or EMQX.
 # - e2e-engine-auth: the tests that also need engine-auth (boot, pieces-e2e…), on engine-auth pulled from
 #                registry.zucca.dev and checked by sha256: see docs/development/02-pruebas.md.
 # - cli:         typecheck and tests of zenith-cli with its lock frozen; JSR dry-run; docs coverage.
-# - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client.
+# - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client; the tests of create-zenith.
+#
+# tools/ci-tests.ts (job cli) fails when a test file is in none of them.
+#
 # - dashboard:   format, lint, typecheck and tests of the dashboards, the build, a real browser against a real Zenith, and
 #                the Docker build of both. The business one's browser tests need engine-auth: they run in that job.
 # - image:       Docker build, Trivy scan (CRITICAL/HIGH with a fix available fail the build) and SBOM.
@@ -48,6 +52,17 @@ env:
     32bb2185759f14c65e804fa85dd1ef2d369c00a08921990f777aa2a8d21af0cb  features/libzutool_auth_oidc.so
     186d993243f7b15f0b4568a44841da3d22a4f8f6267a2cae4c44645200e53c3e  features/libzutool_auth_webauthn.so
     5542578876e51b1441b9a2392c70739fad72da36355e9d269d70d26b9a018864  features/libzutool_sign.so
+  # engine-vault, for the sensitive fields: the same registry, and the files the tests load.
+  ENGINE_VAULT_VERSION: "0.10.1"
+  ENGINE_VAULT_SHA256: |
+    f3018e16be4055d85164a065b47d689f29f01467d8822bfcb55fded36b7db80f  features/features.json
+    26c9b3f6c88b7d87be090de6bba975aac32cfa50b76d363da75098eb6e277a4b  features/libzutool_vault_keywrap.so
+    4d688af751b6dadcd914c4e2b11fe30b3af5334d619ab49d0a8b7b78c262bbae  features/libzutool_vault.so
+    704af78d84d2a1e9e62c9eeb43cec581a1f698439a09e8e6e9d6ea764f3ad041  features/libzutool_keyring_hashicorp.so
+  # engine-push, for the notifications that reach a device.
+  ENGINE_PUSH_VERSION: "0.1.5"
+  ENGINE_PUSH_SHA256: |
+    cb14dc7abf426a470dd65c7dddbfe07829aae56945350c848b8c1b35907c15f3  bin/engine-push
   # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
   ORAS_VERSION: "1.4.0"
   ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
@@ -119,12 +134,17 @@ jobs:
           until curl -sf --cacert "$RUNNER_TEMP/vault-ca.pem" https://127.0.0.1:28200/v1/sys/health; do sleep 1; done
       - name: Start an S3 server (RustFS)
         working-directory: .
+        env:
+          S3_USER: zenith-ci # both the key and its secret, of this container only
         run: |
           docker run -d --name s3 -p 127.0.0.1:29001:9000 -e "RUSTFS_VOLUMES=/data/rustfs{0..3}" \
             -e RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true -e RUSTFS_ADDRESS=0.0.0.0:9000 \
-            -e RUSTFS_ACCESS_KEY=zenith-ci -e RUSTFS_SECRET_KEY=zenith-ci \
+            -e "RUSTFS_ACCESS_KEY=$S3_USER" -e "RUSTFS_SECRET_KEY=$S3_USER" \
             rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
           until curl -sf http://127.0.0.1:29001/health; do sleep 1; done
+          # The bucket that two workerd nodes share.
+          curl -sf -X PUT --retry 5 --retry-all-errors --aws-sigv4 aws:amz:us-east-1:s3 --user "$S3_USER:$S3_USER" \
+            http://127.0.0.1:29001/cells
       # The version of WORKERD_VERSION (traits/cells/workerd.ts): cells-parity runs the same suite on it.
       - name: Get workerd and check it
         run: |
@@ -141,6 +161,11 @@ jobs:
           ZENITH_TEST_S3_URL: http://127.0.0.1:29001
           ZENITH_TEST_S3_ACCESS_KEY_ID: zenith-ci
           ZENITH_TEST_S3_SECRET_ACCESS_KEY: zenith-ci
+          ZENITH_TEST_WORKERD_BUCKET: s3://cells
+          AWS_ENDPOINT_URL: http://127.0.0.1:29001
+          AWS_REGION: us-east-1
+          AWS_ACCESS_KEY_ID: zenith-ci
+          AWS_SECRET_ACCESS_KEY: zenith-ci
           ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
           ZENITH_TEST_MONGO_URI: mongodb://127.0.0.1:27999/?directConnection=true
           MONGO_TEST_URI: mongodb://127.0.0.1:28000/?replicaSet=rs0&directConnection=true
@@ -153,6 +178,96 @@ jobs:
           export DENO_CERT="$RUNNER_TEMP/vault-ca.pem"
           deno test --allow-all --no-check --unstable-kv --frozen \
             tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
+
+  # The tests that skip themselves without these services: a job of its own, so that nobody waits for them to start.
+  services:
+    name: integration (Redis, Kafka, ScyllaDB, OpenSearch, Qdrant, EMQX)
+    runs-on: ubuntu-24.04
+    needs: engine
+    defaults:
+      run:
+        working-directory: zenith-backend
+    env:
+      MONGO_IMAGE: mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
+      REDIS_IMAGE: redis:7@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
+      QDRANT_IMAGE: qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
+      SURREAL_IMAGE: surrealdb/surrealdb:v4.0.1@sha256:408eb8e5c9436670525e2bc2634b1e50ba74ce1b447eaf0094c35f73b67f9cb6
+      SCYLLA_IMAGE: scylladb/scylla:2026.4.2@sha256:500bee6112c49bac6d5cd23b56bbd9edc6a9f389c3f41b8910563c8565876be5
+      OPENSEARCH_IMAGE: opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108
+      EMQX_IMAGE: emqx/emqx:6.3.3@sha256:54778dba62a5cbcb03ca381c9bceb3d8a87cab9e3da155ed3607d994454df900
+      KAFKA_IMAGE: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+      - name: Start the services
+        run: |
+          printf '%s\n' "$MONGO_IMAGE" "$REDIS_IMAGE" "$QDRANT_IMAGE" "$SURREAL_IMAGE" "$SCYLLA_IMAGE" \
+            "$OPENSEARCH_IMAGE" "$EMQX_IMAGE" "$KAFKA_IMAGE" | xargs -P 8 -n 1 docker pull -q
+          # Redis in clear and with TLS: a CA of this run and a certificate for localhost.
+          tls="$RUNNER_TEMP/redis-tls"; mkdir "$tls"
+          openssl req -x509 -newkey rsa -nodes -days 2 -subj /CN=ci -keyout "$tls/ca.key" -out "$tls/ca.pem"
+          openssl req -newkey rsa -nodes -subj /CN=localhost -keyout "$tls/redis.key" -out "$tls/redis.csr"
+          openssl x509 -req -in "$tls/redis.csr" -CA "$tls/ca.pem" -CAkey "$tls/ca.key" -days 2 \
+            -extfile <(printf 'subjectAltName=DNS:localhost') -out "$tls/redis.pem"
+          chmod 0644 "$tls/redis.key"
+          docker run -d --name redis -p 127.0.0.1:26391:6379 -p 127.0.0.1:26392:6380 -v "$tls:/tls:ro" "$REDIS_IMAGE" \
+            redis-server --requirepass zenith-ci --tls-port 6380 --tls-cert-file /tls/redis.pem \
+            --tls-key-file /tls/redis.key --tls-ca-cert-file /tls/ca.pem --tls-auth-clients no
+          docker run -d --name mongo -p 127.0.0.1:27999:27017 "$MONGO_IMAGE"
+          docker run -d --name qdrant -p 127.0.0.1:26333:6333 -e QDRANT__SERVICE__API_KEY=zenith-ci "$QDRANT_IMAGE"
+          docker run -d --name surreal -p 127.0.0.1:28800:8000 "$SURREAL_IMAGE" start --user root --pass root memory
+          docker run -d --name scylla -p 127.0.0.1:29042:9042 --memory 3g "$SCYLLA_IMAGE" \
+            --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
+          docker run -d --name opensearch -p 127.0.0.1:29200:9200 --memory 1536m -e discovery.type=single-node \
+            -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true \
+            -e cluster.routing.allocation.disk.threshold_enabled=false \
+            -e "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m" "$OPENSEARCH_IMAGE"
+          docker run -d --name emqx -p 127.0.0.1:21883:1883 -p 127.0.0.1:28083:18083 \
+            --add-host host.docker.internal:host-gateway -e EMQX_DASHBOARD__DEFAULT_PASSWORD=public-lab-1 "$EMQX_IMAGE"
+          # One listener without authentication and another one with SASL.
+          docker run -d --name kafka -p 127.0.0.1:29092:29092 -p 127.0.0.1:29093:29093 \
+            -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
+            -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 \
+            -e KAFKA_LISTENERS=PLAIN://:29092,AUTH://:29093,CONTROLLER://:9093 \
+            -e KAFKA_ADVERTISED_LISTENERS=PLAIN://127.0.0.1:29092,AUTH://127.0.0.1:29093 \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAIN:PLAINTEXT,CONTROLLER:PLAINTEXT,AUTH:SASL_PLAINTEXT \
+            -e KAFKA_INTER_BROKER_LISTENER_NAME=PLAIN -e KAFKA_SASL_ENABLED_MECHANISMS=PLAIN \
+            -e KAFKA_LISTENER_NAME_AUTH_PLAIN_SASL_JAAS_CONFIG='org.apache.kafka.common.security.plain.PlainLoginModule required user_zenith="lab-pass";' \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 "$KAFKA_IMAGE"
+      - name: Wait for them
+        timeout-minutes: 5
+        run: |
+          until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
+          until docker exec redis redis-cli -a zenith-ci ping | grep -q PONG; do sleep 1; done
+          for url in 26333/healthz 28800/health 29200/ 28083/status; do
+            until curl -sf "http://127.0.0.1:$url"; do sleep 1; done
+          done
+          until docker logs kafka 2>&1 | grep -q 'Kafka Server started'; do sleep 1; done
+          until docker exec scylla cqlsh -e 'SELECT key FROM system.local' >/dev/null 2>&1; do sleep 2; done
+      - name: Integration tests
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ZENITH_TEST_REDIS: redis://:zenith-ci@127.0.0.1:26391
+          ZENITH_TEST_REDIS_TLS: rediss://:zenith-ci@localhost:26392
+          ZENITH_TEST_REDIS_CA: ${{ runner.temp }}/redis-tls/ca.pem
+          ZENITH_TEST_QDRANT: http://127.0.0.1:26333
+          ZENITH_TEST_QDRANT_KEY: zenith-ci
+          ZENITH_TEST_SURREAL: http://127.0.0.1:28800
+          ZENITH_TEST_SURREAL_ROOT: root:root
+          ZENITH_TEST_SCYLLA: 127.0.0.1:29042
+          ZENITH_TEST_OPENSEARCH: http://127.0.0.1:29200
+          ZENITH_TEST_EMQX: 127.0.0.1:21883:28083
+          ZENITH_TEST_KAFKA: 127.0.0.1:29092
+          ZENITH_TEST_KAFKA_SASL: 127.0.0.1:29093
+        run: |
+          deno test --allow-all --no-check --unstable-kv --frozen tests/integration/cache-redis.test.ts \
+            tests/integration/vector-stores.test.ts tests/integration/search-index.test.ts \
+            tests/integration/scylla-adapter.test.ts tests/integration/timeseries.test.ts \
+            tests/integration/iot-alerts.test.ts tests/integration/events-log.test.ts
 
   # End to end with the real engine-auth, pulled from registry.zucca.dev at ENGINE_AUTH_VERSION: the binary and its
   # feature libraries, checked against ENGINE_AUTH_SHA256 (manifest and files) before anything runs. The robot
@@ -219,6 +334,17 @@ jobs:
           v=$(bin/engine-auth --version)
           echo "$v"
           [ "$v" = "engine-auth ${ENGINE_AUTH_VERSION}" ] || { echo "::error::expected engine-auth ${ENGINE_AUTH_VERSION}, got: $v"; exit 1; }
+          mkdir "$RUNNER_TEMP/engine-vault"
+          oras pull --registry-config "$auth" --platform linux/amd64 -o "$RUNNER_TEMP/engine-vault" \
+            "registry.zucca.dev/engines/engine-vault:${ENGINE_VAULT_VERSION}"
+          cd "$RUNNER_TEMP/engine-vault"
+          printf '%s' "$ENGINE_VAULT_SHA256" | sha256sum --strict -c -
+          mkdir "$RUNNER_TEMP/engine-push"
+          oras pull --registry-config "$auth" --platform linux/amd64 -o "$RUNNER_TEMP/engine-push" \
+            "registry.zucca.dev/engines/engine-push:${ENGINE_PUSH_VERSION}"
+          cd "$RUNNER_TEMP/engine-push"
+          printf '%s' "$ENGINE_PUSH_SHA256" | sha256sum --strict -c -
+          chmod 0755 bin/engine-push
       - name: Forget the registry login
         if: always() && steps.creds.outputs.ok == 'true'
         run: rm -f "$RUNNER_TEMP/oras-auth.json"
@@ -226,11 +352,24 @@ jobs:
         if: steps.creds.outputs.ok == 'true'
         with:
           deno-version: ${{ env.DENO_VERSION }}
-      - name: Start MongoDB
+      - name: Start MongoDB, ScyllaDB, Redis, Vault and an S3 server (RustFS)
         if: steps.creds.outputs.ok == 'true'
         run: |
           docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
+          docker run -d --name redis -p 127.0.0.1:26391:6379 redis:7@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669 redis-server --requirepass zenith-ci
+          docker run -d --name vault -p 127.0.0.1:28200:8200 --cap-add IPC_LOCK -e VAULT_DEV_ROOT_TOKEN_ID=root \
+            hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6 server -dev -dev-listen-address=0.0.0.0:8200
+          docker run -d --name s3 -p 127.0.0.1:29001:9000 -e "RUSTFS_VOLUMES=/data/rustfs{0..3}" \
+            -e RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true -e RUSTFS_ADDRESS=0.0.0.0:9000 \
+            -e RUSTFS_ACCESS_KEY=zenith-ci -e RUSTFS_SECRET_KEY=zenith-ci \
+            rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+          # ScyllaDB takes the longest: it goes on starting during the first tests.
+          docker run -d --name scylla -p 127.0.0.1:29042:9042 --memory 3g \
+            scylladb/scylla:2026.4.2@sha256:500bee6112c49bac6d5cd23b56bbd9edc6a9f389c3f41b8910563c8565876be5 \
+            --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
           until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
+          curl -sf --retry 20 --retry-all-errors -H 'X-Vault-Token: root' -d '{"type":"transit"}' \
+            http://127.0.0.1:28200/v1/sys/mounts/transit
       # The media server of the large calls: its rooms only by order of Zenith, and its webhooks to the test.
       - name: Start LiveKit
         if: steps.creds.outputs.ok == 'true'
@@ -267,8 +406,37 @@ jobs:
             tests/integration/engine-auth-identities.test.ts tests/integration/device-cookie-e2e.test.ts \
             tests/integration/native-feature-exit.test.ts tests/integration/parse-mobile-sdks.test.ts \
             tests/integration/graphql-parse-mongo.test.ts tests/integration/admin-business-mongo.test.ts \
+            tests/integration/admin-customers-mongo.test.ts tests/integration/admin-engage-mongo.test.ts \
+            tests/integration/admin-operate-mongo.test.ts tests/integration/admin-people-mongo.test.ts \
+            tests/integration/cms-panel-e2e.test.ts \
             tests/integration/media-sfu-livekit.test.ts \
             tests/integration/media-room-tenants-e2e.test.ts
+      # An app with every service at once, the sensitive fields with their keys in a local keyring and in Vault, and a
+      # notification that reaches a device's topic.
+      - name: The whole lab, field encryption with engine-vault and notifications with engine-push
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: zenith-backend
+        env:
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+          MONGO_URI: mongodb://127.0.0.1:27999/lab?directConnection=true
+          SCYLLA_URI: 127.0.0.1:29042
+          REDIS_URI: redis://:zenith-ci@127.0.0.1:26391
+          RUSTFS_URI: http://127.0.0.1:29001
+          RUSTFS_ACCESS_KEY: zenith-ci
+          RUSTFS_SECRET_KEY: zenith-ci
+          SYNCBIN_LIB_DIR: ${{ runner.temp }}/engine-vault/features
+          ENGINE_PUSH_BIN: ${{ runner.temp }}/engine-push/bin/engine-push
+          ZENITH_TEST_MONGO_URI: mongodb://127.0.0.1:27999/?directConnection=true
+          ZENITH_TEST_VAULT_TRANSIT: transit
+          SYNCBIN_KEYRING_VAULT_ADDR: http://127.0.0.1:28200
+          SYNCBIN_KEYRING_VAULT_TOKEN: root
+        run: |
+          timeout 180 sh -c "until docker exec scylla cqlsh -e 'SELECT key FROM system.local' >/dev/null 2>&1; do sleep 2; done"
+          ZENITH_MASTER_KEY=$(openssl rand -hex 40)
+          export ZENITH_MASTER_KEY
+          deno test --allow-all --no-check --unstable-kv --frozen tests/integration/engine.test.ts \
+            tests/integration/field-encryption-engine-vault.test.ts tests/unit/engine-push.test.ts
       # The dashboard's browser tests again, here with users who can sign in and have sessions.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.creds.outputs.ok == 'true'
@@ -343,6 +511,9 @@ jobs:
       - name: Documentation covers the code (routes, commands, pieces, errors, versions, links)
         working-directory: .
         run: deno run -A --unstable-kv --frozen --config zenith-backend/deno.json tools/docs-coverage.ts
+      - name: Every test file runs in some job
+        working-directory: .
+        run: deno run -A --frozen --config zenith-backend/deno.json tools/ci-tests.ts
 
   sdk:
     name: client SDK
@@ -363,6 +534,9 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit -p .
       - name: Tests (build, then node --test)
+        run: npm test
+      - name: create-zenith
+        working-directory: create-zenith
         run: npm test
 
   dashboard:

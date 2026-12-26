@@ -55,7 +55,7 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 
 - **ScyllaDB:** `updateIf` con transacciones ligeras (sesiones de engine-auth y checkout de la tienda), contra un
   clúster con contención entre réplicas. Hoy, con un cliente simulado que comprueba el CQL y contra un nodo
-  (`tests/integration/scylla-adapter.test.ts`, que no corre en la CI).
+  (`tests/integration/scylla-adapter.test.ts`).
 - **El chart con `values-prod.yaml`** (ingress-nginx, Vault, cert-manager) en un clúster: `helm lint`,
   `helm template` y kubeconform pasan, y la sonda de disponibilidad usa `/ready`.
 - **Terraform:** `fmt` y `validate` pasan en el CI con el proveedor AWS 6.74, los módulos `eks` 21, `vpc` 6, `alb` 10,

@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-unused-vars
 import { assertEquals, assertExists, type assertNotEquals } from "@std/assert";
-import { createZenithApp } from "../../src/mod.ts";
+import { createZenithApp, Zen } from "../../src/mod.ts";
 import type { ZenithConfig } from "../../src/core/types.ts";
 import { AUD, BIN, EngineAuth, LIB_DIR } from "./_engine_auth_lab.ts";
 
@@ -455,9 +455,8 @@ Deno.test({
   async fn() {
     // The boilerplate's main.ts does not import jobs.ts: register a job for this run.
     let ran = false;
-    engineInstance.cloud.define("labJob", () => {
+    Zen.Cloud.job("labJob", () => {
       ran = true;
-      return "done";
     });
     const res = await fetch("http://localhost:1409/jobs/labJob", {
       method: "POST",
@@ -468,8 +467,9 @@ Deno.test({
       },
       body: JSON.stringify({ force: true }),
     });
-    // Accepted, then run in the background
-    assertEquals(res.status, 202);
+    // Started, as in Parse: 200 with its id, and it runs in the background
+    assertEquals(res.status, 200);
+    assertExists(res.headers.get("X-Parse-Job-Status-Id"));
     await res.body?.cancel();
     for (let i = 0; i < 20 && !ran; i++) await new Promise((r) => setTimeout(r, 50));
     assertEquals(ran, true);
@@ -510,25 +510,28 @@ Deno.test({
   ignore: !LAB,
   name: "19. File Upload (POST /files/:filename)",
   async fn() {
-    const res = await fetch("http://localhost:1409/files/hello.png", {
-      method: "POST",
-      headers: {
-        "Content-Type": "image/png",
-        "Zen-Application-Id": TEST_CONFIG.appId,
-        "X-Parse-Master-Key": TEST_CONFIG.masterKey, // uploads: master key by default (ADR-013)
-      },
-      body: "Hello Zenith RustFS!",
-    });
-    // Can return 201 if RustFS is fully setup,
-    // or 500 (NoSuchBucket) if bucket is missing in lab,
-    // or 400 if another error occurs.
-    const status = res.status;
-    assertEquals([201, 200, 500].includes(status), true);
-    if (status !== 500) {
-      const data = await res.json();
-      assertExists(data.url);
-      assertExists(data.name);
-    }
+    const upload = (body: BodyInit) =>
+      fetch("http://localhost:1409/files/hello.png", {
+        method: "POST",
+        headers: {
+          "Content-Type": "image/png",
+          "Zen-Application-Id": TEST_CONFIG.appId,
+          "X-Parse-Master-Key": TEST_CONFIG.masterKey,
+        },
+        body,
+      });
+    const png = Uint8Array.fromBase64(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    );
+    const res = await upload(png);
+    assertEquals(res.status, 201);
+    const data = await res.json();
+    assertExists(data.name);
+    const back = await fetch(data.url);
+    assertEquals([back.status, new Uint8Array(await back.arrayBuffer())], [200, png]);
+    const text = await upload("Hello Zenith RustFS!");
+    assertEquals(text.status, 415, "it says PNG and it is not");
+    await text.body?.cancel();
   },
   sanitizeOps: false,
   sanitizeResources: false,
