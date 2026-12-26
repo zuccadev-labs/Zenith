@@ -56,7 +56,8 @@
 ### Changed
 
 - **An order is `fulfilling` while its products move**, and cannot be changed meanwhile. A change of an order that somebody
-  moved at the same time is a 409, also with the master key.
+  moved at the same time is a 409, also with the master key. Update every replica before you fulfil orders: the earlier version
+  does not know this status. Orders that were cut before this version are not repaired; guide 65 has the query that finds them.
 - **Roles that already exist are not touched.** Add `audit:read` to an `admin` role made by an earlier version, and
   `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` and `logs:read` for the new areas. A `superadmin` has to do it.
 - **Signature of the audit trail:** over the fields in a fixed order, so that a database that changes it does not spoil
