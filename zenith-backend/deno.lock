@@ -24,8 +24,7 @@
     "npm:cassandra-driver@^4.10.0": "4.10.0",
     "npm:graphql@^17.1.0": "17.1.0",
     "npm:imapflow@2.15.2": "2.15.2",
-    "npm:mongodb@*": "7.10.1",
-    "npm:mongodb@^7.10.1": "7.10.1",
+    "npm:mongodb@8": "8.0.0",
     "npm:nodemailer@11.1.0": "11.1.0",
     "npm:openai@^7.82.1": "7.82.1",
     "npm:pluralize@8.0.0": "8.0.0",
@@ -340,8 +339,8 @@
     "@js-sdsl/ordered-map@4.4.2": {
       "integrity": "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="
     },
-    "@mongodb-js/saslprep@1.6.6": {
-      "integrity": "sha512-8YBBSPM/akRk9Rw8UKWfI4v9vLsNVWq+93+Wp6eI4VW8gORXvht99dVQtAk7O5pX0YIxEMfXXi4XLIrJal7h6g==",
+    "@mongodb-js/saslprep@1.6.7": {
+      "integrity": "sha512-yImKTTk4NWb4y8fUMg7tIQ6IZ3my4IFv3WatQzvW6wniBrMcD5kyfPzM8xo00aZsFYLFPTb3vLrTVKJEGf9B3w==",
       "dependencies": [
         "sparse-bitfield"
       ]
@@ -691,8 +690,8 @@
     "bowser@2.15.1": {
       "integrity": "sha512-ma47ABeUiTsmG4McKDtGCgQSiTCatM97Mlbn13K42N1kPSFE14oN3WFMjtyL4KubhGvQTqYheKl4Qx2bJtMXLQ=="
     },
-    "bson@7.4.0": {
-      "integrity": "sha512-zFNJ0eg6BmjzPzZRrwJzh67B9BIRQglcfD9TLJen6hazs2OCBo8xzpRXhcAVhJF/L+7zUlyTgceVBszLqwiHOg=="
+    "bson@8.0.0": {
+      "integrity": "sha512-py2/nZGPClGdmb3knnAT5IS3QfEkJ0akwd4cIi+VEcihCmgG4+YMSYoGaFMBQ3Tq6rtk7hiScd3El+p+M4gtOw=="
     },
     "buffer@6.0.3": {
       "integrity": "sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==",
@@ -832,15 +831,15 @@
         "obliterator"
       ]
     },
-    "mongodb-connection-string-url@7.0.3": {
-      "integrity": "sha512-5I/pX3C2gPEz1EDdYMdZwBx1b/jE/f+J+KItSUJ02uQZ66bbe7kHKjv2uqCHJWaMCagem3dyfWqoAcv+XYZ6aw==",
+    "mongodb-connection-string-url@8.0.0": {
+      "integrity": "sha512-2YzbpY67lycBnOyCu0mRXgwoHnG3Zdbcj6EhD9H7Ux+CU2lZoxPpfpO9egT5FvYcX3WKy3kVJXWBgtJ9EDPblA==",
       "dependencies": [
         "@types/whatwg-url",
         "whatwg-url"
       ]
     },
-    "mongodb@7.10.1": {
-      "integrity": "sha512-U6YbQgk4cW3Rj0JfCK/aIqIYeJiQufvj4IsLPrNY4jNyBCbxkSkkiv+Jy5sEY6lx1iWSgKAbr2yS2EL1gTWOPg==",
+    "mongodb@8.0.0": {
+      "integrity": "sha512-xE/jH653Jln/7OOcZ70+P213zePeXdlcEDAje1ojLeWb6IAk9NxvSDh0ETcNFf5Gvjzv62J3lMYE6w4Cv81K7g==",
       "dependencies": [
         "@mongodb-js/saslprep",
         "bson",
@@ -1079,7 +1078,7 @@
       "npm:cassandra-driver@^4.10.0",
       "npm:graphql@^17.1.0",
       "npm:imapflow@2.15.2",
-      "npm:mongodb@^7.10.1",
+      "npm:mongodb@8",
       "npm:nodemailer@11.1.0",
       "npm:openai@^7.82.1",
       "npm:pluralize@8.0.0",
