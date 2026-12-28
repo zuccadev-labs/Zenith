@@ -18,7 +18,20 @@ export type MediaRoomOptions = {
    * receives noise. The key is not sent anywhere. A room that cannot do it is not entered.
    */
   e2ee?: MediaE2EE;
+  /**
+   * The room, with a media server, is being recorded, or no longer is. When it already was, it is told before `join()`
+   * ends, so the app can ask before `publishLocalStream()`.
+   */
+  onRecording?: (active: boolean) => void;
 };
+
+/** A recording of the room. `file` is the name of its file, which exists some time after the recording ends. */
+export interface MediaRoomRecording {
+  recordingId: string;
+  status: "starting" | "recording" | "saving" | "ready" | "failed";
+  file: string;
+  startedAt: string;
+}
 
 /** The server closed the room for us, and coming back by itself would be wrong: session, other tab, taken out, closed. */
 const FINAL = new Set([4001, 4002, 4003, 4006]);
@@ -101,8 +114,9 @@ export class ZenithMediaRoom {
   private told: Set<string> = new Set();
   private qualities: Map<string, MediaQuality> = new Map();
   /** What we asked as moderators, waiting for its answer. */
-  private asked: Map<number, { resolve: () => void; reject: (e: Error) => void }> = new Map();
+  private asked: Map<number, { resolve: (answer: any) => void; reject: (e: Error) => void }> = new Map();
   private asks = 0;
+  private recording = false;
 
   constructor(options: MediaRoomOptions) {
     this.roomId = options.roomId;
@@ -207,7 +221,7 @@ export class ZenithMediaRoom {
     const asked = this.asked.get(data.id);
     if (asked && (data.type === "done" || data.type === "error")) {
       this.asked.delete(data.id);
-      if (data.type === "done") return asked.resolve();
+      if (data.type === "done") return asked.resolve(data);
       return asked.reject(refusalOf(data));
     }
     if (data.type === "permissions") return await this.sfu?.allow(data.publish);
@@ -330,6 +344,11 @@ export class ZenithMediaRoom {
           this.callbacks.onSignalData?.({ type: "e2ee_error", ...(identity ? { participantId: memberOf(identity) } : {}) });
         }
       },
+      onRecording: (active) => {
+        if (!current() || active === this.recording) return;
+        this.recording = active;
+        this.callbacks.onRecording?.(active);
+      },
       onClosed: () => {
         if (current()) setTimeout(() => current() && ws?.close(), LOST_MS);
       },
@@ -370,7 +389,7 @@ export class ZenithMediaRoom {
   }
 
   /** What only who moderates may ask, and only in a room with a media server. */
-  private ask(message: Record<string, unknown>): Promise<void> {
+  private ask(message: Record<string, unknown>): Promise<any> {
     if (!this.sfu || this.ws?.readyState !== 1) {
       return Promise.reject(new Error("This needs to be inside a room with a media server."));
     }
@@ -397,6 +416,25 @@ export class ZenithMediaRoom {
   /** Ends the room for everybody. For who moderates. */
   public closeRoom(): Promise<void> {
     return this.ask({ type: "close" });
+  }
+
+  /** Whether the room is being recorded, as the media server says. */
+  public get isRecording(): boolean {
+    return this.recording;
+  }
+
+  /**
+   * Records the room, or answers with the recording it already has. Everybody inside is told. The file will be of who
+   * starts it: `GET /zen/files/<file>/url` gives its address when it is ready. For who moderates, in a server with
+   * `sfu.recording`.
+   */
+  public async startRecording(): Promise<MediaRoomRecording> {
+    return (await this.ask({ type: "record", on: true })).recording;
+  }
+
+  /** Stops recording; null when nobody was. For who moderates. */
+  public async stopRecording(): Promise<MediaRoomRecording | null> {
+    return (await this.ask({ type: "record", on: false })).recording;
   }
 
   private signal(message: Record<string, unknown>) {

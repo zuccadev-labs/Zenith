@@ -76,6 +76,7 @@ export async function connectLiveKit(ask: MediaTransportRequest): Promise<MediaT
     .on(RoomEvent.ParticipantPermissionsChanged, (_before, who) => {
       if (who === room.localParticipant) void sync();
     })
+    .on(RoomEvent.RecordingStatusChanged, (active) => ask.onRecording(active))
     .on(RoomEvent.Disconnected, () => {
       if (!closing) ask.onClosed();
     });
@@ -105,6 +106,8 @@ export async function connectLiveKit(ask: MediaTransportRequest): Promise<MediaT
     await close();
     throw new Error(`The media server could not be reached: ${(e as Error)?.message ?? e}`);
   }
+
+  ask.onRecording(room.isRecording);
 
   return {
     encrypted: !!e2ee,

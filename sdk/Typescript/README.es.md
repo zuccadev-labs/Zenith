@@ -262,7 +262,8 @@ Una consulta que filtra, ordena o recoge con `select` un campo que el CLP (`prot
   `import "@zuccadev-labs/zenith-client/livekit"` una vez. `ZenithMediaRoom` funciona igual; `setRemoteQuality()` elige la
   calidad de cada vídeo, y quien modera tiene `removeParticipant()`, `muteParticipant()` y `closeRoom()`. La librería
   solo se carga al entrar en una de esas salas. `e2ee: { key, worker }` cifra la llamada de extremo a extremo con una
-  clave tuya, que no se manda a ningún sitio
+  clave tuya, que no se manda a ningún sitio. En un servidor que graba, quien modera tiene `startRecording()` y
+  `stopRecording()`, y todos lo saben con `onRecording` e `isRecording`
 - **LiveQuery, los canales y la sala de medios:** abiertos a usuarios con sesión. `LiveQueryClient.subscribe()` recibe los
   eventos de una consulta filtrados por el CLP de la clase y el ACL de cada objeto; `LiveQueryClient.channel("sala:1")` manda
   mensajes a los demás clientes de un canal y dice quién está (`ZenithChannel`), si la regla del servidor para ese

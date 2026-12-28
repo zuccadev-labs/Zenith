@@ -14,6 +14,7 @@ import {
   type SfuEvent,
   type SfuGrant,
   type SfuProvider,
+  type SfuRecording,
 } from "../../src/traits/media/sfu-providers.ts";
 
 // deno-lint-ignore-file no-explicit-any
@@ -21,7 +22,9 @@ import {
 /** A media server in memory. `enter` is what a browser does with its token, as many times as it likes. */
 function server(id = "main") {
   const rooms = new Map<string, Map<string, readonly string[]>>();
-  const state = { down: false, opened: 0, looked: 0 };
+  const state = { down: false, opened: 0, looked: 0, noRecorder: false };
+  /** Its recorder: what it was given, and how each one goes. */
+  const recordings: (SfuRecording & { room: string; state: SfuRecording["state"] })[] = [];
   const up = () => {
     if (state.down) throw new SfuError("The media server is not available. Try again in a moment.");
   };
@@ -52,6 +55,29 @@ function server(id = "main") {
       up();
       return [...rooms.get(room)?.keys() ?? []];
     },
+    recorder: {
+      start: async (room, to) => {
+        up();
+        if (state.noRecorder) throw new SfuError("The recorder is not available.");
+        const r = {
+          id: `EG_${recordings.length}`,
+          state: "starting" as const,
+          path: to.path,
+          room,
+        };
+        recordings.push(r);
+        return r;
+      },
+      stop: async (id) => {
+        up();
+        const r = recordings.find((x) => x.id === id)!;
+        if (r.state === "starting" || r.state === "recording") r.state = "saving";
+      },
+      list: async (room) => {
+        up();
+        return recordings.filter((r) => r.room === room).map((r) => ({ ...r }));
+      },
+    },
     webhook: async (body, headers) =>
       headers.get("authorization") === `signed-by-${id}`
         ? JSON.parse(new TextDecoder().decode(body))
@@ -62,6 +88,7 @@ function server(id = "main") {
     provider,
     state,
     rooms,
+    recordings,
     grant,
     enter: (token: string) => {
       const g = grant(token);
@@ -77,15 +104,41 @@ interface Options {
   sfu?: ReturnType<typeof server> | null;
   max?: number;
   requireE2ee?: boolean;
+  /** `false`: `sfu.recording` stays off. */
+  recording?: boolean;
+  bucket?: ReturnType<typeof bucketDouble> | null;
   beforeWatch?: (r: any) => void;
   beforePublish?: (r: any) => void;
   db?: ReturnType<typeof fakeDb>;
   tenants?: boolean;
 }
 
+/** The project's files, as storage.trait.ts gives them to what writes by itself. */
+function bucketDouble(db: ReturnType<typeof fakeDb>) {
+  const contents = new Map<string, number>();
+  const s = { contents, keys: 0, refuse: null as Error | null };
+  return Object.assign(s, {
+    externalUpload: async () => {
+      const key = `k${++s.keys}.mp4`;
+      return { key, to: { path: `app/${key}`, secretAccessKey: "the bucket's secret" } };
+    },
+    adopt: async (storageKey: string, file: Record<string, unknown>) => {
+      if (!contents.has(storageKey)) return null;
+      if (s.refuse) throw s.refuse;
+      return await db.create("_File", {
+        ...file,
+        storageKey,
+        size: contents.get(storageKey),
+      }) as any;
+    },
+    dropExternal: async (key: string) => void contents.delete(key),
+  });
+}
+
 async function rig(o: Options = {}) {
   const db = o.db ?? fakeDb();
   const sfu = o.sfu === undefined ? server() : o.sfu;
+  const bucket = o.bucket === undefined ? bucketDouble(db) : o.bucket;
   const clock = { t: Date.UTC(2026, 11, 25) };
   const sessions = new Set(["ana", "bob", "eve", "mod"]);
   const members = new Set(["acme:ana", "acme:mod", "globex:bob", "globex:ana", "frozen:ana"]);
@@ -109,6 +162,7 @@ async function rig(o: Options = {}) {
       db,
       mediaRooms,
       "runtime-features": { isEnabled: () => features.on },
+      ...(bucket ? { storage: bucket } : {}),
       metering: { recordUnits: (u: any) => metered.push(u) },
       ...(o.tenants === false ? {} : {
         tenantManager: {
@@ -124,6 +178,7 @@ async function rig(o: Options = {}) {
       ...(sfu ? { server: sfu.provider } : {}),
       maxParticipants: o.max ?? 30,
       requireE2ee: o.requireE2ee,
+      recording: o.recording ?? true,
     },
     { appId: "app", production: true, now: () => clock.t, env: () => "k".repeat(40) },
   );
@@ -143,6 +198,7 @@ async function rig(o: Options = {}) {
   return {
     db,
     sfu: sfu!,
+    bucket: bucket!,
     clock,
     sessions,
     members,
@@ -371,6 +427,207 @@ test("only who moderates may remove, mute or close", {}, async (r) => {
   }
   assert(r.sfu.inside(bob.token));
 });
+
+// ── Recording ──
+
+const moderated: Options = {
+  beforeWatch: (q) => q.permissions.moderate = q.user.objectId === "mod",
+};
+/** Asks for something as a member, and what comes back. */
+const asks = async (c: { send: (m: any) => void; next: () => Promise<any> }, m: any) => {
+  c.send({ ...m, id: 1 });
+  for (;;) {
+    const got = await c.next();
+    if (got.id === 1) return got;
+  }
+};
+const recordings = (r: Rig) => r.db.rows["_MediaRecording"] ?? [];
+
+test(
+  "a recording: started by who moderates, one only, and a file of theirs when it ends",
+  moderated,
+  async (r) => {
+    const mod = await r.join("mod"), ana = await r.join("ana");
+    assertEquals((await asks(ana, { type: "record" })).code, 355);
+    assertEquals(r.sfu.recordings, []);
+
+    const first = (await asks(mod, { type: "record" })).recording;
+    assertEquals([first.status, first.owner], ["starting", "mod"]);
+    // Again, from here and from the server, is the same one.
+    assertEquals((await asks(mod, { type: "record" })).recording.recordingId, first.recordingId);
+    assertEquals((await r.piece.startRecording({ roomId: "r1" })).recordingId, first.recordingId);
+    assertEquals(r.sfu.recordings.length, 1);
+    // The credentials of the bucket reach the recorder and nobody else.
+    assert(!JSON.stringify([first, r.db.rows]).includes("the bucket's secret"));
+
+    const [made] = r.sfu.recordings;
+    Object.assign(made, { state: "recording" });
+    await r.webhook({ id: "e1", type: "recording", room: made.room });
+    assertEquals((await r.piece.recordings({ roomId: "r1" }))[0].status, "recording");
+    assertEquals((await asks(mod, { type: "record", on: false })).recording.status, "saving");
+    assertEquals(made.state, "saving");
+    // While it is being written there is no file; another recording may start.
+    await r.webhook({ id: "e2", type: "recording", room: made.room });
+    assertEquals(r.db.rows["_File"] ?? [], []);
+    assertNotEquals((await asks(mod, { type: "record" })).recording.recordingId, first.recordingId);
+
+    r.bucket.contents.set("k1.mp4", 1234);
+    Object.assign(made, { state: "done", seconds: 9 });
+    await r.webhook({ id: "e3", type: "recording", room: made.room });
+    await r.webhook({ id: "e4", type: "recording", room: made.room });
+    const [file, ...more] = r.db.rows["_File"];
+    assertEquals(more, []);
+    assertEquals([file.name, file.ACL], [first.file, { mod: { r: true, w: true } }]);
+    const done = (await r.piece.recordings({ roomId: "r1" })).find((x: any) =>
+      x.status === "ready"
+    );
+    assertEquals([done.recordingId, done.file, done.size, done.seconds], [
+      first.recordingId,
+      first.file,
+      1234,
+      9,
+    ]);
+  },
+);
+
+Deno.test("media-sfu: two replicas asked at once make one recording, and either ends it after a restart", async () => {
+  const db = fakeDb(), sfu = server(), bucket = bucketDouble(db);
+  const a = await rig({ db, sfu, bucket }), b = await rig({ db, sfu, bucket });
+  try {
+    const ana = await a.join("ana");
+    const both = await Promise.all([a, b].map((x) => x.piece.startRecording({ roomId: "r1" })));
+    assertEquals(sfu.recordings.length, 1);
+    assertEquals(both[0].recordingId, both[1].recordingId);
+    // The replica that started it goes; the other finds that nobody is left, and keeps the file.
+    await ana.close();
+    await a.stop();
+    b.clock.t += 60_000;
+    await b.piece.check();
+    assertEquals(sfu.recordings[0].state, "saving");
+    bucket.contents.set("k1.mp4", 5);
+    bucket.contents.set("k2.mp4", 5);
+    Object.assign(sfu.recordings[0], { state: "done" });
+    b.clock.t += 60_000;
+    await b.piece.check();
+    assertEquals((await b.piece.recordings({ roomId: "r1" }))[0].status, "ready");
+  } finally {
+    await b.stop();
+  }
+});
+
+test("a recording and end-to-end encryption never meet", moderated, async (r) => {
+  const mod = await r.join("mod", { e2ee: true });
+  const no = await asks(mod, { type: "record" });
+  assertEquals([no.type, no.code], ["error", 119]);
+  assertEquals([r.sfu.recordings, recordings(r)], [[], []]);
+  await mod.close();
+  await until(() => !r.sfu.inside(mod.token));
+  const clear = await r.join("mod");
+  await asks(clear, { type: "record" });
+  await clear.close();
+  // Nobody is left, and it is still being recorded.
+  assertEquals(await r.refused("ana", { e2ee: true }), ["error", 355, 4003]);
+});
+
+test("closing the room ends its recording, also when the media server was away", {}, async (r) => {
+  await r.join("ana");
+  await r.piece.startRecording({ roomId: "r1" });
+  await r.piece.close({ roomId: "r1" });
+  assertEquals(r.sfu.recordings[0].state, "saving");
+  await r.join("ana", {}, "r2");
+  await r.piece.startRecording({ roomId: "r2" });
+  r.sfu.state.down = true;
+  await assertRejects(() => r.piece.stopRecording({ roomId: "r2" }));
+  await assertRejects(() => r.piece.startRecording({ roomId: "r2" }), Error, "still stopping");
+  r.sfu.state.down = false;
+  await r.piece.check();
+  assertEquals(r.sfu.recordings[1].state, "saving");
+  assertEquals(await r.piece.stopRecording({ roomId: "r2" }), null);
+});
+
+test("without a recorder, or when it fails, it says so and keeps nothing", {}, async (r) => {
+  await assertRejects(
+    () => r.piece.startRecording({ roomId: "r1" }),
+    Error,
+    "Nobody is in the room",
+  );
+  await r.join("ana");
+  r.sfu.state.noRecorder = true;
+  await assertRejects(
+    () => r.piece.startRecording({ roomId: "r1" }),
+    Error,
+    "recorder is not available",
+  );
+  const [failed] = await r.piece.recordings({ roomId: "r1" });
+  assertEquals([failed.status, failed.error], ["failed", "The recorder is not available."]);
+  r.sfu.state.noRecorder = false;
+  await r.piece.startRecording({ roomId: "r1" });
+  // One that breaks half way leaves no content.
+  r.bucket.contents.set(r.sfu.recordings[0].path.slice(4), 3);
+  Object.assign(r.sfu.recordings[0], { state: "failed", error: "The recorder failed: x" });
+  await r.webhook({ id: "e1", type: "recording", room: r.sfu.recordings[0].room });
+  assertEquals((await r.piece.recordings({ roomId: "r1" })).map((x: any) => x.status), [
+    "failed",
+    "failed",
+  ]);
+  assertEquals([r.bucket.contents.size, r.db.rows["_File"] ?? []], [0, []]);
+});
+
+test("one that started although it said no is found and stopped", {}, async (r) => {
+  await r.join("ana");
+  const start = r.sfu.provider.recorder!.start;
+  (r.sfu.provider.recorder as any).start = async (...a: Parameters<typeof start>) => {
+    await start(...a);
+    throw new SfuError("no answer");
+  };
+  await assertRejects(() => r.piece.startRecording({ roomId: "r1" }));
+  r.clock.t += 60_000;
+  await r.db.update("_MediaSession", {}, { leaseUntil: r.clock.t + 60_000 });
+  await r.piece.check();
+  assertEquals(r.sfu.recordings[0].state, "saving");
+  r.bucket.contents.set("k1.mp4", 3);
+  Object.assign(r.sfu.recordings[0], { state: "done" });
+  r.clock.t += 60_000;
+  await r.piece.check();
+  assertEquals([r.bucket.contents.size, r.db.rows["_File"] ?? []], [0, []]);
+});
+
+test(
+  "recording is off unless the project turns it on",
+  { ...moderated, recording: false },
+  async (r) => {
+    const mod = await r.join("mod");
+    assertEquals((await asks(mod, { type: "record" })).code, 109);
+    assertEquals(r.sfu.recordings, []);
+  },
+);
+
+test("without a bucket for the files there is no recording", { bucket: null }, async (r) => {
+  await r.join("ana");
+  await assertRejects(() => r.piece.startRecording({ roomId: "r1" }), Error, "files.s3");
+  await assertRejects(() => r.piece.startRecording({ roomId: "r1", owner: "*" }), Error, "owner");
+  await assertRejects(
+    () => r.piece.startRecording({ roomId: "r1", owner: "role:admin" }),
+    Error,
+    "owner",
+  );
+});
+
+test(
+  "a customer that goes: its recording stops, and is not kept if its data goes too",
+  {},
+  async (r) => {
+    await r.join("ana", { tenantId: "acme" });
+    await r.piece.startRecording({ roomId: "r1", tenantId: "acme" });
+    await r.piece.eraseTenant("acme", true);
+    assertEquals(r.sfu.recordings[0].state, "saving");
+    r.bucket.contents.set("k1.mp4", 3);
+    Object.assign(r.sfu.recordings[0], { state: "done" });
+    r.clock.t += 60_000;
+    await r.piece.check();
+    assertEquals([r.bucket.contents.size, r.db.rows["_File"] ?? []], [0, []]);
+  },
+);
 
 // ── Customers ────────────────────────────────────────────────────────────────
 

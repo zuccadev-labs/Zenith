@@ -34,6 +34,84 @@ Deno.test("livekit: a token names one room, never administers it, and denies wha
   assertEquals(claimsOf(await p.token({ ...g, publish: [] })).video.canPublish, false);
 });
 
+Deno.test("livekit: the recorder writes in the bucket it is given, and what it says is told as it is", async () => {
+  const asked: { path: string; video: unknown; body: any }[] = [];
+  let answer: () => Response = () => new Response();
+  const srv = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
+    const token = req.headers.get("authorization")!.slice(7);
+    asked.push({
+      path: new URL(req.url).pathname,
+      video: claimsOf(token).video,
+      body: await req.json(),
+    });
+    return answer();
+  });
+  try {
+    const { recorder } = await liveKit(
+      { ...endpoint, apiUrl: `http://127.0.0.1:${srv.addr.port}` },
+      SECRET,
+      { policy: { allowHttp: true, allowPrivate: true } },
+    );
+    const to = {
+      bucket: "b",
+      path: "app/k.mp4",
+      region: "eu-west-1",
+      endpoint: "https://s3.example.com",
+      forcePathStyle: true,
+      accessKeyId: "id",
+      secretAccessKey: "s3-secret",
+    };
+    const info = (status: string, extra = {}) => ({
+      egress_id: "EG_1",
+      status,
+      file_results: [{ filename: "app/k.mp4", duration: "9400000000" }],
+      ...extra,
+    });
+    answer = () => Response.json(info("EGRESS_STARTING"));
+    assertEquals((await recorder!.start("zen_x", to)).state, "starting");
+    const [{ path, video, body }] = asked;
+    assertEquals([path, video], ["/twirp/livekit.Egress/StartRoomCompositeEgress", {
+      roomRecord: true,
+    }]);
+    assertEquals([body.room_name, body.file_outputs[0].filepath, body.file_outputs[0].s3], [
+      "zen_x",
+      "app/k.mp4",
+      {
+        access_key: "id",
+        secret: "s3-secret",
+        region: "eu-west-1",
+        endpoint: "https://s3.example.com",
+        bucket: "b",
+        force_path_style: true,
+      },
+    ]);
+    answer = () =>
+      Response.json({
+        items: ["ACTIVE", "ENDING", "COMPLETE", "LIMIT_REACHED", "ABORTED", "NEW_ONE"].map((s) =>
+          info(`EGRESS_${s}`)
+        ),
+      });
+    const list = await recorder!.list("zen_x");
+    assertEquals(list.map((r) => r.state), [
+      "recording",
+      "saving",
+      "done",
+      "done",
+      "failed",
+      "failed",
+    ]);
+    assertEquals([list[0].path, list[0].seconds], ["app/k.mp4", 9]);
+    // What LiveKit 1.14.1 says with no Egress running, and of one that is over.
+    answer = () =>
+      Response.json({ code: "unavailable", msg: "no response from servers" }, { status: 503 });
+    await assertRejects(() => recorder!.start("zen_x", to), SfuError, "Egress service");
+    answer = () => Response.json({ code: "failed_precondition", msg: "over" }, { status: 412 });
+    await recorder!.stop("EG_1");
+  } finally {
+    await srv.shutdown();
+  }
+});
+
 Deno.test("livekit: a webhook is believed only with our signature over that body, in time", async () => {
   const now = 1_800_000_000;
   const p = await liveKit(endpoint, SECRET, { now: () => now * 1000 });

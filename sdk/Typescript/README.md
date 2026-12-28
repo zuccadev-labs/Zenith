@@ -270,7 +270,8 @@ cookies (`Secure`, `SameSite=Strict`, no year-long expiry) and warns on the cons
   `import "@zuccadev-labs/zenith-client/livekit"` once. `ZenithMediaRoom` works the same; `setRemoteQuality()` picks how
   good each video is, and who moderates has `removeParticipant()`, `muteParticipant()` and `closeRoom()`. The library
   loads only when such a room is joined. `e2ee: { key, worker }` encrypts the call end to end with a key of yours,
-  which is not sent anywhere
+  which is not sent anywhere. In a server that records, who moderates has `startRecording()` and `stopRecording()`, and
+  everybody knows with `onRecording` and `isRecording`
 - **LiveQuery, channels and the media room:** open to signed-in users. `LiveQueryClient.subscribe()` gets the
   events of a query filtered by the class CLP and each object's ACL; `LiveQueryClient.channel("room:1")` sends
   messages to the other clients in a channel and lists who is there (`ZenithChannel`), if the server's rule for that

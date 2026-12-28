@@ -123,6 +123,7 @@ const RESERVED = [
   "_SmsUsage",
   "_MediaSession",
   "_MediaRule",
+  "_MediaRecording",
   "_MediaServer",
   "_IdempotencyRequest",
   "_RateLimit",

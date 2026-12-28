@@ -27,7 +27,7 @@ window.call = {
   async enter(appId, serverURL, user, name, { roomId = "town-hall", key, publish = true } = {}) {
     Zenith.initialize({ appId, serverURL });
     Zenith.getContext().sessionToken = user.token;
-    const p = { streams: new Map(), players: new Map(), left: [], signals: [], pcs };
+    const p = { streams: new Map(), players: new Map(), left: [], signals: [], recorded: [], pcs };
     p.room = new ZenithMediaRoom({
       roomId, username: name,
       ...(key ? { e2ee: { key, worker: () => new Worker("/node_modules/livekit-client/dist/livekit-client.e2ee.worker.mjs", { type: "module" }) } } : {}),
@@ -41,6 +41,7 @@ window.call = {
       },
       onPeerLeft: (id) => { p.streams.delete(id); p.left.push(id); },
       onSignalData: (d) => p.signals.push(d),
+      onRecording: (on) => p.recorded.push(on),
     });
     const from = pcs.length;
     await p.room.join();

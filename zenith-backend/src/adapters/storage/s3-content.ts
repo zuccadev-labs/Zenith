@@ -53,6 +53,7 @@ export interface S3FilesConfig {
 /** The configuration once checked. */
 export interface S3FilesSettings {
   readonly client: S3Client;
+  readonly endpoint?: string;
   readonly bucket: string;
   readonly prefix: string;
 }
@@ -120,6 +121,7 @@ export function s3FilesSettings(
   return {
     bucket,
     prefix,
+    ...(endpoint ? { endpoint } : {}),
     client: new S3Client({
       region,
       ...(endpoint ? { endpoint } : {}),
@@ -138,6 +140,40 @@ export function s3FilesSettings(
         throwOnRequestTimeout: true,
       },
     }),
+  };
+}
+
+/** An object for another service to write by itself, with the credentials to do it: only for that service. */
+export interface S3Upload {
+  readonly bucket: string;
+  readonly path: string;
+  readonly region: string;
+  readonly endpoint?: string;
+  readonly forcePathStyle: boolean;
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+  readonly sessionToken?: string;
+}
+
+/** Where `key` goes, for a service that writes it by itself. */
+export async function s3Upload(
+  { client, bucket, prefix, endpoint }: S3FilesSettings,
+  key: string,
+): Promise<S3Upload> {
+  const { accessKeyId, secretAccessKey, sessionToken } = await client.config.credentials().catch(
+    (e) => {
+      throw failure("credentials", e);
+    },
+  );
+  return {
+    bucket,
+    path: prefix + key,
+    region: await client.config.region(),
+    ...(endpoint ? { endpoint } : {}),
+    forcePathStyle: client.config.forcePathStyle === true,
+    accessKeyId,
+    secretAccessKey,
+    ...(sessionToken ? { sessionToken } : {}),
   };
 }
 
