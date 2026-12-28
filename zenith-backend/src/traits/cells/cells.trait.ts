@@ -12,13 +12,22 @@
  * - **Admin API** (master key only): `GET /zen/cells`, `GET /zen/cells/:binding`,
  *   `POST /zen/cells/:binding/:name/rpc/:method` (`{ args }`) and
  *   `POST /zen/cells/:binding/:name/hibernate`.
- * - **Calls back** of the cells on workerd: `POST /zen/cells/bindings`, with the grant of the call (grant.ts).
+ * - **Calls back** of the cells on workerd: `POST /zen/cells/bindings`, with the grant of the call (grant.ts), and
+ *   `POST /zen/cells/bindings/stream` for the contents of the R2 buckets (r2.ts).
  */
-import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
+import {
+  content,
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  oneOf,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
 import { type CellsApi, createCellsApi } from "./api.ts";
 import { CELL_STATUS, cellParseCode, cellStatus, opError } from "./bindings.ts";
+import { cellFrame, cellUnframe } from "./r2.ts";
 import type { GrantedCall } from "./grant.ts";
 import { cellDecode, cellEncode } from "./portable.ts";
 import type { JobQueueLike } from "./queue.ts";
@@ -185,9 +194,57 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
         // Not jsonRes: it rewrites every ACL for the SDKs, and a cell reads what Zen.DB answers.
         return Response.json({ value: cellEncode(value) });
       } catch (e) {
-        const { name, message, code, httpStatus } = opError(e);
-        const pending = (e as { extra?: { pending?: boolean } })?.extra?.pending;
-        return jsonRes({ code, error: message, name, ...(pending ? { pending } : {}) }, httpStatus);
+        return failedOp(e);
+      }
+    },
+  };
+  /** What a call back gets for an operation that failed. */
+  const failedOp = (e: unknown) => {
+    const { name, message, code, httpStatus } = opError(e);
+    const pending = (e as { extra?: { pending?: boolean } })?.extra?.pending;
+    return jsonRes({ code, error: message, name, ...(pending ? { pending } : {}) }, httpStatus);
+  };
+  const stream = {
+    method: "POST" as const,
+    path: "/zen/cells/bindings/stream",
+    // As the one above. The content is not read into memory: the bucket stops it at `cells.maxObjectBytes`.
+    access: "public" as const,
+    maxBodyBytes: "own" as const,
+    _openapi: {
+      summary: "Llamada de una celda de workerd con un contenido (R2)",
+      description:
+        "Como POST /zen/cells/bindings, con la misma cabecera. El cuerpo es una línea de JSON con op y args, y " +
+        "después el contenido en trozos, cada uno tras su longitud (4 bytes) y con uno de longitud 0 al final; la " +
+        "respuesta, igual, con value en la línea.",
+      tags,
+      requestBody: {
+        content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
+      },
+    },
+    handler: async (req: Request) => {
+      let granted: GrantedCall;
+      try {
+        granted = await cells.grantOf(req);
+      } catch (e) {
+        await req.body?.cancel().catch(() => {});
+        return errRes(e);
+      }
+      let sent: ReadableStream<Uint8Array> | undefined;
+      try {
+        const { head, body } = await cellUnframe(req.body);
+        sent = body;
+        const { op, args } = (head ?? {}) as { op?: unknown; args?: unknown };
+        if (typeof op !== "string" || !Array.isArray(args)) {
+          throw new CellError("bad_request", "op: a text; args: a list");
+        }
+        const out = await cells.runWithBody(granted, op, args, body);
+        return new Response(
+          cellFrame({ value: out.value }, out.body ?? null) as BodyInit,
+          { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } },
+        );
+      } catch (e) {
+        await sent?.cancel().catch(() => {});
+        return failedOp(e);
       }
     },
   };
@@ -200,7 +257,7 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
       id: "string Id de la llamada: repetida con el mismo, una escritura no se hace dos veces",
     }),
   });
-  describeAnswers([back], {
+  describeAnswers([back, stream], {
     "POST /zen/cells/bindings": {
       content: {
         "application/json": { schema: object({ value: "any Lo que devuelve la operación" }) },
@@ -213,6 +270,7 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
         },
       },
     },
+    "POST /zen/cells/bindings/stream": content("application/octet-stream"),
   });
   const failed = object({
     code: "integer!",
@@ -249,7 +307,7 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
     }),
   });
 
-  return [back, ...routes];
+  return [back, stream, ...routes];
 }
 
 /**
@@ -278,6 +336,7 @@ export const CellsTrait: AnyTraitDescriptor = createTraitDescriptor({
       jobs: () => deps.traits?.["queue"] as JobQueueLike | undefined,
       db: () => deps.traits?.["db"],
       ai: () => deps.traits?.["ai"],
+      contents: () => deps.traits?.["storage"]?.contents?.(),
       ratelimit: () => deps.traits?.["ratelimit"],
       metrics: () => deps.traits?.["metric-registry"],
       identity: {

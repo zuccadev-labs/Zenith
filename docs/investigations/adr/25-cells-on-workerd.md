@@ -61,6 +61,23 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
     proyecto generado, así que un binding no puede comportarse distinto en cada uno;
   - `workerd.capnp` en lugar de `wrangler.json` cuando las celdas llaman a Zenith, porque con `wrangler.json` workerd
     rechaza las direcciones privadas y no hay forma de abrir solo una.
+- **R2** (2026-12-28) está sobre la pieza `storage`, sin otro servicio:
+  - cada contenido se escribe una vez, con un nombre al azar, y un registro en la base apunta a él. Cambiar de contenido
+    es una escritura condicional: dos réplicas no mezclan un objeto y ninguna clave llega al almacenamiento;
+  - los contenidos vuelven a Zenith por una ruta propia, sin cargarse en memoria, en lugar de subir el límite de 1 MiB de
+    todas las llamadas;
+  - esa ruta escribe el final del contenido. workerd cierra bien una petición aunque se rompa el _stream_ que la
+    alimenta, y sin esa marca Zenith guardaba medio archivo como si estuviera entero.
+- **D1** (2026-12-28) es una celda interna por base: el escritor único que hace falta ya lo da la celda, en los dos
+  proveedores. Las llamadas pasan por Zenith en lugar de ir de celda a celda, como hace KV, para que decida
+  `cells.grants` y no el proyecto generado. Cuesta una vuelta más por llamada; `batch()` la reparte.
+- **`_CellData`** apunta qué celdas guardan datos de cada cliente, antes de que tengan ninguno. workerd no sabe listar sus
+  celdas, y sin eso no habría forma de borrarlas con el cliente.
+- **Workflows** (2026-12-28): una celda por instancia, y solo la ejecuta su alarma. Así corre una vez aunque la llamen
+  varias réplicas, y siempre como el servidor en el cliente que la creó. Mientras corre hay otra alarma 10 s por delante:
+  si el proceso muere, esa sigue. No uso la pieza `workflow`, que ejecuta grafos guardados y no código.
+- **Cron:** una sola celda lleva los horarios de la app. En `local` cada réplica tiene la suya, y ahí decide además un
+  registro en la base (`_CellCron`).
 - Desde el 2026-12-28, `env.AI.stream` va por la misma ruta: Zenith responde un JSON por línea y la última dice que
   terminó, así que un corte no se confunde con el final. Descarté un WebSocket propio: HTTP ya da el ritmo y la
   cancelación, y la credencial es la misma. En `local` la celda lee los mismos eventos, con los mismos límites, sin

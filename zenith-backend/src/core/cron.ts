@@ -173,3 +173,12 @@ export function nextCron(cron: Cron, after: number): number | null {
   }
   return null;
 }
+
+/** The parser as JavaScript, for the cells that run outside Zenith (cells/cron-cell.ts). */
+export const CRON_SOURCE: string = `const { parseCron, nextCron } = (() => {
+const MINUTE = ${MINUTE}, HOUR = ${HOUR}, DAY = ${DAY}, HORIZON = ${HORIZON};
+const MONTHS = ${JSON.stringify(MONTHS)}, WEEKDAYS = ${JSON.stringify(WEEKDAYS)};
+const zones = new Map();
+${[field, formatter, wallAt, checkTimezone, parseCron, nextCron].map(String).join("\n")}
+return { parseCron, nextCron };
+})();`;

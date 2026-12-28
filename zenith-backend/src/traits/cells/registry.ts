@@ -9,6 +9,7 @@
 import type { CellClass, CellEnv, DurableObjectNamespace, DurableObjectStub } from "./types.ts";
 import type { CellClassOptions } from "./local.ts";
 import type { QueueConsumer } from "./queue.ts";
+import { type Workflow, WORKFLOW_BINDING, type WorkflowClass, workflowClass } from "./workflow.ts";
 
 /** A cell class declared from Cloud Code. */
 export interface CellDefinition {
@@ -28,6 +29,8 @@ export interface CellsHandle {
   namespace(binding: string): DurableObjectNamespace;
   /** The env cells receive. */
   env(className?: string): CellEnv;
+  /** A workflow by its binding. */
+  workflow(binding: string): Workflow;
 }
 
 const definitions = new Map<string, CellDefinition>();
@@ -109,6 +112,13 @@ export function cellsOf(appId?: string): CellsHandle {
 export interface ZenCellsAPI {
   /** Declares a cell class (binding defaults to the class name). */
   define(className: string, cls: CellClass, options?: CellClassOptions): void;
+  /**
+   * Declares a workflow: a class with `run(event, step)`, reached as `binding` (default: the class name). As `define`,
+   * for every app, and what it gets in `env` is `cells.grants.<binding>`.
+   */
+  defineWorkflow(className: string, cls: WorkflowClass, options?: { binding?: string }): void;
+  /** The workflow `binding` of the current app, to create instances and reach them. */
+  workflow(binding: string, appId?: string): Workflow;
   /** The namespace of a binding in the current app. */
   namespace<T = unknown>(binding: string, appId?: string): DurableObjectNamespace<T>;
   /** `namespace(binding).getByName(name)`. */
@@ -126,6 +136,15 @@ export interface ZenCellsAPI {
 export function createZenCells(currentAppId: () => string | undefined): ZenCellsAPI {
   return {
     define: (className, cls, options) => defineCellClass(className, cls, options),
+    defineWorkflow(className, cls, { binding = className } = {}) {
+      if (typeof cls !== "function" || typeof cls.prototype?.run !== "function") {
+        throw new TypeError("Zen.Cells.defineWorkflow(className, class with run(event, step))");
+      }
+      defineCellClass(className, workflowClass(cls, binding), {
+        binding: `${WORKFLOW_BINDING}${binding}`,
+      });
+    },
+    workflow: (binding, appId) => cellsOf(appId ?? currentAppId()).workflow(binding),
     namespace: <T = unknown>(binding: string, appId?: string) =>
       cellsOf(appId ?? currentAppId()).namespace(binding) as DurableObjectNamespace<T>,
     get: <T = unknown>(binding: string, name: string, appId?: string) =>

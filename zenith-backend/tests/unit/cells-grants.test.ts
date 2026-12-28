@@ -79,12 +79,38 @@ Deno.test("cells grant: an alarm is the server in the customer that armed it, an
 
 Deno.test("cells.grants: a typo or a name that is taken stops the boot", () => {
   checkGrants({
-    ROOM: ["db", "db:server", "ai", "agents", "function:a b", "kv:CACHE", "queue:MAIL"],
+    ROOM: [
+      "db",
+      "db:server",
+      "ai",
+      "agents",
+      "function:a b",
+      "kv:CACHE",
+      "queue:MAIL",
+      "r2:FILES",
+      "r2:PUB/a/b",
+      "d1:SQL",
+      "workflow:FLOW",
+    ],
   });
   for (
-    const bad of [["dbx"], ["kv:"], ["kv:a-b"], ["kv:DB"], ["kv:A", "queue:A"], ["function:"], [
-      "kv:TAKEN",
-    ]]
+    const bad of [
+      ["dbx"],
+      ["kv:"],
+      ["kv:a-b"],
+      ["kv:DB"],
+      ["kv:A", "queue:A"],
+      ["r2:"],
+      ["r2:A/"],
+      ["r2:a-b/x"],
+      ["r2:A", "r2:A/x"],
+      ["d1:"],
+      ["d1:A/x"],
+      ["function:"],
+      [
+        "kv:TAKEN",
+      ],
+    ]
   ) {
     assertThrows(() => checkGrants({ ROOM: bad }, ["TAKEN"]), CellError, "cells.grants.ROOM");
   }

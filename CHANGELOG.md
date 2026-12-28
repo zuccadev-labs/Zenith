@@ -10,6 +10,22 @@
 
 ### Added
 
+- **Cells: R2 buckets over the `storage` piece**, on both providers. An `r2:<NAME>` grant, or `r2:<NAME>/<prefix>` for
+  some of its keys, gives a class Cloudflare's `R2Bucket`: `head`, `get` with ranges and conditions, `put` with
+  conditions, metadata and checksums, `delete`, `list` with `prefix`, `cursor` and `delimiter`, and multipart uploads.
+  Contents are streamed, up to `cells.maxObjectBytes` (100 MiB) per call. They need MongoDB, and each app, customer and
+  bucket has its own keys. Deleting a customer with its data deletes them. Cells on workerd need the project generated
+  again to use them.
+- **Cells: D1 databases**, on both providers. A `d1:<NAME>` grant gives a class Cloudflare's `D1Database`: `prepare`, `bind`,
+  `first`, `all`, `run`, `raw`, `batch` as one transaction and `exec`. Each database is a cell of its own for each app and
+  customer, so it has one writer however many replicas call, and a write whose answer was lost is done once. Deleting a
+  customer with its data deletes them.
+- **Cells: workflows**, on both providers, with Cloudflare's API: `Zen.Cells.defineWorkflow()` declares a class with
+  `run(event, step)`; `step.do` with retries, `step.sleep`, `step.sleepUntil` and `step.waitForEvent`; and a
+  `workflow:<NAME>` grant or `Zen.Cells.workflow()` creates, reads, pauses, resumes, restarts, terminates and deletes
+  instances and sends them events. After a crash an instance goes on from the last step that finished.
+- **Cells: cron triggers**, `cells.crons`: each creates an instance of a workflow or calls `scheduled()` of a cell class, once
+  however many replicas there are.
 - **Large calls, end-to-end encryption.** `ZenithMediaRoom` and `useZenithMedia` take `e2ee: { key, worker }` in a room with a
   media server: LiveKit's own encryption, with a key of the app that never goes to Zenith or to the media server. Encrypted and
   clear do not mix in a room, and `sfu.requireE2ee` or `permissions.e2ee` in `beforeWatch` refuse whoever enters in clear.
@@ -32,6 +48,12 @@
 
 ### Changed
 
+- **Cells on `local`, `sql.exec()`:** as workerd, a query with fewer values than parameters throws instead of taking NULL for
+  the rest, and `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` throw inside a transaction, which they ended
+  halfway. `raw()` keeps two columns with one name.
+- **Cells, KV:** deleting a customer with its data also deletes its entries, which stayed. On workerd the project has to be
+  generated again first: with an older one that has KV, deleting a customer fails and says so.
+- **Cells:** `env` no longer shows the engine's own namespaces (`__ZenithKV`).
 - **`cells.workerd.timeoutMs`** limits, in a `fetch()` of a cell, the time until its answer starts: a streamed body may take
   longer. It used to cut the body too.
 - **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,

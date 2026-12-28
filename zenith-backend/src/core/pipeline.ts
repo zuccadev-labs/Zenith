@@ -811,7 +811,7 @@ export function applyRateLimit(
     if (url.pathname.startsWith(CDN_FILES_PATH) && await isCdn(req)) return ctx;
     // The cells on workerd call back from one address for every user: a valid grant (cells/grant.ts) is not limited here.
     if (
-      cellGrant && url.pathname === "/zen/cells/bindings" &&
+      cellGrant && /^\/zen\/cells\/bindings(\/stream)?$/.test(url.pathname) &&
       await cellGrant(req).then(() => true, () => false)
     ) return ctx;
     // A media server tells of every person and track of every call from one address, with each notice signed.

@@ -23,6 +23,7 @@
  * - **Identity:** each event runs in the context of its caller (app, user, customer), whatever event ran before it in
  *   the cell. An alarm runs as the server, in the customer of the call that armed it.
  */
+import { CRON_CELL_CLASS } from "./cron-cell.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers";
@@ -232,8 +233,11 @@ export class LocalCellsProvider {
   /** The `env` a cell of `className` receives: every namespace, the variables and its extras. */
   env(className?: string, hold: (p: Promise<unknown>) => void = () => {}): CellEnv {
     const env: CellEnv = { ...this.#o.vars };
-    for (const [b, e] of this.#bindings) env[b] = e.ns;
+    // The cells of the engine are reached through what the grants give, never by their name.
+    // The cron cell is of the engine too, and it calls them.
     const entry = className ? this.#classes.get(className) : undefined;
+    const all = entry?.binding === `__${CRON_CELL_CLASS}`;
+    for (const [b, e] of this.#bindings) if (all || !b.startsWith("__Zenith")) env[b] = e.ns;
     if (!entry) return env;
     Object.assign(env, entry.env);
     return this.#o.bindings?.(entry.binding, env, hold) ?? env;
@@ -264,6 +268,25 @@ export class LocalCellsProvider {
         id: String(r.id),
         name: r.name === null ? null : String(r.name),
       }));
+  }
+
+  /** Deletes what the cell `name` keeps, with its own `erase()` or, if its class is no longer defined, its files. */
+  async discard(className: string, name: string): Promise<void> {
+    if (this.#classes.has(className)) {
+      const ns = this.namespace<{ erase(): Promise<void> }>(className);
+      await (ns.getByName(name) as unknown as { erase(): Promise<void> }).erase();
+      return;
+    }
+    this.#ensureStarted();
+    const id = new CellIdFactory(this.#o.scriptName, className).fromName(name).toString();
+    for (const end of ["", "-wal", "-shm"]) {
+      await Deno.remove(`${this.#o.dir}/${className}/${id}.sqlite${end}`).catch((e) => {
+        if (!(e instanceof Deno.errors.NotFound)) throw e;
+      });
+    }
+    for (const table of ["alarms", "cells"]) {
+      this.#index!.prepare(`DELETE FROM ${table} WHERE cls = ? AND id = ?`).run(className, id);
+    }
   }
 
   /** Whether the cell is in memory. */
@@ -699,7 +722,8 @@ export class LocalCellsProvider {
         alarmContext(this.#o.appId, entry.binding, row.tenant),
         () =>
           cellDeadline.run(
-            { until: Date.now() + this.#o.identityMs },
+            // The server's own work: there is no caller to look at again after `identityMs`.
+            { until: Date.now() + GRANT_TTL_MS },
             () => this.#deliver(cls, id, (h) => this.#runAlarm(h, Number(row.retry))),
           ),
       )

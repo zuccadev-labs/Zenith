@@ -11,6 +11,8 @@ import { zenithContext } from "../../core/context.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 import { AGENT_SESSIONS_BINDING, type AgentRuntime } from "./agent-cell.ts";
 import { type BindingDeps, opError, runCellOp, runCellStream } from "./bindings.ts";
+import { dataBindings } from "./data-bindings.ts";
+import { createDataOps, type DataDeps } from "./data-ops.ts";
 import {
   cellDeadline,
   checkGrants,
@@ -23,7 +25,13 @@ import {
 } from "./grant.ts";
 import { cellDecode, cellEncode, cellErrorOf, zenithBindings } from "./portable.ts";
 import { KV_CELL_CLASS, type KVNamespace, kvNamespace, ZenithKVCell } from "./kv.ts";
+import { D1_CELL_CLASS, ZenithD1Cell } from "./d1.ts";
+import { type CellCron, CRON_CELL_CLASS, ZenithCronCell } from "./cron-cell.ts";
+import { type Workflow, WORKFLOW_BINDING } from "./workflow.ts";
+import { parseCron } from "../../core/cron.ts";
 import { type CellClassOptions, type CellsStats, LocalCellsProvider } from "./local.ts";
+import type { CellStreamCall } from "./r2.ts";
+import { DEFAULT_MAX_OBJECT_BYTES, type R2StoreDeps } from "./r2-store.ts";
 import { type CellLimits, checkLimits, type MeterDeps, metered } from "./meter.ts";
 import { identityCheck, type IdentityDeps, keepIdentity, type KeptSocket } from "./renewal.ts";
 import {
@@ -73,10 +81,18 @@ export interface CellsConfig {
   /**
    * What each cell class (by its binding) gets from Zenith in its `env`, the same on both providers: `db` (`env.DB`),
    * `db:server` (its `useMasterKey`), `ai` (`env.AI`), `function:<name>` (`env.FUNCTIONS`), `agents`
-   * (`env.AGENT_RUNTIME`), `kv:<NAME>` and `queue:<NAME>` (`env.<NAME>`). On workerd, a class that is not here gets
-   * none.
+   * (`env.AGENT_RUNTIME`), `kv:<NAME>`, `queue:<NAME>`, `d1:<NAME>`, `workflow:<NAME>` and `r2:<NAME>`, or
+   * `r2:<NAME>/<prefix>` for the keys that start with it (`env.<NAME>`). On workerd, a class that is not here gets none.
    */
   readonly grants?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Cron triggers, by the binding of a class or a workflow: `{ REPORTS: ["0 6 * * MON"] }`, five fields in UTC. A
+   * workflow gets a new instance with `event.schedule`, and a class a call to `scheduled({ cron, scheduledTime })` in
+   * its cell `cron`. To stop the ones of an app on workerd leave `{}`: without the option, nobody tells its cell.
+   */
+  readonly crons?: Readonly<Record<string, readonly string[]>>;
+  /** Largest content of one `put()` or `uploadPart()` of an `r2:` bucket, in bytes (default 100 MiB). */
+  readonly maxObjectBytes?: number;
   /**
    * How long a cell works as its caller without Zenith looking at them again, in ms: 300 000 (5 minutes) by default,
    * and at most. A WebSocket opened from Zenith is looked at, and renewed, after 2/5 of it.
@@ -131,6 +147,8 @@ export interface CellsApi extends CellsHandle {
   namespace<T = unknown>(binding: string): DurableObjectNamespace<T>;
   /** The env cells receive (namespaces, KV, queues, variables). */
   env(className?: string): CellEnv;
+  /** The workflow `binding`, for Cloud Code: as the server, in the customer of the request. */
+  workflow(binding: string): Workflow;
   /** The KV namespace `binding`: the entries of the customer whose request is running. */
   kv(binding: string): KVNamespace;
   /** A Queue producer binding (needs the `queue` capability). */
@@ -148,6 +166,15 @@ export interface CellsApi extends CellsHandle {
   grantOf(req: Request): Promise<GrantedCall>;
   /** Runs an operation of a cell for the call `granted`, in its context. Throws what the cell gets. */
   runOp(granted: GrantedCall, op: string, args: unknown[], requestId?: string): Promise<unknown>;
+  /** The same for an operation with a content, which is not held in memory. */
+  runWithBody(
+    granted: GrantedCall,
+    op: string,
+    args: unknown[],
+    body: ReadableStream<Uint8Array> | null,
+  ): Promise<{ value: unknown; body?: ReadableStream<Uint8Array> }>;
+  /** Deletes what a customer has in the cells' buckets and databases, and answers how many of each class. */
+  eraseTenant(tenantId: string): Promise<Record<string, number>>;
   /** The events of an operation that answers in pieces, for the call `granted`. `signal` ends it. */
   runStream(
     granted: GrantedCall,
@@ -167,6 +194,8 @@ export interface CellsDeps extends MeterDeps {
   db?: BindingDeps["db"];
   /** The `ai` piece, for `env.AI`. */
   ai?: BindingDeps["ai"];
+  /** The contents of the `storage` piece, for the `r2:` buckets. */
+  contents?: R2StoreDeps["contents"];
   /** Who knows whether the caller of an open WebSocket still stands. */
   identity?: IdentityDeps;
 }
@@ -227,7 +256,49 @@ export function createCellsApi(
   const granted = () =>
     [...new Set([...Object.keys(config.grants ?? {}), AGENT_SESSIONS_BINDING])]
       .filter((b) => grantsOf(b)?.length);
+  const data = createDataOps({
+    appId: () => appId,
+    db: () => deps.db?.(),
+    contents: () => deps.contents?.(),
+    maxBytes: () => config.maxObjectBytes ?? DEFAULT_MAX_OBJECT_BYTES,
+    cells: (binding) => internal(binding),
+    className: (binding) =>
+      [...defs].find(([name, d]) => (d.options.binding ?? name) === binding)?.[0] ??
+        binding.slice(2),
+    erase: (o) => eraseCell(o),
+    async eraseKv(tenantId) {
+      const own = `kv@${tenantId}:`;
+      // `local` lists its cells, so it also finds the namespaces that are no longer declared.
+      const cells = kind() === "local"
+        ? localProvider().list(KV_CELL_CLASS).flatMap((c) => c.name?.startsWith(own) ? c.name : [])
+        : [...kvNames()].map((name) => own + name);
+      for (const cell of cells) {
+        await eraseCell({ binding: `__${KV_CELL_CLASS}`, className: KV_CELL_CLASS, cell });
+      }
+    },
+  });
+  /** Deletes what a cell of the engine keeps, also when the configuration no longer has its class. */
+  const eraseCell: DataDeps["erase"] = async ({ binding, className, cell }) => {
+    if (kind() === "local") return await localProvider().discard(className, cell);
+    try {
+      await internal(binding).getByName(cell).erase();
+    } catch (e) {
+      const { name, code } = e as CellError;
+      if (code !== "not_found" && name !== "TypeError") throw e;
+      const what = binding.startsWith(WORKFLOW_BINDING)
+        ? `the workflow ${binding.slice(WORKFLOW_BINDING.length)}`
+        : binding === `__${D1_CELL_CLASS}`
+        ? "a d1: grant"
+        : "a kv: grant";
+      throw new CellError(
+        "unsupported",
+        `the customer keeps data in cells that the workerd project cannot delete: generate it again with ${what}, ` +
+          "start it and delete the customer again",
+      );
+    }
+  };
   const bindingDeps: BindingDeps = {
+    data,
     ...{ db: deps.db, ai: deps.ai, jobs },
     agents: () => {
       for (const d of defs.values()) {
@@ -250,7 +321,8 @@ export function createCellsApi(
   };
 
   /** The `env` of a local class with grants: the same as on workerd, and the operations run here. */
-  const localEnv = (binding: string, env: CellEnv, hold: (p: Promise<unknown>) => void) => {
+  const localEnv = (own: string, env: CellEnv, hold: (p: Promise<unknown>) => void): CellEnv => {
+    const binding = own.startsWith(WORKFLOW_BINDING) ? own.slice(WORKFLOW_BINDING.length) : own;
     const grants = grantsOf(binding);
     if (!grants) return env;
     const out = { ...env };
@@ -264,15 +336,11 @@ export function createCellsApi(
     const caller = () => ({
       ...{ cls: binding, context: zenithContext.getStore() ?? { appId, job: "cells" } },
     });
-    const call = async (op: string, args: unknown[]) => {
+    const { call, stream: withBody } = here(async (op, args, body) => {
       live();
-      const copy = cellDecode(cellEncode(args)) as unknown[];
-      try {
-        return cellDecode(cellEncode(await api.runOp(caller(), op, copy)));
-      } catch (e) {
-        throw cellErrorOf(opError(e));
-      }
-    };
+      if (body !== undefined) return await api.runWithBody(caller(), op, args, body);
+      return { value: await api.runOp(caller(), op, args) };
+    });
     const stream = (op: string, args: unknown[]) => {
       const granted = caller();
       const check = AsyncLocalStorage.bind(live);
@@ -295,19 +363,63 @@ export function createCellsApi(
         }
       });
     };
-    return Object.assign(out, zenithBindings(grants, call, (name) => kv(name), stream));
+    return Object.assign(
+      out,
+      zenithBindings(grants, call, (name) => kv(name), stream),
+      dataBindings(grants, call, withBody),
+    );
+  };
+  /** Operations that run in this process, with their values and errors as they would come from workerd. */
+  const here = (
+    run: (
+      op: string,
+      args: unknown[],
+      body?: ReadableStream<Uint8Array> | null,
+    ) => Promise<{ value: unknown; body?: ReadableStream<Uint8Array> }>,
+  ) => {
+    const once = async (op: string, args: unknown[], sent?: Parameters<CellStreamCall>[2]) => {
+      const copy = cellDecode(cellEncode(args)) as unknown[];
+      try {
+        const { value, body = null } = await run(
+          op,
+          copy,
+          sent instanceof Blob ? sent.stream() : sent,
+        );
+        return { value: cellDecode(cellEncode(value)), body };
+      } catch (e) {
+        throw cellErrorOf(opError(e));
+      }
+    };
+    return {
+      call: async (op: string, args: unknown[]) => (await once(op, args)).value,
+      stream: ((op, args, body) => once(op, args, body)) as CellStreamCall,
+    };
+  };
+  /** Every bucket, database and workflow of the app, for Cloud Code: it is the server, so whole. */
+  const serverData = (workflow?: string) => {
+    const names = workflow !== undefined ? [`workflow:${workflow}`] : [
+      ...new Set(
+        Object.values(config.grants ?? {}).flat().flatMap((g) =>
+          /^(r2:[^/]+|(d1|workflow):.+)/.exec(g)?.[0] ?? []
+        ),
+      ),
+    ];
+    const { call, stream } = here((op, args, body) =>
+      data.run({ cls: "Zen.Cells.env()", grants: names, op, args }, body)
+    );
+    return dataBindings(names, call, stream);
   };
   const kvNames = () =>
     new Set([
       ...(config.kv ?? []),
       ...Object.values(config.grants ?? {}).flat().flatMap((g) => /^kv:(.+)$/.exec(g)?.[1] ?? []),
     ]);
+  /** The cells of a class of the engine. */
+  // deno-lint-ignore no-explicit-any
+  const internal = (binding: string): DurableObjectNamespace<any> =>
+    (kind() === "workerd" ? workerd() : localProvider()).namespace(binding);
   const kv = (name: string): KVNamespace =>
-    kvNamespace(
-      (kind() === "workerd" ? workerd() : localProvider()).namespace(`__${KV_CELL_CLASS}`),
-      name,
-      tenant,
-    );
+    kvNamespace(internal(`__${KV_CELL_CLASS}`), name, tenant);
 
   const localProvider = (): LocalCellsProvider => {
     if (local) return local;
@@ -328,6 +440,13 @@ export function createCellsApi(
     if (kvNames().size) {
       const ns = p.define(KV_CELL_CLASS, ZenithKVCell, { binding: `__${KV_CELL_CLASS}` });
       for (const name of config.kv ?? []) vars[name] = kvNamespace(ns, name, tenant);
+    }
+    if (Object.values(config.grants ?? {}).flat().some((g) => g.startsWith("d1:"))) {
+      p.define(D1_CELL_CLASS, ZenithD1Cell, { binding: `__${D1_CELL_CLASS}` });
+    }
+    if (config.crons) {
+      const env = { CLAIM: data.claimCron };
+      p.define(CRON_CELL_CLASS, ZenithCronCell, { binding: `__${CRON_CELL_CLASS}`, env });
     }
     for (const name of config.queues ?? []) vars[name] = api.queue(name);
     // The vars object is shared with the provider, so the bindings above are in every env.
@@ -388,10 +507,42 @@ export function createCellsApi(
     return derived.key;
   };
 
+  /** Tells the cron cell its triggers. Every replica does, and it is the same cell. */
+  let arming: ReturnType<typeof setTimeout> | undefined;
+  const armCrons = async (own: CellsConfig) => {
+    if (!own.crons || config !== own) return;
+    const list: CellCron[] = Object.entries(own.crons)
+      .flatMap(([binding, crons]) => crons.map((cron) => ({ binding, cron })));
+    try {
+      await zenithContext.run(
+        { appId, job: "cells.crons" },
+        () => internal(`__${CRON_CELL_CLASS}`).getByName("crons").arm(list),
+      );
+    } catch (e) {
+      if (config !== own) return;
+      // workerd may start later than Zenith, and Cloud Code declares its classes when it likes.
+      console.error(`[cells] crons, again in 30 s: ${(e as Error).message}`);
+      arming = setTimeout(() => void armCrons(own), 30_000);
+      Deno.unrefTimer(arming as unknown as number);
+    }
+  };
+
   const api: CellsApi = {
     configure(c) {
       checkProvider(c);
       checkGrants(c.grants, Object.keys(c.vars ?? {}));
+      const { maxObjectBytes: max } = c;
+      if (max !== undefined && !(Number.isSafeInteger(max) && max > 0)) {
+        throw new CellError("bad_request", "cells.maxObjectBytes: a positive number of bytes");
+      }
+      for (const [binding, crons] of Object.entries(c.crons ?? {})) {
+        try {
+          crons.forEach((cron) => parseCron(cron));
+        } catch (e) {
+          throw new CellError("bad_request", `cells.crons.${binding}: ${(e as Error).message}`);
+        }
+      }
+      clearTimeout(arming);
       checkLimits(c.limits, deps);
       const { identityMs = GRANT_TTL_MS } = c;
       if (!(identityMs > 0 && identityMs <= GRANT_TTL_MS)) {
@@ -429,20 +580,24 @@ export function createCellsApi(
     start() {
       if (kind() === "workerd") workerd();
       else localProvider();
+      void armCrons(config);
     },
+    workflow: (binding) => serverData(binding)[binding] as Workflow,
     namespace: (binding) => counted(binding),
     env(className) {
       if (kind() === "workerd") {
         const env: CellEnv = { ...(config.vars ?? {}) };
         for (const [name, d] of defs) {
           const b = d.options.binding ?? name;
+          if (b.startsWith("__Zenith")) continue;
           env[b] = counted(b);
         }
         for (const name of kvNames()) env[name] = kv(name);
         for (const name of config.queues ?? []) env[name] = api.queue(name);
-        return env;
+        return Object.assign(env, serverData());
       }
-      return localProvider().env(className);
+      const env = localProvider().env(className);
+      return className ? env : Object.assign(env, serverData());
     },
     kv(binding) {
       if (!kvNames().has(binding)) {
@@ -483,6 +638,12 @@ export function createCellsApi(
         const grants = grantsOf(cls) ?? [];
         return runCellOp(bindingDeps, { ...{ cls, grants, op, args, requestId } });
       }),
+    runWithBody: ({ cls, context }, op, args, body) =>
+      inZenith(
+        context,
+        () => data.run({ cls, grants: grantsOf(cls) ?? [], op, args }, body),
+      ),
+    eraseTenant: (tenantId) => data.eraseTenant(tenantId),
     async *runStream({ cls, context }, op, args, signal) {
       const run = <T>(fn: () => T) => inZenith(context, fn);
       const grants = grantsOf(cls) ?? [];
@@ -500,6 +661,8 @@ export function createCellsApi(
       }
     },
     async close() {
+      clearTimeout(arming);
+      config = {};
       off();
       offConsumers();
       unregisterCellsApp(appId, api);

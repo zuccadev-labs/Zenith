@@ -7,7 +7,11 @@
  */
 import type { AsyncLocalStorage } from "node:async_hooks";
 import { AgentSessionCell } from "./agent-cell.ts";
+import { DATA_SOURCE, dataBindings } from "./data-bindings.ts";
 import type { CellCallContext } from "./grant.ts";
+import { CRON_CELL_SOURCE, ZenithCronCell } from "./cron-cell.ts";
+import { ZenithD1Cell } from "./d1.ts";
+import { workflowCell } from "./workflow.ts";
 import { KV_SOURCE, kvNamespace, ZenithKVCell } from "./kv.ts";
 import {
   cellDecode,
@@ -21,6 +25,7 @@ import {
   PORTABLE_SOURCE,
   zenithBindings,
 } from "./portable.ts";
+import { cellFrame, cellUnframe } from "./r2.ts";
 import { cellLines, cellStream, STREAM_SOURCE } from "./stream.ts";
 
 /** What the entry of the project knows of it. */
@@ -151,6 +156,45 @@ export function workerdCells(
     }
   };
 
+  /**
+   * One operation with a content, which is not held here. It is asked once: a stream is not read twice. The five
+   * minutes are for sending it; the answer's content arrives at the pace of whoever reads it.
+   */
+  const withBodyZenith = async (
+    env: Any,
+    binding: string,
+    op: string,
+    args: unknown[],
+    body: Blob | ReadableStream<Uint8Array> | null,
+  ) => {
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), 5 * 60_000);
+    let r: Response;
+    try {
+      r = await env.ZENITH.fetch(`${project.url}/zen/cells/bindings/stream`, {
+        ...{ method: "POST", body: cellFrame({ op, args }, body), redirect: "manual" },
+        headers: { ...await headersOf(env, binding), "content-type": "application/octet-stream" },
+        signal: limit.signal,
+      });
+    } catch (e) {
+      if ((e as Error)?.name === "CellError") throw e;
+      if (limit.signal.aborted) throw cellFailure("timeout", `Zenith did not answer ${op} in time`);
+      throw cellFailure("remote", `Zenith is unreachable (${op}): ${(e as Error)?.message ?? e}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!r.ok) {
+      const answer = await r.json().catch(() => undefined) as Any;
+      if (answer?.code === undefined) {
+        throw cellFailure("remote", `Zenith is unreachable (${op}): HTTP ${r.status}`);
+      }
+      const { name = "ZenithError", error: message, code } = answer;
+      throw cellErrorOf({ name, message, code, httpStatus: r.status });
+    }
+    const answer = await cellUnframe(r.body);
+    return { value: (answer.head as Any)?.value, body: answer.body };
+  };
+
   /** An operation that answers in pieces, for whoever asked for it. It is not asked again: the model would run twice. */
   const streamZenith = (env: Any, binding: string, op: string, args: unknown[]) => {
     const call = calls.getStore();
@@ -248,7 +292,11 @@ export function workerdCells(
   const envOf = (env: Any, binding: string) => {
     const out: Any = {};
     for (const name of Object.keys(env)) {
-      if (["ZENITH", "ZENITH_CELLS_TOKEN", "__ZenithKV"].includes(name)) continue;
+      if (
+        ["ZENITH", "ZENITH_CELLS_TOKEN"].includes(name) ||
+        // The cron cell is of the engine too, and it calls them.
+        (name.startsWith("__Zenith") && binding !== "__ZenithCron")
+      ) continue;
       out[name] = project.namespaces.includes(name) ? namespaceOf(env[name]) : env[name];
     }
     const tenant = () => {
@@ -257,8 +305,13 @@ export function workerdCells(
     };
     const kv = (name: string) => kvNamespace(namespaceOf(env.__ZenithKV), name, tenant);
     const call = (op: string, args: unknown[]) => callZenith(env, binding, op, args);
+    const grants = project.grants[binding] ?? [];
     const stream = (op: string, args: unknown[]) => streamZenith(env, binding, op, args);
-    return Object.assign(out, zenithBindings(project.grants[binding] ?? [], call, kv, stream));
+    return Object.assign(
+      out,
+      zenithBindings(grants, call, kv, stream),
+      dataBindings(grants, call, (op, args, body) => withBodyZenith(env, binding, op, args, body)),
+    );
   };
 
   /** Keeps, next to the alarm, the ticket of the call that armed it. */
@@ -431,8 +484,10 @@ export function workerdCells(
 export const RUNTIME_SOURCE: string = [
   PORTABLE_SOURCE,
   KV_SOURCE,
+  DATA_SOURCE,
+  CRON_CELL_SOURCE,
   STREAM_SOURCE,
   String(AgentSessionCell),
   String(workerdCells),
-  `export { ${ZenithKVCell.name}, ${AgentSessionCell.name}, ${workerdCells.name} };`,
+  `export { ${ZenithKVCell.name}, ${ZenithD1Cell.name}, ${ZenithCronCell.name}, ${workflowCell.name}, ${AgentSessionCell.name}, ${workerdCells.name} };`,
 ].join("\n");

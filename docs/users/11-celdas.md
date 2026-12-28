@@ -119,7 +119,7 @@ código corre en los dos proveedores con el mismo resultado:
 // zen.config.ts
 cells: {
   grants: { // por el binding de cada clase
-    ROOMS: ["db", "ai", "function:notify", "kv:CACHE", "queue:EMAILS"],
+    ROOMS: ["db", "ai", "function:notify", "kv:CACHE", "queue:EMAILS", "r2:FILES", "d1:SHOP", "workflow:ORDER"],
   },
 }
 ```
@@ -145,6 +145,9 @@ export class Room {
 | `agents`            | `AGENT_RUNTIME`            | Un turno de un agente, para una clase como `AgentSessionCell`                                                                                                |
 | `kv:<NOMBRE>`       | `<NOMBRE>`                 | Un `KVNamespace`                                                                                                                                             |
 | `queue:<NOMBRE>`    | `<NOMBRE>`                 | Un productor `Queue` sobre la cola de trabajos                                                                                                               |
+| `r2:<NOMBRE>`       | `<NOMBRE>`                 | Un [`R2Bucket`](#archivos-r2) sobre la pieza `storage`. Con `r2:<NOMBRE>/<prefijo>`, solo las claves que empiezan por ese prefijo                            |
+| `d1:<NOMBRE>`       | `<NOMBRE>`                 | Una [`D1Database`](#bases-sql-d1), una base SQLite por cliente                                                                                               |
+| `workflow:<NOMBRE>` | `<NOMBRE>`                 | Un [`Workflow`](#workflows): crear instancias y manejarlas                                                                                                   |
 
 - **Sin concesiones no hay nada.** En `local`, una clase que no aparece en `grants` conserva lo que recibía antes: los
   espacios de `kv`, las colas de `queues` y los `vars`. En workerd, solo los `vars`. Un nombre mal escrito detiene el
@@ -191,6 +194,142 @@ return new Response(this.env.AI.stream(pregunta).pipeThrough(texto));
   también es `remote`, nunca un final normal, y la llamada no se repite.
 - **Límites:** 5 minutos, contando lo que tarda la celda en leer (`timeout`), y 8 Mi caracteres de eventos en JSON
   (`capacity`).
+
+### Archivos (R2)
+
+`env.FILES`, con la concesión `r2:FILES`, es el `R2Bucket` de Cloudflare: `head`, `get`, `put`, `delete`, `list` y las
+subidas por partes. Los contenidos van a donde guarda los suyos la pieza `storage` (la carpeta o el bucket S3 de
+[Archivos](./06-archivos.md)), y lo que se sabe de cada objeto, a la clase `_CellObject`:
+
+```ts
+await this.env.FILES.put(`facturas/${id}.pdf`, request.body, {
+  httpMetadata: { contentType: "application/pdf" },
+  onlyIf: { etagDoesNotMatch: "*" }, // solo si no existe
+});
+const factura = await this.env.FILES.get(`facturas/${id}.pdf`, { range: request.headers });
+```
+
+- **Quién llega a qué:** cada app, cliente y bucket tiene sus propias claves. Una clave es un texto y nunca una ruta de
+  la carpeta o del bucket S3, así que `..` no sale de ningún sitio. Con `r2:FILES/publico/`, cualquier clave de fuera, y un
+  `list` sin ese prefijo, responden 119. En Cloud Code, `Zen.Cells.env().FILES` es el bucket entero.
+- **Tamaño:** los contenidos no se cargan en memoria. Un `put()` o una parte admiten `cells.maxObjectBytes` (100 MiB);
+  si lo pasan, `storage_limit` y no se guarda nada. Para más, hasta 10 000 partes, todas iguales menos la última y de
+  5 MiB como mínimo. Una subida sin completar se borra a los 7 días, cuando empieza otra.
+- **Escrituras a la vez:** gana una entera, y `onlyIf` se comprueba en el momento de escribir, también con varias
+  réplicas. Un `put()` cortado no cambia el objeto.
+- **En workerd** un `put()` tiene 5 minutos para enviar su contenido y no se repite si se corta. Sube
+  `workerd.timeoutMs`, que limita la llamada entera a la celda.
+- **Base de datos:** hace falta MongoDB. ScyllaDB y SurrealDB no tienen borrados condicionales, y cada operación responde
+  `unsupported` sin guardar nada.
+- **Copias:** la pieza `backup` no copia los objetos: usa las herramientas de tu almacenamiento y de MongoDB.
+
+Respecto a Cloudflare: `put()` admite además un _stream_ sin longitud conocida. No hay `ssecKey`, clases de
+almacenamiento (`storageClass`), notificaciones, reglas de ciclo de vida ni URLs firmadas o públicas: una opción que
+no existe lanza un `CellError`, no se ignora.
+
+### Al borrar un cliente
+
+Borrar un cliente con sus datos borra también lo suyo en las celdas: sus objetos R2, bases D1, instancias de workflows y
+claves KV. Lo que guarden tus propias clases lo borras tú.
+
+- **Si algo falla,** el borrado se detiene con un error y conserva el registro de lo que queda: vuelve a pedirlo.
+- **Si quitaste una concesión,** en `local` se borra igual. En `workerd` hace falta que el proyecto tenga la clase: si no, el
+  error dice qué falta (una concesión `d1:` o `kv:`, o el workflow). Vuelve a generar el proyecto con ella, arráncalo y
+  repite.
+- **KV en `workerd`:** se borran los espacios que la configuración declara en ese momento. Si quitaste una
+  concesión `kv:`, sus entradas se quedan y nada lo avisa: declárala otra vez antes de borrar el cliente.
+- **En `local` con varias réplicas,** solo se borra lo que guarda la que atiende la petición: cada una tiene sus celdas.
+
+### Bases SQL (D1)
+
+`env.SHOP`, con la concesión `d1:SHOP`, es el `D1Database` de Cloudflare: `prepare`, `bind`, `first`, `all`, `run`, `raw`,
+`batch` y `exec`.
+
+```ts
+await this.env.SHOP.exec("CREATE TABLE IF NOT EXISTS pedidos (id INTEGER PRIMARY KEY, total REAL)");
+const [alta, suma] = await this.env.SHOP.batch([ // o las dos o ninguna
+  this.env.SHOP.prepare("INSERT INTO pedidos (total) VALUES (?)").bind(12.5),
+  this.env.SHOP.prepare("SELECT sum(total) AS total FROM pedidos"),
+]);
+```
+
+- **Dónde vive:** cada base es una celda interna con su SQLite, una por app, cliente y nombre. Escribe solo esa celda, da
+  igual cuántas celdas o réplicas llamen. Con varias réplicas usa el proveedor `workerd`: en `local`, como el resto de las
+  celdas, cada proceso tiene las suyas.
+- **Quién llega:** las clases con la concesión, y Cloud Code con `Zen.Cells.env().SHOP`. Cada llamada pasa por Zenith, que
+  la comprueba. Un cliente no puede nombrar la base de otro.
+- **`batch()`** es una transacción. **`exec()`** no: ejecuta cada línea como una sentencia, se para en la que falla y
+  conserva las anteriores.
+- **Si se corta** una escritura en workerd, se repite con el mismo id y se hace una sola vez.
+- **Límites:** 100 000 bytes por sentencia, 100 parámetros, 1000 sentencias en un `batch()`, 1 MB por llamada y 1 MiB por
+  respuesta. Una escritura que devuelve más con `RETURNING` tampoco se hace. En `local` la base ocupa como mucho
+  `cells.maxStorageBytesPerCell`.
+- **Errores:** `CellError` `bad_request` con el texto de D1 (`D1_ERROR: …`, `D1_EXEC_ERROR: …`, `D1_TYPE_ERROR: …`).
+- **Copias:** la pieza `backup` no copia las bases: copia la carpeta de las
+  celdas, o el almacenamiento de workerd.
+
+Respecto a Cloudflare: no hay `withSession()`, `dump()`, réplicas de lectura, _Time Travel_ ni migraciones de `wrangler`;
+los dos primeros lanzan `unsupported`. En `local`, `meta.rows_read` cuenta las filas devueltas, no las recorridas.
+
+### Workflows
+
+Un proceso de varios pasos que sobrevive a un reinicio, con la API de Cloudflare Workflows. Se declara como una clase con
+`run(event, step)`:
+
+```ts
+import { NonRetryableError, WorkflowEntrypoint } from "@zuccadev-labs/zenith";
+
+class Order extends WorkflowEntrypoint {
+  async run(event, step) {
+    const cobro = await step.do("cobrar", { retries: { limit: 3, delay: "10 seconds" } }, async () => {
+      return await this.env.FUNCTIONS.run("charge", event.payload);
+    });
+    const firma = await step.waitForEvent("firma", { type: "firmado", timeout: "3 days" });
+    await step.sleep("margen", "1 hour");
+    await step.do("avisar", () => this.env.FUNCTIONS.run("notify", { cobro, firma: firma.payload }));
+    return cobro;
+  }
+}
+Zen.Cells.defineWorkflow("Order", Order, { binding: "ORDER" });
+
+// En Cloud Code, o en una celda con la concesión workflow:ORDER, como this.env.ORDER
+const pedido = await Zen.Cells.workflow("ORDER").create({ id: "pedido-17", params: { total: 12.5 } });
+await pedido.sendEvent({ type: "firmado", payload: { por: "ana" } });
+const { status, output, error } = await pedido.status();
+```
+
+- **Qué se repite:** cada vez que la instancia despierta, `run()` empieza de nuevo y los pasos terminados devuelven lo que
+  dieron. Lo que está fuera de un `step.do` se repite: pon ahí todo lo que tenga efectos.
+- **Si el servidor se cae,** la instancia sigue sola desde el último paso terminado. El intento cortado cuenta como fallido:
+  con `retries: { limit: 0 }` ese paso falla y no se repite.
+- **Reintentos:** por defecto 5, a los 10 s y el doble cada vez, y 10 minutos por intento. `delay` admite una función.
+  Un error que se llame `NonRetryableError` no se reintenta.
+- **Instancias:** `create`, `createBatch`, `get` y `deleteBatch`; y en cada una `status`, `pause`, `resume`, `restart`
+  (también desde un paso), `terminate`, `sendEvent` y `delete`. `pause` espera a que terminen los pasos empezados.
+- **Quién la ejecuta:** el servidor, en el cliente que la creó, con las concesiones de `cells.grants.ORDER`. Un cliente no ve
+  las instancias de otro.
+- **Límites:** 1 MiB por resultado, por evento y por llamada; 10 000 pasos; 100 instancias por lote; 5 años por espera. Lo
+  terminado se borra a los 7 días, o a los que diga `retention` (30 como máximo).
+- **En `local`,** el acceso a Zenith dentro de un paso dura 5 minutos. Entre pasos se renueva.
+
+Respecto a Cloudflare no hay `rollback`, `subscribe()`, un _stream_ como resultado de un paso ni límite de instancias
+simultáneas. Los tres primeros lanzan `unsupported`.
+
+### Tareas programadas (cron)
+
+```ts
+cells: { crons: { REPORTS: ["0 6 * * MON"], ORDER: ["*/15 * * * *"] } } // por binding; cinco campos, en UTC
+```
+
+A un workflow le crea una instancia, con `event.schedule`. A una clase de celdas le llama a
+`scheduled({ cron, scheduledTime })` en su celda `cron`. Corre como el servidor, sin cliente.
+
+- **Con varias réplicas** se dispara una vez. En `workerd` lo asegura la única celda que lleva los horarios; en `local`,
+  un registro en la base.
+- **Tras una parada** se dispara una vez por horario, aunque se hayan pasado varias. Si el servidor cae a mitad, se repite:
+  un workflow no se duplica, pero `scheduled()` puede correr dos veces.
+- **Si `scheduled()` lanza,** queda en el log y no se reintenta. Para reintentos, usa un workflow.
+- **Para quitarlos todos en `workerd`,** deja `crons: {}` un arranque: sin la opción, nadie avisa a la celda.
 
 ### WebSockets
 
@@ -269,6 +408,8 @@ export default {
 | `identityMs`             | 300 000                                              | Cuánto dura la identidad de una llamada sin volver a comprobarla. 5 minutos es también el máximo                          |
 | `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                                  |
 | `grants`                 |                                                      | Lo que recibe cada clase de Zenith ([arriba](#lo-que-zenith-da-a-una-celda))                                              |
+| `crons`                  |                                                      | Tareas programadas, por binding ([arriba](#tareas-programadas-cron))                                                      |
+| `maxObjectBytes`         | 100 MiB                                              | Contenido máximo de un `put()` o de una parte en un bucket `r2:`                                                          |
 | `kv`                     |                                                      | Espacios `KVNamespace`, cada uno sobre una celda, para Cloud Code y las clases `local` sin `grants`                       |
 | `queues`                 |                                                      | Productores `Queue` para lo mismo, sobre la cola de trabajos                                                              |
 | `workerd.url`            |                                                      | URL del listener de workerd, o del proxy que tenga delante. `https`, o `http` solo hacia localhost                        |
@@ -417,6 +558,8 @@ repositorio se archivó el 2026-12-10 para unirse a workerd ([ADR-025](../invest
    actualices Zenith: las dos partes hablan el mismo formato. No cambies `name` ni el nombre de una
    clase con datos: forman parte del id, y las celdas aparecerían vacías.
 
+   Los workflows van en `workflows`, con la misma forma que `classes`, y `crons: true` hace falta con `cells.crons`.
+
    Los módulos `.js` y `.mjs` corren tal cual. Los de TypeScript, y los que importan otros (`bundle: true`), necesitan
    `esbuild`, que instalas tú: workerd lo busca en `WORKERD_ESBUILD`, en `node_modules` y en el `PATH`.
 
@@ -456,7 +599,8 @@ le des en `env`, no el resto del entorno de Zenith.
 ### La vuelta a Zenith
 
 Zenith firma, para cada llamada a una celda, una credencial con la app, el cliente y el usuario, y una firma por cada
-clase con concesiones. Caduca a los 5 minutos, o a los `cells.identityMs`, y solo vale en `POST /zen/cells/bindings`. No es
+clase con concesiones. Caduca a los 5 minutos, o a los `cells.identityMs`, y solo vale en `POST /zen/cells/bindings` y en
+`POST /zen/cells/bindings/stream`, la de los contenidos de R2. No es
 [`Zen-Internal-Token`](./05-seguridad.md#acceso-master-por-red), que da acceso master a todas las rutas.
 
 - **Lo que decide es `cells.grants` de Zenith**, no el proyecto generado: con una concesión solo en el proyecto, la
@@ -472,7 +616,8 @@ clase con concesiones. Caduca a los 5 minutos, o a los `cells.identityMs`, y sol
   `FUNCTIONS` y `AGENT_RUNTIME`). Una escritura que falla así pudo llegar a hacerse.
 - **`workerd.timeoutMs`** limita la llamada entera a la celda, con lo que ella espere al modelo: con agentes o IA, sube
   los 30 s por defecto. De un `fetch()` limita lo que tarda en empezar la respuesta, no su cuerpo.
-- **Tamaño:** cada llamada lleva como mucho 1 MiB. Los bytes van en base64, así que ocupan un tercio más.
+- **Tamaño:** cada llamada lleva como mucho 1 MiB. Los bytes van en base64, así que ocupan un tercio más. Los contenidos
+  de R2 van por su propia ruta, tal cual y en trozos.
 
 Lo que cuesta, medido en una máquina compartida (Linux x86-64, MongoDB, workerd y Zenith en ella, y un modelo de
 mentira que contesta al instante; mediana y percentil 95):
@@ -532,6 +677,8 @@ nodo sirve el proyecto de su disco. El estado que haya en el bucket de celld no 
   `transactionSync`.
 - **`sql.exec`:** rechaza `ATTACH`, `VACUUM INTO`, los PRAGMA que no sean de lectura del esquema y las tablas
   `_cf_*`/`_zc_*`.
+- **`sql.exec` en una transacción:** rechaza `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` y `RELEASE`. workerd los rechaza
+  siempre.
 - **`deleteAll()`:** no borra la alarma.
 - **`sql.exec` y los bytes:** una columna BLOB sale como `Uint8Array`; en workerd y Cloudflare, como `ArrayBuffer`.
 - **`WebSocketPair`:** no existe. Usa `ctx.upgradeWebSocket`, que funciona en los dos proveedores.
@@ -563,6 +710,9 @@ nodo sirve el proyecto de su disco. El estado que haya en el bucket de celld no 
 - `workerd.capnp` en un clúster.
 - El clúster contra S3, R2, GCS o Azure. Con RustFS 1.1.0 sí: el 2026-12-24, con dos nodos en una máquina, maté al
   dueño de una celda y el otro la retomó en 18 s con todas las escrituras confirmadas.
+- R2 con los contenidos en S3: las pruebas de las celdas usan la carpeta. El almacenamiento S3 tiene las suyas en
+  `storage`.
+- Workflows y cron en un clúster de workerd: con un nodo sí, matándolo a mitad de un paso.
 - Nodos en máquinas distintas, cortes de red entre ellos, más de dos nodos y Kubernetes.
 - El empaquetado con `esbuild` (TypeScript o módulos con imports).
 - macOS, Windows y ARM: solo lo he corrido en Linux x86-64.

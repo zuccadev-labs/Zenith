@@ -86,6 +86,8 @@ const RESERVED_CLASSES = new Map([
     ...["_FieldEncryptionSettings", "_SessionHandoff", "_DeviceAuthorization", "_AuthPurgeSync"],
     ...["_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest", "_RateLimit"],
     ...["_FileUpload", "_FileVariant"],
+    // They say where the contents and the databases of each customer are (traits/cells/data-ops.ts).
+    ...["_CellObject", "_CellObjectUpload", "_CellData", "_CellCron"],
     ...["_SearchIndex", "_SearchDoc"],
     "_SmsUsage",
     ...["_MediaSession", "_MediaRule", "_MediaServer", "_MediaRecording"],

@@ -22,6 +22,7 @@ import {
 } from "../rest/crud.guard.ts";
 import { idempotencyCaller, onceRequest } from "../rest/idempotency.ts";
 import type { AgentRuntime } from "./agent-cell.ts";
+import type { DataOps } from "./data-ops.ts";
 import { type CellErrorInfo, cellErrorInfo } from "./portable.ts";
 import { type JobQueueLike, sendToQueue } from "./queue.ts";
 import { boundedEvents } from "./stream.ts";
@@ -39,6 +40,8 @@ export interface BindingDeps {
   jobs: () => JobQueueLike;
   /** The agents' runtime, when the `adkAgents` piece is on. */
   agents?: () => AgentRuntime | undefined;
+  /** The bindings of data (`r2:`, `d1:`, `workflow:`), which read their own grants. */
+  data?: DataOps;
 }
 
 /** One operation of a cell. */
@@ -158,6 +161,7 @@ export async function runCellOp(deps: BindingDeps, o: CellOp): Promise<unknown> 
     const once = o.requestId && `cells:${o.cls}:${await scopeOf(o)}:${o.requestId}`;
     return await sendToQueue(deps.jobs(), name, messages, once || undefined);
   }
+  if (deps.data && ["r2", "d1", "workflow"].includes(piece)) return (await deps.data.run(o)).value;
   throw new CellError("bad_request", `no operation "${o.op}"`);
 }
 

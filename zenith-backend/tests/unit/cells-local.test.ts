@@ -333,6 +333,19 @@ class Store extends DurableObject {
         if (!(e instanceof CellError) || e.code !== "bad_request") errors.push(String(e));
       }
     }
+    // Without a value it is not NULL, and a transaction does not end halfway.
+    for (const q of ["SELECT ?, ?2", "COMMIT", " ROLLBACK", "SAVEPOINT x"]) {
+      try {
+        this.ctx.storage.transactionSync(() =>
+          this.ctx.storage.sql.exec(q, ...(q.includes("?") ? [1] : []))
+        );
+        errors.push(`allowed: ${q}`);
+      } catch (e) {
+        if (!(e instanceof CellError) || e.code !== "bad_request") errors.push(String(e));
+      }
+    }
+    const twice = [...this.ctx.storage.sql.exec("SELECT ? AS a, ? AS a", 1, 2).raw()];
+    if (String(twice) !== "1,2") errors.push(`raw: ${twice}`);
     // Reading its own schema is fine.
     this.ctx.storage.sql.exec("PRAGMA table_list").toArray();
     return errors;

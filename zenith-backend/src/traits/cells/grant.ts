@@ -45,7 +45,7 @@ export interface CellCallContext {
 
 type Identity = Omit<ZenithContext, "appId">;
 
-const GRANT = /^(db|db:server|ai|agents|(function|kv|queue):.+)$/;
+const GRANT = /^(db|db:server|ai|agents|(function|kv|queue|d1|workflow):.+|r2:[^/]+(\/.+)?)$/s;
 const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const RESERVED = ["DB", "AI", "FUNCTIONS", "AGENT_RUNTIME", "ZENITH", "ZENITH_CELLS_TOKEN"];
 
@@ -61,11 +61,12 @@ export function checkGrants(
     for (const grant of list) {
       if (typeof grant !== "string" || !GRANT.test(grant)) {
         throw bad(
-          `"${grant}" is not db, db:server, ai, agents, function:<name>, kv:<NAME> nor queue:<NAME>`,
+          `"${grant}" is not db, db:server, ai, agents, function:<name>, kv:<NAME>, queue:<NAME>, ` +
+            "r2:<NAME>[/<prefix>], d1:<NAME> nor workflow:<NAME>",
         );
       }
-      const [kind, name] = grant.split(/:(.*)/s);
-      if (kind !== "kv" && kind !== "queue") continue;
+      const [kind, name] = grant.split(grant.startsWith("r2:") ? /[:/]/ : /:(.*)/s);
+      if (!["kv", "queue", "r2", "d1", "workflow"].includes(kind)) continue;
       if (!NAME.test(name) || RESERVED.includes(name) || taken.includes(name) || names.has(name)) {
         throw bad(`"${name}" is not a name for a binding, or something else already has it`);
       }
