@@ -73,6 +73,11 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
   `cells.grants` y no el proyecto generado. Cuesta una vuelta más por llamada; `batch()` la reparte.
 - **`_CellData`** apunta qué celdas guardan datos de cada cliente, antes de que tengan ninguno. workerd no sabe listar sus
   celdas, y sin eso no habría forma de borrarlas con el cliente.
+- **Workflows** (2026-12-28): una celda por instancia, y solo la ejecuta su alarma. Así corre una vez aunque la llamen
+  varias réplicas, y siempre como el servidor en el cliente que la creó. Mientras corre hay otra alarma 10 s por delante:
+  si el proceso muere, esa sigue. No uso la pieza `workflow`, que ejecuta grafos guardados y no código.
+- **Cron:** una sola celda lleva los horarios de la app. En `local` cada réplica tiene la suya, y ahí decide además un
+  registro en la base (`_CellCron`).
 
 ## Verificación
 

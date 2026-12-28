@@ -79,6 +79,7 @@ const LEFT_OUT = new Map<string, string>([
     "which cells keep data of each customer: their databases are not in the copy",
     "_CellData",
   ),
+  ...because("the last time each cron trigger of the cells fired", "_CellCron"),
   ...because("Zenith makes them again", "_FileVariant", "_SearchIndex", "_SearchDoc"),
   ...because("state of this server, not of the app", "_Migration", "_ZenithFeature"),
   ...because("a time series: back it up with the database's own tools", "_TimeSeries"),

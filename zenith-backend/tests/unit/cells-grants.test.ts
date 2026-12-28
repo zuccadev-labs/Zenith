@@ -90,6 +90,7 @@ Deno.test("cells.grants: a typo or a name that is taken stops the boot", () => {
       "r2:FILES",
       "r2:PUB/a/b",
       "d1:SQL",
+      "workflow:FLOW",
     ],
   });
   for (

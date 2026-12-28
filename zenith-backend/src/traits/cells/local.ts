@@ -23,6 +23,7 @@
  * - **Identity:** each event runs in the context of its caller (app, user, customer), whatever event ran before it in
  *   the cell. An alarm runs as the server, in the customer of the call that armed it.
  */
+import { CRON_CELL_CLASS } from "./cron-cell.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers";
@@ -226,8 +227,10 @@ export class LocalCellsProvider {
   env(className?: string): CellEnv {
     const env: CellEnv = { ...this.#o.vars };
     // The cells of the engine are reached through what the grants give, never by their name.
-    for (const [b, e] of this.#bindings) if (!b.startsWith("__Zenith")) env[b] = e.ns;
+    // The cron cell is of the engine too, and it calls them.
     const entry = className ? this.#classes.get(className) : undefined;
+    const all = entry?.binding === `__${CRON_CELL_CLASS}`;
+    for (const [b, e] of this.#bindings) if (all || !b.startsWith("__Zenith")) env[b] = e.ns;
     if (!entry) return env;
     Object.assign(env, entry.env);
     return this.#o.bindings?.(entry.binding, env) ?? env;

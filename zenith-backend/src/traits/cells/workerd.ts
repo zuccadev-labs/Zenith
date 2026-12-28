@@ -28,6 +28,8 @@ import { AGENT_SESSIONS_BINDING } from "./agent-cell.ts";
 import { type CellCallContext, checkGrants } from "./grant.ts";
 import { D1_CELL_CLASS } from "./d1.ts";
 import { KV_CELL_CLASS } from "./kv.ts";
+import { CRON_CELL_CLASS } from "./cron-cell.ts";
+import { WORKFLOW_BINDING } from "./workflow.ts";
 import {
   cellDecode,
   cellEncode,
@@ -75,6 +77,10 @@ export interface WorkerdProjectOptions {
   outDir: string;
   /** The cell classes. */
   classes: WorkerdCellClass[];
+  /** The workflows: each module exports a class with `run(event, step)`, as in `Zen.Cells.defineWorkflow`. */
+  workflows?: WorkerdCellClass[];
+  /** Adds the class of the cron triggers, for an app with `cells.crons`. */
+  crons?: boolean;
   /** Wrangler `compatibility_date` (default `"2026-01-01"`). */
   compatibilityDate?: string;
   /** Plain variables for every cell (`vars`). Never put secrets here: they are written to the project. */
@@ -149,6 +155,8 @@ interface ProjectClass {
   binding: string;
   /** Its module; without one, a class of the runtime. */
   module?: string;
+  /** Its name, when it is a workflow. */
+  workflow?: string;
 }
 
 /** Every class of the project, and what they get from Zenith. */
@@ -156,13 +164,24 @@ function projectOf(options: Omit<WorkerdProjectOptions, "outDir">) {
   const classes: ProjectClass[] = options.classes.map((c) => ({
     ...{ className: c.className, binding: c.binding ?? c.className, module: c.module },
   }));
+  for (const { className, binding: workflow = className, module } of options.workflows ?? []) {
+    classes.push({ className, binding: `${WORKFLOW_BINDING}${workflow}`, module, workflow });
+  }
+  const names = classes.map((c) => c.workflow ?? c.binding);
+  const twice = names.find((n, i) => names.indexOf(n) < i);
+  if (twice) throw new CellError("bad_request", `duplicated binding "${twice}"`);
+  if (options.crons) {
+    classes.push({ className: CRON_CELL_CLASS, binding: `__${CRON_CELL_CLASS}` });
+  }
   const grants: Record<string, readonly string[]> = { ...(options.grants ?? {}) };
   if (options.agentSessions) {
     classes.push({ className: "ZenithAgentSession", binding: AGENT_SESSIONS_BINDING });
     grants[AGENT_SESSIONS_BINDING] ??= ["agents"];
   }
   checkGrants(grants, [...Object.keys(options.vars ?? {}), ...classes.map((c) => c.binding)]);
-  const orphan = Object.keys(grants).find((b) => !classes.some((c) => c.binding === b));
+  const orphan = Object.keys(grants).find((b) =>
+    !classes.some((c) => (c.workflow ?? c.binding) === b)
+  );
   if (orphan) throw new CellError("bad_request", `grants.${orphan}: no class has that binding`);
   const all = Object.values(grants).flat();
   if (all.some((g) => g.startsWith("kv:"))) {
@@ -192,9 +211,10 @@ export function workerdWranglerConfig(
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/i.test(options.name)) {
     throw new CellError("bad_request", `invalid workerd worker name "${options.name}"`);
   }
-  if (!options.classes.length) throw new CellError("bad_request", "no cell classes to deploy");
+  const given = [...options.classes, ...(options.workflows ?? [])];
+  if (!given.length) throw new CellError("bad_request", "no cell classes to deploy");
   const bindings = new Set<string>();
-  for (const c of options.classes) {
+  for (const c of given) {
     const b = c.binding ?? c.className;
     if (!IDENT.test(c.className) || !IDENT.test(b)) {
       throw new CellError("bad_request", `invalid class or binding name "${c.className}"/"${b}"`);
@@ -209,7 +229,7 @@ export function workerdWranglerConfig(
       `${TOKEN} is a secret of the Worker: not a binding nor a var`,
     );
   }
-  const bundle = options.bundle ?? options.classes.some((c) => !/\.m?js$/i.test(c.module));
+  const bundle = options.bundle ?? given.some((c) => !/\.m?js$/i.test(c.module));
   if (bundle && project.url) {
     throw new CellError(
       "unsupported",
@@ -239,7 +259,7 @@ export function workerdWranglerConfig(
  * whoever asked for it and gives it its bindings (workerd-runtime.ts). A class without `file` is one of the runtime's.
  */
 export function workerdEntryModule(
-  classes: Array<{ className: string; binding?: string; file?: string }>,
+  classes: Array<{ className: string; binding?: string; file?: string; workflow?: string }>,
   project: WorkerdCellsProject = {
     grants: {},
     namespaces: classes.map((c) => c.binding ?? c.className),
@@ -248,20 +268,24 @@ export function workerdEntryModule(
   const own: Record<string, string> = {
     [KV_CELL_CLASS]: "ZenithKVCell",
     [D1_CELL_CLASS]: "ZenithD1Cell",
+    [CRON_CELL_CLASS]: "ZenithCronCell",
     ZenithAgentSession: "AgentSessionCell",
   };
   const imports = classes.flatMap((c, i) =>
     c.file ? [`import { ${c.className} as __Zc${i} } from ${JSON.stringify(`./${c.file}`)};`] : []
   ).join("\n");
-  const exports = classes.map((c, i) =>
-    `export const ${c.className} = cells.wrap(${c.file ? `__Zc${i}` : own[c.className]}, ` +
-    `DurableObject, ${JSON.stringify(c.binding ?? c.className)});`
-  ).join("\n");
+  const exports = classes.map((c, i) => {
+    const name = JSON.stringify(c.workflow ?? c.binding ?? c.className);
+    const cls = c.file ? `__Zc${i}` : own[c.className];
+    return `export const ${c.className} = cells.wrap(${
+      c.workflow === undefined ? cls : `workflowCell(${cls}, ${name})`
+    }, DurableObject, ${name});`;
+  }).join("\n");
   return `// Generated by Zenith (cells, workerd provider). Do not edit: regenerate it.
 import { DurableObject } from "cloudflare:workers";
 import { AsyncLocalStorage } from "node:async_hooks";
 import router from "./${ROUTER}";
-import { AgentSessionCell, workerdCells, ZenithD1Cell, ZenithKVCell } from "./${RUNTIME}";
+import { AgentSessionCell, workerdCells, workflowCell, ZenithCronCell, ZenithD1Cell, ZenithKVCell } from "./${RUNTIME}";
 ${imports}
 
 const cells = workerdCells(new AsyncLocalStorage(), ${JSON.stringify(project, null, 2)});
@@ -420,9 +444,9 @@ export async function generateWorkerdProject(
   const { classes, project } = projectOf(options);
   const dir = options.outDir;
   await Deno.mkdir(`${dir}/cells`, { recursive: true });
-  const files: Array<{ className: string; binding: string; file?: string }> = [];
+  const files: Array<{ className: string; binding: string; file?: string; workflow?: string }> = [];
   const copied = new Map<string, string>();
-  for (const { className, binding, module } of classes) {
+  for (const { className, binding, module, workflow } of classes) {
     if (!module) {
       files.push({ className, binding });
       continue;
@@ -434,7 +458,7 @@ export async function generateWorkerdProject(
       await Deno.copyFile(module, `${dir}/${file}`);
       copied.set(module, file);
     }
-    files.push({ className, binding, file });
+    files.push({ className, binding, file, workflow });
   }
   const wranglerPath = `${dir}/wrangler.json`;
   const entryPath = `${dir}/${ENTRY}`;

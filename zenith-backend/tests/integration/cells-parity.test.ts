@@ -19,6 +19,7 @@ import {
 import { fakeLlm } from "../unit/_fake_llm.ts";
 import { Bound, Peer, Server } from "../fixtures/cells/bound-cell.js";
 import { Data, Part } from "../fixtures/cells/data-cell.js";
+import { Flow, Starter, Stranger, Ticker } from "../fixtures/cells/flow.js";
 import { cellFrame } from "../../src/traits/cells/r2.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -26,6 +27,7 @@ type Any = any;
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const BIN = Deno.env.get("WORKERD_BIN");
 const MODULE = new URL("../fixtures/cells/bound-cell.js", import.meta.url).pathname;
+const FLOW_MODULE = new URL("../fixtures/cells/flow.js", import.meta.url).pathname;
 const DATA_MODULE = new URL("../fixtures/cells/data-cell.js", import.meta.url).pathname;
 if (!MONGO) console.warn("[skip] cells-parity: set ZENITH_TEST_MONGO");
 else if (!BIN) console.warn("[skip] cells-parity, workerd: set WORKERD_BIN");
@@ -54,6 +56,10 @@ const GRANTS = {
   PEER: ["function:whoami"],
   DATA: ["r2:FILES", "r2:OTHER", "d1:SQL", "d1:SQL2"],
   PART: ["r2:FILES/pub/", "d1:SQL2"],
+  FLOW: ["db"],
+  TICKER: ["db"],
+  STARTER: ["workflow:FLOW"],
+  STRANGER: ["db"],
 };
 const say = (content: string) => ({
   model: "m",
@@ -68,6 +74,7 @@ const CLP = Object.fromEntries(
 );
 // One customer's rows, a class that is nobody's, and one the caller may not write.
 defineSchema("CellNote", {}, { tenantScoped: true, clp: CLP } as Any);
+defineSchema("FlowMark", {}, { tenantScoped: true } as Any);
 defineSchema("CellClosed", {}, { clp: { ...CLP, create: {} } } as Any);
 
 /** What the consumer of MAIL got, and how many times each trigger and function ran. */
@@ -80,6 +87,10 @@ function cloudCode() {
   Zen.Cells.define("Peer", Peer as Any, { binding: "PEER" });
   Zen.Cells.define("Data", Data as Any, { binding: "DATA" });
   Zen.Cells.define("Part", Part as Any, { binding: "PART" });
+  Zen.Cells.define("Ticker", Ticker as Any, { binding: "TICKER" });
+  Zen.Cells.define("Starter", Starter as Any, { binding: "STARTER" });
+  Zen.Cells.define("Stranger", Stranger as Any, { binding: "STRANGER" });
+  Zen.Cells.defineWorkflow("Flow", Flow as Any, { binding: "FLOW" });
   Zen.Cloud.define("whoami", (r: Any) => {
     const store = zenithContext.getStore();
     const who = r.user?.objectId ?? (store?.job ? "server" : "nobody");
@@ -126,11 +137,17 @@ interface World {
   onCall: { way: null | ((next: () => Promise<Response>, req: Request) => Promise<Response>) };
   calls: Request[];
   node?: WorkerdNode;
+  /** Kills workerd, as a machine that goes off, and starts it again. */
+  crash(): Promise<void>;
   /** The last of the two engines. */
   app: Any;
 }
 
-async function withWorld(provider: "local" | "workerd", test: (w: World) => Promise<void>) {
+async function withWorld(
+  provider: "local" | "workerd",
+  test: (w: World) => Promise<void>,
+  crons?: Record<string, string[]>,
+) {
   await using llm = fakeLlm();
   const dir = await Deno.makeTempDir({ prefix: "zenith-cells-parity-" });
   Deno.env.set("ZENITH_FILES_DIR", `${dir}/files`);
@@ -166,20 +183,24 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
   const close: Array<() => Promise<unknown>> = [];
   try {
     let node: WorkerdNode | undefined;
+    let start: (() => Promise<WorkerdNode>) | undefined;
     if (provider === "workerd") {
       const project = await generateWorkerdProject({
         name: "zenith-parity",
         outDir: `${dir}/project`,
-        classes: ["Bound", "Server", "Peer", "Data", "Part"].map((className) => ({
-          ...{ className, binding: className.toUpperCase() },
-          module: ["Data", "Part"].includes(className) ? DATA_MODULE : MODULE,
-        })),
+        classes: Object.entries({
+          ...{ Bound: MODULE, Server: MODULE, Peer: MODULE, Data: DATA_MODULE, Part: DATA_MODULE },
+          ...{ Ticker: FLOW_MODULE, Starter: FLOW_MODULE, Stranger: FLOW_MODULE },
+        }).map(([className, module]) => ({ className, binding: className.toUpperCase(), module })),
+        workflows: [{ className: "Flow", binding: "FLOW", module: FLOW_MODULE }],
+        crons: true,
         ...{ grants: GRANTS, zenithURL: `http://127.0.0.1:${zenithPort}` },
         vars: { REGION: 'e"u\\' },
         agentSessions: true,
       });
-      node = await startWorkerd({ projectDir: project.dir, port: workerdPort, token });
-      close.push(node.close);
+      start = () => startWorkerd({ projectDir: project.dir, port: workerdPort, token });
+      node = await start();
+      close.push(() => node!.close());
     }
     let app: Any;
     for (const n of [1, 2]) {
@@ -192,6 +213,7 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
           provider,
           ...{ dir: `${dir}/cells-${n}`, grants: GRANTS, vars: { REGION: 'e"u\\' } },
           maxObjectBytes: 6 * MIB,
+          ...(crons ? { crons } : {}),
           workerd: { url: `http://127.0.0.1:${workerdPort}`, token, experimental: true },
         },
         aiConfig: {
@@ -211,6 +233,11 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
     });
     await test({
       ...{ appId, dir, masterKey, llm, http, onCall, calls, node, app, db: client.db(appId) },
+      async crash() {
+        Deno.kill(node!.pid, "SIGKILL");
+        await node!.close();
+        node = await start!();
+      },
       as: (userId, tenantId, fn) =>
         zenithContext.run({
           appId,
@@ -230,14 +257,18 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
   }
 }
 
-const both = (name: string, test: (w: World) => Promise<void>) => {
+const both = (
+  name: string,
+  test: (w: World) => Promise<void>,
+  crons?: Record<string, string[]>,
+) => {
   for (const provider of ["local", "workerd"] as const) {
     Deno.test({
       name: `cells on ${provider}: ${name}`,
       ignore: !MONGO || (provider === "workerd" && !BIN),
       sanitizeOps: false,
       sanitizeResources: false,
-      fn: () => withWorld(provider, test),
+      fn: () => withWorld(provider, test, crons),
     });
   }
 };
@@ -408,6 +439,9 @@ both("values and errors arrive the same", async (w) => {
       "PEER",
       "REGION",
       "SERVER",
+      "STARTER",
+      "STRANGER",
+      "TICKER",
     ]);
   });
 });
@@ -1014,6 +1048,207 @@ both("env.<D1>: each database and customer apart, with one writer for every repl
   assertEquals(await w.app.engine.cells.eraseTenant("acme"), { _CellData: 2 });
   assert((await d1("acme", "SQL", "raw", "SELECT v FROM n")).message.includes("no such table"));
   assertEquals((await d1("other", "SQL", "raw", "SELECT v FROM n")).value, [["other SQL"]]);
+});
+
+const marks = async (w: World, tenantId?: string) =>
+  (await w.db.collection("FlowMark").find(tenantId ? { tenantId } : {}).sort({ key: 1 }).toArray())
+    .map((m) => m.key as string);
+const ended = async (instance: Any, status = "complete", ms = 20_000) => {
+  let last: Any;
+  try {
+    return await until(async () => {
+      last = await instance.status();
+      return last.status === status ? last : undefined;
+    }, ms);
+  } catch {
+    throw new Error(`not ${status}: ${JSON.stringify(last)}`);
+  }
+};
+
+both("env.<WORKFLOW>: steps, retries, sleeps and events", async (w) => {
+  const as = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+  const flow = Zen.Cells.workflow("FLOW", w.appId) as Any;
+  const started = Date.now();
+  const basic = await as(() => flow.create({ id: "one", params: { what: "basic", tag: "one" } }));
+  await as(() => ended(basic, "waiting"));
+  const { output, rollback } = await as(() => ended(basic));
+  assert(Date.now() - started >= 2000, "the sleep lasts");
+  assertEquals([rollback, output], [null, {
+    ...{ isDate: true, list: ["same name 1 1", "same name 2 1", "same name 3 1"] },
+    ...{ a: "one a", b: "one b", all: "one all", id: "one" },
+  }]);
+  // Each step once, although run() started again after the sleep, and in the customer that created it.
+  assertEquals(await marks(w, "acme"), ["one a", "one all", "one b"]);
+
+  const event = await as(() => flow.create({ params: { x: [new Date(1), 2n] } }));
+  assert(/^[0-9a-f-]{36}$/.test(event.id));
+  assertEquals((await as(() => ended(event))).output, {
+    ...{ payload: { x: [new Date(1), 2n] }, timestamp: true, instanceId: event.id },
+    workflowName: "FLOW",
+  });
+
+  const retry = await as(() => flow.create({ params: { what: "retry", tag: "r" } }));
+  const got = (await as(() => ended(retry))).output;
+  assertEquals([got.third, got.delays], [[3, "10 minutes", 2], [[1, "x"]]]);
+  assertEquals(got.caught, [
+    ["TypeError", "attempt 3"],
+    ["NonRetryableError", "attempt 1"],
+    ["WorkflowTimeoutError", "it took longer than 50 ms"],
+    ["Error", "x"],
+    ["CellError", 'what the step "too large" gives is larger than 1 MiB'],
+    [
+      "CellError",
+      'what the step "a stream" gives: a stream cannot be kept; put it in an R2 bucket',
+    ],
+    ...[["rollback", "unsupported"], ["option", "unsupported"], ["name", "bad_request"]],
+    ...[["duration", "bad_request"], ["past", "bad_request"], ["type", "bad_request"]],
+  ]);
+  assertEquals((await marks(w)).filter((k) => k.startsWith("r ")), ["r 1", "r 2", "r 3"]);
+
+  const events = await as(() => flow.create({ id: "ev", params: { what: "events" } }));
+  await as(() => ended(events, "waiting"));
+  await as(() => events.sendEvent({ type: "go", payload: { n: 1 } }));
+  // This one arrives while nobody waits for it, and is kept.
+  await as(() => events.sendEvent({ type: "go", payload: 2 }));
+  const heard = (await as(() => ended(events))).output;
+  assertEquals([heard.first.payload, heard.first.type, heard.late, heard.second], [
+    ...[{ n: 1 }, "go", "WorkflowTimeoutError", 2],
+  ]);
+  assert(heard.first.timestamp instanceof Date);
+
+  const fails = await as(() => flow.create({ params: { what: "fails" } }));
+  assertEquals(await as(() => ended(fails, "errored")), {
+    ...{ status: "errored", error: { name: "RangeError", message: "it broke" }, rollback: null },
+  });
+});
+
+both("env.<WORKFLOW>: create, pause, resume, restart, terminate and delete", async (w) => {
+  const s = w.cell("STARTER", "s");
+  const as = (fn: () => Promise<Any>, tenant: string | null = "acme") => w.as("ana", tenant, fn);
+  const ok = async (...args: unknown[]) => {
+    const r = await as(() => s.flow(...args));
+    assert("value" in r, JSON.stringify([args, r]));
+    return r.value;
+  };
+  const fails = async (text: string, ...args: unknown[]) => {
+    const r = await as(() => s.flow(...args));
+    assert(r.name === "CellError" && r.message.includes(text), JSON.stringify([args, r]));
+  };
+  const status = (id: string, wanted: string) =>
+    until(async () => (await ok("status", id)).status === wanted || undefined, 20_000);
+  const letGo = (tag: string) =>
+    w.db.collection("FlowMark").insertOne({ key: `${tag} go`, tenantId: "acme" } as Any);
+  const mine = async (tag: string) => (await marks(w)).filter((k) => k.startsWith(`${tag} `));
+
+  assertEquals(await ok("create", { id: "p", params: { what: "slow", tag: "p" } }), "p");
+  await fails("(instance.already_exists)", "create", { id: "p" });
+  await until(async () => (await mine("p")).includes("p slow 1") || undefined);
+  // The step it has started ends; the next one does not start.
+  await ok("pause", "p");
+  assertEquals((await ok("status", "p")).status, "waitingForPause");
+  await letGo("p");
+  await status("p", "paused");
+  await sleep(500);
+  assertEquals(await mine("p"), ["p before", "p go", "p slow 1"]);
+  await ok("resume", "p");
+  await status("p", "complete");
+  assertEquals(await mine("p"), ["p after", "p before", "p go", "p slow 1"]);
+  await fails("resume(): the instance is complete", "resume", "p");
+  await fails("terminate(): the instance is complete", "terminate", "p");
+  await fails("sendEvent(): the instance is complete", "sendEvent", "p", { type: "x" });
+  // From a step: the ones before keep what they gave.
+  await fails("no step", "restart", "p", { from: { name: "nope" } });
+  await ok("restart", "p", { from: { name: "slow" } });
+  await status("p", "complete");
+  assertEquals(await mine("p"), [
+    ...["p after", "p after", "p before", "p go", "p slow 1", "p slow 1"],
+  ]);
+  await ok("restart", "p");
+  await status("p", "complete");
+  assertEquals((await mine("p")).filter((k) => k === "p before").length, 2);
+
+  // Terminated in the middle of a step: what comes after never runs.
+  await ok("create", { id: "t", params: { what: "slow", tag: "t" } });
+  await until(async () => (await mine("t")).includes("t slow 1") || undefined);
+  await fails("rollback", "terminate", "t", { rollback: true });
+  await ok("terminate", "t");
+  assertEquals((await ok("status", "t")).status, "terminated");
+  await letGo("t");
+  await sleep(500);
+  assertEquals(await mine("t"), ["t before", "t go", "t slow 1"]);
+
+  await ok("delete", "t");
+  await fails("(instance.not_found)", "get", "t");
+  const batch = await ok("createBatch", {
+    instances: [{ id: "b1" }, { id: "p" }, { id: "b1" }, { id: "b2", params: { x: 1 } }],
+  });
+  assertEquals([batch.created, batch.errors.map((e: Any) => [e.index, e.id, e.code])], [
+    ...[["b1", "b2"], [[1, "p", 10405], [2, "b1", 10415]]],
+  ]);
+  assertEquals((await ok("createBatch", { count: 2 })).created.length, 2);
+  assertEquals(await ok("createBatch", [{ id: "b1" }, { id: "b3" }]), ["b3"]);
+  const gone = await ok("deleteBatch", ["b1", "nope"]);
+  assertEquals([gone.deleted, gone.errors[0].id], [[{ id: "b1" }], "nope"]);
+
+  for (const id of ["", "-a", "..", "a/b", "a%2Fb", "x".repeat(101), "a:b"]) {
+    await fails("(instance.invalid_id)", "get", id);
+    await fails("(instance.invalid_id)", "create", { id });
+  }
+  await fails("(body)", "create", { schedule: { cron: "x", scheduledTime: 1 } });
+  await fails("(body)", "create", { retention: { successRetention: "31 days" } });
+  await fails("(body)", "createBatch", { instances: [] });
+  await fails("subscribe", "subscribe", "p");
+
+  // Another customer, or none, does not see them; a class without the grant has no binding.
+  for (const tenant of ["other", null]) {
+    const r = await as(() => s.flow("get", "p"), tenant);
+    assert(r.message?.includes("(instance.not_found)"), JSON.stringify(r));
+  }
+  assertEquals((await as(() => s.flow("create", { id: "p" }), "other")).value, "p");
+  assertEquals((await as(() => w.cell("STRANGER", "s").flow("get", "p"))).name, "TypeError");
+  // What is left goes with the customer: p, b2, b3 and the two of `count`.
+  assertEquals(await w.app.engine.cells.eraseTenant("acme"), { _CellData: 5 });
+  await fails("(instance.not_found)", "get", "p");
+  assertEquals((await as(() => s.flow("get", "p"), "other")).value, "p");
+});
+
+both(
+  "cron triggers fire once with two replicas",
+  async (w) => {
+    const at = (Math.floor(Date.now() / 60_000) + 1) * 60_000;
+    const expected = ["flow */1 * * * *", "scheduled * * * * *"];
+    const fired = async () => {
+      const all = (await marks(w)).filter((k) => k.includes(String(at)));
+      return all.length >= 2 ? all : undefined;
+    };
+    await until(fired, 90_000);
+    await sleep(2000);
+    const all = (await fired())!;
+    assertEquals(all.map((k) => k.slice(0, k.indexOf(` ${at}`))), expected);
+    if (w.node) {
+      const id = all[0].split(" ").at(-1)!;
+      // As the server, without a customer: said here, not left to what the tests before leave in the process.
+      const { output } = await w.as(
+        null,
+        null,
+        async () => ended(await Zen.Cells.workflow("FLOW", w.appId).get(id)),
+      );
+      assertEquals(output.schedule, { cron: "*/1 * * * *", scheduledTime: at });
+    }
+  },
+  { FLOW: ["*/1 * * * *"], TICKER: ["* * * * *"] },
+);
+
+onWorkerd("a workflow goes on after a crash, without the steps that finished", async (w) => {
+  const as = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+  const flow = Zen.Cells.workflow("FLOW", w.appId);
+  const own = await as(() => flow.create({ id: "c", params: { what: "slow", tag: "c" } }));
+  await until(async () => (await marks(w)).includes("c slow 1") || undefined);
+  await w.crash();
+  await w.db.collection("FlowMark").insertOne({ key: "c go", tenantId: "acme" } as Any);
+  await as(() => ended(own, "complete", 40_000));
+  // The attempt that was cut is one that failed, and the step before it is not done again.
+  assertEquals(await marks(w), ["c after", "c before", "c go", "c slow 1", "c slow 2"]);
 });
 
 onWorkerd(

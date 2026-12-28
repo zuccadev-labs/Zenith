@@ -19,6 +19,12 @@
   `first`, `all`, `run`, `raw`, `batch` as one transaction and `exec`. Each database is a cell of its own for each app and
   customer, so it has one writer however many replicas call, and a write whose answer was lost is done once. Deleting a
   customer with its data deletes them.
+- **Cells: workflows**, on both providers, with Cloudflare's API: `Zen.Cells.defineWorkflow()` declares a class with
+  `run(event, step)`; `step.do` with retries, `step.sleep`, `step.sleepUntil` and `step.waitForEvent`; and a
+  `workflow:<NAME>` grant or `Zen.Cells.workflow()` creates, reads, pauses, resumes, restarts, terminates and deletes
+  instances and sends them events. After a crash an instance goes on from the last step that finished.
+- **Cells: cron triggers**, `cells.crons`: each creates an instance of a workflow or calls `scheduled()` of a cell class, once
+  however many replicas there are.
 
 ### Changed
 

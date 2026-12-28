@@ -2,7 +2,7 @@
  * @module @zenith/traits/cells
  *
  * Cells (ADR-019): the binding surface (Cloudflare Durable Objects API), the `local` and `workerd`
- * providers, KV, Queue, R2 and D1 bindings, and the agent conversation cell.
+ * providers, KV, Queue, R2, D1 and Workflow bindings, and the agent conversation cell.
  */
 export * from "./types.ts";
 export { CellId, CellIdFactory } from "./ids.ts";
@@ -95,3 +95,20 @@ export type {
   R2Value,
 } from "./r2.ts";
 export type { D1Database, D1ExecResult, D1Meta, D1PreparedStatement, D1Result } from "./d1.ts";
+export {
+  type InstanceStatus,
+  NonRetryableError,
+  type Workflow,
+  type WorkflowBatchCreateResult,
+  type WorkflowClass,
+  type WorkflowDuration,
+  WorkflowEntrypoint,
+  type WorkflowEvent,
+  type WorkflowInstance,
+  type WorkflowInstanceCreateOptions,
+  type WorkflowStep,
+  type WorkflowStepConfig,
+  type WorkflowStepContext,
+  type WorkflowStepEvent,
+} from "./workflow.ts";
+export type { CellScheduledEvent } from "./cron-cell.ts";
