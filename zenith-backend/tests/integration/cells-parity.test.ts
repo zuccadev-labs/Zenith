@@ -337,6 +337,186 @@ both("env.AI counts against the user and the customer of the call", async (w) =>
   }
 });
 
+/** A streamed answer of the model that the test feeds. `gone` settles when its reader leaves. */
+function modelStream() {
+  const line = (v: unknown) =>
+    new TextEncoder().encode(`data: ${typeof v === "string" ? v : JSON.stringify(v)}\n\n`);
+  let to: ReadableStreamDefaultController<Uint8Array>;
+  const gone = Promise.withResolvers<void>();
+  let asked = 0;
+  let endless = "";
+  const chunk = (content: string, finish_reason: string | null = null) =>
+    line({ model: "m", choices: [{ index: 0, delta: { content }, finish_reason }] });
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => void (to = c),
+    pull(c) {
+      if (!endless) return;
+      asked++;
+      c.enqueue(chunk(endless));
+    },
+    cancel: () => gone.resolve(),
+  });
+  return {
+    answer: new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    say: (text: string) => to.enqueue(chunk(text)),
+    /** From now on, `text` each time it is read. */
+    repeat: (text: string) => {
+      endless = text;
+      to.enqueue(chunk(text));
+    },
+    asked: () => asked,
+    end() {
+      to.enqueue(chunk("", "stop"));
+      to.enqueue(line("[DONE]"));
+      to.close();
+    },
+    cut: () => to.error(new Error("cut")),
+    gone: gone.promise,
+  };
+}
+const within = <T>(p: Promise<T>, ms = 10_000) =>
+  Promise.race([p, sleep(ms).then(() => Promise.reject(new Error("timed out waiting")))]);
+
+both("env.AI.stream: chunks as they come, to a loop, a WebSocket and a response", async (w) => {
+  const c = w.cell("BOUND", "stream");
+  const ana = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+  const bob = (fn: () => Promise<Any>) => w.as("bob", "acme", fn);
+  // A loop: the text, and the whole reply at the end, as Zen.AI gives it.
+  const one = modelStream();
+  w.llm.answer(one.answer);
+  one.say("a");
+  one.say("ñ");
+  one.end();
+  const { got } = await ana(() => c.stream("hi", { maxTokens: 5 }));
+  assertEquals(got.slice(0, 2), ["a", "ñ"]);
+  assertEquals([got.length, got[2].type, got[2].reply.text], [3, "done", "añ"]);
+  assertEquals(w.llm.received.at(-1)!.body.stream, true);
+
+  // A streamed response: the first chunk is out before the model says the second.
+  const two = modelStream();
+  w.llm.answer(two.answer);
+  const r = await ana(() => c.fetch("http://c/ai"));
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  two.say("first");
+  assertEquals((await within(reader.read()) as Any).value, "first");
+  two.say("second");
+  assertEquals((await within(reader.read()) as Any).value, "second");
+  two.end();
+  assertEquals((await within(reader.read()) as Any).done, true);
+  assertEquals(await ana(() => c.said()), "all");
+
+  // It counts as any other call, and the refusal is the same as chat's.
+  const over = await ana(() => c.stream("hi"));
+  assertEquals([over.got, over.name, over.code, over.httpStatus], [[], "ZenithError", 155, 429]);
+
+  // A WebSocket.
+  const three = modelStream();
+  w.llm.answer(three.answer);
+  await bob(async () => {
+    const { webSocket } = await c.fetch("http://c/", { headers: { upgrade: "websocket" } });
+    const heard: string[] = [];
+    webSocket.addEventListener("message", (e: Any) => heard.push(e.data));
+    webSocket.accept();
+    webSocket.send("ai");
+    three.say("x");
+    await until(() => Promise.resolve(heard.includes("x") || undefined));
+    three.say("y");
+    three.end();
+    await until(() => Promise.resolve(heard.includes("done") || undefined));
+    assertEquals(heard, ["hello", "x", "y", "done"]);
+    webSocket.close();
+  });
+  // Refused before it starts, as the other calls.
+  const bad = await bob(() => c.stream("hi", { limited: false }));
+  assertEquals([bad.code, bad.httpStatus], [142, 400]);
+  const none = await bob(() =>
+    w.cell("PEER", "s").tryUse("AI", "stream", "hi").catch((e: Any) => e)
+  );
+  assert(none.message.includes("undefined"), "a class without the grant has no env.AI");
+});
+
+both(
+  "env.AI.stream: who stops reading ends the model's call, and a slow one holds it",
+  async (w) => {
+    const c = w.cell("BOUND", "stop");
+    const ana = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+    const bob = (fn: () => Promise<Any>) => w.as("bob", "acme", fn);
+    // `break`, with the model still talking.
+    const one = modelStream();
+    w.llm.answer(one.answer);
+    one.say("a");
+    one.say("b");
+    assertEquals(await ana(() => c.stream("hi", {}, 1)), { got: ["a"] });
+    await within(one.gone);
+    // Whoever reads the cell's response leaves. workerd hears of it when it sends the next chunk.
+    const two = modelStream();
+    w.llm.answer(two.answer);
+    two.say("a");
+    const r = await ana(() => c.fetch("http://c/ai"));
+    const reader = r.body.getReader();
+    await within(reader.read());
+    await reader.cancel();
+    if (w.node) two.say("b");
+    await within(two.gone);
+    // A cell that takes one chunk and waits: the model's answer stays where it is, instead of piling up here.
+    const three = modelStream();
+    w.llm.answer(three.answer);
+    three.repeat("x".repeat(16 * 1024));
+    const slow = bob(() => c.stream("hi", {}, 2, 3000));
+    let before = -1;
+    await until(async () => {
+      before = three.asked();
+      await sleep(500);
+      return before > 0 && three.asked() === before || undefined;
+    }, 2900);
+    assertEquals((await slow).got.length, 2);
+    await within(three.gone);
+    // And one that never stops is stopped.
+    const four = modelStream();
+    w.llm.answer(four.answer);
+    four.repeat("x".repeat(256 * 1024));
+    const much = await bob(() => c.stream("hi"));
+    assertEquals([much.name, much.code, much.httpStatus], ["CellError", "capacity", 503]);
+    assertEquals(much.got.length, 31);
+    await within(four.gone);
+  },
+);
+
+both("env.AI.stream: a failure half way is a CellError, and nothing is asked twice", async (w) => {
+  const c = w.cell("BOUND", "fail");
+  const asked = w.llm.received.length;
+  const one = modelStream();
+  w.llm.answer(one.answer);
+  one.say("a");
+  const run = w.as("ana", "acme", () => c.stream("hi"));
+  await until(() => Promise.resolve(w.llm.received.length > asked || undefined));
+  await sleep(200);
+  one.cut();
+  const e = await run;
+  assertEquals([e.got, e.name, e.code], [["a"], "CellError", "remote"]);
+  assert(e.message.startsWith("the model's stream failed"), e.message);
+  assertEquals(w.llm.received.length, asked + 1);
+});
+
+onWorkerd("a stream of Zenith that is cut is not taken for a whole one", async (w) => {
+  const c = w.cell("BOUND", "cutstream");
+  const one = modelStream();
+  w.llm.answer(one.answer);
+  one.say("a");
+  w.onCall.way = async (next) => {
+    const r = await next();
+    // The first line, and the connection closes in good order.
+    const reader = r.body!.getReader();
+    const { value } = await reader.read();
+    await reader.cancel();
+    return new Response(value, { status: r.status, headers: r.headers });
+  };
+  const e = await w.as("ana", "acme", () => c.stream("hi"));
+  assertEquals([e.got, e.name, e.code], [["a"], "CellError", "remote"]);
+  assertEquals([w.calls.length, w.llm.received.length], [1, 1]);
+  await within(one.gone);
+});
+
 both("values and errors arrive the same", async (w) => {
   await w.as("ana", "acme", async () => {
     const c = w.cell("BOUND", "v");

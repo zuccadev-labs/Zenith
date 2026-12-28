@@ -6,10 +6,11 @@
  * registrations are kept, so `configure()` can switch the provider after composition (mod.ts does it
  * with the app's config) and they are applied again.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { zenithContext } from "../../core/context.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 import { AGENT_SESSIONS_BINDING, type AgentRuntime } from "./agent-cell.ts";
-import { type BindingDeps, opError, runCellOp } from "./bindings.ts";
+import { type BindingDeps, opError, runCellOp, runCellStream } from "./bindings.ts";
 import {
   cellDeadline,
   checkGrants,
@@ -38,6 +39,7 @@ import {
   registerCellsApp,
   unregisterCellsApp,
 } from "./registry.ts";
+import { cellStream, STREAM_MS } from "./stream.ts";
 import { type CellClass, type CellEnv, CellError, type DurableObjectNamespace } from "./types.ts";
 import { WorkerdCellsClient } from "./workerd.ts";
 
@@ -80,7 +82,10 @@ export interface CellsConfig {
     readonly token?: string;
     /** Environment variable that holds the token (default `ZENITH_CELLS_TOKEN`). */
     readonly tokenEnv?: string;
-    /** Upper bound of one call to workerd in ms (default 30 000); past it the route answers 504. */
+    /**
+     * Upper bound of one call to workerd in ms (default 30 000); past it the route answers 504. Of a `fetch()`, until
+     * its answer starts: a streamed body may take longer.
+     */
     readonly timeoutMs?: number;
     /** Must be `true`: the workerd provider is experimental (ADR-025). */
     readonly experimental: boolean;
@@ -130,6 +135,13 @@ export interface CellsApi extends CellsHandle {
   grantOf(req: Request): Promise<GrantedCall>;
   /** Runs an operation of a cell for the call `granted`, in its context. Throws what the cell gets. */
   runOp(granted: GrantedCall, op: string, args: unknown[], requestId?: string): Promise<unknown>;
+  /** The events of an operation that answers in pieces, for the call `granted`. `signal` ends it. */
+  runStream(
+    granted: GrantedCall,
+    op: string,
+    args: unknown[],
+    signal?: AbortSignal,
+  ): AsyncGenerator<unknown>;
   /** Closes the provider. */
   close(): Promise<void>;
 }
@@ -212,24 +224,50 @@ export function createCellsApi(
   const tenant = () => zenithContext.getStore()?.tenantId;
 
   /** The `env` of a local class with grants: the same as on workerd, and the operations run here. */
-  const localEnv = (binding: string, env: CellEnv): CellEnv => {
+  const localEnv = (binding: string, env: CellEnv, hold: (p: Promise<unknown>) => void) => {
     const grants = grantsOf(binding);
     if (!grants) return env;
     const out = { ...env };
     for (const name of [...(config.kv ?? []), ...(config.queues ?? [])]) delete out[name];
+    const live = () => {
+      if ((cellDeadline.getStore() ?? Infinity) >= Date.now()) return;
+      throw cellErrorOf(opError(ZenithErrors.unauthorized("the cell's grant has expired")));
+    };
+    const caller = () => ({
+      ...{ cls: binding, context: zenithContext.getStore() ?? { appId, job: "cells" } },
+    });
     const call = async (op: string, args: unknown[]) => {
-      if ((cellDeadline.getStore() ?? Infinity) < Date.now()) {
-        throw cellErrorOf(opError(ZenithErrors.unauthorized("the cell's grant has expired")));
-      }
+      live();
       const copy = cellDecode(cellEncode(args)) as unknown[];
-      const context = zenithContext.getStore() ?? { appId, job: "cells" };
       try {
-        return cellDecode(cellEncode(await api.runOp({ cls: binding, context }, op, copy)));
+        return cellDecode(cellEncode(await api.runOp(caller(), op, copy)));
       } catch (e) {
         throw cellErrorOf(opError(e));
       }
     };
-    return Object.assign(out, zenithBindings(grants, call, (name) => kv(name)));
+    const stream = (op: string, args: unknown[]) => {
+      const granted = caller();
+      const check = AsyncLocalStorage.bind(live);
+      return cellStream(async function* (signal) {
+        // As on workerd, a cell stays in memory while it reads; one that leaves the stream half read, until its limit.
+        const over = Promise.withResolvers<void>();
+        const timer = setTimeout(over.resolve, STREAM_MS);
+        hold(over.promise.finally(() => clearTimeout(timer)));
+        signal.addEventListener("abort", () => over.resolve());
+        try {
+          check();
+          const copy = cellDecode(cellEncode(args)) as unknown[];
+          for await (const event of api.runStream(granted, op, copy, signal)) {
+            yield cellDecode(cellEncode(event));
+          }
+        } catch (e) {
+          throw cellErrorOf(opError(e));
+        } finally {
+          over.resolve();
+        }
+      });
+    };
+    return Object.assign(out, zenithBindings(grants, call, (name) => kv(name), stream));
   };
   const kvNames = () =>
     new Set([
@@ -397,6 +435,22 @@ export function createCellsApi(
         const grants = grantsOf(cls) ?? [];
         return runCellOp(bindingDeps, { ...{ cls, grants, op, args, requestId } });
       }),
+    async *runStream({ cls, context }, op, args, signal) {
+      const run = <T>(fn: () => T) => zenithContext.run(context, fn);
+      const grants = grantsOf(cls) ?? [];
+      const events = run(() =>
+        runCellStream(bindingDeps, { ...{ cls, grants, op, args } }, signal)
+      );
+      try {
+        while (true) {
+          const { value, done } = await run(() => events.next());
+          if (done) return;
+          yield value;
+        }
+      } finally {
+        await events.return(undefined);
+      }
+    },
     async close() {
       off();
       offConsumers();
