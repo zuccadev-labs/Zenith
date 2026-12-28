@@ -52,8 +52,8 @@ const GRANTS = {
   BOUND: ["db", "ai", "function:whoami", "kv:CACHE", "queue:MAIL"],
   SERVER: ["db", "db:server", "function:whoami"],
   PEER: ["function:whoami"],
-  DATA: ["r2:FILES", "r2:OTHER"],
-  PART: ["r2:FILES/pub/"],
+  DATA: ["r2:FILES", "r2:OTHER", "d1:SQL", "d1:SQL2"],
+  PART: ["r2:FILES/pub/", "d1:SQL2"],
 };
 const say = (content: string) => ({
   model: "m",
@@ -796,7 +796,8 @@ both("env.<R2>: each bucket, customer and prefix apart", async (w) => {
   // A customer that leaves takes its objects and their contents, and nobody else's.
   const before = (await contents(w)).length;
   const erased = await w.app.engine.cells.eraseTenant("other");
-  assertEquals([erased, before - (await contents(w)).length], [tricks.length, tricks.length]);
+  assertEquals(erased, { _CellObject: tricks.length });
+  assertEquals(before - (await contents(w)).length, tricks.length);
   assertEquals((await r2("other", "FILES", "list")).value.objects, []);
   assertEquals((await r2("acme", "FILES", "get", "k")).value.text, "acme's");
 });
@@ -844,6 +845,177 @@ both("env.<R2>: large contents are streamed, up to the limit, and in parts", asy
   assertEquals(await w.db.collection("_CellObjectUpload").countDocuments({}), 0);
 });
 
+both("env.<D1>: statements, values, batch as one transaction and errors", async (w) => {
+  const c = w.cell("DATA", "sql");
+  const as = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+  const ok = async (work: Promise<Any>) => {
+    const r = await work;
+    assert("value" in r, JSON.stringify(r));
+    return r.value;
+  };
+  const d1 = (method: string, sql: string, params?: unknown[], ...args: unknown[]) =>
+    ok(as(() => c.d1("SQL", method, sql, params, ...args)));
+  const fails = async (work: () => Promise<Any>) => {
+    const { name, code, message } = await as(work);
+    assertEquals([name, code], ["CellError", "bad_request"], message);
+    return message;
+  };
+  const made = await ok(as(() =>
+    c.d1Call(
+      "SQL",
+      "exec",
+      "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT UNIQUE, n REAL, b BLOB)\n\n" +
+        "CREATE TABLE child (id INTEGER PRIMARY KEY, t INTEGER REFERENCES t(id))\n",
+    )
+  ));
+  assertEquals([made.count, typeof made.duration], [2, "number"]);
+  const insert = await d1("run", "INSERT INTO t (a, n, b) VALUES (?, ?, ?)", [
+    ...["é", 1.5, new Uint8Array([1, 2])],
+  ]);
+  assertEquals([insert.success, insert.results], [true, []]);
+  const { changes, last_row_id, changed_db, served_by, size_after } = insert.meta;
+  assertEquals([changes, last_row_id, changed_db, served_by], [1, 1, true, "zenith"]);
+  assert(size_after > 0);
+  const row = { id: 1, a: "é", n: 1.5, b: [1, 2] };
+  const all = await d1("all", "SELECT * FROM t WHERE a = ?1 OR a = ?1", ["é"]);
+  assertEquals([all.results, all.meta.changes, all.meta.changed_db], [[row], 0, false]);
+  assertEquals(await d1("first", "SELECT * FROM t"), row);
+  assertEquals(await d1("first", "SELECT * FROM t", [], "n"), 1.5);
+  assertEquals(await d1("first", "SELECT * FROM t WHERE id = 9"), null);
+  assertEquals(await d1("raw", "SELECT id, a FROM t"), [[1, "é"]]);
+  assertEquals(await d1("raw", "SELECT id, id + 1 AS id FROM t", [], { columnNames: true }), [
+    ...[["id", "id"], [1, 2]],
+  ]);
+  assertEquals(await d1("raw", "SELECT ?, ?, ?, typeof(?)", [true, false, null, 1.5]), [
+    ...[[1, 0, null, "real"]],
+  ]);
+  assertEquals(await d1("raw", "SELECT hex(?)", [new Uint8Array([171, 1]).buffer]), [["AB01"]]);
+  assertEquals((await d1("run", "INSERT INTO t (a) VALUES ('r') RETURNING id, a")).results, [
+    { id: 2, a: "r" },
+  ]);
+
+  // One that fails: none is done.
+  const both = await fails(() =>
+    c.d1Batch("SQL", [["INSERT INTO t (a) VALUES (?)", "x"], ["INSERT INTO t (a) VALUES (?)", "é"]])
+  );
+  assert(both.startsWith("D1_ERROR: UNIQUE constraint failed: t.a"), both);
+  assertEquals(await d1("first", "SELECT count(*) AS n FROM t", [], "n"), 2);
+  const batch = await ok(
+    as(() =>
+      c.d1Batch("SQL", [["INSERT INTO t (a) VALUES (?)", "x"], ["SELECT count(*) AS n FROM t"]])
+    ),
+  );
+  assertEquals(batch.map((r: Any) => r.results), [[], [{ n: 3 }]]);
+  assertEquals(await ok(as(() => c.d1Batch("SQL", []))), []);
+  // Nor does a statement end the transaction of the batch.
+  for (const end of ["COMMIT", "/* x */ ROLLBACK", "SAVEPOINT a", "BEGIN"]) {
+    await fails(() => c.d1Batch("SQL", [["INSERT INTO t (a) VALUES ('no')"], [end]]));
+  }
+  assertEquals(await d1("first", "SELECT count(*) AS n FROM t WHERE a = 'no'", [], "n"), 0);
+  // exec() stops at the line that fails, and the ones before stay.
+  const line = await fails(() =>
+    c.d1Call(
+      "SQL",
+      "exec",
+      "INSERT INTO t (a) VALUES ('l1')\nNOPE\nINSERT INTO t (a) VALUES ('l3')",
+    )
+  );
+  assert(line.startsWith("D1_EXEC_ERROR: Error in line 2: NOPE"), line);
+  assertEquals(await d1("raw", "SELECT a FROM t WHERE a LIKE 'l_'"), [["l1"]]);
+
+  const wrong = (sql: string, params?: unknown[], method = "run", ...args: unknown[]) =>
+    fails(() => c.d1("SQL", method, sql, params, ...args));
+  assertEquals(await wrong("SELECT * FROM nope"), "D1_ERROR: no such table: nope");
+  assert((await wrong("INSERT INTO child (t) VALUES (99)")).includes("FOREIGN KEY constraint"));
+  await wrong("SELECT ?, ?", [1]);
+  await wrong("SELECT ?", [1, 2]);
+  await wrong("");
+  await wrong(`SELECT '${"x".repeat(100_000)}'`);
+  await wrong(`SELECT ${Array(101).fill("?").join()}`, Array(101).fill(1));
+  for (const own of ["ATTACH 'x' AS y", "PRAGMA journal_mode = DELETE", "SELECT * FROM _cf_KV"]) {
+    await wrong(own);
+  }
+  for (const value of [{ a: 1 }, 1n, ["x"], undefined]) {
+    assert((await wrong("SELECT ?", [value])).startsWith("D1_TYPE_ERROR"));
+  }
+  assert((await wrong("SELECT 1 AS a", [], "first", "b")).startsWith("D1_COLUMN_NOTFOUND"));
+  assert((await wrong("SELECT ?", ["x".repeat(1_000_000)])).includes("1 MB"));
+  // An answer that is too large is not done half way: the write is not there either.
+  const large = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) ";
+  assert(
+    (await wrong(
+      `${large}INSERT INTO t (a) SELECT 'big' || x || hex(zeroblob(400)) FROM c RETURNING a`,
+    ))
+      .includes("1 MiB"),
+  );
+  assertEquals(await d1("first", "SELECT count(*) AS n FROM t WHERE a LIKE 'big%'", [], "n"), 0);
+  for (const method of ["withSession", "dump"]) {
+    const { name, code } = await as(() => c.d1Call("SQL", method));
+    assertEquals([name, code], ["CellError", "unsupported"]);
+  }
+});
+
+both("env.<D1>: each database and customer apart, with one writer for every replica", async (w) => {
+  const c = w.cell("DATA", "one"), part = w.cell("PART", "two");
+  const d1 = (
+    tenant: string | null,
+    name: string,
+    method: string,
+    sql: string,
+    params?: unknown[],
+  ) => w.as("ana", tenant, () => c.d1(name, method, sql, params));
+  const TABLE = "CREATE TABLE IF NOT EXISTS n (v)";
+  for (const tenant of ["acme", "other", null]) {
+    for (const name of ["SQL", "SQL2"]) {
+      await d1(tenant, name, "run", TABLE);
+      await d1(tenant, name, "run", "INSERT INTO n VALUES (?)", [`${tenant} ${name}`]);
+    }
+  }
+  for (const tenant of ["acme", "other", null]) {
+    for (const name of ["SQL", "SQL2"]) {
+      const { value } = await d1(tenant, name, "raw", "SELECT v FROM n");
+      assertEquals(value, [[`${tenant} ${name}`]]);
+    }
+  }
+  // Two classes with the grant share the database; without it, nothing: neither the binding nor its cell.
+  const shared = await w.as("ana", "acme", () => part.d1("SQL2", "raw", "SELECT v FROM n"));
+  assertEquals(shared.value, [["acme SQL2"]]);
+  const names: string[] = await w.as("ana", "acme", () => part.names());
+  assert(!names.includes("SQL") && !names.some((n) => n.startsWith("__Zenith")), names.join());
+  for (const tenant of ["", "..", "acme:SQL", "acme%3ASQL"]) {
+    const e = await w.as("ana", null, () =>
+      zenithContext.run(
+        { ...zenithContext.getStore(), tenantId: tenant } as ZenithContext,
+        () => c.d1("SQL", "raw", "SELECT v FROM n"),
+      ));
+    assertEquals([e.name, e.code], ["CellError", "bad_request"], tenant);
+  }
+  // Writers at once, from several cells: none is lost.
+  await Promise.all(
+    Array.from(
+      { length: 30 },
+      (_, i) =>
+        w.as(
+          "ana",
+          "acme",
+          () => w.cell("DATA", `w${i % 5}`).d1("SQL", "run", "UPDATE n SET v = v || '.'"),
+        ),
+    ),
+  );
+  const { value } = await d1("acme", "SQL", "first", "SELECT v FROM n");
+  assertEquals(value.v, `acme SQL${".".repeat(30)}`);
+  // Cloud Code, in the customer of the request.
+  const own = Zen.Cells.env(w.appId).SQL2 as Any;
+  assertEquals(
+    await w.as("ana", "other", () => own.prepare("SELECT v FROM n").first("v")),
+    "other SQL2",
+  );
+
+  assertEquals(await w.app.engine.cells.eraseTenant("acme"), { _CellData: 2 });
+  assert((await d1("acme", "SQL", "raw", "SELECT v FROM n")).message.includes("no such table"));
+  assertEquals((await d1("other", "SQL", "raw", "SELECT v FROM n")).value, [["other SQL"]]);
+});
+
 onWorkerd(
   "a call that is cut is asked again and done once, whichever engine answers",
   async (w) => {
@@ -867,6 +1039,15 @@ onWorkerd(
     assert(refused.message.includes("the trigger said no"));
     await ana(() => c.use("DB", "delete", "CellNote", made.objectId));
     assertEquals(cut, 10);
+    // A write in a database, and the lines of an exec() that stops half way: once too.
+    const data = w.cell("DATA", "cut");
+    const exec = (sql: string) => ana(() => data.d1Call("SQL", "exec", sql));
+    assertEquals((await exec("CREATE TABLE n (v)")).value.count, 1);
+    const stopped = await exec("INSERT INTO n VALUES (1)\nNOPE");
+    assert(stopped.message.startsWith("D1_EXEC_ERROR: Error in line 2"), stopped.message);
+    await ana(() => data.d1Batch("SQL", [["INSERT INTO n VALUES (?)", 2]]));
+    assertEquals((await ana(() => data.d1("SQL", "raw", "SELECT v FROM n"))).value, [[1], [2]]);
+    assertEquals(cut, 18);
     assertEquals(await w.db.collection("CellNote").countDocuments({}), 0);
     assertEquals(await w.db.collection("_Job").countDocuments({}), 1);
     // One per insert: neither the increment nor the delete runs beforeSave.
@@ -934,6 +1115,7 @@ onWorkerd(
         ["agents.turn", "parity", [], "hi"],
         ["queue.send", "MAIL", [{ body: 1 }]],
         ["r2.head", "FILES", "k"],
+        ["d1.batch", "SQL", [{ sql: "SELECT 1", params: [] }]],
       ]
     ) assertEquals(await ask(`zc1.${p}.PEER.${m!.PEER}`, op as string, args), [403, 119]);
     // The route of the contents, the same.

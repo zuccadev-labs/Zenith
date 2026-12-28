@@ -9,6 +9,7 @@ import type { AsyncLocalStorage } from "node:async_hooks";
 import { AgentSessionCell } from "./agent-cell.ts";
 import { DATA_SOURCE, dataBindings } from "./data-bindings.ts";
 import type { CellCallContext } from "./grant.ts";
+import { ZenithD1Cell } from "./d1.ts";
 import { KV_SOURCE, kvNamespace, ZenithKVCell } from "./kv.ts";
 import {
   cellDecode,
@@ -261,7 +262,7 @@ export function workerdCells(
   const envOf = (env: Any, binding: string) => {
     const out: Any = {};
     for (const name of Object.keys(env)) {
-      if (["ZENITH", "ZENITH_CELLS_TOKEN", "__ZenithKV"].includes(name)) continue;
+      if (["ZENITH", "ZENITH_CELLS_TOKEN"].includes(name) || name.startsWith("__Zenith")) continue;
       out[name] = project.namespaces.includes(name) ? namespaceOf(env[name]) : env[name];
     }
     const tenant = () => {
@@ -432,5 +433,5 @@ export const RUNTIME_SOURCE: string = [
   DATA_SOURCE,
   String(AgentSessionCell),
   String(workerdCells),
-  `export { ${ZenithKVCell.name}, ${AgentSessionCell.name}, ${workerdCells.name} };`,
+  `export { ${ZenithKVCell.name}, ${ZenithD1Cell.name}, ${AgentSessionCell.name}, ${workerdCells.name} };`,
 ].join("\n");

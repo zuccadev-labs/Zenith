@@ -225,7 +225,8 @@ export class LocalCellsProvider {
   /** The `env` a cell of `className` receives: every namespace, the variables and its extras. */
   env(className?: string): CellEnv {
     const env: CellEnv = { ...this.#o.vars };
-    for (const [b, e] of this.#bindings) env[b] = e.ns;
+    // The cells of the engine are reached through what the grants give, never by their name.
+    for (const [b, e] of this.#bindings) if (!b.startsWith("__Zenith")) env[b] = e.ns;
     const entry = className ? this.#classes.get(className) : undefined;
     if (!entry) return env;
     Object.assign(env, entry.env);

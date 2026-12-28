@@ -75,6 +75,10 @@ const LEFT_OUT = new Map<string, string>([
     "the objects of the cells' R2 buckets: copy the file storage and this class with their own tools",
     "_CellObject",
   ),
+  ...because(
+    "which cells keep data of each customer: their databases are not in the copy",
+    "_CellData",
+  ),
   ...because("Zenith makes them again", "_FileVariant", "_SearchIndex", "_SearchDoc"),
   ...because("state of this server, not of the app", "_Migration", "_ZenithFeature"),
   ...because("a time series: back it up with the database's own tools", "_TimeSeries"),

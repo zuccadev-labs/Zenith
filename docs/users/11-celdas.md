@@ -119,7 +119,7 @@ código corre en los dos proveedores con el mismo resultado:
 // zen.config.ts
 cells: {
   grants: { // por el binding de cada clase
-    ROOMS: ["db", "ai", "function:notify", "kv:CACHE", "queue:EMAILS", "r2:FILES"],
+    ROOMS: ["db", "ai", "function:notify", "kv:CACHE", "queue:EMAILS", "r2:FILES", "d1:SHOP"],
   },
 }
 ```
@@ -146,6 +146,7 @@ export class Room {
 | `kv:<NOMBRE>`       | `<NOMBRE>`                 | Un `KVNamespace`                                                                                                                      |
 | `queue:<NOMBRE>`    | `<NOMBRE>`                 | Un productor `Queue` sobre la cola de trabajos                                                                                        |
 | `r2:<NOMBRE>`       | `<NOMBRE>`                 | Un [`R2Bucket`](#archivos-r2) sobre la pieza `storage`. Con `r2:<NOMBRE>/<prefijo>`, solo las claves que empiezan por ese prefijo     |
+| `d1:<NOMBRE>`       | `<NOMBRE>`                 | Una [`D1Database`](#bases-sql-d1), una base SQLite por cliente                                                                        |
 
 - **Sin concesiones no hay nada.** En `local`, una clase que no aparece en `grants` conserva lo que recibía antes: los
   espacios de `kv`, las colas de `queues` y los `vars`. En workerd, solo los `vars`. Un nombre mal escrito detiene el
@@ -193,6 +194,37 @@ const factura = await this.env.FILES.get(`facturas/${id}.pdf`, { range: request.
 Respecto a Cloudflare: `put()` admite además un _stream_ sin longitud conocida. No hay `ssecKey`, clases de
 almacenamiento (`storageClass`), notificaciones, reglas de ciclo de vida ni URLs firmadas o públicas: una opción que
 no existe lanza un `CellError`, no se ignora.
+
+### Bases SQL (D1)
+
+`env.SHOP`, con la concesión `d1:SHOP`, es el `D1Database` de Cloudflare: `prepare`, `bind`, `first`, `all`, `run`, `raw`,
+`batch` y `exec`.
+
+```ts
+await this.env.SHOP.exec("CREATE TABLE IF NOT EXISTS pedidos (id INTEGER PRIMARY KEY, total REAL)");
+const [alta, suma] = await this.env.SHOP.batch([ // o las dos o ninguna
+  this.env.SHOP.prepare("INSERT INTO pedidos (total) VALUES (?)").bind(12.5),
+  this.env.SHOP.prepare("SELECT sum(total) AS total FROM pedidos"),
+]);
+```
+
+- **Dónde vive:** cada base es una celda interna con su SQLite, una por app, cliente y nombre. Escribe solo esa celda, da
+  igual cuántas celdas o réplicas llamen. Con varias réplicas usa el proveedor `workerd`: en `local`, como el resto de las
+  celdas, cada proceso tiene las suyas.
+- **Quién llega:** las clases con la concesión, y Cloud Code con `Zen.Cells.env().SHOP`. Cada llamada pasa por Zenith, que
+  la comprueba. Un cliente no puede nombrar la base de otro.
+- **`batch()`** es una transacción. **`exec()`** no: ejecuta cada línea como una sentencia, se para en la que falla y
+  conserva las anteriores.
+- **Si se corta** una escritura en workerd, se repite con el mismo id y se hace una sola vez.
+- **Límites:** 100 000 bytes por sentencia, 100 parámetros, 1000 sentencias en un `batch()`, 1 MB por llamada y 1 MiB por
+  respuesta. Una escritura que devuelve más con `RETURNING` tampoco se hace. En `local` la base ocupa como mucho
+  `cells.maxStorageBytesPerCell`.
+- **Errores:** `CellError` `bad_request` con el texto de D1 (`D1_ERROR: …`, `D1_EXEC_ERROR: …`, `D1_TYPE_ERROR: …`).
+- **Al borrar un cliente** con sus datos se borran sus bases. La pieza `backup` no las copia: copia la carpeta de las
+  celdas, o el almacenamiento de workerd.
+
+Respecto a Cloudflare: no hay `withSession()`, `dump()`, réplicas de lectura, _Time Travel_ ni migraciones de `wrangler`;
+los dos primeros lanzan `unsupported`. En `local`, `meta.rows_read` cuenta las filas devueltas, no las recorridas.
 
 ### WebSockets
 
@@ -476,6 +508,8 @@ nodo sirve el proyecto de su disco. El estado que haya en el bucket de celld no 
   `transactionSync`.
 - **`sql.exec`:** rechaza `ATTACH`, `VACUUM INTO`, los PRAGMA que no sean de lectura del esquema y las tablas
   `_cf_*`/`_zc_*`.
+- **`sql.exec` en una transacción:** rechaza `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` y `RELEASE`. workerd los rechaza
+  siempre.
 - **`deleteAll()`:** no borra la alarma.
 - **`sql.exec` y los bytes:** una columna BLOB sale como `Uint8Array`; en workerd y Cloudflare, como `ArrayBuffer`.
 - **`WebSocketPair`:** no existe. Usa `ctx.upgradeWebSocket`, que funciona en los dos proveedores.

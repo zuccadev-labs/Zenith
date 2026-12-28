@@ -89,6 +89,7 @@ Deno.test("cells.grants: a typo or a name that is taken stops the boot", () => {
       "queue:MAIL",
       "r2:FILES",
       "r2:PUB/a/b",
+      "d1:SQL",
     ],
   });
   for (
@@ -102,6 +103,8 @@ Deno.test("cells.grants: a typo or a name that is taken stops the boot", () => {
       ["r2:A/"],
       ["r2:a-b/x"],
       ["r2:A", "r2:A/x"],
+      ["d1:"],
+      ["d1:A/x"],
       ["function:"],
       [
         "kv:TAKEN",

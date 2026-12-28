@@ -102,6 +102,20 @@ export class Data {
       return { ...await plain(o), same: again.version === o.version, uploadId: made.uploadId };
     });
   }
+  // D1: `steps` are calls of the database `name`, each with its statement and parameters.
+  d1(name, method, sql, params = [], ...args) {
+    return trying(() => this.env[name].prepare(sql).bind(...params)[method](...args));
+  }
+  d1Batch(name, list) {
+    const db = this.env[name];
+    return trying(() => db.batch(list.map(([sql, ...params]) => db.prepare(sql).bind(...params))));
+  }
+  d1Call(name, method, ...args) {
+    return trying(async () => await this.env[name][method](...args));
+  }
+  names() {
+    return Object.keys(this.env).sort();
+  }
   // The end of the first part and the start of the second one.
   async r2Edge(key, offset, length) {
     return new Uint8Array(

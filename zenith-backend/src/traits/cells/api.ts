@@ -23,6 +23,7 @@ import {
 } from "./grant.ts";
 import { cellDecode, cellEncode, cellErrorOf, zenithBindings } from "./portable.ts";
 import { KV_CELL_CLASS, type KVNamespace, kvNamespace, ZenithKVCell } from "./kv.ts";
+import { D1_CELL_CLASS, ZenithD1Cell } from "./d1.ts";
 import { type CellClassOptions, type CellsStats, LocalCellsProvider } from "./local.ts";
 import type { CellStreamCall } from "./r2.ts";
 import { DEFAULT_MAX_OBJECT_BYTES, type R2StoreDeps } from "./r2-store.ts";
@@ -72,7 +73,7 @@ export interface CellsConfig {
   /**
    * What each cell class (by its binding) gets from Zenith in its `env`, the same on both providers: `db` (`env.DB`),
    * `db:server` (its `useMasterKey`), `ai` (`env.AI`), `function:<name>` (`env.FUNCTIONS`), `agents`
-   * (`env.AGENT_RUNTIME`), `kv:<NAME>`, `queue:<NAME>` and `r2:<NAME>`, or `r2:<NAME>/<prefix>` for the keys that start
+   * (`env.AGENT_RUNTIME`), `kv:<NAME>`, `queue:<NAME>`, `d1:<NAME>` and `r2:<NAME>`, or `r2:<NAME>/<prefix>` for the keys that start
    * with it (`env.<NAME>`). On workerd, a class that is not here gets none.
    */
   readonly grants?: Readonly<Record<string, readonly string[]>>;
@@ -143,8 +144,8 @@ export interface CellsApi extends CellsHandle {
     args: unknown[],
     body: ReadableStream<Uint8Array> | null,
   ): Promise<{ value: unknown; body?: ReadableStream<Uint8Array> }>;
-  /** Deletes the objects a customer has in the cells' buckets, and answers how many. */
-  eraseTenant(tenantId: string): Promise<number>;
+  /** Deletes what a customer has in the cells' buckets and databases, and answers how many of each class. */
+  eraseTenant(tenantId: string): Promise<Record<string, number>>;
   /** Closes the provider. */
   close(): Promise<void>;
 }
@@ -222,6 +223,7 @@ export function createCellsApi(
     db: () => deps.db?.(),
     contents: () => deps.contents?.(),
     maxBytes: () => config.maxObjectBytes ?? DEFAULT_MAX_OBJECT_BYTES,
+    cells: (binding) => internal(binding),
   });
   const bindingDeps: BindingDeps = {
     data,
@@ -281,11 +283,13 @@ export function createCellsApi(
       stream: ((op, args, body) => once(op, args, body)) as CellStreamCall,
     };
   };
-  /** Every bucket some class has, for Cloud Code: it is the server, so whole. */
+  /** Every bucket and database some class has, for Cloud Code: it is the server, so whole. */
   const serverData = () => {
     const names = [
       ...new Set(
-        Object.values(config.grants ?? {}).flat().flatMap((g) => /^r2:[^/]+/.exec(g)?.[0] ?? []),
+        Object.values(config.grants ?? {}).flat().flatMap((g) =>
+          /^(r2:[^/]+|d1:.+)/.exec(g)?.[0] ?? []
+        ),
       ),
     ];
     const { call, stream } = here((op, args, body) =>
@@ -298,12 +302,12 @@ export function createCellsApi(
       ...(config.kv ?? []),
       ...Object.values(config.grants ?? {}).flat().flatMap((g) => /^kv:(.+)$/.exec(g)?.[1] ?? []),
     ]);
+  /** The cells of a class of the engine. */
+  // deno-lint-ignore no-explicit-any
+  const internal = (binding: string): DurableObjectNamespace<any> =>
+    (kind() === "workerd" ? workerd() : localProvider()).namespace(binding);
   const kv = (name: string): KVNamespace =>
-    kvNamespace(
-      (kind() === "workerd" ? workerd() : localProvider()).namespace(`__${KV_CELL_CLASS}`),
-      name,
-      tenant,
-    );
+    kvNamespace(internal(`__${KV_CELL_CLASS}`), name, tenant);
 
   const localProvider = (): LocalCellsProvider => {
     if (local) return local;
@@ -324,6 +328,9 @@ export function createCellsApi(
     if (kvNames().size) {
       const ns = p.define(KV_CELL_CLASS, ZenithKVCell, { binding: `__${KV_CELL_CLASS}` });
       for (const name of config.kv ?? []) vars[name] = kvNamespace(ns, name, tenant);
+    }
+    if (Object.values(config.grants ?? {}).flat().some((g) => g.startsWith("d1:"))) {
+      p.define(D1_CELL_CLASS, ZenithD1Cell, { binding: `__${D1_CELL_CLASS}` });
     }
     for (const name of config.queues ?? []) vars[name] = api.queue(name);
     // The vars object is shared with the provider, so the bindings above are in every env.

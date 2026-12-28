@@ -68,6 +68,11 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
     todas las llamadas;
   - esa ruta escribe el final del contenido. workerd cierra bien una petición aunque se rompa el _stream_ que la
     alimenta, y sin esa marca Zenith guardaba medio archivo como si estuviera entero.
+- **D1** (2026-12-28) es una celda interna por base: el escritor único que hace falta ya lo da la celda, en los dos
+  proveedores. Las llamadas pasan por Zenith en lugar de ir de celda a celda, como hace KV, para que decida
+  `cells.grants` y no el proyecto generado. Cuesta una vuelta más por llamada; `batch()` la reparte.
+- **`_CellData`** apunta qué celdas guardan datos de cada cliente, antes de que tengan ninguno. workerd no sabe listar sus
+  celdas, y sin eso no habría forma de borrarlas con el cliente.
 
 ## Verificación
 

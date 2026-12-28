@@ -26,6 +26,7 @@
  */
 import { AGENT_SESSIONS_BINDING } from "./agent-cell.ts";
 import { type CellCallContext, checkGrants } from "./grant.ts";
+import { D1_CELL_CLASS } from "./d1.ts";
 import { KV_CELL_CLASS } from "./kv.ts";
 import {
   cellDecode,
@@ -167,6 +168,9 @@ function projectOf(options: Omit<WorkerdProjectOptions, "outDir">) {
   if (all.some((g) => g.startsWith("kv:"))) {
     classes.push({ className: KV_CELL_CLASS, binding: KV_BINDING });
   }
+  if (all.some((g) => g.startsWith("d1:"))) {
+    classes.push({ className: D1_CELL_CLASS, binding: `__${D1_CELL_CLASS}` });
+  }
   const callsZenith = all.some((g) => !g.startsWith("kv:"));
   let url: string | undefined;
   if (callsZenith) {
@@ -243,6 +247,7 @@ export function workerdEntryModule(
 ): string {
   const own: Record<string, string> = {
     [KV_CELL_CLASS]: "ZenithKVCell",
+    [D1_CELL_CLASS]: "ZenithD1Cell",
     ZenithAgentSession: "AgentSessionCell",
   };
   const imports = classes.flatMap((c, i) =>
@@ -256,7 +261,7 @@ export function workerdEntryModule(
 import { DurableObject } from "cloudflare:workers";
 import { AsyncLocalStorage } from "node:async_hooks";
 import router from "./${ROUTER}";
-import { AgentSessionCell, workerdCells, ZenithKVCell } from "./${RUNTIME}";
+import { AgentSessionCell, workerdCells, ZenithD1Cell, ZenithKVCell } from "./${RUNTIME}";
 ${imports}
 
 const cells = workerdCells(new AsyncLocalStorage(), ${JSON.stringify(project, null, 2)});

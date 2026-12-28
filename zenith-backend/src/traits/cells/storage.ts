@@ -60,11 +60,17 @@ const SAFE_PRAGMAS = new Set([
  * (another cell's database), `VACUUM INTO` a file, PRAGMAs that change limits or journaling, and the
  * runtime's own tables (`_cf_*`, `_zc_*`).
  */
-function guardSql(stmt: string): void {
+function guardSql(stmt: string, inTransaction: boolean): void {
   const head = stmt.replace(/^(\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, "");
   const word = /^(\w+)/.exec(head)?.[1]?.toUpperCase();
   if (word === "ATTACH" || word === "DETACH" || (word === "VACUUM" && /\bINTO\b/i.test(head))) {
     throw new CellError("bad_request", `sql.exec(): ${word} is not allowed in a cell`);
+  }
+  // It would end the transaction of `transactionSync()` halfway, and its rollback would find nothing.
+  if (
+    inTransaction && /^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)$/.test(word ?? "")
+  ) {
+    throw new CellError("bad_request", `sql.exec(): ${word} is not allowed in a transaction`);
   }
   if (word === "PRAGMA") {
     const name = /^PRAGMA\s+(?:\w+\.)?(\w+)\s*(=|\()?/i.exec(head);
@@ -108,8 +114,11 @@ class Cursor<T extends SqlRow> implements SqlStorageCursor<T> {
   readonly columnNames: string[];
   readonly rowsRead: number;
   readonly rowsWritten: number;
-  constructor(rows: T[], columns: string[], written: number) {
+  #lists?: SqlStorageValue[][];
+  /** `lists`: the rows as lists, when two columns have one name. */
+  constructor(rows: T[], columns: string[], written: number, lists?: SqlStorageValue[][]) {
     this.#rows = rows;
+    this.#lists = lists;
     this.columnNames = columns;
     this.rowsRead = rows.length;
     this.rowsWritten = written;
@@ -135,7 +144,10 @@ class Cursor<T extends SqlRow> implements SqlStorageCursor<T> {
     return rest[0];
   }
   *raw(): IterableIterator<SqlStorageValue[]> {
-    for (const row of this.toArray()) yield this.columnNames.map((c) => row[c]);
+    const from = this.#i;
+    const rest = this.toArray();
+    if (this.#lists) return yield* this.#lists.slice(from);
+    for (const row of rest) yield this.columnNames.map((c) => row[c]);
   }
 }
 
@@ -541,7 +553,7 @@ export class CellStorage implements DurableObjectStorage {
       const src = stmt.sourceSQL;
       const at = rest.indexOf(src);
       if (!src || at < 0) throw new Error("sql.exec(): cannot split the statements of this query");
-      guardSql(src);
+      guardSql(src, this.#savepoint > 0);
       statements.push(src);
       rest = rest.slice(at + src.length);
       const isLast = !rest.trim().replace(/^;+/, "").trim();
@@ -552,17 +564,46 @@ export class CellStorage implements DurableObjectStorage {
     return last;
   }
 
+  /**
+   * Whether `stmt` has `n` parameters or more. node:sqlite does not say how many, and leaves the ones without a value as
+   * NULL, which workerd refuses; an EXPLAIN has the same ones and runs nothing.
+   */
+  #takes(stmt: StatementSync, n: number): boolean {
+    if (!/[?:@$]/.test(stmt.sourceSQL) || /^\s*EXPLAIN\b/i.test(stmt.sourceSQL)) return false;
+    try {
+      this.#db.prepare(`EXPLAIN ${stmt.sourceSQL}`).all(...Array(n).fill(null));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   #run<T extends SqlRow>(stmt: StatementSync, bindings: unknown[]): Cursor<T> {
     const params = bindings.map((b) =>
       b instanceof ArrayBuffer ? new Uint8Array(b) : typeof b === "boolean" ? Number(b) : b
     ) as (string | number | bigint | null | Uint8Array)[];
     const columns = stmt.columns().map((c) => c.name);
+    if (this.#takes(stmt, params.length + 1)) {
+      throw new CellError("bad_request", "sql.exec(): wrong number of parameters for the query");
+    }
     try {
       if (columns.length) {
         const before = this.#db.prepare("SELECT total_changes() AS n").get() as SqlRow;
-        const rows = stmt.all(...params) as T[];
+        const twice = new Set(columns).size < columns.length;
+        if (twice) stmt.setReturnArrays(true);
+        const lists = stmt.all(...params) as unknown as SqlStorageValue[][];
+        const rows = (twice
+          ? lists.map((r) =>
+            Object.fromEntries(r.map((v, i) => [columns[i], v]))
+          )
+          : lists) as T[];
         const after = this.#db.prepare("SELECT total_changes() AS n").get() as SqlRow;
-        return new Cursor<T>(rows, columns, Number(after.n) - Number(before.n));
+        return new Cursor<T>(
+          rows,
+          columns,
+          Number(after.n) - Number(before.n),
+          twice ? lists : undefined,
+        );
       }
       const r = stmt.run(...params);
       return new Cursor<T>([], [], Number(r.changes));

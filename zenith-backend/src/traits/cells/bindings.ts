@@ -39,7 +39,7 @@ export interface BindingDeps {
   jobs: () => JobQueueLike;
   /** The agents' runtime, when the `adkAgents` piece is on. */
   agents?: () => AgentRuntime | undefined;
-  /** The bindings of data (`r2:`), which read their own grants. */
+  /** The bindings of data (`r2:`, `d1:`), which read their own grants. */
   data?: DataOps;
 }
 
@@ -160,7 +160,7 @@ export async function runCellOp(deps: BindingDeps, o: CellOp): Promise<unknown> 
     const once = o.requestId && `cells:${o.cls}:${await scopeOf(o)}:${o.requestId}`;
     return await sendToQueue(deps.jobs(), name, messages, once || undefined);
   }
-  if (deps.data && piece === "r2") return (await deps.data.run(o)).value;
+  if (deps.data && (piece === "r2" || piece === "d1")) return (await deps.data.run(o)).value;
   throw new CellError("bad_request", `no operation "${o.op}"`);
 }
 

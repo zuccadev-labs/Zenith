@@ -15,9 +15,17 @@
   metadata and checksums, `delete`, `list` with `prefix`, `cursor` and `delimiter`, and multipart uploads. Contents are
   streamed, up to `cells.maxObjectBytes` (100 MiB) per call, and each app, customer and bucket has its own keys. Deleting
   a customer with its data deletes them. Cells on workerd need the project generated again to use them.
+- **Cells: D1 databases**, on both providers. A `d1:<NAME>` grant gives a class Cloudflare's `D1Database`: `prepare`, `bind`,
+  `first`, `all`, `run`, `raw`, `batch` as one transaction and `exec`. Each database is a cell of its own for each app and
+  customer, so it has one writer however many replicas call, and a write whose answer was lost is done once. Deleting a
+  customer with its data deletes them.
 
 ### Changed
 
+- **Cells on `local`, `sql.exec()`:** as workerd, a query with fewer values than parameters throws instead of taking NULL for
+  the rest, and `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` throw inside a transaction, which they ended
+  halfway. `raw()` keeps two columns with one name.
+- **Cells:** `env` no longer shows the engine's own namespaces (`__ZenithKV`).
 - **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,
   large calls by hand in Firefox.
 
