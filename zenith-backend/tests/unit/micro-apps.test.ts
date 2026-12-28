@@ -156,7 +156,9 @@ Deno.test("licenses: a function of a micro-app needs a license in force of the c
 
   const none = await e.call("POST", "/functions/memory_search", { headers: bearer(k), body: {} });
   assertEquals(none.status, 403);
-  assertStringIncludes((await none.json()).error, "license required: memory");
+  const refusal = await none.json();
+  assertStringIncludes(refusal.error, "license required: memory");
+  assertEquals(refusal.reason, "license_required");
   // The gates see the name the handler runs, however the URL spells it.
   const spelled = await e.call("POST", "/functions/memory%5Fsearch", {
     headers: bearer(k),

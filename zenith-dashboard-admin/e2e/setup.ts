@@ -58,7 +58,10 @@ async function watch(target: string): Promise<{ server: Server; url: string }> {
       res.writeHead(answer.statusCode!, answer.headers);
       answer.pipe(res);
     });
-    out.on("error", () => res.destroy());
+    out.on("error", (e: NodeJS.ErrnoException) => {
+      console.error(`[between] ${req.method} ${req.url}: ${e.code} (reused connection: ${out.reusedSocket})`);
+      res.destroy();
+    });
     req.pipe(out);
   });
   return { url: `http://127.0.0.1:${await listen(server)}`, server };
@@ -138,6 +141,8 @@ export default async function setup(project: TestProject) {
     ]);
     children.push(dashboard);
     await until(dashboard, /\[dashboard\] http:\S+\//, "The dashboard");
+    // What either server says of a failure, beside the test that saw it.
+    for (const child of children) child.stderr!.pipe(process.stderr, { end: false });
     project.provide("url", url);
     project.provide("witness", between.url);
     project.provide("zenith", ready.url!);

@@ -1346,15 +1346,16 @@ export const ZenCloud: ZenCloudAPI = {
     }
 
     const meter = meterFor(tenantId);
-    const refuse = (code: number, message: string): never => {
+    const refuse = (code: number, message: string): never => deny(new ZenCloudError(code, message));
+    const deny = (e: ZenCloudError): never => {
       meter?.record("denied");
-      throw new ZenCloudError(code, message);
+      throw e;
     };
     let license: ZenEffectiveLicense | undefined;
     if (app) {
       const found = tenantId ? await licenses!.current!(tenantId, app.id) : null;
       if (found) license = licenses!.effective!(found);
-      else if (tenantId || !master) refuse(119, `license required: ${app.id}`);
+      else if (tenantId || !master) deny(new ZenLicenseRequired(app.id));
     }
     // The target micro-app's quotas, as MCP checks them before a tool call.
     const cut = await meter?.check();
@@ -4052,6 +4053,17 @@ export class ZenReauthRequired extends ZenCloudError {
         ? `Sign in again with a second factor to confirm it is you: this needs a sign-in from the last ${maxAgeSeconds} seconds.`
         : `Sign in again to confirm it is you: this needs a sign-in from the last ${maxAgeSeconds} seconds.`,
     );
+  }
+}
+
+/**
+ * The refusal of a customer without a license in force for the micro-app `app`: code 119 with
+ * `reason: "license_required"`, which tells it from the other refusals with that code. `Zen.Cloud.run` throws it.
+ */
+export class ZenLicenseRequired extends ZenCloudError {
+  readonly reason = "license_required";
+  constructor(readonly app: string) {
+    super(ZenithErrorCode.OPERATION_FORBIDDEN, `license required: ${app}`);
   }
 }
 

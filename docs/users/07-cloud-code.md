@@ -159,7 +159,7 @@ Zen.Cloud.define("inv_report_incident", async (req) => {
 - **Licencia de la destino.** Si la función es de una micro-app
   (`Zen.Apps.define`), el cliente necesita una licencia en vigor de esa
   micro-app, no de la que llama; sin ella, la llamada lanza un `Zen.Error` con
-  el código 119 (`license required: <app>`), y la destino recibe en
+  el código 119 y `reason: "license_required"`, y la destino recibe en
   `req.license` su propia licencia.
 - **No se cambia de cliente.** Dentro de una petición con cliente,
   `{ tenantId }` solo puede repetir el suyo: otro responde 119, también con

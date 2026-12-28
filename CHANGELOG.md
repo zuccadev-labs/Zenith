@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+### Added
+
+- **Licenses:** the refusal of a customer without a license in force carries `reason: "license_required"`, in functions, routes,
+  inbound routes and the error of `Zen.Cloud.run`. Code 119 also means other things, and only the text told them apart.
+
 ## [0.13.0] — 2026-12-28
 
 ### Added
