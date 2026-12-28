@@ -140,6 +140,13 @@ Deno.test("devices: a computer gets a token once; it alone runs heartbeats; revo
   );
   await ana("revokeDevice", { deviceObjectId: again.device.objectId });
   assertEquals(await code(as(null)("deviceHeartbeat", { deviceToken: again.deviceToken })), 209);
+  // engine-hub asks this to know whether a computer is still trusted: the token is judged before the app.
+  assertEquals(
+    await code(
+      as(null)("getLatestRelease", { deviceToken: again.deviceToken, appId: "no-such-app" }),
+    ),
+    209,
+  );
   assertEquals((await ana("listMyDevices", {})).total, 0);
 });
 
