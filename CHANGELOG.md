@@ -32,6 +32,12 @@
 - **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,
   large calls by hand in Firefox.
 
+### Fixed
+
+- **Cells on `local`, a deadline that reached other requests:** when a cell loaded a module on its first use (the AI SDK, with
+  `env.AI`), the requests that came later ran as part of that cell's call, and 5 minutes on their calls to cells with
+  `cells.grants` answered 212. A request now starts with a context of its own.
+
 ### Removed
 
 - `tests/e2e/`, four files that only tested the doubles written in them.

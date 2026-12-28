@@ -13,7 +13,6 @@
  *
  * It is not `Zen-Internal-Token`: that one is the master key of the app, on every route.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import { type ZenithContext, zenithContext } from "../../core/context.ts";
 import {
   fromBase64Url,
@@ -30,15 +29,7 @@ import { CellError } from "./types.ts";
 export const GRANT_TTL_MS = 5 * 60_000;
 /** The header of a call back. */
 export const GRANT_HEADER = "Zen-Cells-Grant";
-
-/** Until when the running event of a local cell may use its bindings. */
-export interface CellDeadline {
-  /** In ms since the epoch. It moves while the WebSocket the event opened is renewed (renewal.ts). */
-  until: number;
-  /** Why it ended before. */
-  ended?: CellErrorInfo;
-}
-export const cellDeadline: AsyncLocalStorage<CellDeadline> = new AsyncLocalStorage();
+export { type CellDeadline, cellDeadline } from "../../core/context.ts";
 
 /** What a call takes to a workerd cell: who it is for (`p`), a signature per class (`m`) and the alarm ticket (`t`). */
 export interface CellCallContext {

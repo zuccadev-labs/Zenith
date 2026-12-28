@@ -9,6 +9,7 @@
  * para el ciclo de vida de una request HTTP en Zenith.
  */
 
+import { asRequest } from "./context.ts";
 import { keepSessionToken } from "./session-token.ts";
 import type { ZenithRequestContext } from "./types.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
@@ -951,7 +952,7 @@ export function createRequestHandler(
   const emptyCtx: ZenithRequestContext = { appId: "" };
 
   return async (req: Request): Promise<Response> => {
-    const response = await handle(req);
+    const response = await asRequest(() => handle(req));
     if (response.status === 101) return response; // WebSocket: the upgrade response must not be rebuilt
     try {
       applySecurityHeaders(req, response.headers, security);

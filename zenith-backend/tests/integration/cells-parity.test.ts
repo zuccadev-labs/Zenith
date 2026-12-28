@@ -9,7 +9,7 @@ import { assert, assertEquals, assertRejects } from "@std/assert";
 import { MongoClient } from "mongodb";
 import { createZenithApp, Zen } from "../../src/mod.ts";
 import { defineSchema } from "../../src/core/cloud-schema.ts";
-import { type ZenithContext, zenithContext } from "../../src/core/context.ts";
+import { asRequest, type ZenithContext, zenithContext } from "../../src/core/context.ts";
 import { grantKey, mintContext } from "../../src/traits/cells/grant.ts";
 import {
   generateWorkerdProject,
@@ -211,14 +211,18 @@ async function withWorld(
     await test({
       ...{ appId, masterKey, llm, http, onCall, calls, engines, node, db: client.db(appId) },
       as: (userId, tenantId, fn) =>
-        zenithContext.run({
-          appId,
-          ...(userId ? { auth: { userId, roles: [] } } : {}),
-          ...(userId
-            ? { principal: { kind: "user", userId, roles: [], ...(tenantId ? { tenantId } : {}) } }
-            : {}),
-          ...(tenantId ? { tenantId } : {}),
-        } as ZenithContext, fn),
+        asRequest(() =>
+          zenithContext.run({
+            appId,
+            ...(userId ? { auth: { userId, roles: [] } } : {}),
+            ...(userId
+              ? {
+                principal: { kind: "user", userId, roles: [], ...(tenantId ? { tenantId } : {}) },
+              }
+              : {}),
+            ...(tenantId ? { tenantId } : {}),
+          } as ZenithContext, fn)
+        ),
       cell: (binding, name) => Zen.Cells.get(binding, name, appId),
     });
   } finally {
