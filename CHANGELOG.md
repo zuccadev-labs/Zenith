@@ -14,6 +14,11 @@
   media server: LiveKit's own encryption, with a key of the app that never goes to Zenith or to the media server. Encrypted and
   clear do not mix in a room, and `sfu.requireE2ee` or `permissions.e2ee` in `beforeWatch` refuse whoever enters in clear.
   Zenith cannot check that a client does encrypt.
+- **Large calls, recording** (`sfu.recording`, off by default). LiveKit's Egress records the room as an MP4 in the project's
+  bucket (`files.s3`), and when it ends it is a file of who started it, with its ACL. For who moderates the room
+  (`startRecording()`, `stopRecording()`) and the master key (`/zen/calls/:roomId/recording`, `Zen.Media`). Everybody inside is
+  told (`onRecording`, `isRecording`), before publishing too. A room encrypted end to end is not recorded, nor one of a
+  customer's own LiveKit.
 - **Cells, `env.AI.stream`:** a cell reads the model's reply chunk by chunk, on both providers, as a `ReadableStream` it can
   iterate, send through a WebSocket or answer with. Whoever stops reading aborts the provider's call; a failure half way is a
   `CellError`; 5 minutes and 8 Mi characters at most. Generate the workerd project again to have it.

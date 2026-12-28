@@ -19,6 +19,8 @@
  *   say that they encrypt and those who do not, and can require it (`sfu.requireE2ee`, `permissions.e2ee`).
  * - **Rooms of different customers never meet:** the room's name in the media server is an HMAC of app, customer and
  *   room under a secret of this database, and a token names exactly one room. Two Zeniths can share a media server.
+ * - **Recordings** (`sfu.recording`, recordings.ts) are made by the media server's recorder in the project's bucket,
+ *   only when somebody who moderates the room or the master key asks, and never of a room encrypted end to end.
  * - **Each customer may bring their own server** (`_MediaServer`, `/t/:tenantId/media-server`), its secret sealed
  *   with `ZENITH_SFU_SECRETS_KEY`. A customer with one never falls back to the project's.
  *
@@ -29,6 +31,12 @@ import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/b
 import { hmacSha256Hex, randomHex, seal, sha256Hex, unseal } from "../../core/crypto.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
+import {
+  createRecordings,
+  MEDIA_RECORDING_CLASS,
+  type MediaRecording,
+  type RecordingStorage,
+} from "./recordings.ts";
 import { describeAnswers, describeBodies, object, results } from "../../core/openapi-body.ts";
 import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
 import { claimDelivery, type DeliveryDb, onceDelivery } from "../../security/inbound-replay.ts";
@@ -79,6 +87,11 @@ export interface SfuConfig {
   readonly recheckSeconds?: number;
   /** Only those who encrypt end to end enter, in every room. `beforeWatch` decides room by room (`permissions.e2ee`). */
   readonly requireE2ee?: boolean;
+  /**
+   * Lets who moderates a room, and the master key, record it: off by default. It needs LiveKit's Egress service and the
+   * project's files in a bucket (`files.s3`), whose credentials that LiveKit is given for each recording.
+   */
+  readonly recording?: boolean;
 }
 
 /** A room, for `Zen.Media`. */
@@ -114,6 +127,15 @@ export interface MediaApi {
   ): Promise<{ publish: SfuKind[] }>;
   /** Ends the room for everybody inside. It can be opened again. */
   close(room: MediaRoomRef): Promise<{ removed: number }>;
+  /**
+   * Starts recording the room (`sfu.recording`), or answers with the recording it already has. `owner` is the user who may
+   * read and delete the file; without it, only the master key.
+   */
+  startRecording(room: MediaRoomRef & { owner?: string }): Promise<MediaRecording>;
+  /** Stops recording it; null when nobody was. */
+  stopRecording(room: MediaRoomRef): Promise<MediaRecording | null>;
+  /** Its recordings, the latest first. */
+  recordings(room: MediaRoomRef): Promise<MediaRecording[]>;
 }
 
 const TOKEN_SECONDS = 60;
@@ -126,6 +148,9 @@ const BATCH = 100;
 const KINDS: readonly SfuKind[] = ["audio", "video"];
 /** The names Zenith gives. Others (a recorder, an agent) were let in by the owner of the key, not by us. */
 const OURS = /#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** What an objectId looks like: it becomes a key of an ACL. */
+const OWNER = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** Close codes of the room's socket, all final: the SDK does not come back by itself. */
 const ROOM_CLOSED = 4006;
@@ -205,7 +230,7 @@ interface SfuDeps {
  * @barrits-summary ZenithMediaSfu
  * @barrits-provides media-sfu, media-sfu-routes
  * @barrits-consumes db, mediaRooms
- * @barrits-tags uses:runtime-features, uses:tenantManager, uses:metering
+ * @barrits-tags uses:runtime-features, uses:tenantManager, uses:metering, uses:storage
  * @barrits-state seats
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -218,6 +243,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
     "uses:runtime-features",
     "uses:tenantManager",
     "uses:metering",
+    "uses:storage",
   ],
   state: ["seats"],
   runtimes: ["deno"],
@@ -233,6 +259,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         max: number;
         recheckMs: number;
         requireE2ee: boolean;
+        recording: boolean;
       }
       | null = null;
     let namespace: Promise<string> | undefined;
@@ -428,6 +455,16 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       await ending;
     };
 
+    const recordings = createRecordings({
+      db,
+      clock,
+      warn,
+      recheckMs: () => settings().recheckMs,
+      provider: () => settings().project,
+      storage: () => deps.traits["storage"] as RecordingStorage | undefined,
+      inside: async (room) => (await live({ room })).filter((r) => r.leaseUntil > clock()),
+    });
+
     // ── A room ───────────────────────────────────────────────────────────────
     const roomOf = async (
       roomId: string,
@@ -479,6 +516,14 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
             other.e2ee
               ? "The people in this room use end-to-end encryption: give the SDK the key in e2ee."
               : "The people in this room do not use end-to-end encryption.",
+            403,
+          );
+        }
+        if (m.e2ee && await recordings.active(name)) {
+          await end(row);
+          throw refuse(
+            ZenithErrorCode.MEDIA_UNAUTHORIZED,
+            "This room is being recorded: end-to-end encryption would leave only noise.",
             403,
           );
         }
@@ -592,7 +637,36 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
           }
           return { publish };
         },
+        async record(on) {
+          if (!settings().recording) {
+            throw refuse(ZenithErrorCode.NOT_INITIALIZED, "Recording is off (sfu.recording).", 503);
+          }
+          if (own) {
+            // The recorder is given the bucket's credentials, and that server is not the project's.
+            throw refuse(
+              ZenithErrorCode.OPERATION_FORBIDDEN,
+              "A room of a customer's own media server cannot be recorded.",
+              403,
+            );
+          }
+          const at = { room: name, roomId, ...(tenantId ? { tenantId } : {}) };
+          try {
+            return {
+              recording: on
+                ? await recordings.start(at, provider, who?.caller.user?.objectId)
+                : await recordings.stop(name, provider),
+            };
+          } catch (e) {
+            throw e instanceof ZenithError ? e : unavailable(e);
+          }
+        },
+        recordings: () => recordings.list(name),
         async close() {
+          if (settings().recording && !own) {
+            await recordings.stop(name, provider).catch((e) =>
+              warn("a recording could not be stopped; trying again", e)
+            );
+          }
           const rows = await live({ room: name });
           await Promise.all(rows.map((r) => evict(r, ROOM_CLOSED, "The room was closed.")));
           await provider.close(name).catch((e) => {
@@ -604,7 +678,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
 
     /** The room of a server-side call. */
-    const roomFor = async (ref: MediaRoomRef) => {
+    const roomFor = async (ref: MediaRoomRef, owner?: string) => {
       if (!enabled()) throw new Error("Zen.Media: the mediaSfu piece is off.");
       if (typeof ref?.roomId !== "string" || !ROOM_ID.test(ref.roomId)) {
         throw ZenithErrors.validationFailed("roomId: letters, digits, _ and -, up to 128.");
@@ -613,7 +687,14 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       if (t !== undefined && (typeof t !== "string" || !TENANT_ID_PATTERN.test(t))) {
         throw ZenithErrors.validationFailed("tenantId must be a tenant id.");
       }
-      return await roomOf(ref.roomId, t, await serverFor(t));
+      return await roomOf(
+        ref.roomId,
+        t,
+        await serverFor(t),
+        owner === undefined
+          ? undefined
+          : { caller: { master: true, user: { objectId: owner, roles: [] } } },
+      );
     };
 
     const enabled = () => {
@@ -693,11 +774,17 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         await find({ status: "ended", open: true }),
         settle,
       );
+      await each(
+        "a recording could not be checked; trying again",
+        await recordings.due(BATCH),
+        recordings.check,
+      );
     };
 
     // ── Webhooks ─────────────────────────────────────────────────────────────
     const onEvent = async (ev: SfuEvent, s: Server, tenantId: string | undefined) => {
       if (!ev.room.startsWith(await roomPrefix())) return;
+      if (ev.type === "recording") return s.own ? undefined : await recordings.told(ev.room);
       /** A server speaks of its own rooms only, and a customer's server of that customer's. */
       const its = (r: Row) =>
         r.server === s.provider.id && r.room === ev.room && (!s.own || r.tenantId === tenantId);
@@ -851,6 +938,14 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       remove: async (r) => await (await roomFor(r)).remove(r.participantId, r.forSeconds),
       mute: async (r) => await (await roomFor(r)).mute(r.participantId, r.kinds, r.muted),
       close: async (r) => await (await roomFor(r)).close(),
+      startRecording: async (r) => {
+        if (r?.owner !== undefined && (typeof r.owner !== "string" || !OWNER.test(r.owner))) {
+          throw ZenithErrors.validationFailed("owner: the objectId of a user.");
+        }
+        return (await (await roomFor(r, r.owner)).record(true)).recording!;
+      },
+      stopRecording: async (r) => (await (await roomFor(r)).record(false)).recording,
+      recordings: async (r) => await (await roomFor(r)).recordings(),
     };
 
     const tenantParam = {
@@ -1006,6 +1101,60 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
           api.close(ref(ctx, new URL(req.url).searchParams.get("tenantId")))
         ),
       },
+      {
+        method: "GET" as const,
+        path: "/zen/calls/:roomId/recordings",
+        readOnly: true,
+        access: "master" as const,
+        _openapi: {
+          tag: "Media",
+          summary: "Las grabaciones de una sala",
+          description:
+            "La más reciente primero, 100 como máximo. Las que están listas son archivos: `file` es su nombre en `/files`. Las que fallaron se ven durante un día.",
+          parameters: [roomParam, tenantQuery],
+        },
+        handler: route(async (req, ctx) => ({
+          results: await api.recordings(ref(ctx, new URL(req.url).searchParams.get("tenantId"))),
+        })),
+      },
+      {
+        method: "POST" as const,
+        path: "/zen/calls/:roomId/recording",
+        access: "master" as const,
+        _openapi: {
+          tag: "Media",
+          summary: "Empieza a grabar una sala",
+          description:
+            "Necesita `sfu.recording`, el servicio Egress de LiveKit y los archivos en un bucket (`files.s3`). Si ya se está grabando, devuelve esa grabación. `owner` es el usuario que podrá leer y borrar el archivo; sin él, solo la master key. Una sala cifrada de extremo a extremo se rechaza con 403 (119).",
+          parameters: [roomParam],
+        },
+        handler: route(async (req, ctx) => {
+          const b = await jsonObject(req);
+          return {
+            recording: await api.startRecording({
+              ...ref(ctx, b.tenantId),
+              ...(b.owner !== undefined ? { owner: b.owner } : {}),
+            }),
+          };
+        }),
+      },
+      {
+        method: "DELETE" as const,
+        path: "/zen/calls/:roomId/recording",
+        access: "master" as const,
+        _openapi: {
+          tag: "Media",
+          summary: "Deja de grabar una sala",
+          description:
+            "`recording` es null si no se estaba grabando. El archivo tarda en estar listo lo que tarde en subirse.",
+          parameters: [roomParam, tenantQuery],
+        },
+        handler: route(async (req, ctx) => ({
+          recording: await api.stopRecording(
+            ref(ctx, new URL(req.url).searchParams.get("tenantId")),
+          ),
+        })),
+      },
     ];
     describeBodies(routes, {
       "POST /sfu/webhook": object({ id: "string!", event: "string!" }),
@@ -1028,6 +1177,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         muted: "boolean",
         tenantId: "string",
       }),
+      "POST /zen/calls/:roomId/recording": object({ owner: "string", tenantId: "string" }),
     });
     const received = object({ received: "boolean!", duplicate: "boolean" });
     const server = object({
@@ -1043,6 +1193,17 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     });
     const removed = object({ removed: "integer!" });
+    const recording = object({
+      recordingId: "string!",
+      status: "string! starting, recording, saving, ready o failed",
+      file: "string! El nombre del archivo, que existe cuando está ready",
+      owner: "string",
+      startedAt: "string!",
+      endedAt: "string",
+      size: "integer",
+      seconds: "integer",
+      error: "string",
+    });
     describeAnswers(routes, {
       "POST /sfu/webhook": received,
       "POST /t/:tenantId/sfu/webhook": received,
@@ -1061,6 +1222,11 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/calls/:roomId/remove": removed,
       "POST /zen/calls/:roomId/mute": object({ publish: "string[]!" }),
       "DELETE /zen/calls/:roomId": removed,
+      "GET /zen/calls/:roomId/recordings": results(recording),
+      "POST /zen/calls/:roomId/recording": object({ recording }),
+      "DELETE /zen/calls/:roomId/recording": object({
+        recording: { ...recording, nullable: true },
+      }),
     });
 
     const run = () =>
@@ -1076,11 +1242,13 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
             maxParticipants = 100,
             recheckSeconds = RECHECK_SECONDS,
             requireE2ee = false,
+            recording = false,
             server,
           } = config ?? {};
           if (typeof requireE2ee !== "boolean") {
             throw new Error("sfu.requireE2ee: true or false.");
           }
+          if (typeof recording !== "boolean") throw new Error("sfu.recording: true or false.");
           if (!Number.isInteger(maxParticipants) || maxParticipants < 2 || maxParticipants > 1000) {
             throw new Error("sfu.maxParticipants: from 2 to 1000.");
           }
@@ -1110,13 +1278,15 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
             max: maxParticipants,
             recheckMs: recheckSeconds * 1000,
             requireE2ee,
+            recording,
           };
         },
         /** One round of checks, as the timer does (tests). */
         check: run,
         /** The customer is being deleted: its rooms end and its server is forgotten. */
-        eraseTenant: async (tenantId: string) => {
+        eraseTenant: async (tenantId: string, eraseData: boolean) => {
           for (const r of await live({ tenantId })) await evict(r, REFUSED, "The room was closed.");
+          if (cfg) await recordings.endTenant(tenantId, eraseData);
           await deleteServer(tenantId);
         },
         startBackground: async () => {
@@ -1129,6 +1299,10 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
             [MEDIA_SESSION_CLASS, { status: 1, open: 1 }],
             [MEDIA_SESSION_CLASS, { expiresAt: 1 }, { expireAfterSeconds: 0 }],
             [MEDIA_RULE_CLASS, { expiresAt: 1 }, { expireAfterSeconds: 0 }],
+            [MEDIA_RECORDING_CLASS, { room: 1, n: -1 }],
+            [MEDIA_RECORDING_CLASS, { open: 1, checkAt: 1 }],
+            [MEDIA_RECORDING_CLASS, { expiresAt: 1 }, { expireAfterSeconds: 0 }],
+            ["_File", { "metadata.mediaRoom": 1 }],
           ]);
         },
         stopBackground: async () => {

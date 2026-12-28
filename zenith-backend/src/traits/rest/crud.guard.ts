@@ -88,7 +88,7 @@ const RESERVED_CLASSES = new Map([
     ...["_FileUpload", "_FileVariant"],
     ...["_SearchIndex", "_SearchDoc"],
     "_SmsUsage",
-    ...["_MediaSession", "_MediaRule", "_MediaServer"],
+    ...["_MediaSession", "_MediaRule", "_MediaServer", "_MediaRecording"],
   ].map((name) => [name, "only the engine uses it"] as const),
 ]);
 

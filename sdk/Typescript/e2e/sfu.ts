@@ -26,11 +26,15 @@ Zen.Cloud.beforeWatch((req) => {
   if (req.user?.objectId === users.at(-1)!.id) req.permissions.publish = [];
   if (req.roomId === "secret") req.permissions.e2ee = true;
 });
-/** What the metering piece counted, for the test to read. */
+/** What the metering piece counted and what was recorded, for the tests to read. */
 const usage = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async () => {
   // deno-lint-ignore no-explicit-any
   for (const x of [lab.a, lab.b]) await (x.engine as any).metering.flush();
+  const { recordings, contents, egress } = await lab.recorded("town-hall");
   return Response.json({
+    recordings,
+    contents,
+    egress,
     hooks: lab.hooks,
     rows: await lab.db.collection("_UsageDay").find({ operation: "media:seconds" }).toArray(),
   });

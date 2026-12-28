@@ -136,7 +136,7 @@ export type { ChannelEvents, ChannelMember, ChannelSender } from "./livequery/Ze
 
 // ─── Media ────────────────────────────────────────────────────────────────────
 export { ZenithMediaRoom } from "./media/media.js";
-export type { MediaRoomOptions } from "./media/media.js";
+export type { MediaRoomOptions, MediaRoomRecording } from "./media/media.js";
 export { registerMediaTransport } from "./media/transport.js";
 export type {
   MediaE2EE,

@@ -136,8 +136,9 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
 - **Medios:** Safari, redes distintas y las salas SFrame con la pieza encendida. Las
   llamadas entre Chrome y Firefox en una máquina, sí ([Medios](../users/12-medios-en-tiempo-real.md#límites)).
 - **Llamadas grandes con LiveKit (`mediaSfu`):** redes distintas, TURN tras un NAT real, teléfonos, Safari,
-  LiveKit Cloud y varios nodos de LiveKit. Falta por hacer la grabación. El cifrado de extremo a extremo está probado en
-  Chrome; en los demás navegadores, en teléfonos y con las librerías nativas de LiveKit, no.
+  LiveKit Cloud y varios nodos de LiveKit. El cifrado de extremo a extremo está probado en Chrome; en los demás
+  navegadores, en teléfonos y con las librerías nativas de LiveKit, no. De la grabación faltan las llamadas largas, AWS S3, las
+  credenciales temporales y varios Egress. No se graban las salas del LiveKit propio de un cliente.
 - **`zen`:** `zen deploy --target docker` y `--target k8s` contra un registro y un clúster reales; la instalación con
   el nombre `zenith` desde JSR (`zenith-cli/mod.ts` es la entrada `.` y se presenta como `zenith`).
 - **Stripe y ScyllaDB:** ver [arriba](#probar-contra-servicios-reales).

@@ -63,6 +63,8 @@ export interface UseZenithMediaResult {
   isVideoEnabled: boolean;
   /** High-level connection state for the UI */
   connectionState: "disconnected" | "connecting" | "connected" | "reconnecting";
+  /** Whether the room is being recorded: show it. To ask before publishing, use `ZenithMediaRoom`. */
+  isRecording: boolean;
 }
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
@@ -104,6 +106,8 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
   const [isConnecting, setIsConnecting] = useState(false);
   const [connectionState, setConnectionState] = useState<"disconnected" | "connecting" | "connected" | "reconnecting">("disconnected");
 
+  const [isRecording, setIsRecording] = useState(false);
+
   // Sync state explicitly to avoid toggle desyncs
   const [isAudioEnabled, setIsAudioEnabled] = useState(initialAudio);
   const [isVideoEnabled, setIsVideoEnabled] = useState(initialVideo);
@@ -133,6 +137,7 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
       e2eeMode: mode === "strict_sframe" ? "strict_sframe" : "off",
       username,
       e2ee: e2eeRef.current,
+      onRecording: setIsRecording,
       onLocalStream: (stream) => {
         stream.getAudioTracks().forEach(t => t.enabled = initialAudio);
         stream.getVideoTracks().forEach(t => t.enabled = initialVideo);
@@ -163,6 +168,7 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
           if (roomRef.current === room) roomRef.current = null;
           setLocalStream(null);
           setRemoteStreams(new Map());
+          setIsRecording(false);
           setConnectionState("disconnected");
         }
       }
@@ -193,6 +199,7 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
     setLocalStream(null);
     setRemoteStreams(new Map());
     setIsConnecting(false);
+    setIsRecording(false);
     setConnectionState("disconnected");
   }, []);
 
@@ -215,6 +222,6 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
     join, leave, localStream, remoteStreams: remoteStreamsArray, isConnecting, 
     toggleAudio, toggleVideo, 
     isAudioEnabled, isVideoEnabled,
-    connectionState
+    connectionState, isRecording
   };
 }

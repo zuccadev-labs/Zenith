@@ -242,7 +242,7 @@ Deno.test({
           const x = await joined(lab.b, bob.token, "r7", { tenantId: "globex" });
           assert((await enter(x.token)).state.in);
           // The class is the engine's, and so are the other two.
-          for (const c of ["_MediaServer", "_MediaSession", "_MediaRule"]) {
+          for (const c of ["_MediaServer", "_MediaSession", "_MediaRule", "_MediaRecording"]) {
             assertEquals(
               (await lab.a.call("GET", `/classes/${c}`, { token: bob.token })).status,
               403,

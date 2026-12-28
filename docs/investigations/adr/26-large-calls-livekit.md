@@ -34,7 +34,12 @@ contrata. Y es una pieza apagada por defecto: sin ella, las salas siguen siendo 
    quien no y puede exigirlo en un proyecto o en una sala. Comprobarlo no puede, y la guía lo dice. El SDK no se fía de
    LiveKit: no reproduce una pista que LiveKit anuncie en claro. Un SDK anterior a la 0.11.0 que pide `strict_sframe` se
    sigue rechazando, porque enviaría en claro.
-8. **`livekit-client` es una dependencia opcional**, detrás de una entrada propia del SDK. Un `import()` en la entrada
+8. **Graba el Egress de LiveKit, en el bucket de los archivos del proyecto** (2026-12-28). Al terminar, el vídeo es un `_File`:
+   leerlo, compartirlo y borrarlo ya tenía sus permisos, y no hay un segundo sitio con los suyos. El estado va en
+   `_MediaRecording`, y cualquier réplica puede seguirlo; de dos que empiezan a la vez, solo una crea la fila y solo esa llama a
+   Egress. Zenith le da a LiveKit las credenciales del bucket, porque Egress no acepta una URL firmada para subir. Por eso no se
+   graban las salas del LiveKit propio de un cliente. Una sala cifrada tampoco: el grabador no tiene la clave.
+9. **`livekit-client` es una dependencia opcional**, detrás de una entrada propia del SDK. Un `import()` en la entrada
    principal habría roto la compilación con webpack de quien no la tiene instalada.
 
 ## Opciones consideradas
@@ -67,6 +72,7 @@ opción ya había quedado fuera por otra razón:
 - Cada cliente de un proyecto puede traer el suyo.
 - Entre que alguien pierde la sesión o deja de ser miembro y su salida pasan hasta `recheckSeconds` (10 por defecto).
   Quitar, silenciar y cerrar son inmediatos.
+- Quien quiera grabar opera también Egress y un Redis, y tiene sus archivos en un bucket.
 - `beforePublish` corre una vez, al entrar, y no por cada oferta: no hay ofertas que ver.
 
 ## Lo que no he comprobado

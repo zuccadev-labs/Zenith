@@ -17,6 +17,7 @@ import {
   toBase64Url,
 } from "../../core/crypto.ts";
 import { type OutboundPolicy, outboundRequest } from "../../security/outbound-http.ts";
+import type { S3Upload } from "../../adapters/storage/s3-content.ts";
 
 /** What a member may send. `video` is the camera and the shared screen; `audio`, the microphone and its sound. */
 export type SfuKind = "audio" | "video";
@@ -38,7 +39,8 @@ export interface SfuGrant {
 export interface SfuEvent {
   /** Unique per event: a repeated one is ignored. */
   readonly id: string;
-  readonly type: "joined" | "left" | "closed" | "other";
+  /** `recording`: something changed in a recording of the room. */
+  readonly type: "joined" | "left" | "closed" | "recording" | "other";
   readonly room: string;
   /** This life of the room: a room opened again has another. */
   readonly roomSid: string;
@@ -59,6 +61,27 @@ export class SfuError extends Error {
   ) {
     super(message);
   }
+}
+
+/** A recording, as the media server tells it. */
+export interface SfuRecording {
+  readonly id: string;
+  /** `saving`: over, and still being written; `done`: its file is in the bucket. */
+  readonly state: "starting" | "recording" | "saving" | "done" | "failed";
+  /** Where in the bucket. */
+  readonly path: string;
+  readonly seconds?: number;
+  readonly error?: string;
+}
+
+/** What records the rooms of a media server. */
+export interface SfuRecorder {
+  /** Records everybody in one MP4, written in `to`: with its credentials, which are not to be logged or kept. */
+  start(room: string, to: S3Upload): Promise<SfuRecording>;
+  /** Already over is fine. */
+  stop(id: string): Promise<void>;
+  /** The recordings of a room, over or not. */
+  list(room: string): Promise<SfuRecording[]>;
 }
 
 /** A media server that receives each member's media once and forwards it. */
@@ -83,6 +106,8 @@ export interface SfuProvider {
   identities(room: string): Promise<string[]>;
   /** The event of a webhook delivery, or null when its signature does not hold. */
   webhook(rawBody: Uint8Array, headers: Headers): Promise<SfuEvent | null>;
+  /** Without it, its rooms are not recorded. */
+  readonly recorder?: SfuRecorder;
 }
 
 /** Where a LiveKit server is. The secret is given apart. */
@@ -105,6 +130,8 @@ export interface SfuProviderDeps {
 }
 
 const TIMEOUT_MS = 5_000;
+/** LiveKit looks for a free recorder for some 20 s before saying that there is none. */
+const RECORDER_TIMEOUT_MS = 30_000;
 const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 /** What LiveKit itself asks of a secret. */
 export const MIN_SECRET = 32;
@@ -116,6 +143,14 @@ const WEBHOOK_LEEWAY = 60;
 const SOURCES: Record<SfuKind, readonly string[]> = {
   audio: ["microphone", "screen_share_audio"],
   video: ["camera", "screen_share"],
+};
+const RECORDING_STATES: Record<string, SfuRecording["state"]> = {
+  EGRESS_STARTING: "starting",
+  EGRESS_ACTIVE: "recording",
+  EGRESS_ENDING: "saving",
+  EGRESS_COMPLETE: "done",
+  // Its own limit of time or size: the file is good up to there.
+  EGRESS_LIMIT_REACHED: "done",
 };
 const sourcesOf = (publish: readonly SfuKind[]) => publish.flatMap((k) => SOURCES[k]);
 
@@ -170,18 +205,27 @@ export async function liveKit(
     return `${body}.${toBase64Url(await hmac("sha256", key, body))}`;
   };
 
-  /** Calls the room API; null when what was named is not there. */
-  const call = async (method: string, video: Json, body: Json): Promise<Json | null> => {
+  /** Calls the room API, or the recorder's; null when what was named is not there. */
+  const call = async (
+    method: string,
+    video: Json,
+    body: Json,
+    service: "RoomService" | "Egress" = "RoomService",
+  ): Promise<Json | null> => {
     let answer;
     try {
-      answer = await outboundRequest(`${base}/twirp/livekit.RoomService/${method}`, {
+      answer = await outboundRequest(`${base}/twirp/livekit.${service}/${method}`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${await sign({ video }, 60)}`,
           "content-type": "application/json",
         },
         body: JSON.stringify(body),
-      }, { ...deps.policy, timeoutMs: TIMEOUT_MS, maxResponseBytes: MAX_ANSWER_BYTES });
+      }, {
+        ...deps.policy,
+        timeoutMs: service === "Egress" ? RECORDER_TIMEOUT_MS : TIMEOUT_MS,
+        maxResponseBytes: MAX_ANSWER_BYTES,
+      });
     } catch (e) {
       console.warn(`[media-sfu] the media server could not be reached: ${(e as Error)?.name}`);
       throw new SfuError("The media server is not available. Try again in a moment.");
@@ -189,13 +233,63 @@ export async function liveKit(
     const json = parse(new TextDecoder().decode(answer.body));
     if (answer.status === 200 && json) return json;
     if (answer.status === 404 && json?.code === "not_found") return null;
+    // Stopping a recording that is over.
+    if (method === "StopEgress" && json?.code === "failed_precondition") return null;
     console.warn(`[media-sfu] the media server answered HTTP ${answer.status} to ${method}`);
     throw answer.status === 401 || answer.status === 403
       ? new SfuError("The media server does not take this server's key.", "rejected")
+      : service === "Egress"
+      ? new SfuError("The recorder is not available: LiveKit records with its Egress service.")
       : new SfuError("The media server is not available. Try again in a moment.");
   };
 
+  const recording = (e: Json): SfuRecording => {
+    const file = (Array.isArray(e.file_results) ? e.file_results[0] : undefined) as
+      | Json
+      | undefined;
+    const ns = Number(file?.duration);
+    return {
+      id: String(e.egress_id ?? ""),
+      state: RECORDING_STATES[String(e.status)] ?? "failed",
+      path: String(file?.filename ?? ""),
+      ...(ns > 0 ? { seconds: Math.round(ns / 1e9) } : {}),
+      ...(e.error ? { error: `The recorder failed: ${String(e.error).slice(0, 300)}` } : {}),
+    };
+  };
+  const roomRecord = { roomRecord: true };
+  const recorder: SfuRecorder = {
+    async start(room, to) {
+      const made = await call("StartRoomCompositeEgress", roomRecord, {
+        room_name: room,
+        file_outputs: [{
+          file_type: "MP4",
+          filepath: to.path,
+          disable_manifest: true,
+          s3: {
+            access_key: to.accessKeyId,
+            secret: to.secretAccessKey,
+            ...(to.sessionToken ? { session_token: to.sessionToken } : {}),
+            region: to.region,
+            ...(to.endpoint ? { endpoint: to.endpoint } : {}),
+            bucket: to.bucket,
+            force_path_style: to.forcePathStyle,
+          },
+        }],
+      }, "Egress");
+      if (!made) throw new SfuError("The room is not open in the media server.", "rejected");
+      return recording(made);
+    },
+    async stop(id) {
+      await call("StopEgress", roomRecord, { egress_id: id }, "Egress");
+    },
+    async list(room) {
+      const r = await call("ListEgress", roomRecord, { room_name: room }, "Egress");
+      return (Array.isArray(r?.items) ? r.items as Json[] : []).map(recording);
+    },
+  };
+
   return {
+    recorder,
     name: "livekit",
     id: (await sha256Hex(`livekit\0${base}\0${c.apiKey}`)).slice(0, 16),
     url: c.url,
@@ -282,11 +376,12 @@ export async function liveKit(
         participant_joined: "joined",
         participant_left: "left",
         room_finished: "closed",
-      } as const)[String(e.event)] ?? "other";
+      } as const)[String(e.event)] ??
+        (/^egress_(started|updated|ended)$/.test(String(e.event)) ? "recording" : "other");
       return {
         id: e.id,
         type,
-        room: String(room?.name ?? ""),
+        room: String(room?.name ?? (e.egressInfo as Json | undefined)?.roomName ?? ""),
         roomSid: String(room?.sid ?? ""),
         at: Number(e.createdAt) || t,
         ...(who
