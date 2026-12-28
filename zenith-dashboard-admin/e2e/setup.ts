@@ -59,7 +59,8 @@ async function watch(target: string): Promise<{ server: Server; url: string }> {
       answer.pipe(res);
     });
     out.on("error", (e: NodeJS.ErrnoException) => {
-      console.error(`[between] ${req.method} ${req.url}: ${e.code} (reused connection: ${out.reusedSocket})`);
+      const line = `[between] ${req.method} ${req.url}: ${e.code} (reused connection: ${out.reusedSocket})`;
+      console.error(line.replace(/[\r\n]/g, ""));
       res.destroy();
     });
     req.pipe(out);
