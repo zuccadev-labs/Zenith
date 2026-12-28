@@ -40,7 +40,7 @@
     "build": "tsc",
     "test": "tsc && node --test test/",
     "e2e": "tsc && node --test --test-timeout=180000 e2e/offline.e2e.mjs",
-    "e2e:sfu": "tsc && node --test --test-timeout=300000 e2e/sfu.e2e.mjs",
+    "e2e:sfu": "tsc && node --test --test-concurrency=1 --test-timeout=300000 e2e/sfu.e2e.mjs e2e/sfu-e2ee.e2e.mjs",
     "prepublishOnly": "npm run build",
     "e2e:pq": "tsc && node --test --test-timeout=180000 e2e/pq.e2e.mjs"
   },

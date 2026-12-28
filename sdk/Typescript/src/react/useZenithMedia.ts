@@ -16,6 +16,7 @@
 
 import { useState, useRef, useCallback } from "react";
 import { ZenithMediaRoom } from "../media/media.js";
+import type { MediaE2EE } from "../media/transport.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -28,6 +29,8 @@ export interface UseZenithMediaOptions {
   username?: string;
   /** E2EE mode: strict_sframe = client-side E2EE, hop_by_hop = server-encrypted */
   mode: "strict_sframe" | "hop_by_hop";
+  /** The key of the call, to encrypt it end to end in a room with a media server. Read on each join. */
+  e2ee?: MediaE2EE;
   /** Request microphone access on join */
   audio?: boolean;
   /** Request camera access on join */
@@ -66,6 +69,9 @@ export interface UseZenithMediaResult {
 
 export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaResult {
   const { roomId, userId, username, mode, audio = true, video = false } = options;
+  // Not a dependency of join: written inline, it is another object on each render.
+  const e2eeRef = useRef(options.e2ee);
+  e2eeRef.current = options.e2ee;
 
   // Validate roomId early — prevents [object Object] in WebSocket URL
   if (!roomId || typeof roomId !== "string") {
@@ -126,6 +132,7 @@ export function useZenithMedia(options: UseZenithMediaOptions): UseZenithMediaRe
       roomId,
       e2eeMode: mode === "strict_sframe" ? "strict_sframe" : "off",
       username,
+      e2ee: e2eeRef.current,
       onLocalStream: (stream) => {
         stream.getAudioTracks().forEach(t => t.enabled = initialAudio);
         stream.getVideoTracks().forEach(t => t.enabled = initialVideo);

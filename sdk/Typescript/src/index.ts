@@ -139,6 +139,7 @@ export { ZenithMediaRoom } from "./media/media.js";
 export type { MediaRoomOptions } from "./media/media.js";
 export { registerMediaTransport } from "./media/transport.js";
 export type {
+  MediaE2EE,
   MediaKind,
   MediaQuality,
   MediaTransport,

@@ -371,8 +371,11 @@ export interface CloudMediaWatchRequest extends CloudTriggerRequest {
   readonly tenantId?: string;
   /** `sfu` in a room with a media server. */
   readonly transport?: "sfu";
-  /** With a media server: what the member may do. Change it here; empty `publish` is only listening. */
-  permissions?: { publish: Array<"audio" | "video">; moderate: boolean };
+  /**
+   * With a media server: what the member may do. Change it here; empty `publish` is only listening, and `e2ee: true`
+   * lets in only those who encrypt end to end.
+   */
+  permissions?: { publish: Array<"audio" | "video">; moderate: boolean; e2ee?: boolean };
 }
 
 /** The handler of `Zen.Cloud.beforeWatch`; throwing refuses the entry. */

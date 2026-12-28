@@ -15,6 +15,8 @@
  *   suspended customer, a removal or a closed room end the row and take the member out. When the media server does not
  *   answer, the row stays open and any replica tries again.
  * - **`_MediaRule`** keeps who was removed and until when, and who is muted, so entering again does not undo it.
+ * - **End-to-end encryption** happens in the clients, with a key that never comes here. This side keeps apart those who
+ *   say that they encrypt and those who do not, and can require it (`sfu.requireE2ee`, `permissions.e2ee`).
  * - **Rooms of different customers never meet:** the room's name in the media server is an HMAC of app, customer and
  *   room under a secret of this database, and a token names exactly one room. Two Zeniths can share a media server.
  * - **Each customer may bring their own server** (`_MediaServer`, `/t/:tenantId/media-server`), its secret sealed
@@ -75,6 +77,8 @@ export interface SfuConfig {
   readonly maxParticipants?: number;
   /** How often members are checked again (session, membership) and strangers looked for: 10 s, from 5 to 60. */
   readonly recheckSeconds?: number;
+  /** Only those who encrypt end to end enter, in every room. `beforeWatch` decides room by room (`permissions.e2ee`). */
+  readonly requireE2ee?: boolean;
 }
 
 /** A room, for `Zen.Media`. */
@@ -142,6 +146,8 @@ interface Row {
   username?: string;
   publish: SfuKind[];
   moderator: boolean;
+  /** They said that they encrypt end to end. */
+  e2ee: boolean;
   status: "live" | "ended";
   leaseUntil: number;
   startedAt: number;
@@ -221,8 +227,14 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const rooms = deps.traits["mediaRooms"] as MediaRoomServer;
     const tenants = () => deps.traits["tenantManager"];
-    let cfg: SfuDeps & { project: SfuProvider | null; max: number; recheckMs: number } | null =
-      null;
+    let cfg:
+      | SfuDeps & {
+        project: SfuProvider | null;
+        max: number;
+        recheckMs: number;
+        requireE2ee: boolean;
+      }
+      | null = null;
     let namespace: Promise<string> | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     let ticking: Promise<void> | undefined;
@@ -443,6 +455,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...(m.username ? { username: m.username } : {}),
           publish: [...m.publish],
           moderator: m.moderate,
+          e2ee: m.e2ee,
           status: "live",
           startedAt: clock(),
           leaseUntil: clock() + 4 * settings().recheckMs,
@@ -454,6 +467,20 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (rule.banned) {
           await end(row);
           throw refuse(ZenithErrorCode.MEDIA_UNAUTHORIZED, "You were removed from this room.", 403);
+        }
+        // Also read after the row exists: of two who enter at once, encrypted and clear, never both stay.
+        const other = (await live({ room: name })).find((r) =>
+          r.participantId !== m.participantId && r.leaseUntil > clock() && !!r.e2ee !== m.e2ee
+        );
+        if (other) {
+          await end(row);
+          throw refuse(
+            ZenithErrorCode.MEDIA_UNAUTHORIZED,
+            other.e2ee
+              ? "The people in this room use end-to-end encryption: give the SDK the key in e2ee."
+              : "The people in this room do not use end-to-end encryption.",
+            403,
+          );
         }
         for (const old of before) await end(old);
         const publish = without(row.publish, rule.muted);
@@ -478,6 +505,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
           token,
           publish,
           moderate: m.moderate,
+          e2ee: m.e2ee,
           renew: async (token) => {
             const s = seats.get(m.conn);
             return !!s && await rooms.renew(s, token);
@@ -501,6 +529,7 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       return {
         key,
         max,
+        requireE2ee: settings().requireE2ee,
         open: () =>
           provider.open(name, max).catch((e) => {
             throw unavailable(e);
@@ -1043,7 +1072,15 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         ...api,
         /** Reads `sfu` from the configuration (createZenithApp, at boot); throws if it is invalid. */
         configure: async (config: SfuConfig | undefined, d: SfuDeps) => {
-          const { maxParticipants = 100, recheckSeconds = RECHECK_SECONDS, server } = config ?? {};
+          const {
+            maxParticipants = 100,
+            recheckSeconds = RECHECK_SECONDS,
+            requireE2ee = false,
+            server,
+          } = config ?? {};
+          if (typeof requireE2ee !== "boolean") {
+            throw new Error("sfu.requireE2ee: true or false.");
+          }
           if (!Number.isInteger(maxParticipants) || maxParticipants < 2 || maxParticipants > 1000) {
             throw new Error("sfu.maxParticipants: from 2 to 1000.");
           }
@@ -1067,7 +1104,13 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
               throw new Error(`sfu.server: ${(e as Error).message}`);
             });
           }
-          cfg = { ...d, project, max: maxParticipants, recheckMs: recheckSeconds * 1000 };
+          cfg = {
+            ...d,
+            project,
+            max: maxParticipants,
+            recheckMs: recheckSeconds * 1000,
+            requireE2ee,
+          };
         },
         /** One round of checks, as the timer does (tests). */
         check: run,
