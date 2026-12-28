@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.13.0] — 2026-12-28
+
 ### Added
 
 - **Cells: R2 buckets over the `storage` piece**, on both providers. An `r2:<NAME>` grant, or `r2:<NAME>/<prefix>` for
