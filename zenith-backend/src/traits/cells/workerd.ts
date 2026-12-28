@@ -24,6 +24,7 @@
  * Limits: a cell module must be self-contained (one JavaScript file; TypeScript or imports need esbuild, which only a
  * project without calls to Zenith can use) and `newUniqueId()` is asynchronous (`newUniqueIdAsync()`).
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { AGENT_SESSIONS_BINDING } from "./agent-cell.ts";
 import { type CellCallContext, checkGrants } from "./grant.ts";
 import { KV_CELL_CLASS } from "./kv.ts";
@@ -36,11 +37,13 @@ import {
   NOT_RPC,
 } from "./portable.ts";
 import { CellError, type DurableObjectId, type DurableObjectNamespace } from "./types.ts";
+import type { KeptSocket } from "./renewal.ts";
 import {
   type CellOutcome,
   CONTEXT_HEADER,
   ERROR_HEADER,
   RUNTIME_SOURCE,
+  SOCKET_HEADER,
   type WorkerdCellsProject,
 } from "./workerd-runtime.ts";
 
@@ -385,6 +388,10 @@ export default {
         const { args = [], context = null } = await request.json();
         return json(200, await stub.zenithCall(context, decodeURIComponent(parts[3]), args));
       }
+      if (op === "renew" && request.method === "POST") {
+        const { socket, context } = await request.json();
+        return json(200, { renewed: await stub.zenithRenew(socket, context) });
+      }
       if (op === "fetch") {
         const headers = new Headers(request.headers);
         headers.delete("authorization");
@@ -683,6 +690,8 @@ export interface WorkerdClientOptions {
   timeoutMs?: number;
   /** The identity each call takes to the cell (grant.ts). Without it, the cells cannot call Zenith. */
   context?: () => Promise<CellCallContext>;
+  /** Told of each WebSocket with a cell, in the context of who opened it, to renew its identity (renewal.ts). */
+  keep?: (socket: KeptSocket) => void;
 }
 
 /** Whether `host` (a URL hostname) is this machine: `localhost`, `*.localhost`, 127.0.0.0/8 or ::1. */
@@ -722,8 +731,8 @@ const remoteError = (info: CellErrorInfo) => Object.assign(cellErrorOf(info), { 
 /** The HTTP client of the cells deployed to workerd. */
 export class WorkerdCellsClient {
   readonly #o:
-    & Required<Omit<WorkerdClientOptions, "context">>
-    & Pick<WorkerdClientOptions, "context">;
+    & Required<Omit<WorkerdClientOptions, "context" | "keep">>
+    & Pick<WorkerdClientOptions, "context" | "keep">;
   /** A client of the deployment at `options.url`. */
   constructor(options: WorkerdClientOptions) {
     if (!options.url || !options.token) {
@@ -880,6 +889,22 @@ export class WorkerdCellsClient {
     });
   }
 
+  /** Has the identity of a WebSocket renewed: the cell gets each new one in a call of its own, beside the socket. */
+  #keep(path: string, socket: string, webSocket: CellSocket): void {
+    const mint = AsyncLocalStorage.bind(async () => await this.#o.context?.());
+    const send = (context: Partial<CellCallContext> | undefined) =>
+      this.#json(path, { method: "POST", body: JSON.stringify({ socket, context }) });
+    this.#o.keep?.({
+      open: () => webSocket.readyState === 1,
+      renew: async () => void await send(await mint()),
+      end: async (code, error) => {
+        // Unreachable, the cell loses it when its time comes; the socket is closed all the same.
+        await send({ ended: error }).catch(() => {});
+        webSocket.close(code, error.message);
+      },
+    });
+  }
+
   #stub(binding: string, id: RemoteCellId): unknown {
     const base = {
       id,
@@ -890,14 +915,17 @@ export class WorkerdCellsClient {
         const path = `${binding}/${id.spec}/fetch${u.pathname}${u.search}`;
         const headers = new Headers(req.headers);
         // What a client sent under these names is not ours.
-        for (const h of [CONTEXT_HEADER, "zenith-cells-protocol"]) headers.delete(h);
+        for (const h of [CONTEXT_HEADER, SOCKET_HEADER, "zenith-cells-protocol"]) headers.delete(h);
         const context = await this.#o.context?.();
         if (context) headers.set(CONTEXT_HEADER, JSON.stringify(context));
-        const socket = headers.get("upgrade")?.toLowerCase() === "websocket";
+        const socket = headers.get("upgrade")?.toLowerCase() === "websocket" && crypto.randomUUID();
+        if (socket) headers.set(SOCKET_HEADER, socket);
         const r = socket
           ? await this.#open(path, headers)
           : await this.#fetch(path, { method: req.method, headers, body: req.body });
         if (r.headers.has(ERROR_HEADER)) throw remoteError(await r.json());
+        const { webSocket } = r as { webSocket?: CellSocket };
+        if (webSocket) this.#keep(`${binding}/${id.spec}/renew`, socket as string, webSocket);
         return r;
       },
     };

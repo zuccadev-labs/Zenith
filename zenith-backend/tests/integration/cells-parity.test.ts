@@ -116,10 +116,15 @@ interface World {
   /** What happens to each call of workerd to Zenith before an engine gets it (`null`: nothing). */
   onCall: { way: null | ((next: () => Promise<Response>, req: Request) => Promise<Response>) };
   calls: Request[];
+  engines: Any[];
   node?: WorkerdNode;
 }
 
-async function withWorld(provider: "local" | "workerd", test: (w: World) => Promise<void>) {
+async function withWorld(
+  provider: "local" | "workerd",
+  test: (w: World) => Promise<void>,
+  config: Any = {},
+) {
   await using llm = fakeLlm();
   const dir = await Deno.makeTempDir({ prefix: "zenith-cells-parity-" });
   const appId = `cells${provider}${Date.now()}`;
@@ -133,6 +138,7 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
   const handlers: Array<(r: Request) => Promise<Response>> = [];
   const onCall: World["onCall"] = { way: null };
   const calls: Request[] = [];
+  const engines: Any[] = [];
   let turn = 0;
   const http = (path: string, init: RequestInit) => {
     const req = new Request(`http://zenith.test${path}`, init);
@@ -173,11 +179,13 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
         ...{ appId, masterKey, port: 1, serverURL: "http://localhost:1/parse" },
         databaseURI: `${MONGO}/${appId}?directConnection=true`,
         rateLimit: { store: "mongo" },
-        features: { ai: true, agents: true, cells: true, queue: true },
+        ...config,
+        features: { ai: true, agents: true, cells: true, queue: true, ...config.features },
         cells: {
           provider,
           ...{ dir: `${dir}/cells-${n}`, grants: GRANTS, vars: { REGION: 'e"u\\' } },
           workerd: { url: `http://127.0.0.1:${workerdPort}`, token, experimental: true },
+          ...config.cells,
         },
         aiConfig: {
           providers: {
@@ -187,6 +195,7 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
         },
       } as Any);
       handlers.push(app.handler as Any);
+      engines.push(app.engine);
       registerAgent();
     }
     const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
@@ -195,7 +204,7 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
       await client.close();
     });
     await test({
-      ...{ appId, masterKey, llm, http, onCall, calls, node, db: client.db(appId) },
+      ...{ appId, masterKey, llm, http, onCall, calls, engines, node, db: client.db(appId) },
       as: (userId, tenantId, fn) =>
         zenithContext.run({
           appId,
@@ -214,14 +223,14 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
   }
 }
 
-const both = (name: string, test: (w: World) => Promise<void>) => {
+const both = (name: string, test: (w: World) => Promise<void>, config?: Any) => {
   for (const provider of ["local", "workerd"] as const) {
     Deno.test({
       name: `cells on ${provider}: ${name}`,
       ignore: !MONGO || (provider === "workerd" && !BIN),
       sanitizeOps: false,
       sanitizeResources: false,
-      fn: () => withWorld(provider, test),
+      fn: () => withWorld(provider, test, config),
     });
   }
 };
@@ -657,6 +666,143 @@ both("WebSockets from Zen.Cells: text, bytes, the caller, a refusal and the end"
     assertEquals([no.status, await no.text(), no.webSocket], [403, "not you", undefined]);
   });
 });
+
+const IDENTITY_MS = 3000;
+both(
+  "a WebSocket keeps its identity while its session stands, and is closed when it does not",
+  async (w) => {
+    const user = (objectId: string) => ({ __type: "Pointer", className: "_User", objectId });
+    const row = (name: string, doc: Any) =>
+      w.db.collection(name).insertOne({ _id: crypto.randomUUID().slice(0, 10), ...doc } as Any);
+    const later = Date.now() + 3600_000;
+    await row("_Tenant", { tenantId: "acme", name: "Acme", status: "active" });
+    await row("_Tenant", { tenantId: "gone", name: "Gone", status: "active" });
+    await row("_Role", { name: "editor", users: [user("bob")] });
+    const opened: Any[] = [];
+    Zen.Cloud.define("open", async (r: Any) => {
+      const { webSocket } = await Zen.Cells.get("BOUND", `s-${r.params.name}`).fetch("http://c/", {
+        headers: { upgrade: "websocket" },
+      }) as Any;
+      const s = { webSocket, heard: [] as string[], closed: undefined as Any };
+      webSocket.addEventListener("message", (e: Any) => s.heard.push(e.data));
+      webSocket.addEventListener("close", (e: Any) => s.closed = [e.code, e.reason]);
+      webSocket.accept();
+      opened.push(s);
+      return opened.length - 1;
+    }, { requireUser: true } as Any);
+    /** A socket that `name` opens with a session of their own, over HTTP, as a client does. */
+    const open = async (name: string, session: Any = {}, tenant = "acme") => {
+      const token = `r:${name.charCodeAt(0).toString(16).padStart(64, "0")}`;
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+      await w.db.collection("_User").insertOne({ _id: name, username: name } as Any);
+      await row("_TenantMember", { tenantId: tenant, userId: name, role: "member" });
+      await row("_Session", {
+        ...{ sub: name, user: user(name), groups: [], scope: "", clientId: "zenith" },
+        tokenHash: [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+        ...{ refresh: "x", accessExp: Math.floor(later / 1000), leaseUntil: 0, expiresAt: later },
+        ...session,
+      });
+      const r = await w.http("/functions/open", {
+        method: "POST",
+        headers: {
+          "x-parse-application-id": w.appId,
+          "x-parse-session-token": token,
+          "zen-tenant-id": tenant,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name }),
+      });
+      const { result } = await r.json();
+      return { name, tenant, ...{ get: () => opened[result] } };
+    };
+    type Open = Awaited<ReturnType<typeof open>>;
+    const ask = async (s: Open) => {
+      const { webSocket, heard } = s.get();
+      const word = crypto.randomUUID();
+      webSocket.send(word);
+      const answer = await until(() =>
+        Promise.resolve(heard.find((h: string) => h.startsWith(word)))
+      );
+      return answer.slice(word.length + 6);
+    };
+
+    /** A busy machine can renew late; an identity that is not renewed never comes back. */
+    const works = (s: Open) =>
+      until(async () => await ask(s) === `${s.name}@${s.tenant}` || undefined);
+
+    const stays = await open("stays");
+    // Its handle ends as a cookie session's does, while the session goes on.
+    const cookie = await open("cookie", { accessUntil: Date.now() + 1500 });
+    // Nobody can say whether this one stands: its engine-auth does not answer.
+    const unknown = await open("unknown", { accessExp: Math.floor(Date.now() / 1000) + 7 });
+    const revoked = await open("revoked");
+    const deleted = await open("deleted");
+    const bob = await open("bob");
+    const left = await open("left");
+    const suspended = await open("tom", {}, "gone");
+    // Not a session Zenith can look at again: nothing renews it.
+    const plain: Open = await w.as("plain", "acme", async () => {
+      const { webSocket } = await w.cell("BOUND", "plain").fetch("http://c/", {
+        headers: { upgrade: "websocket" },
+      });
+      const heard: string[] = [];
+      webSocket.addEventListener("message", (e: Any) => heard.push(e.data));
+      webSocket.accept();
+      return { name: "plain", tenant: "acme", get: () => ({ webSocket, heard }) } as Any;
+    });
+    const all = [stays, cookie, revoked, deleted, bob, left, suspended];
+    for (const s of all) await works(s);
+
+    // Twice the life of an identity, and more.
+    await sleep(IDENTITY_MS * 2.2);
+    for (const s of all) await works(s);
+    assertEquals(await ask(plain), "212");
+
+    await w.db.collection("_Session").deleteOne({ sub: "revoked" });
+    await w.db.collection("_User").deleteOne({ _id: "deleted" } as Any);
+    await w.as(null, null, async () => {
+      const [role] = await Zen.DB.find("_Role", { where: { name: "editor" } }, {
+        useMasterKey: true,
+      });
+      await Zen.DB.delete("_Role", role.objectId, { useMasterKey: true });
+    });
+    await w.db.collection("_TenantMember").deleteOne({ userId: "left" });
+    // By each engine: one keeps what it read of a customer for up to 30 s.
+    for (const e of w.engines) await e.tenantManager.updateTenant("gone", { status: "suspended" });
+    const ended = [
+      [revoked, 4001, "The session of this WebSocket has ended.", 209, 401],
+      [deleted, 4001, "The session of this WebSocket has ended.", 209, 401],
+      [bob, 4003, "Your roles have changed.", 119, 403],
+      [left, 4003, "Your place in this tenant has changed.", 119, 403],
+      [suspended, 4003, "This tenant is suspended.", 119, 403],
+    ] as const;
+    for (const [s, code, reason, error, httpStatus] of ended) {
+      assertEquals(await until(() => Promise.resolve(s.get().closed)), [code, reason], s.name);
+      // The cell hears it too, and why its `env` does not answer any more.
+      const seen = await until(() =>
+        w.as("ana", "acme", () => w.cell("BOUND", `s-${s.name}`).closed())
+      );
+      assertEquals([seen.code, seen.reason], [code, reason]);
+      assertEquals([seen.env.code, seen.env.httpStatus, seen.env.message], [
+        ...[error, httpStatus, reason],
+      ]);
+    }
+    // Without an answer the socket is left open, and the identity ends when its time comes.
+    await until(async () => await ask(unknown) === "212" || undefined);
+    assertEquals(unknown.get().closed, undefined);
+    await works(stays);
+    await works(cookie);
+    for (const s of [stays, cookie, unknown, plain]) s.get().webSocket.close();
+  },
+  {
+    features: { multiTenant: true },
+    engineAuth: {
+      ...{ url: "http://127.0.0.1:9", issuer: "http://127.0.0.1:9", audience: "https://z.test" },
+      ...{ clientId: "zenith", sessionKey: btoa("k".repeat(32)) },
+    },
+    cells: { identityMs: IDENTITY_MS },
+  },
+);
 
 both("an agent's session keeps the conversation and its user", async (w) => {
   const made = await w.db.collection("ADKSession").insertOne({

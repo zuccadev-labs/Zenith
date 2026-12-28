@@ -17,6 +17,10 @@
 - **Cells, `env.AI.stream`:** a cell reads the model's reply chunk by chunk, on both providers, as a `ReadableStream` it can
   iterate, send through a WebSocket or answer with. Whoever stops reading aborts the provider's call; a failure half way is a
   `CellError`; 5 minutes and 8 Mi characters at most. Generate the workerd project again to have it.
+- **Cells, WebSockets past 5 minutes:** the identity of a WebSocket that a user opened from Zenith is renewed while it is open,
+  after looking again at the session, the user, their roles and their customer. When one of them no longer stands, `env` says so
+  and the socket is closed: 4001 without a session, 4003 for a change of roles or customer. `cells.identityMs` shortens the
+  5 minutes. Generate the workerd project again to have it.
 
 ### Changed
 

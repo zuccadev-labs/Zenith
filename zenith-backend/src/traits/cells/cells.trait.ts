@@ -278,6 +278,10 @@ export const CellsTrait: AnyTraitDescriptor = createTraitDescriptor({
       jobs: () => deps.traits?.["queue"] as JobQueueLike | undefined,
       db: () => deps.traits?.["db"],
       ai: () => deps.traits?.["ai"],
+      identity: {
+        authentication: () => deps.traits?.["authentication"],
+        tenants: () => deps.traits?.["tenantManager"],
+      },
     });
     return { cells, "cells-routes": cellsRoutes(cells) };
   },

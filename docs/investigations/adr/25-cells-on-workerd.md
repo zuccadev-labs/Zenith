@@ -65,6 +65,11 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
   terminó, así que un corte no se confunde con el final. Descarté un WebSocket propio: HTTP ya da el ritmo y la
   cancelación, y la credencial es la misma. En `local` la celda lee los mismos eventos, con los mismos límites, sin
   pasar por la red.
+- Desde el 2026-12-28, la identidad de un WebSocket se renueva mientras está abierto. La comprueba el lado de Zenith, que
+  tiene la sesión, y la celda recibe la nueva en una llamada aparte, por el _router_ y con su token: meterla entre los
+  mensajes obligaba a dar formato a todos. No alargué los 5 minutos ni le di a la celda nada con que renovarla ella. Si la
+  sesión ya no vale, la identidad termina en el acto y el WebSocket se cierra (4001 o 4003, como en LiveQuery), porque
+  dejarlo abierto seguiría enviando a quien perdió el acceso.
 
 ## Verificación
 
