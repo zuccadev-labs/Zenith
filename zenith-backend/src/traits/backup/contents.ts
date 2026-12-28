@@ -68,7 +68,7 @@ const LEFT_OUT = new Map<string, string>([
     ...["_RateLimit", "_InboundDelivery", "_IdempotencyRequest", "_SFrameRoom", "_SmsUsage"],
     ...["_AutomationSignal", "_Channel", "_ChannelEvent", "_ChannelPresence", "_LiveQueryEvent"],
     "_NotificationEvent",
-    ...["_MediaRoom", "_MediaSignal", "_MediaSession", "_MediaRule"],
+    ...["_MediaRoom", "_MediaSignal", "_MediaSession", "_MediaRule", "_MediaRecording"],
   ),
   ...because("uploads that did not finish", "_FileUpload"),
   ...because("Zenith makes them again", "_FileVariant", "_SearchIndex", "_SearchDoc"),
