@@ -369,7 +369,8 @@ await room.stopRecording();
   de un cliente (error 119).
 - **Las credenciales temporales** (el rol de una máquina en AWS) tienen que seguir valiendo cuando la llamada acaba: Egress
   sube el vídeo al final.
-- **Avisar no es pedir permiso.** El SDK dice que se está grabando; el consentimiento que pida la ley es cosa de tu app.
+- **Avisar no es pedir permiso.** El SDK dice que se está grabando; el consentimiento que pida la ley es cosa de tu app. Quien
+  use un SDK anterior a la 0.11.0 no recibe el aviso.
 - **Otro modo de grabar:** si usas Egress por tu cuenta, Zenith no lo echa de la sala y el SDK también avisa.
 
 :::
