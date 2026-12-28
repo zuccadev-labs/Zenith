@@ -265,6 +265,7 @@ export default {
 | `blockTimeoutMs`         | 30 000                                               | Tope de `blockConcurrencyWhile()`. Si lo pasa, la celda se reinicia                                                       |
 | `alarmRetries`           | 6                                                    | Reintentos de una alarma que lanza                                                                                        |
 | `alarmRetryBaseMs`       | 2000                                                 | Espera antes del primer reintento; se dobla en cada uno                                                                   |
+| `limits`                 | ninguno                                              | [Cuántas peticiones acepta cada clase](#límites-y-métricas-por-clase) en un minuto                                        |
 | `identityMs`             | 300 000                                              | Cuánto dura la identidad de una llamada sin volver a comprobarla. 5 minutos es también el máximo                          |
 | `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                                  |
 | `grants`                 |                                                      | Lo que recibe cada clase de Zenith ([arriba](#lo-que-zenith-da-a-una-celda))                                              |
@@ -285,6 +286,42 @@ para la misma cola sustituye al anterior. Corre sobre la cola de trabajos de cad
 avisa en el log y deja los mensajes en la cola. Los traits y el `engine` que devuelve `createZenithApp` tienen
 además `consume()` en la capacidad `cells`, solo para esa app. Los mensajes sin `ack` (porque el consumidor lanza o
 llama a `retry()`) vuelven a la cola de trabajos con su espera.
+
+## Límites y métricas por clase
+
+`cells.limits` dice cuántas peticiones acepta una clase en un minuto, entre todas sus celdas o cada una:
+
+```ts
+cells: {
+  limits: {
+    SALA: { requestsPerMinute: 6000, requestsPerMinutePerCell: 120 },
+  },
+}
+```
+
+- **Al pasarse**, la llamada falla antes de llegar a la celda: 429, código 155, con la clase, el límite y los segundos que
+  faltan. Lo rechazado por el límite de una celda no gasta el de su clase.
+- **Entre réplicas:** se cuenta donde diga `rateLimit.store`. Con `mongo`, el valor en producción, el límite es uno para todas
+  y cada llamada a esa clase hace una escritura más por límite. Si Mongo no contesta, cada réplica cuenta por su cuenta.
+- **Es una petición** cada llamada a un método o `fetch()` que Zenith hace a una celda, también la que abre un WebSocket. No
+  lo son lo que una celda pide a otra, sus alarmas ni los mensajes de un WebSocket: no pasan por Zenith en `workerd`, y
+  `local` cuenta lo mismo.
+- **La clase** se escribe con su _binding_. Con límites, dos llamadas que haces a la vez sin esperar la primera pueden llegar
+  en otro orden.
+
+La pieza `observability` publica, con límites o sin ellos:
+
+| Métrica                                 | Etiquetas                                                             |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `zenith_cells_requests_total`           | `class`, `kind` (`rpc`, `fetch`), `result` (`ok`, `error`, `limited`) |
+| `zenith_cells_request_duration_seconds` | `class`                                                               |
+
+El nombre de una celda nunca es una etiqueta: habría una serie por sala o por usuario. Una clase que la configuración y el
+código no nombran sale como `other`. Para saber qué celda pide más, usa un límite por celda y el error que da.
+
+**La CPU no se mide.** La duración es tiempo de reloj, e incluye esperar a la base o al modelo. En `local` todas las celdas
+comparten el hilo de Zenith y Deno no dice cuánto usó cada una; workerd no publica la CPU de una llamada y su límite de CPU es
+del servicio de Cloudflare. Para verla, mira la del proceso de workerd.
 
 ## Administración (solo master key)
 

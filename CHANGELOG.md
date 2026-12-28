@@ -21,6 +21,9 @@
   after looking again at the session, the user, their roles and their customer. When one of them no longer stands, `env` says so
   and the socket is closed: 4001 without a session, 4003 for a change of roles or customer. `cells.identityMs` shortens the
   5 minutes. Generate the workerd project again to have it.
+- **Cells, limits and metrics per class:** `cells.limits` caps the requests a minute that a class, or each of its cells, takes
+  from Zenith (429, code 155), counted among all the replicas with `rateLimit.store: "mongo"`. `observability` publishes
+  `zenith_cells_requests_total` and `zenith_cells_request_duration_seconds` by class, never by cell. CPU is not measured.
 
 ### Changed
 

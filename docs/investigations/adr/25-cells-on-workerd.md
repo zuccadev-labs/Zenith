@@ -70,6 +70,9 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
   mensajes obligaba a dar formato a todos. No alargué los 5 minutos ni le di a la celda nada con que renovarla ella. Si la
   sesión ya no vale, la identidad termina en el acto y el WebSocket se cierra (4001 o 4003, como en LiveQuery), porque
   dejarlo abierto seguiría enviando a quien perdió el acceso.
+- Desde el 2026-12-28, Zenith cuenta y limita las peticiones que hace a cada clase, en su lado y no en el proveedor: así es
+  igual en los dos y las réplicas comparten la cuenta. A cambio no ve lo que las celdas se piden entre ellas. No hay límite
+  de CPU, porque ninguno de los dos la da por llamada.
 
 ## Verificación
 

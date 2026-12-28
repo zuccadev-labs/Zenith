@@ -278,6 +278,8 @@ export const CellsTrait: AnyTraitDescriptor = createTraitDescriptor({
       jobs: () => deps.traits?.["queue"] as JobQueueLike | undefined,
       db: () => deps.traits?.["db"],
       ai: () => deps.traits?.["ai"],
+      ratelimit: () => deps.traits?.["ratelimit"],
+      metrics: () => deps.traits?.["metric-registry"],
       identity: {
         authentication: () => deps.traits?.["authentication"],
         tenants: () => deps.traits?.["tenantManager"],

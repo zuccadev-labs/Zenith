@@ -46,7 +46,7 @@ function freePort(): number {
 
 const GRANTS = {
   BOUND: ["db", "ai", "function:whoami", "kv:CACHE", "queue:MAIL"],
-  SERVER: ["db", "db:server", "function:whoami"],
+  SERVER: ["db", "db:server", "function:whoami", "function:ask-bound"],
   PEER: ["function:whoami"],
 };
 const say = (content: string) => ({
@@ -77,6 +77,11 @@ function cloudCode() {
     const who = r.user?.objectId ?? (store?.job ? "server" : "nobody");
     return Promise.resolve(`${who}@${store?.tenantId ?? "-"}`);
   }, { requireUser: false } as Any);
+  Zen.Cloud.define(
+    "ask-bound",
+    () => (Zen.Cells.get("BOUND", "a") as Any).echo(1),
+    { requireUser: false } as Any,
+  );
   Zen.Cloud.define("notGranted", () => Promise.resolve("never"));
   Zen.Cloud.beforeSave("CellNote", (r: Any) => {
     saves++;
@@ -802,6 +807,64 @@ both(
     },
     cells: { identityMs: IDENTITY_MS },
   },
+);
+
+both(
+  "cells.limits: one count for every engine, a clear error, and metrics that name no cell",
+  async (w) => {
+    // The whole test in one minute: that is the window.
+    const left = 60_000 - Date.now() % 60_000;
+    if (left < 15_000) await sleep(left);
+    const [one, two] = w.engines.map((e) => (name: string, binding = "BOUND") =>
+      e.cells.namespace(binding).getByName(name)
+    );
+    const refusal = async (p: Promise<unknown>) => {
+      const e = await assertRejects(() => p) as Any;
+      return [e.code, e.httpStatus ?? e.status, e.message.replace(/\d+ s\.$/, "N s.")];
+    };
+    await w.as("ana", "acme", async () => {
+      // Each cell takes three, whichever engine asks. What a cell asks another does not count.
+      assertEquals([await one("a").echo(1), await two("a").echo(2)], [1, 2]);
+      assertEquals(await one("a").peer("whoSlow", 0), "ana@acme");
+      const mine = "The request limit of a cell of BOUND is 3 per minute; try again in N s.";
+      assertEquals(await refusal(two("a").echo(4)), [155, 429, mine]);
+      assertEquals(await refusal(one("a").fetch("http://c/")), [155, 429, mine]);
+      // The class takes six, and the two refused above are not among them.
+      await assertRejects(() => two("b").throws(), Error, "on purpose");
+      assertEquals([await one("b").echo(5), await two("c").echo(6)], [5, 6]);
+      const all = "The request limit of all the cells of BOUND is 6 per minute; try again in N s.";
+      assertEquals(await refusal(one("d").echo(7)), [155, 429, all]);
+      // Another class has its own, or none. Code of Zenith that a cell runs counts, and the cell gets the error.
+      const seen = await one("s", "SERVER").tryUse("FUNCTIONS", "run", "ask-bound");
+      assertEquals([seen.code, seen.httpStatus], [155, 429]);
+    });
+    // Over HTTP too.
+    const r = await w.engines[0]["cells-routes"].find((x: Any) => x.path.includes("/rpc/"))
+      .handler(
+        new Request("http://z/zen/cells/BOUND/a/rpc/echo", { method: "POST", body: "{}" }),
+      );
+    assertEquals([r.status, (await r.json()).code], [429, 155]);
+
+    const counted: Record<string, number> = {};
+    for (const e of w.engines) {
+      const { counters, histograms } = e["metric-registry"].snapshot();
+      for (const { name, labels, value } of counters) {
+        if (name !== "zenith_cells_requests_total") continue;
+        const key = `${labels.class} ${labels.kind} ${labels.result}`;
+        counted[key] = (counted[key] ?? 0) + value;
+        assertEquals(Object.keys(labels).sort(), ["class", "kind", "result"]);
+      }
+      const times = histograms.filter((h: Any) =>
+        h.name === "zenith_cells_request_duration_seconds"
+      );
+      assert(times.length > 0 && times.every((h: Any) => Object.keys(h.labels).join() === "class"));
+    }
+    assertEquals(counted, {
+      ...{ "BOUND rpc ok": 5, "BOUND rpc error": 1, "BOUND rpc limited": 4 },
+      ...{ "BOUND fetch limited": 1, "SERVER rpc ok": 1 },
+    });
+  },
+  { cells: { limits: { BOUND: { requestsPerMinute: 6, requestsPerMinutePerCell: 3 } } } },
 );
 
 both("an agent's session keeps the conversation and its user", async (w) => {

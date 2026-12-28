@@ -102,7 +102,8 @@ Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto e
   token OAuth, y los de una celda con otra.
 - **Bindings que faltan:** R2 sobre `storage`, Workflows y Cron sobre alarmas, D1, WebSockets hibernables y facets.
 - **Pasar a celdas** `realtime` (salas), `ratelimit`, `workflow` y `ZenithAgentOrchestrator`.
-- **Cuotas y métricas por celda:** CPU y peticiones por celda, y contadores en `observability`.
+- **CPU por celda:** las [peticiones](../users/11-celdas.md#límites-y-métricas-por-clase) se cuentan y se limitan; la CPU no,
+  porque ni Deno ni workerd la dan por llamada.
 
 ## Huecos de compatibilidad con Parse
 

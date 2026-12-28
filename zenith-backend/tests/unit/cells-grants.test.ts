@@ -239,3 +239,31 @@ Deno.test("workerd project: grants need Zenith's URL, https or loopback, and mod
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+Deno.test("cells.limits: checked at boot, and a class nobody declared is not a new series", async () => {
+  const seen: Record<string, string>[] = [];
+  const ratelimit = () => ({ limit: () => Promise.resolve({ allowed: false, resetMs: 1500 }) });
+  const metrics = () => ({ increment: (_: string, l: Any) => seen.push(l), histogram() {} });
+  const api = createCellsApi({}, { ratelimit, metrics });
+  for (
+    const bad of [
+      ...[{ requestsPerMinute: 0 }, { requestsPerMinute: 1.5 }],
+      { requestsPerMinutePerCell: "9" },
+      { perMinute: 9 },
+    ]
+  ) {
+    assertThrows(() => api.configure({ limits: { ROOM: bad as Any } }), CellError, "limits.ROOM");
+  }
+  const limits = { ROOM: { requestsPerMinute: 1 } };
+  assertThrows(() => createCellsApi().configure({ limits }), CellError, "rate limit piece");
+  api.configure({
+    limits,
+    provider: "workerd",
+    workerd: { url: "http://127.0.0.1:9", token: "t", experimental: true },
+  });
+  const ask = (binding: string) => (api.namespace(binding).getByName("a") as Any).hi();
+  await assertRejects(() => ask("ROOM"), Error, "all the cells of ROOM is 1 per minute");
+  await assertRejects(() => ask("ROOM_OF_ANA"));
+  await api.close();
+  assertEquals(seen.map((l) => [l.class, l.result]), [["ROOM", "limited"], ["other", "error"]]);
+});
