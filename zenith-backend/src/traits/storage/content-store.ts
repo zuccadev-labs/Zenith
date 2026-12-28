@@ -67,7 +67,8 @@ export class ContentStoreError extends Error {}
  * a path in it would reach what is not a content. It answers as a content that does not exist.
  */
 export function plainKeys(store: ContentStore): ContentStore {
-  const plain = (key: string) => /^[A-Za-z0-9_-]+$/.test(key);
+  // `.mp4` is of the recorder of the calls, which puts it to what it writes.
+  const plain = (key: string) => /^[A-Za-z0-9_-]+(\.mp4)?$/.test(key);
   const no = () =>
     Promise.reject(new ContentStoreError("the key of a content is not a plain name"));
   const { pieces } = store;

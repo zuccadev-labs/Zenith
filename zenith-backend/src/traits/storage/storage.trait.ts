@@ -21,7 +21,13 @@ import {
   diskStore,
   streamOf,
 } from "./content-store.ts";
-import { s3FilesFromEnv, s3FilesSettings, s3Store } from "../../adapters/storage/s3-content.ts";
+import {
+  s3FilesFromEnv,
+  type S3FilesSettings,
+  s3FilesSettings,
+  s3Store,
+  s3Upload,
+} from "../../adapters/storage/s3-content.ts";
 import {
   contentRefusal,
   declaredType,
@@ -243,6 +249,7 @@ export const FileStorageTrait = createTraitDescriptor({
     // moves to a bucket keeps the files it had.
     const disk = diskStore(filesDir);
     let bucket: ContentStore | undefined;
+    let bucketSettings: S3FilesSettings | undefined;
     const storeOf = (file: Doc): ContentStore => {
       if (file.store !== "s3") return disk;
       if (bucket) return bucket;
@@ -363,8 +370,51 @@ export const FileStorageTrait = createTraitDescriptor({
         policy = uploadPolicy(config);
         publicBase = publicServerUrl(opts.publicServerURL);
         const s3 = config.s3 ?? s3FilesFromEnv();
-        bucket = s3 ? s3Store(s3FilesSettings(s3, opts.appId ?? "zenith")) : undefined;
+        bucketSettings = s3 ? s3FilesSettings(s3, opts.appId ?? "zenith") : undefined;
+        bucket = bucketSettings && s3Store(bucketSettings);
       },
+
+      /**
+       * A place in the bucket for a content that another service writes by itself (the recorder of the calls), with the
+       * bucket's credentials: they are for that service only. Null without a bucket.
+       */
+      externalUpload: (extension: ".mp4") =>
+        answered(async () => {
+          if (!bucketSettings) return null;
+          const key = `${crypto.randomUUID()}${extension}`;
+          return { key, to: await s3Upload(bucketSettings, key) };
+        }),
+
+      /**
+       * Makes a `_File` of a content written that way, with its triggers; the one it already has, if this is repeated.
+       * Null when there is no content. If beforeSaveFile refuses it, the content is deleted.
+       */
+      adopt: async (storageKey: string, file: Doc): Promise<Doc | null> => {
+        const [known] = await db.find("_File", { storageKey }, { limit: 1 });
+        if (known) return known;
+        const store = bucket;
+        const size = store ? await answered(() => store.size(storageKey)) : null;
+        if (!store || size === null) return null;
+        const { ACL, ...rest } = file;
+        return await register(
+          store,
+          {
+            __type: "File",
+            url: `/files/${encodeURIComponent(file.name)}`,
+            ...rest,
+            size,
+            storageKey,
+            store: "s3",
+            createdAt: new Date().toISOString(),
+          },
+          ACL,
+          { master: true, user: null },
+          true,
+        );
+      },
+
+      /** Deletes a content written that way that is not to be a file. */
+      dropExternal: (storageKey: string) => answered(async () => await bucket?.remove(storageKey)),
 
       /**
        * The `_File` as the answer to a GET or HEAD (validators, one range), or null if its content is missing. With the

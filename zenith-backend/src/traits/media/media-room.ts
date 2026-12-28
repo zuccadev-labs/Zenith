@@ -53,6 +53,8 @@
  *   member enters and only listens.
  * - A member who may moderate sends `{type: "remove" | "mute" | "close", id?, target?, kinds?, muted?, forSeconds?}`
  *   and gets `{type: "done", id}` or `{type: "error", id, code, error}`.
+ * - With `sfu.recording`, `{type: "record", on?}` of a member who may moderate starts or stops recording the room; `done`
+ *   carries `recording`, or null when there was none to stop. Everybody inside knows from the media server.
  * - `{type: "permissions", publish}` tells a member what they may send from now on. A socket closed with 4001, 4003 or
  *   4006 (session ended, taken out, room closed) is final.
  *
@@ -62,6 +64,7 @@
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import type { IceServer } from "./ice-servers.ts";
 import type { MediaParticipant } from "./sfu.trait.ts";
+import type { MediaRecording } from "./recordings.ts";
 import { RECHECK_SECONDS, type Stay, type TenantDoor, whyOut } from "./tenant-door.ts";
 import type { SfuKind } from "./sfu-providers.ts";
 import {
@@ -104,7 +107,7 @@ export const DEFAULT_MEDIA_ROOM_LIMITS: MediaRoomLimits = {
 /** Room ids: what fits in a URL path segment without escaping. */
 export const ROOM_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SIGNALS = new Set(["offer", "answer", "candidate"]);
-const MODERATION = new Set(["remove", "mute", "close"]);
+const MODERATION = new Set(["remove", "mute", "close", "record"]);
 
 /** What a member may do in a room with a media server. Cloud Code's `beforeWatch` may change it. */
 export interface MediaPermissions {
@@ -147,6 +150,9 @@ export interface MediaServerRoom {
   remove(participantId: unknown, forSeconds?: number): Promise<{ removed: number }>;
   mute(participantId: unknown, kinds?: unknown, muted?: boolean): Promise<{ publish: SfuKind[] }>;
   close(): Promise<{ removed: number }>;
+  /** Starts recording, for whoever this room was asked for, or stops. */
+  record(on: boolean): Promise<{ recording: MediaRecording | null }>;
+  recordings(): Promise<MediaRecording[]>;
 }
 
 /** Where a room's media goes instead of the mesh (the `mediaSfu` piece). */
@@ -848,6 +854,8 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         }
         const result = msg.type === "remove"
           ? await server.remove(msg.target, msg.forSeconds as number | undefined)
+          : msg.type === "record"
+          ? await server.record(msg.on !== false)
           : await server.mute(msg.target, msg.kinds, msg.muted !== false);
         guard.send({ type: "done", ...id, ...result });
       } catch (e) {

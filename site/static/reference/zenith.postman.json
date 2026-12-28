@@ -11464,6 +11464,106 @@
           "response": []
         },
         {
+          "name": "Empieza a grabar una sala",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/calls/:roomId/recording",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "calls",
+                ":roomId",
+                "recording"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Deja de grabar una sala",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/calls/:roomId/recording",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "calls",
+                ":roomId",
+                "recording"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Las grabaciones de una sala",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/calls/:roomId/recordings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "calls",
+                ":roomId",
+                "recordings"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Saca a una persona de la sala",
           "request": {
             "method": "POST",

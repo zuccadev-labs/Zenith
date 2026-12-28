@@ -535,7 +535,11 @@ export type {
   SfuGrant,
   SfuKind,
   SfuProvider,
+  SfuRecorder,
+  SfuRecording,
 } from "./traits/media/sfu-providers.ts";
+export type { MediaRecording } from "./traits/media/recordings.ts";
+export type { S3Upload } from "./adapters/storage/s3-content.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";

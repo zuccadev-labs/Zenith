@@ -90,7 +90,7 @@ const RESERVED_CLASSES = new Map([
     ...["_CellObject", "_CellObjectUpload", "_CellData", "_CellCron"],
     ...["_SearchIndex", "_SearchDoc"],
     "_SmsUsage",
-    ...["_MediaSession", "_MediaRule", "_MediaServer"],
+    ...["_MediaSession", "_MediaRule", "_MediaServer", "_MediaRecording"],
   ].map((name) => [name, "only the engine uses it"] as const),
 ]);
 

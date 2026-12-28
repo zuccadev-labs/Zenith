@@ -375,8 +375,9 @@ jobs:
           until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
           curl -sf --retry 20 --retry-all-errors -H 'X-Vault-Token: root' -d '{"type":"transit"}' \
             http://127.0.0.1:28200/v1/sys/mounts/transit
-      # The media server of the large calls: its rooms only by order of Zenith, and its webhooks to the test.
-      - name: Start LiveKit
+      # The media server of the large calls: its rooms only by order of Zenith, and its webhooks to the test. Egress, its
+      # recorder, finds it through Redis and leaves the recordings in RustFS.
+      - name: Start LiveKit and its Egress
         if: steps.creds.outputs.ok == 'true'
         run: |
           secret=$(openssl rand -hex 24)
@@ -384,15 +385,32 @@ jobs:
           bind_addresses: ['127.0.0.1']
           rtc: {tcp_port: 17881, udp_port: 17882, node_ip: 127.0.0.1, use_external_ip: false, enable_loopback_candidate: true, interfaces: {includes: [lo]}}
           room: {auto_create: false}
+          redis: {address: '127.0.0.1:26391', password: zenith-ci}
           keys: {zenith-ci: $secret}
           webhook: {api_key: zenith-ci, urls: ['http://127.0.0.1:17899/']}" \
             livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
           until curl -sf http://127.0.0.1:17880; do sleep 1; done
+          docker run -d --name egress --network host --memory 3g --shm-size 512m -e EGRESS_CONFIG_BODY="api_key: zenith-ci
+          api_secret: $secret
+          ws_url: ws://127.0.0.1:17880
+          insecure: true
+          redis: {address: '127.0.0.1:26391', password: zenith-ci}
+          health_port: 17890
+          template_port: 17891
+          cpu_cost: {room_composite_cpu_cost: 1}" \
+            livekit/egress:v1.16.0@sha256:3d8094b76705887c544ebbfa322524570e4a20a9aec1d44373c8d2147bee1985
+          s3_key=zenith-ci # of the RustFS container of this job
+          until curl -sf http://127.0.0.1:29001/health; do sleep 1; done
+          curl -sf -X PUT --retry 5 --retry-all-errors --aws-sigv4 aws:amz:us-east-1:s3 --user "$s3_key:$s3_key" \
+            http://127.0.0.1:29001/calls
+          until curl -sf http://127.0.0.1:17890; do sleep 1; done
           {
             echo "ZENITH_TEST_LIVEKIT=ws://127.0.0.1:17880"
             echo "ZENITH_TEST_LIVEKIT_KEY=zenith-ci"
             echo "ZENITH_TEST_LIVEKIT_SECRET=$secret"
             echo "ZENITH_TEST_LIVEKIT_HOOKS=17899"
+            echo "ZENITH_TEST_S3=http://127.0.0.1:29001"
+            echo "ZENITH_TEST_S3_KEY=$s3_key"
           } >> "$GITHUB_ENV"
       # Every integration file that starts engine-auth (tests/integration/_engine_auth_lab.ts); the rest run in the
       # integration job. The tests gated on a newer engine-auth (engineAuthAtLeast) run here.
@@ -471,6 +489,14 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run e2e:sfu
+      - name: "Client SDK, recorded calls: browser, against LiveKit's Egress"
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: sdk/Typescript
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+        run: npm run e2e:sfu-recording || { docker logs --tail 80 egress; exit 1; }
       - name: "Client SDK, post-quantum keys: browser, against Zenith with engine-auth"
         if: steps.creds.outputs.ok == 'true'
         working-directory: sdk/Typescript

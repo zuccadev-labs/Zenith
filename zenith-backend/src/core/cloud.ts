@@ -3222,7 +3222,7 @@ export const ZenSMS: SmsApi = {
 };
 
 /**
- * `Zen.Media` (mediaSfu piece): who is in a call, taking a person out, muting them and closing the room.
+ * `Zen.Media` (mediaSfu piece): who is in a call, taking a person out, muting them, closing the room and recording it.
  *
  * @example
  * await Zen.Media.remove({ roomId: "standup", participantId: user.id });
@@ -3232,6 +3232,9 @@ export const ZenMedia: MediaApi = {
   remove: async (room) => await mediaPiece().remove(room),
   mute: async (room) => await mediaPiece().mute(room),
   close: async (room) => await mediaPiece().close(room),
+  startRecording: async (room) => await mediaPiece().startRecording(room),
+  stopRecording: async (room) => await mediaPiece().stopRecording(room),
+  recordings: async (room) => await mediaPiece().recordings(room),
 };
 const mediaPiece = () => enginePiece<MediaApi>("Zen.Media", "media-sfu", "mediaSfu");
 

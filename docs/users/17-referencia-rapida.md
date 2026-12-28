@@ -101,11 +101,11 @@ esa opción piden sesión, API key o master key. Guía: [Archivos](./06-archivos
 
 ## Tiempo real
 
-| Método y ruta       | Acceso | Qué hace                                                             |
-| ------------------- | ------ | -------------------------------------------------------------------- |
-| `GET /livequery`    | public | WebSocket de LiveQuery; pide la sesión dentro del socket             |
-| `GET /media/<sala>` | public | WebSocket de una sala de medios; pide la sesión al entrar            |
-| `/zen/calls/<sala>` | master | Llamadas grandes (`mediaSfu`): quién está, sacar, silenciar y cerrar |
+| Método y ruta       | Acceso | Qué hace                                                                     |
+| ------------------- | ------ | ---------------------------------------------------------------------------- |
+| `GET /livequery`    | public | WebSocket de LiveQuery; pide la sesión dentro del socket                     |
+| `GET /media/<sala>` | public | WebSocket de una sala de medios; pide la sesión al entrar                    |
+| `/zen/calls/<sala>` | master | Llamadas grandes (`mediaSfu`): quién está, sacar, silenciar, cerrar y grabar |
 
 Guía: [LiveQuery](./08-livequery.md) y [Medios en tiempo real](./12-medios-en-tiempo-real.md).
 
@@ -141,7 +141,7 @@ exactamente las rutas que ha montado, con las piezas que tienes encendidas, y a�
 
 Con las piezas por defecto, un servidor monta 354 rutas.
 De ellas, 143 son `master`, 157 son `user` y 54 son públicas.
-La especificación de este sitio describe 675 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+La especificación de este sitio describe 678 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 

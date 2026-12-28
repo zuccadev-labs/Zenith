@@ -33,6 +33,8 @@ export interface MediaTransportRequest {
   onGone(identity: string): void;
   /** What arrives cannot be decrypted: another key. Without `identity`, the encryption itself failed. */
   onUndecipherable(identity?: string): void;
+  /** Whether the room is being recorded: told once connected, before we send anything, and on each change. */
+  onRecording(active: boolean): void;
   /** The connection was lost for good, or the media server ended it. */
   onClosed(): void;
 }

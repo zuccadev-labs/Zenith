@@ -22,6 +22,9 @@ Señalización de salas de medios por WebSocket.
 | [Cierra una sala del servidor de medios](#delete-zen-calls-roomid)                  | `DELETE /zen/calls/{roomId}`           | Master (opcional)  |
 | [Silencia a una persona, o le devuelve la palabra](#post-zen-calls-roomid-mute)     | `POST /zen/calls/{roomId}/mute`        | Master (opcional)  |
 | [Quién está en una sala del servidor de medios](#get-zen-calls-roomid-participants) | `GET /zen/calls/{roomId}/participants` | Master (opcional)  |
+| [Empieza a grabar una sala](#post-zen-calls-roomid-recording)                       | `POST /zen/calls/{roomId}/recording`   | Master (opcional)  |
+| [Deja de grabar una sala](#delete-zen-calls-roomid-recording)                       | `DELETE /zen/calls/{roomId}/recording` | Master (opcional)  |
+| [Las grabaciones de una sala](#get-zen-calls-roomid-recordings)                     | `GET /zen/calls/{roomId}/recordings`   | Master (opcional)  |
 | [Saca a una persona de la sala](#post-zen-calls-roomid-remove)                      | `POST /zen/calls/{roomId}/remove`      | Master (opcional)  |
 
 ## Señalización de una sala de medios {#get-media-roomid}
@@ -320,6 +323,116 @@ Pieza opcional: se monta con `features.mediaSfu: true` en `zen.config.ts`.
 
 ```bash
 curl "http://localhost:1409/zen/calls/<roomId>/participants" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Empieza a grabar una sala {#post-zen-calls-roomid-recording}
+
+`POST /zen/calls/{roomId}/recording`
+
+**Acceso:** master key.
+
+Necesita `sfu.recording`, el servicio Egress de LiveKit y los archivos en un bucket (`files.s3`). Si ya se está grabando, devuelve esa grabación. `owner` es el usuario que podrá leer y borrar el archivo; sin él, solo la master key. Una sala cifrada de extremo a extremo se rechaza con 403 (119).
+
+:::note
+Pieza opcional: se monta con `features.mediaSfu: true` en `zen.config.ts`.
+:::
+
+**Parámetros**
+
+| Nombre   | En   | Tipo     | Requerido |
+| -------- | ---- | -------- | --------- |
+| `roomId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `owner`    | `string` | No        |
+| `tenantId` | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `recording`, `recording.recordingId`, `recording.status`, `recording.file`, `recording.owner`, `recording.startedAt`, `recording.endedAt`, `recording.size`, `recording.seconds`, `recording.error`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/calls/<roomId>/recording" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Deja de grabar una sala {#delete-zen-calls-roomid-recording}
+
+`DELETE /zen/calls/{roomId}/recording`
+
+**Acceso:** master key.
+
+`recording` es null si no se estaba grabando. El archivo tarda en estar listo lo que tarde en subirse.
+
+:::note
+Pieza opcional: se monta con `features.mediaSfu: true` en `zen.config.ts`.
+:::
+
+**Parámetros**
+
+| Nombre     | En       | Tipo     | Requerido |
+| ---------- | -------- | -------- | --------- |
+| `roomId`   | ruta     | `string` | Sí        |
+| `tenantId` | consulta | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `recording`, `recording.recordingId`, `recording.status`, `recording.file`, `recording.owner`, `recording.startedAt`, `recording.endedAt`, `recording.size`, `recording.seconds`, `recording.error`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/zen/calls/<roomId>/recording" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Las grabaciones de una sala {#get-zen-calls-roomid-recordings}
+
+`GET /zen/calls/{roomId}/recordings`
+
+**Acceso:** master key.
+
+La más reciente primero, 100 como máximo. Las que están listas son archivos: `file` es su nombre en `/files`. Las que fallaron se ven durante un día.
+
+:::note
+Pieza opcional: se monta con `features.mediaSfu: true` en `zen.config.ts`.
+:::
+
+**Parámetros**
+
+| Nombre     | En       | Tipo     | Requerido |
+| ---------- | -------- | -------- | --------- |
+| `roomId`   | ruta     | `string` | Sí        |
+| `tenantId` | consulta | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].recordingId`, `results[].status`, `results[].file`, `results[].owner`, `results[].startedAt`, `results[].endedAt`, `results[].size`, `results[].seconds`, `results[].error`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/calls/<roomId>/recordings" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

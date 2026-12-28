@@ -408,3 +408,26 @@ test("end-to-end encryption: the server hears of it and never of the key; nothin
   assert.deepEqual(signals.at(-1), { type: "e2ee_error", participantId: "b" });
   room.leave();
 });
+
+test("a recording is told before join() ends, once, and who moderates starts and stops it", async () => {
+  const media = mediaServer(), told = [];
+  registerMediaTransport("records", async (ask) => {
+    media.ask = ask;
+    ask.onRecording(true);
+    return { send: async () => {}, allow: async () => {}, quality() {}, close: async () => {} };
+  });
+  const { room, ws, sent } = await inside("m", ["b"], { onRecording: (on) => told.push(on) }, {
+    ...sfu, sfu: { ...sfu.sfu, provider: "records" },
+  });
+  assert.deepEqual([told, room.isRecording], [[true], true]);
+  media.ask.onRecording(true);
+  media.ask.onRecording(false);
+  assert.deepEqual([told, room.isRecording], [[true, false], false]);
+  const start = room.startRecording(), stop = room.stopRecording();
+  assert.deepEqual(sent("record").map((m) => m.on), [true, false]);
+  ws.get({ type: "done", id: sent("record")[0].id, recording: { recordingId: "r", status: "starting", file: "f" } });
+  ws.get({ type: "done", id: sent("record")[1].id, recording: null });
+  assert.equal((await start).file, "f");
+  assert.equal(await stop, null);
+  room.leave();
+});

@@ -253,12 +253,13 @@ Zen.Cloud.beforeWatch(async (request) => {
 Quien modera lo hace desde el SDK; tu servidor, con `Zen.Media` o con las rutas `/zen/calls/:roomId`
 (master key):
 
-| SDK (`ZenithMediaRoom`)                 | Cloud Code                                                | Qué hace                                                            |
-| --------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
-| `removeParticipant(id, segundos?)`      | `Zen.Media.remove({roomId, participantId, forSeconds?})`  | La saca y no la deja volver en 10 minutos, o lo que digas           |
-| `muteParticipant(id, {kinds?, muted?})` | `Zen.Media.mute({roomId, participantId, kinds?, muted?})` | Le quita el micrófono (o `kinds`); solo se lo devuelve quien modera |
-| `closeRoom()`                           | `Zen.Media.close({roomId})`                               | Salen todos; la sala se puede volver a abrir                        |
-|                                         | `Zen.Media.participants({roomId})`                        | Quién está y qué puede enviar                                       |
+| SDK (`ZenithMediaRoom`)                 | Cloud Code                                                              | Qué hace                                                            |
+| --------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `removeParticipant(id, segundos?)`      | `Zen.Media.remove({roomId, participantId, forSeconds?})`                | La saca y no la deja volver en 10 minutos, o lo que digas           |
+| `muteParticipant(id, {kinds?, muted?})` | `Zen.Media.mute({roomId, participantId, kinds?, muted?})`               | Le quita el micrófono (o `kinds`); solo se lo devuelve quien modera |
+| `closeRoom()`                           | `Zen.Media.close({roomId})`                                             | Salen todos; la sala se puede volver a abrir                        |
+| `startRecording()`, `stopRecording()`   | `Zen.Media.startRecording({roomId, owner?})`, `stopRecording({roomId})` | [Graba la sala](#grabar-la-llamada)                                 |
+|                                         | `Zen.Media.participants({roomId})`                                      | Quién está y qué puede enviar                                       |
 
 Todo eso vale en LiveKit, no solo en Zenith, y en cualquier réplica. También sale de LiveKit quien cierra su sesión o
 deja de ser miembro del cliente, en `recheckSeconds` como mucho. Si LiveKit no contesta, Zenith lo reintenta hasta que
@@ -313,6 +314,64 @@ Si no exiges el cifrado, decide el primero que entra. Exígelo en las salas que 
 - **La clave no cambia durante la llamada.** Quien sale de la sala deja de recibir, pero conserva la clave: usa una nueva para
   cada llamada.
 - **La app que sirve la página puede leer la clave.** Este cifrado protege del servidor de medios, no de un código cambiado.
+
+:::
+
+### Grabar la llamada
+
+Graba LiveKit, con su servicio [Egress](https://github.com/livekit/egress): un vídeo MP4 con todos en una
+cuadrícula. Zenith decide quién graba, avisa a los demás y guarda el resultado como un archivo más. Está apagado. Necesitas:
+
+1. **Egress en marcha**, con la misma clave y el mismo Redis que LiveKit (`redis:` en los dos). Cada grabación abre un Chrome:
+   Egress aparta para ella 3 núcleos, salvo que cambies su `cpu_cost`.
+2. **Los archivos del proyecto en un bucket** ([`files.s3`](./06-archivos.md#en-un-bucket-s3)). Ahí va la grabación. Egress
+   tiene que llegar a ese mismo `endpoint`.
+3. **`sfu.recording: true`** en la configuración, y los avisos de LiveKit llegando a `/sfu/webhook`.
+
+```ts title="SDK"
+const room = new ZenithMediaRoom({
+  roomId: "standup",
+  onRecording: (active) => showRecordingNotice(active), // a todos los de la sala
+});
+await room.join();
+if (room.isRecording && !(await askConsent())) room.leave(); // se sabe antes de enviar nada
+else await room.publishLocalStream(true, true);
+
+const { file } = await room.startRecording(); // solo quien modera esta sala
+await room.stopRecording();
+```
+
+**Quién puede:** quien modera esa sala (`permissions.moderate`) y tu servidor, con `Zen.Media` o con
+`POST` y `DELETE /zen/calls/:roomId/recording`. `GET /zen/calls/:roomId/recordings` las lista.
+
+**El archivo** está listo un rato después de parar: lo que tarde en subirse. Desde entonces es
+[un archivo como los demás](./06-archivos.md):
+
+- Es de quien empezó a grabar. Lo descarga con `GET /zen/files/<file>/url`, lo comparte cambiando su ACL y lo borra con
+  `DELETE /zen/files/<file>`, que también lo quita del bucket. A los demás les responde 404.
+- Si empieza tu servidor, ponle dueño con `owner`; sin él, solo lo lee la master key.
+- `beforeSaveFile` y `afterSaveFile` corren al guardarlo, con `roomId` y `recordingId` en `file.metadata`: ahí te enteras de que
+  está listo. `files.maxBytes` no se le aplica.
+
+| Qué pasa                                                        | Resultado                                                                      |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Se pide grabar dos veces, incluso en dos réplicas               | Una sola grabación; la segunda respuesta es la primera                         |
+| Se cierra la sala, o se va el último                            | La grabación termina y se guarda; al irse el último, en `recheckSeconds`       |
+| Se reinicia Zenith                                              | La grabación sigue, y cualquier réplica la termina                             |
+| La sala está [cifrada](#cifrar-la-llamada-de-extremo-a-extremo) | Error 119: solo se grabaría ruido. Tampoco se entra cifrando mientras se graba |
+| No hay Egress, o no contesta                                    | Error 100, en 30 segundos como mucho. No queda nada a medias                   |
+| No hay `files.s3`, o `sfu.recording` está apagado               | Error 109                                                                      |
+| Egress falla a mitad                                            | `status: "failed"` con su motivo en la lista, durante un día, y sin archivo    |
+
+:::caution
+
+- **LiveKit y Egress reciben las credenciales del bucket** en cada grabación. Por eso no se graban las salas del LiveKit propio
+  de un cliente (error 119).
+- **Las credenciales temporales** (el rol de una máquina en AWS) tienen que seguir valiendo cuando la llamada acaba: Egress
+  sube el vídeo al final.
+- **Avisar no es pedir permiso.** El SDK dice que se está grabando; el consentimiento que pida la ley es cosa de tu app. Quien
+  use un SDK anterior a la 0.11.0 no recibe el aviso.
+- **Otro modo de grabar:** si usas Egress por tu cuenta, Zenith no lo echa de la sala y el SDK también avisa.
 
 :::
 
@@ -492,8 +551,8 @@ WebRTC, de un navegador a otro.
 ## Límites
 
 - **16 personas por sala en malla.** Para más hace falta [un servidor de medios](#llamadas-de-más-de-16-personas).
-- **Con servidor de medios, sin grabación.** LiveKit graba con otro servicio, Egress, que Zenith no maneja; si lo usas
-  por tu cuenta, Zenith no lo echa de la sala. `onStreamEvent` avisa de `join` y `leave`, no de `publish`.
+- **Con servidor de medios,** `onStreamEvent` avisa de `join` y `leave`, no de `publish`. Se graba la sala entera, en MP4: ni
+  una pista suelta, ni solo el sonido, ni en directo hacia otro sitio.
 - **Sin servidor TURN propio.** Zenith da credenciales para el tuyo, pero no trae uno
   ([cuando los navegadores no se ven](#cuando-los-navegadores-no-se-ven)).
 - **Una réplica, salvo que lo actives.** Sin `liveQuery.fanout: "mongo"`, dos participantes solo se encuentran si están
@@ -514,6 +573,9 @@ un NAT real, en teléfonos ni en Safari, ni contra LiveKit Cloud o con varios no
 
 El cifrado de extremo a extremo lo he probado en Chrome 159: con la misma clave se ven y se oyen, con otra no, y las tramas
 que reenvía LiveKit van cifradas. En Safari, en Firefox, en teléfonos y con las librerías nativas de LiveKit, no.
+
+La grabación la he probado con Egress 1.16.0 y RustFS 1.1.0, con llamadas de menos de un minuto. No la he probado con llamadas
+largas, con AWS S3, con credenciales temporales ni con varios Egress.
 
 :::
 
