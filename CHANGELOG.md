@@ -8,6 +8,13 @@
 
 ## Unreleased
 
+### Added
+
+- **Large calls, end-to-end encryption.** `ZenithMediaRoom` and `useZenithMedia` take `e2ee: { key, worker }` in a room with a
+  media server: LiveKit's own encryption, with a key of the app that never goes to Zenith or to the media server. Encrypted and
+  clear do not mix in a room, and `sfu.requireE2ee` or `permissions.e2ee` in `beforeWatch` refuse whoever enters in clear.
+  Zenith cannot check that a client does encrypt.
+
 ### Changed
 
 - **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,

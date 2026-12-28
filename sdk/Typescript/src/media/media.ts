@@ -1,5 +1,5 @@
 import { Zenith } from "../core/Zenith.js";
-import { connectMediaTransport, type MediaKind, type MediaQuality, type MediaTransport } from "./transport.js";
+import { connectMediaTransport, type MediaE2EE, type MediaKind, type MediaQuality, type MediaTransport } from "./transport.js";
 
 export type MediaRoomOptions = {
   roomId: string;
@@ -13,6 +13,11 @@ export type MediaRoomOptions = {
   iceServers?: RTCIceServer[];
   /** The customer whose room it is, in a server with customers. By default, `Zenith.tenantId`. */
   tenantId?: string;
+  /**
+   * Encrypts the call end to end, in a room with a media server: whoever has another key, that server included,
+   * receives noise. The key is not sent anywhere. A room that cannot do it is not entered.
+   */
+  e2ee?: MediaE2EE;
 };
 
 /** The server closed the room for us, and coming back by itself would be wrong: session, other tab, taken out, closed. */
@@ -128,6 +133,7 @@ export class ZenithMediaRoom {
           appId: config.appId,
           sessionToken,
           e2eeMode: this.e2eeMode,
+          ...(this.callbacks.e2ee ? { e2ee: true } : {}),
           username: this.callbacks.username,
           ...(tenantId ? { tenantId } : {}),
         }));
@@ -249,6 +255,13 @@ export class ZenithMediaRoom {
       this.iceServers = data.iceServers;
     }
     this.disconnect();
+    // Never in clear for somebody who asked for encryption, or in a room that has it.
+    if (this.callbacks.e2ee && data.transport !== "sfu") {
+      throw new Error("End-to-end encryption needs a room with a media server, and this one has none.");
+    }
+    if (data.sfu?.e2ee && !this.callbacks.e2ee) {
+      throw new Error("This room needs end-to-end encryption: give the key in e2ee.");
+    }
     for (const p of data.participants ?? []) {
       this.members.add(p.participantId);
       if (p.username) this.peerUsernames.set(p.participantId, p.username);
@@ -286,6 +299,7 @@ export class ZenithMediaRoom {
       token,
       publish,
       iceServers: this.callbacks.iceServers,
+      e2ee: this.callbacks.e2ee,
       onTrack: (identity, track) => {
         if (!current()) return;
         const id = memberOf(identity);
@@ -311,12 +325,21 @@ export class ZenithMediaRoom {
           this.told.add(id);
         }
       },
+      onUndecipherable: (identity) => {
+        if (current()) {
+          this.callbacks.onSignalData?.({ type: "e2ee_error", ...(identity ? { participantId: memberOf(identity) } : {}) });
+        }
+      },
       onClosed: () => {
         if (current()) setTimeout(() => current() && ws?.close(), LOST_MS);
       },
     });
     // We left, or were cut, while it connected.
     if (!current() || this.isLeaving || ws?.readyState !== 1) return await sfu.close();
+    if (this.callbacks.e2ee && !sfu.encrypted) {
+      await sfu.close();
+      throw new Error(`The transport "${provider}" does not encrypt end to end.`);
+    }
     this.sfu = sfu;
     this.adjust();
     if (this.localStream) await sfu.send(this.localStream.getTracks());

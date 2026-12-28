@@ -288,6 +288,7 @@ const mediaServer = () => {
     if (s.fail) throw new Error("no media");
     s.ask = ask;
     return {
+      ...(s.encrypts ? { encrypted: true } : {}),
       send: async (t) => void s.sent.push(t.map((x) => x.id)),
       allow: async (k) => void s.allowed.push(k),
       quality: (id, q) => s.qualities[id] = q,
@@ -379,4 +380,31 @@ test("with a media server that is lost, it enters again; when it cannot be reach
     inside("m", [], {}, { ...sfu, sfu: { ...sfu.sfu, provider: "livekit" } }),
     /zenith-client\/livekit/,
   );
+});
+
+test("end-to-end encryption: the server hears of it and never of the key; nothing ever goes in clear", async () => {
+  const media = mediaServer();
+  const e2ee = { key: "the secret of the call", worker: () => ({}) };
+  const encrypted = { ...sfu, sfu: { ...sfu.sfu, e2ee: true } };
+  camera(stream(track("mic")));
+
+  // A transport that ignores it, a room without media server, and a room that has it when we have no key.
+  await assert.rejects(inside("m", [], { e2ee }, encrypted), /does not encrypt/);
+  assert.equal(media.closed, 1);
+  await assert.rejects(inside("m", ["b"], { e2ee }), /media server/);
+  await assert.rejects(inside("m", [], {}, encrypted), /needs end-to-end encryption/);
+  assert.equal(FakePC.all.length, 0);
+  assert.deepEqual(media.sent, []);
+
+  media.encrypts = true;
+  const signals = [];
+  const { room, ws, sent } = await inside("m", ["b"], { e2ee, onSignalData: (d) => signals.push(d) }, encrypted);
+  await room.publishLocalStream(false, true);
+  assert.equal(sent("join")[0].e2ee, true);
+  assert.ok(!JSON.stringify(ws.sent).includes(e2ee.key));
+  assert.equal(media.ask.e2ee, e2ee);
+  assert.deepEqual(media.sent, [["mic"]]);
+  media.ask.onUndecipherable("b#1");
+  assert.deepEqual(signals.at(-1), { type: "e2ee_error", participantId: "b" });
+  room.leave();
 });

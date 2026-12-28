@@ -269,7 +269,8 @@ cookies (`Secure`, `SameSite=Strict`, no year-long expiry) and warns on the cons
 - **Calls of more than 16 people:** when the server has the `mediaSfu` piece, `npm i livekit-client` and
   `import "@zuccadev-labs/zenith-client/livekit"` once. `ZenithMediaRoom` works the same; `setRemoteQuality()` picks how
   good each video is, and who moderates has `removeParticipant()`, `muteParticipant()` and `closeRoom()`. The library
-  loads only when such a room is joined
+  loads only when such a room is joined. `e2ee: { key, worker }` encrypts the call end to end with a key of yours,
+  which is not sent anywhere
 - **LiveQuery, channels and the media room:** open to signed-in users. `LiveQueryClient.subscribe()` gets the
   events of a query filtered by the class CLP and each object's ACL; `LiveQueryClient.channel("room:1")` sends
   messages to the other clients in a channel and lists who is there (`ZenithChannel`), if the server's rule for that
@@ -312,9 +313,9 @@ await e2ee.revokeKey(lostKeyId); // DELETE /e2ee/keys/:keyId
 ```
 
 Algorithms: `ECDH-P256`, `ECDH-P384`, `X25519` (key agreement) and `ECDSA-P256`, `ECDSA-P384`, `Ed25519`
-(signatures). `ZenithMediaRoom` does not encrypt frames itself yet, so it does not use these keys: to encrypt
-media, derive a key per peer (or wrap a room key with each peer's shared key) and install it in your own SFrame
-or Insertable Streams transform, passing `extractable: true` if that transform needs the raw key.
+(signatures). `ZenithMediaRoom` does not use these keys by itself. To encrypt a call with a media server, make a random room
+key, send it to each device encrypted with its shared key, and give it to the room in `e2ee`. A room without a media server
+does not encrypt frames beyond WebRTC itself.
 
 ### Post-quantum messages
 

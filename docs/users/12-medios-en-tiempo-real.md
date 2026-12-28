@@ -244,6 +244,7 @@ Zen.Cloud.beforeWatch(async (request) => {
   if (!role) throw new Error("You are not invited to this room.");
   request.permissions.publish = role === "audience" ? [] : ["audio", "video"]; // vacío: solo escucha
   request.permissions.moderate = role === "host";
+  request.permissions.e2ee = request.roomId.startsWith("private-"); // solo entra quien cifra (más abajo)
 });
 ```
 
@@ -269,6 +270,52 @@ sigue.
 Con más gente, el SDK pide cada vídeo más pequeño. `setRemoteQuality(id, "high" | "medium" | "low" | "off")` elige el
 de una persona: grande el de quien habla, `off` el de quien no se ve en pantalla.
 
+### Cifrar la llamada de extremo a extremo
+
+LiveKit descifra el transporte para reenviar, así que quien opera ese servidor puede ver y oír la llamada. Si la app da una
+clave al SDK, cada persona cifra lo que envía antes de que salga del navegador, y ni LiveKit ni Zenith pueden leerlo:
+
+```ts title="SDK"
+const room = new ZenithMediaRoom({
+  roomId: "private-standup",
+  e2ee: {
+    key: roomKey, // la misma para todos: un texto largo y al azar, o un ArrayBuffer de 16 bytes al azar o más
+    worker: () => new Worker(new URL("livekit-client/e2ee-worker", import.meta.url), { type: "module" }),
+  },
+});
+```
+
+En React, la misma opción `e2ee` va en `useZenithMedia`. El cifrado es el de `livekit-client`: AES-GCM en cada trama, dentro
+del worker. Hace falta el SDK 0.11.0.
+
+**La clave la repartes tú.** El SDK no la manda a ninguna ruta y Zenith no la guarda. Si se la das a los participantes desde
+Cloud Code o en un objeto de tu base de datos, tu servidor la conoce y el cifrado solo te protege de LiveKit. Para que tampoco
+la vea tu servidor, mándala cifrada a cada dispositivo con [las claves públicas E2EE](#claves-públicas-e2ee), o ponla en el
+fragmento (`#…`) del enlace de invitación.
+
+**Para exigirlo:** `sfu.requireE2ee: true` en todas las salas, o `permissions.e2ee` en `beforeWatch`, sala por sala.
+
+| Qué pasa                                                           | Resultado                                             |
+| ------------------------------------------------------------------ | ----------------------------------------------------- |
+| Alguien entra sin clave en una sala que la exige                   | `join()` falla con el código 355                      |
+| Alguien entra sin clave donde los demás cifran, o al revés         | `join()` falla con el código 355: no se mezclan       |
+| Alguien trae otra clave                                            | Entra, pero no ve ni oye a nadie, y nadie a él        |
+| Llega algo que no se puede descifrar                               | `onSignalData({ type: "e2ee_error", participantId })` |
+| Alguien pide cifrar y la sala es en malla, o su navegador no puede | `join()` falla: nunca se envía en claro               |
+
+Si no exiges el cifrado, decide el primero que entra. Exígelo en las salas que lo necesiten.
+
+:::caution
+
+- **Zenith no puede comprobar que alguien cifra.** Rechaza a quien no dice que lo hace. Un cliente modificado puede decirlo y
+  enviar en claro lo suyo: el SDK de los demás no lo reproduce, pero LiveKit sí lo vería. Lo que envían los demás sigue cifrado.
+- **Zenith y LiveKit siguen viendo** quién está en cada sala, cuándo, y cuánto audio y vídeo envía.
+- **La clave no cambia durante la llamada.** Quien sale de la sala deja de recibir, pero conserva la clave: usa una nueva para
+  cada llamada.
+- **La app que sirve la página puede leer la clave.** Este cifrado protege del servidor de medios, no de un código cambiado.
+
+:::
+
 ### Las salas de cada cliente
 
 En un proyecto con clientes (`multiTenant`), el SDK manda el cliente activo al entrar (`Zenith.tenantId`, o la opción
@@ -291,8 +338,8 @@ caracteres o más, obligatoria para esto). Ninguna ruta lo devuelve. Los avisos 
 
 - **LiveKit no contesta:** `join()` falla con el código 100 y «The media server is not available». Nunca se pasa a la
   malla.
-- **Se pidió cifrado de extremo a extremo** (`strict_sframe`): la entrada se rechaza con el código 355. LiveKit descifra
-  el transporte para reenviar, así que quien opere ese servidor puede ver y oír la llamada.
+- **Se pidió cifrado con `e2eeMode: "strict_sframe"` y sin clave:** la entrada se rechaza con el código 355. En estas salas
+  se cifra [con la opción `e2ee`](#cifrar-la-llamada-de-extremo-a-extremo).
 - **La sala terminó para ti:** el SDK llama a `onSignalData` con `{type: "closed", code, reason}` y no vuelve solo. 4001
   es una sesión que acabó; 4002, otra pestaña; 4003, te sacaron; 4006, se cerró la sala.
 
@@ -436,8 +483,9 @@ Ese cifrado ocurre en el navegador. Si lo hiciera el servidor, vería los datos 
 
 :::note
 
-`ZenithE2EE` todavía no está conectado a `ZenithMediaRoom`: la sala no cifra tramas hasta que exista la
-transformación SFrame del cliente.
+`ZenithE2EE` no está conectado a `ZenithMediaRoom`. En una sala con servidor de medios, la clave
+[se la das tú](#cifrar-la-llamada-de-extremo-a-extremo). En malla, el SDK no cifra las tramas: solo hay el cifrado del propio
+WebRTC, de un navegador a otro.
 
 :::
 
@@ -463,6 +511,9 @@ obligado a pasar por coturn 4.19. No he probado Safari, redes distintas ni las s
 Las llamadas por LiveKit 1.14.1 las he probado con 18 personas en Chrome, con cámara y micrófono simulados, dos
 servidores de Zenith y todo en una máquina, y con 6 en Firefox 162. No las he probado con redes distintas, con TURN tras
 un NAT real, en teléfonos ni en Safari, ni contra LiveKit Cloud o con varios nodos de LiveKit.
+
+El cifrado de extremo a extremo lo he probado en Chrome 159: con la misma clave se ven y se oyen, con otra no, y las tramas
+que reenvía LiveKit van cifradas. En Safari, en Firefox, en teléfonos y con las librerías nativas de LiveKit, no.
 
 :::
 

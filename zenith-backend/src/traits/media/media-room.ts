@@ -43,9 +43,13 @@
  *
  * With the `mediaSfu` piece on, the room has a media server (sfu.trait.ts) and there are no signals to relay:
  * - `joined` carries `transport: "sfu"` and `sfu: {provider, url, token, publish, moderate}`; the client sends its
- *   media there. `strict_sframe` is refused: end-to-end encryption does not go through the media server.
+ *   media there.
+ * - `join` with `e2ee: true` says that the client encrypts its media with a key of the app, which never comes here. The
+ *   room is then for those who do (`sfu.e2ee: true`): encrypted and clear do not mix. A room that needs it
+ *   (`permissions.e2ee`, or `sfu.requireE2ee` in the configuration) refuses the others. `e2eeMode: "strict_sframe"`
+ *   without it is refused: an SDK older than 0.11.0 asks for it and would send in clear.
  * - `beforeWatch` gets `transport: "sfu"` and `permissions: {publish: ["audio", "video"], moderate:
- *   false}`, which it may change. `beforePublish` runs once, at the door, with `type: "media"`: if it throws, the
+ *   false, e2ee: false}`, which it may change. `beforePublish` runs once, at the door, with `type: "media"`: if it throws, the
  *   member enters and only listens.
  * - A member who may moderate sends `{type: "remove" | "mute" | "close", id?, target?, kinds?, muted?, forSeconds?}`
  *   and gets `{type: "done", id}` or `{type: "error", id, code, error}`.
@@ -108,6 +112,8 @@ export interface MediaPermissions {
   publish: SfuKind[];
   /** Whether they may take others out, mute them and close the room. */
   moderate: boolean;
+  /** Whether only those who encrypt end to end enter. */
+  e2ee: boolean;
 }
 
 /** A member's place in the media server. */
@@ -117,6 +123,8 @@ export interface MediaServerSeat {
   token: string;
   publish: SfuKind[];
   moderate: boolean;
+  /** Whether the room is encrypted end to end: whoever is in it has said that they encrypt. */
+  e2ee: boolean;
   /** Takes the token that renews theirs; false when it is not a session of the same user. */
   renew(sessionToken: string): Promise<boolean>;
   /** Takes them out. Calling it again does nothing. */
@@ -128,7 +136,10 @@ export interface MediaServerRoom {
   /** The room's name in the registry: never one of a mesh room. */
   key: string;
   max: number;
+  /** `MediaPermissions.e2ee` before `beforeWatch`. */
+  requireE2ee: boolean;
   open(): Promise<void>;
+  /** `e2ee`: whether they encrypt. */
   admit(
     who: MediaPermissions & { participantId: string; conn: string; username?: string },
   ): Promise<MediaServerSeat>;
@@ -239,14 +250,16 @@ function checkPermissions(p: MediaPermissions): void {
     throw new Error('permissions.publish: a list with "audio", "video", both or none.');
   }
   if (typeof p.moderate !== "boolean") throw new Error("permissions.moderate: true or false.");
+  if (typeof p.e2ee !== "boolean") throw new Error("permissions.e2ee: true or false.");
 }
 
-const seatOf = ({ provider, url, token, publish, moderate }: MediaServerSeat) => ({
+const seatOf = ({ provider, url, token, publish, moderate, e2ee }: MediaServerSeat) => ({
   provider,
   url,
   token,
   publish,
   moderate,
+  e2ee,
 });
 
 const cleanName = (v: unknown): string | undefined =>
@@ -562,13 +575,18 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         return refuseWith(guard, e);
       }
       let tenantId: string | undefined;
-      const permissions: MediaPermissions = { publish: ["audio", "video"], moderate: false };
+      const permissions: MediaPermissions = {
+        publish: ["audio", "video"],
+        moderate: false,
+        e2ee: false,
+      };
+      const encrypts = msg.e2ee === true;
       if (transport?.enabled()) {
-        if (msg.e2eeMode === "strict_sframe") {
+        if (msg.e2eeMode === "strict_sframe" && !encrypts) {
           return refuse(
             guard,
             ZenithErrorCode.MEDIA_UNAUTHORIZED,
-            "End-to-end encryption does not go through the media server: this room does not have it.",
+            "This room encrypts end to end with a key of the app: give it to the SDK (0.11.0 or later) in e2ee.",
             4003,
           );
         }
@@ -583,6 +601,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           return refuseWith(guard, e);
         }
         key = server.key;
+        permissions.e2ee = server.requireE2ee;
       } else if (deps.tenants?.enabled()) {
         try {
           tenantId = await deps.tenants.check(msg.tenantId ?? ctx.tenantId, caller);
@@ -610,6 +629,14 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           guard,
           ZenithErrorCode.MEDIA_UNAUTHORIZED,
           (e as Error)?.message ?? "Refused.",
+          4003,
+        );
+      }
+      if (permissions.e2ee && !encrypts) {
+        return refuse(
+          guard,
+          ZenithErrorCode.MEDIA_UNAUTHORIZED,
+          "This room needs end-to-end encryption: give the SDK the key in e2ee.",
           4003,
         );
       }
@@ -688,6 +715,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         try {
           member.seat = await server.admit({
             ...permissions,
+            e2ee: encrypts,
             participantId,
             conn: member.conn,
             username: member.username,
