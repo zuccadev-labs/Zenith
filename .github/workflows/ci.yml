@@ -71,6 +71,7 @@ jobs:
   engine:
     name: engine (lint, typecheck, unit tests)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: zenith-backend
@@ -101,6 +102,7 @@ jobs:
   integration:
     name: integration (MongoDB, SurrealDB, Vault)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: engine
     defaults:
       run:
@@ -188,6 +190,7 @@ jobs:
   services:
     name: integration (Redis, Kafka, ScyllaDB, OpenSearch, Qdrant, EMQX)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: engine
     defaults:
       run:
@@ -281,6 +284,7 @@ jobs:
   e2e-engine-auth:
     name: e2e (engine-auth, MongoDB)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: engine
     steps:
       - name: Registry credentials
@@ -525,6 +529,7 @@ jobs:
   cli:
     name: cli
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: zenith-cli
@@ -561,6 +566,7 @@ jobs:
   sdk:
     name: client SDK
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: sdk/Typescript
@@ -585,6 +591,7 @@ jobs:
   dashboard:
     name: dashboards (server, interface, browser)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -664,6 +671,7 @@ jobs:
   image:
     name: Docker image and Trivy scan
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: engine
     permissions:
       contents: read
@@ -796,6 +804,7 @@ jobs:
   chart:
     name: Helm chart and alert rules
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -855,6 +864,7 @@ jobs:
   terraform:
     name: Terraform (fmt, validate)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -872,6 +882,7 @@ jobs:
   security:
     name: secrets and static analysis
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
