@@ -1,15 +1,16 @@
 // A call of more people than a mesh takes, in Chrome with fake cameras and microphones, through LiveKit and two
 // Zeniths: everybody receives everybody's audio and video. `npm run e2e:sfu` builds first; what it needs is in
-// zenith-backend/tests/integration/_sfu_lab.ts. E2E_HOLD_MS keeps the full room open, to measure it.
+// zenith-backend/tests/integration/_sfu_lab.ts. E2E_HOLD_MS keeps the full room open, to measure it;
+// E2E_PEOPLE (18) makes the call smaller, for a computer that does more things.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { launch } from "./browser.mjs";
 
-const PEOPLE = 18, PER_PAGE = 6;
+const PEOPLE = Number(process.env.E2E_PEOPLE ?? 18), PER_PAGE = 6;
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
 const root = new URL("../", import.meta.url);
 
@@ -91,14 +92,7 @@ before(async () => {
     res.writeHead(code ? 200 : 404, { "content-type": "text/javascript" }).end(code);
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
-  browser = await chromium.launch({
-    executablePath: process.env.E2E_CHROME ?? "/usr/bin/google-chrome",
-    args: [
-      "--use-fake-device-for-media-stream",
-      "--use-fake-ui-for-media-stream",
-      "--autoplay-policy=no-user-gesture-required",
-    ],
-  });
+  browser = await launch({ media: true });
   for (let i = 0; i < PEOPLE / PER_PAGE; i++) {
     const page = await browser.newPage();
     page.on("pageerror", (e) => console.error("page:", e.message));

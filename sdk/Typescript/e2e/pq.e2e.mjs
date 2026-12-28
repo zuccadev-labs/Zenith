@@ -3,11 +3,15 @@
 // offline.e2e.mjs needs, and ENGINE_AUTH_BIN and ZUTOOL_LIB_DIR.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { execFileSync, spawn } from "node:child_process";
+import { request } from "node:http";
+import { createServer } from "node:https";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { launch } from "./browser.mjs";
 
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
 const root = new URL("../", import.meta.url);
@@ -28,10 +32,24 @@ const IMPORTS = JSON.stringify({
 const PAGE = `<!doctype html><title>pq</title><script type="importmap" nonce="n">${IMPORTS}</script><script type="module" src="/page.js"></script>`;
 const TYPES = { js: "text/javascript", wasm: "application/wasm", json: "application/json" };
 
-let zenith, engine, site, origin, browser;
+let zenith, engine, site, api, origin, browser;
+
+/** A certificate for this run: the cookie is `Secure`, and only Chrome and Firefox take it from localhost without TLS. */
+function certificate() {
+  const dir = mkdtempSync(join(tmpdir(), "pq-e2e-"));
+  try {
+    const [key, cert] = [join(dir, "key.pem"), join(dir, "cert.pem")];
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1",
+      "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", cert], { stdio: "ignore" });
+    return { key: readFileSync(key), cert: readFileSync(cert) };
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
 
 before(async () => {
-  site = createServer(async (req, res) => {
+  const tls = certificate();
+  site = createServer(tls, async (req, res) => {
     const { pathname } = new URL(req.url, "http://x");
     if (pathname === "/") {
       // The policy the guide asks for: WebAssembly and nothing else that evaluates code.
@@ -48,8 +66,7 @@ before(async () => {
     res.writeHead(body ? 200 : 404, { "content-type": TYPES[pathname.split(".").pop()] ?? "text/plain" }).end(body);
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
-  // The cookie is `Secure`: Chrome takes it without TLS only from localhost.
-  origin = `http://localhost:${site.address().port}`;
+  origin = `https://localhost:${site.address().port}`;
   engine = spawn("deno", ["run", "-A", "--unstable-kv", "--config", `${repo}/zenith-backend/deno.json`, `${repo}/sdk/Typescript/e2e/zenith.ts`, origin]);
   zenith = await new Promise((resolve, reject) => {
     let text = "";
@@ -62,13 +79,25 @@ before(async () => {
     engine.once("exit", (code) => reject(new Error(`Zenith ended with ${code}:\n${text.slice(-3000)}`)));
   });
   assert.ok(zenith.users, "ENGINE_AUTH_BIN and ZUTOOL_LIB_DIR are not set");
-  zenith.url = zenith.url.replace("127.0.0.1", "localhost");
-  browser = await chromium.launch({ executablePath: process.env.E2E_CHROME ?? "/usr/bin/google-chrome" });
+  const { port } = new URL(zenith.url);
+  api = createServer(tls, (req, res) => {
+    const on = request({ host: "127.0.0.1", port, method: req.method, path: req.url, headers: req.headers }, (r) => {
+      res.writeHead(r.statusCode, r.rawHeaders);
+      r.pipe(res);
+    });
+    on.on("error", () => res.destroy());
+    req.pipe(on);
+  });
+  await new Promise((r) => api.listen(0, "127.0.0.1", r));
+  zenith.url = zenith.url.replace(/^http:.*:\d+/, `https://localhost:${api.address().port}`);
+  browser = await launch();
 });
 after(async () => {
   await browser?.close();
-  site?.closeAllConnections();
-  site?.close();
+  for (const s of [site, api]) {
+    s?.closeAllConnections();
+    s?.close();
+  }
   if (engine && engine.exitCode === null) {
     const ended = new Promise((r) => engine.once("exit", r));
     engine.kill("SIGTERM");
@@ -76,6 +105,7 @@ after(async () => {
   }
 });
 
+const newContext = () => browser.newContext({ ignoreHTTPSErrors: true });
 async function tab(context) {
   const page = await context.newPage();
   page.on("pageerror", (e) => console.error("page:", e.message));
@@ -89,7 +119,7 @@ const renew = (page) => page.evaluate(() => t.sdk.Zenith.refreshSession());
 const whoAmI = (page) => page.evaluate(async () => (await t.sdk.ZenithUser.currentAsync())?.get("username"));
 
 test("a cookie session: renewed, after a reload, from another tab, and kept when another sign-in is refused", async () => {
-  const context = await browser.newContext();
+  const context = await newContext();
   const page = await tab(context);
   assert.doesNotMatch(await logIn(page, "ana"), /^refused/);
   const [cookie] = await context.cookies(zenith.url);
@@ -118,7 +148,7 @@ test("a cookie session: renewed, after a reload, from another tab, and kept when
 });
 
 test("a message from one person to another; the private key survives a reload and cannot be taken out", async () => {
-  const [one, two] = [await browser.newContext(), await browser.newContext()];
+  const [one, two] = [await newContext(), await newContext()];
   const ana = await tab(one), luis = await tab(two);
   await logIn(ana, "ana");
   const luisId = await logIn(luis, "luis");

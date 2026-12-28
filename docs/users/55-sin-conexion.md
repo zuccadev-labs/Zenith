@@ -178,16 +178,16 @@ conserve con `await navigator.storage.persist()`.
 
 ## Lo que no he comprobado
 
-- Firefox y Safari: las pruebas de abajo corren en Chrome.
+- Un Safari de Apple: las pruebas de abajo corren en Chrome, Firefox y WebKit (el motor de Safari, en Linux).
 - El almacén de AsyncStorage: la versión 2, en un [emulador de Android](./56-react-native.md#lo-que-no-he-comprobado); la 3,
   solo su forma, en Node.
 - No he medido el almacén con decenas de miles de objetos. `offline.query` los lee todos en cada consulta.
 
-| Prueba contra un Zenith y un MongoDB de verdad         | Dónde  |
-| ------------------------------------------------------ | ------ |
-| Cortar la red, recargar y volver                       | Chrome |
-| Perder la respuesta después de que el servidor escriba | Chrome |
-| Dos pestañas, con Web Locks y sin ellos                | Chrome |
-| Cambio de usuario, cierre de sesión y consulta en vivo | Chrome |
+| Prueba contra un Zenith y un MongoDB de verdad         | Dónde                    |
+| ------------------------------------------------------ | ------------------------ |
+| Cortar la red, recargar y volver                       | Chrome, Firefox y WebKit |
+| Perder la respuesta después de que el servidor escriba | Chrome, Firefox y WebKit |
+| Dos pestañas, con Web Locks y sin ellos                | Chrome, Firefox y WebKit |
+| Cambio de usuario, cierre de sesión y consulta en vivo | Chrome, Firefox y WebKit |
 
-Se repiten con `npm run e2e` en `sdk/Typescript`.
+Se repiten con `npm run e2e` en `sdk/Typescript`, y con `E2E_BROWSER=firefox` o `webkit` en los otros dos.

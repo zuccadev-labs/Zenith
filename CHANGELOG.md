@@ -8,6 +8,15 @@
 
 ## Unreleased
 
+### Changed
+
+- **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,
+  large calls by hand in Firefox.
+
+### Removed
+
+- `tests/e2e/`, four files that only tested the doubles written in them.
+
 ## [0.12.0] — 2026-12-26
 
 ### Added

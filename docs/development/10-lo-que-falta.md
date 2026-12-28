@@ -125,8 +125,8 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
   proveedores de `authData` con cuentas de verdad y una base servida sin importar.
 - **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno y en Chrome (headless, la página en otro origen que
   la API). Faltan Firefox y Safari, y React Native.
-- **SDK de cliente sin conexión:** probado en Chrome contra un Zenith real, con usuarios de engine-auth solo en local (la
-  CI salta ese caso). Faltan Firefox, Safari y un teléfono con AsyncStorage
+- **SDK de cliente sin conexión:** probado en Chrome, Firefox y WebKit contra un Zenith real, con usuarios de engine-auth solo en local (la
+  CI salta ese caso). Faltan un Safari de Apple y un teléfono con AsyncStorage
   ([Sin conexión](../users/55-sin-conexion.md#lo-que-no-he-comprobado)).
 - **SDK de Parse para móviles:** el de Android 4.4.0, en un emulador, y el de Dart 9.7.1, enteros salvo el push. Del de
   Apple 7.1.0 solo las peticiones que hace, repetidas con curl: falta en un Mac. Faltan teléfonos de verdad y una app
@@ -135,7 +135,7 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
 - **Medios:** Safari, redes distintas y las salas SFrame con la pieza encendida. Las
   llamadas entre Chrome y Firefox en una máquina, sí ([Medios](../users/12-medios-en-tiempo-real.md#límites)).
-- **Llamadas grandes con LiveKit (`mediaSfu`):** redes distintas, TURN tras un NAT real, teléfonos, Safari, Firefox,
+- **Llamadas grandes con LiveKit (`mediaSfu`):** redes distintas, TURN tras un NAT real, teléfonos, Safari,
   LiveKit Cloud y varios nodos de LiveKit. Faltan por hacer la grabación y el cifrado de extremo a extremo.
 - **`zen`:** `zen deploy --target docker` y `--target k8s` contra un registro y un clúster reales; la instalación con
   el nombre `zenith` desde JSR (`zenith-cli/mod.ts` es la entrada `.` y se presenta como `zenith`).
