@@ -158,9 +158,8 @@ export class Room {
 - **Consultas:** los operadores de `where` de `/classes`; 100 objetos por defecto y 1000 como máximo.
 - **Límite de IA:** cuenta en el del usuario que llama (`aiConfig.limits`), y la celda no puede quitárselo. Una alarma
   es trabajo del servidor y no cuenta.
-- **Cinco minutos:** la identidad de una llamada caduca a los 5 minutos; después `env` responde 401 (código 212). Le
-  pasa a un WebSocket abierto más tiempo: ciérralo y que el cliente vuelva a entrar, que además vuelve a comprobar
-  quién es.
+- **Cinco minutos:** la identidad de una llamada caduca a los 5 minutos (`cells.identityMs`); después `env` responde 401
+  (código 212). La de un [WebSocket](#la-identidad-de-un-websocket) se renueva mientras quien lo abrió siga en pie.
 
 ### La respuesta del modelo a trozos
 
@@ -213,6 +212,29 @@ r.webSocket.send("hola");
 Los bytes llegan como `ArrayBuffer`. Si la celda contesta otra cosa que un 101, `fetch` devuelve esa respuesta, sin
 `webSocket`. Se cierra con 1000 o un código de 3000 a 4999. Una celda `local` con un WebSocket abierto no hiberna.
 
+#### La identidad de un WebSocket
+
+Un WebSocket que abres desde Zenith dura más que los 5 minutos de una llamada. Cada 2 minutos Zenith vuelve a comprobar a
+quien lo abrió y, si sigue en pie, da a la celda una identidad nueva por otros 5. La celda no hace nada y no recibe nunca
+la sesión.
+
+| Qué encuentra Zenith                                                          | Qué pasa con el WebSocket        | Qué recibe la celda de `env`                   |
+| ----------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------- |
+| La sesión, el usuario, sus roles y su sitio en el cliente siguen igual        | Sigue abierto                    | Lo de siempre                                  |
+| La sesión se cerró, se revocó o caducó, o el usuario ya no existe             | Se cierra con 4001               | 401, código 209                                |
+| Cambiaron sus roles, sus grupos o su papel en el cliente, o este se suspendió | Se cierra con 4003               | 403, código 119, y el motivo                   |
+| La base o engine-auth no contestan                                            | Sigue abierto; se vuelve a mirar | Lo de siempre hasta los 5 minutos; después 212 |
+
+- **Los dos extremos oyen `close`** con ese código y el motivo. La celda puede guardar su estado en ese momento, pero ya
+  no llamar a Zenith. Si tu código une el WebSocket de un navegador con el de la celda, cierra también el del navegador:
+  con 4003 puede volver a entrar y tendrá sus roles nuevos; con 4001 tiene que iniciar sesión.
+- **Cuánto tarda en notarse:** 2 minutos, y hasta 30 segundos más con un cliente suspendido. Baja `cells.identityMs` para
+  que sea antes: se mira a los 2/5 de ese tiempo, con unas cuatro lecturas de la base por WebSocket y vez.
+- **Sin usuario** (un job, o la llamada de alguien sin sesión) no hay nada que revocar y se renueva; solo se mira que el
+  cliente siga activo.
+- **No se renueva** lo que abre una API key, un dispositivo o un token OAuth de un cliente, ni el WebSocket de una celda con
+  otra: su identidad termina a los 5 minutos y el WebSocket sigue abierto.
+
 ## Configuración
 
 ```ts
@@ -243,6 +265,7 @@ export default {
 | `blockTimeoutMs`         | 30 000                                               | Tope de `blockConcurrencyWhile()`. Si lo pasa, la celda se reinicia                                                       |
 | `alarmRetries`           | 6                                                    | Reintentos de una alarma que lanza                                                                                        |
 | `alarmRetryBaseMs`       | 2000                                                 | Espera antes del primer reintento; se dobla en cada uno                                                                   |
+| `identityMs`             | 300 000                                              | Cuánto dura la identidad de una llamada sin volver a comprobarla. 5 minutos es también el máximo                          |
 | `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                                  |
 | `grants`                 |                                                      | Lo que recibe cada clase de Zenith ([arriba](#lo-que-zenith-da-a-una-celda))                                              |
 | `kv`                     |                                                      | Espacios `KVNamespace`, cada uno sobre una celda, para Cloud Code y las clases `local` sin `grants`                       |
@@ -396,7 +419,7 @@ le des en `env`, no el resto del entorno de Zenith.
 ### La vuelta a Zenith
 
 Zenith firma, para cada llamada a una celda, una credencial con la app, el cliente y el usuario, y una firma por cada
-clase con concesiones. Caduca a los 5 minutos y solo vale en `POST /zen/cells/bindings`. No es
+clase con concesiones. Caduca a los 5 minutos, o a los `cells.identityMs`, y solo vale en `POST /zen/cells/bindings`. No es
 [`Zen-Internal-Token`](./05-seguridad.md#acceso-master-por-red), que da acceso master a todas las rutas.
 
 - **Lo que decide es `cells.grants` de Zenith**, no el proyecto generado: con una concesión solo en el proyecto, la

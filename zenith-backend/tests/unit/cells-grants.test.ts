@@ -138,6 +138,14 @@ Deno.test("local cells: each event runs as its caller, an alarm as nobody's user
   }
 });
 
+Deno.test("cells.identityMs: shorter than five minutes, never longer", () => {
+  const api = createCellsApi();
+  for (const identityMs of [0, -1, NaN, 300_001]) {
+    assertThrows(() => api.configure({ identityMs }), Error, "cells.identityMs");
+  }
+  api.configure({ identityMs: 60_000 });
+});
+
 Deno.test("cells.grants on local: only what is declared, and not after its five minutes", async () => {
   const dir = await Deno.makeTempDir({ prefix: "zenith-cells-" });
   const api = createCellsApi();
@@ -166,7 +174,10 @@ Deno.test("cells.grants on local: only what is declared, and not after its five 
     assertEquals(await keys("NONE"), ["NONE", "OLD", "SOME", "V"]);
     assertEquals(await keys("OLD"), ["CACHE", "NONE", "OLD", "SOME", "V"]);
     const late = await assertRejects(() =>
-      cellDeadline.run(Date.now() - 1, () => (api.namespace("SOME").getByName("a") as Any).count())
+      cellDeadline.run(
+        { until: Date.now() - 1 },
+        () => (api.namespace("SOME").getByName("a") as Any).count(),
+      )
     ) as Any;
     assertEquals([late.code, late.httpStatus], [212, 401]);
   } finally {

@@ -9,6 +9,7 @@
  * para el ciclo de vida de una request HTTP en Zenith.
  */
 
+import { keepSessionToken } from "./session-token.ts";
 import type { ZenithRequestContext } from "./types.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
 import type { ApiKeyManager } from "../security/api-keys/manager.ts";
@@ -695,27 +696,26 @@ export function resolveAuthentication(authService: any): PipelineStep {
       roles = Array.from(new Set([...roles, ...(inherited ?? []).map(String)]));
     }
 
-    return {
-      ...ctx,
-      auth: {
-        userId,
-        roles,
-        groups: payload.groups ?? [],
-        scope: payload.scope,
-        clientId: payload.clientId,
-        sessionId: payload.sessionId,
-        actor: payload.actor,
-        via: payload.via,
-        // A session limited to one micro-app (a handoff with `app`): the session-scope gate enforces it.
-        ...(typeof payload.app === "string" && payload.app ? { app: payload.app } : {}),
-        // The sign-in passed a second factor: the MFA policy gate reads it (traits/auth/mfa-policy.ts).
-        ...(payload.mfa === true ? { mfa: true } : {}),
-        // When the user last proved who they are (ms): Zen.Auth.requireRecentAuth reads it.
-        ...(typeof payload.authTime === "number" && Number.isFinite(payload.authTime)
-          ? { authTime: payload.authTime }
-          : {}),
-      },
+    const auth = {
+      userId,
+      roles,
+      groups: payload.groups ?? [],
+      scope: payload.scope,
+      clientId: payload.clientId,
+      sessionId: payload.sessionId,
+      actor: payload.actor,
+      via: payload.via,
+      // A session limited to one micro-app (a handoff with `app`): the session-scope gate enforces it.
+      ...(typeof payload.app === "string" && payload.app ? { app: payload.app } : {}),
+      // The sign-in passed a second factor: the MFA policy gate reads it (traits/auth/mfa-policy.ts).
+      ...(payload.mfa === true ? { mfa: true } : {}),
+      // When the user last proved who they are (ms): Zen.Auth.requireRecentAuth reads it.
+      ...(typeof payload.authTime === "number" && Number.isFinite(payload.authTime)
+        ? { authTime: payload.authTime }
+        : {}),
     };
+    keepSessionToken(auth, token);
+    return { ...ctx, auth };
   };
 }
 

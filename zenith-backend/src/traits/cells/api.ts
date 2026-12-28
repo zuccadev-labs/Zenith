@@ -15,6 +15,7 @@ import {
   cellDeadline,
   checkGrants,
   GRANT_HEADER,
+  GRANT_TTL_MS,
   type GrantedCall,
   grantKey,
   mintContext,
@@ -23,6 +24,7 @@ import {
 import { cellDecode, cellEncode, cellErrorOf, zenithBindings } from "./portable.ts";
 import { KV_CELL_CLASS, type KVNamespace, kvNamespace, ZenithKVCell } from "./kv.ts";
 import { type CellClassOptions, type CellsStats, LocalCellsProvider } from "./local.ts";
+import { identityCheck, type IdentityDeps, keepIdentity, type KeptSocket } from "./renewal.ts";
 import {
   type JobQueueLike,
   type Queue,
@@ -74,6 +76,11 @@ export interface CellsConfig {
    * none.
    */
   readonly grants?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * How long a cell works as its caller without Zenith looking at them again, in ms: 300 000 (5 minutes) by default,
+   * and at most. A WebSocket opened from Zenith is looked at, and renewed, after 2/5 of it.
+   */
+  readonly identityMs?: number;
   /** The workerd deployment (provider `workerd`; see `generateWorkerdProject`). */
   readonly workerd?: {
     /** URL of the Worker listener, or of the proxy in front of it: `https`, or plain `http` only to localhost/loopback. */
@@ -154,6 +161,8 @@ export interface CellsDeps {
   db?: BindingDeps["db"];
   /** The `ai` piece, for `env.AI`. */
   ai?: BindingDeps["ai"];
+  /** Who knows whether the caller of an open WebSocket still stands. */
+  identity?: IdentityDeps;
 }
 
 /**
@@ -222,6 +231,14 @@ export function createCellsApi(
     },
   };
   const tenant = () => zenithContext.getStore()?.tenantId;
+  /** Renews the identity of a WebSocket the running request opened, while it is open and its caller stands. */
+  const keep = (socket: KeptSocket) => {
+    const everyMs = (config.identityMs ?? GRANT_TTL_MS) * 0.4;
+    identityCheck(zenithContext.getStore(), deps.identity ?? {}).then(
+      (check) => check && keepIdentity(socket, check, everyMs, opError),
+      (e) => console.warn("[cells] a WebSocket's identity will not be renewed:", e?.message ?? e),
+    );
+  };
 
   /** The `env` of a local class with grants: the same as on workerd, and the operations run here. */
   const localEnv = (binding: string, env: CellEnv, hold: (p: Promise<unknown>) => void) => {
@@ -230,7 +247,9 @@ export function createCellsApi(
     const out = { ...env };
     for (const name of [...(config.kv ?? []), ...(config.queues ?? [])]) delete out[name];
     const live = () => {
-      if ((cellDeadline.getStore() ?? Infinity) >= Date.now()) return;
+      const { ended, until = Infinity } = cellDeadline.getStore() ?? {};
+      if (ended) throw cellErrorOf(ended);
+      if (until >= Date.now()) return;
       throw cellErrorOf(opError(ZenithErrors.unauthorized("the cell's grant has expired")));
     };
     const caller = () => ({
@@ -294,7 +313,7 @@ export function createCellsApi(
       alarmRetries: config.alarmRetries,
       alarmRetryBaseMs: config.alarmRetryBaseMs,
       vars,
-      appId,
+      ...{ appId, identityMs: config.identityMs, keep },
       bindings: localEnv,
     });
     if (kvNames().size) {
@@ -327,7 +346,11 @@ export function createCellsApi(
     remote = new WorkerdCellsClient({
       ...{ url: c.url, token, timeoutMs: c.timeoutMs },
       ...(masterKey
-        ? { context: async () => await mintContext(await signingKey(masterKey), appId, classes) }
+        ? {
+          keep,
+          context: async () =>
+            await mintContext(await signingKey(masterKey), appId, classes, config.identityMs),
+        }
         : {}),
     });
     deployToken = token;
@@ -346,6 +369,10 @@ export function createCellsApi(
     configure(c) {
       checkProvider(c);
       checkGrants(c.grants, Object.keys(c.vars ?? {}));
+      const { identityMs = GRANT_TTL_MS } = c;
+      if (!(identityMs > 0 && identityMs <= GRANT_TTL_MS)) {
+        throw new CellError("bad_request", `cells.identityMs: from 1 to ${GRANT_TTL_MS}`);
+      }
       const old = local;
       local = null;
       remote = null;

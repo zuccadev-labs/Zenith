@@ -38,6 +38,8 @@ export type CellOutcome = { ok: true; value: unknown } | { ok: false; error: Cel
 
 /** The header that carries the call's context to `fetch()` of a cell. */
 export const CONTEXT_HEADER = "zenith-cells-context";
+/** The header with the name Zenith gives to the WebSocket a `fetch()` opens, to renew its identity. */
+export const SOCKET_HEADER = "zenith-cells-socket";
 /** The header of an answer that is an error the cell's `fetch()` threw. */
 export const ERROR_HEADER = "zenith-cell-error";
 
@@ -50,6 +52,8 @@ export function workerdCells(
   project: WorkerdCellsProject,
 ): { wrap(Inner: Any, Base: Any, binding: string): Any } {
   const text = new TextEncoder();
+  /** The context of the events that opened a WebSocket Zenith renews, by the name Zenith gave it. */
+  const renewed = new Map<string, CellCallContext>();
   const base64url = (bytes: Uint8Array) =>
     btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(
       /=+$/,
@@ -68,6 +72,7 @@ export function workerdCells(
   /** What a call of `binding` to Zenith shows: this event's grant or, in an alarm, its ticket signed for a minute. */
   const credential = async (env: Any, binding: string): Promise<string> => {
     const call = calls.getStore();
+    if (call?.ended) throw cellErrorOf(call.ended);
     if (call?.p) {
       const sign = call.m?.[binding];
       if (sign) return `zc1.${call.p}.${binding}.${sign}`;
@@ -292,9 +297,17 @@ export function workerdCells(
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       throw new TypeError("ctx.upgradeWebSocket() needs a request with Upgrade: websocket");
     }
-    const [webSocket, server] = Object.values(new (globalThis as Any).WebSocketPair());
+    const [webSocket, server]: Any[] = Object.values(
+      new (globalThis as Any).WebSocketPair(),
+    );
     const socket = socketOf(server);
     socket.accept();
+    const call = calls.getStore();
+    const forget = () => {
+      for (const [name, c] of renewed) if (c === call) renewed.delete(name);
+    };
+    server.addEventListener("close", forget);
+    server.addEventListener("error", forget);
     return { response: new Response(null, { status: 101, webSocket } as Any), socket };
   };
 
@@ -371,18 +384,29 @@ export function workerdCells(
           const call = JSON.parse(request.headers.get("zenith-cells-context") ?? "null");
           const headers = new Headers(request.headers);
           headers.delete("zenith-cells-context");
+          const socket = headers.get("zenith-cells-socket");
+          headers.delete("zenith-cells-socket");
           return calls.run(call ?? undefined, async () => {
             try {
               const cell = await this.#instance();
               if (typeof cell.fetch !== "function") {
                 throw cellFailure("unsupported", `${Inner.name} has no fetch() handler`);
               }
-              return await cell.fetch(new Request(request, { headers }));
+              const r = await cell.fetch(new Request(request, { headers }));
+              if (socket && call && r.webSocket) renewed.set(socket, call);
+              return r;
             } catch (e) {
               const error = cellErrorInfo(e);
               return Response.json(error, { status: 500, headers: { "zenith-cell-error": "1" } });
             }
           });
+        }
+        /** The identity of an open WebSocket from now on: another one, or none. False when it is not open here. */
+        zenithRenew(socket: string, context: Partial<CellCallContext>): boolean {
+          const call = renewed.get(socket);
+          // In place: the socket's listeners, and whatever its event left running, hold this object.
+          if (call) Object.assign(call, context);
+          return !!call;
         }
         runAlarm(info: Any): Promise<void> {
           const t = this.#ticket();

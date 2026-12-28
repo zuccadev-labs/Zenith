@@ -64,6 +64,9 @@ export class Bound {
   async peer(name, ...args) {
     return await this.env.PEER.getByName("p")[name](...args);
   }
+  closed() {
+    return this.ctx.storage.get("closed");
+  }
   said() {
     return this.ctx.storage.get("said");
   }
@@ -97,6 +100,11 @@ export class Bound {
     if (new URL(request.url).pathname === "/no") return new Response("not you", { status: 403 });
     const { response, socket } = this.ctx.upgradeWebSocket(request);
     socket.send("hello");
+    // What a cell still can do when its socket is closed.
+    socket.addEventListener("close", async (e) => {
+      const env = await this.tryUse("FUNCTIONS", "run", "whoami");
+      await this.ctx.storage.put("closed", { code: e.code, reason: e.reason, env });
+    });
     socket.addEventListener("message", async (e) => {
       if (typeof e.data !== "string") return socket.send(e.data);
       if (e.data === "ai") {
@@ -106,7 +114,8 @@ export class Bound {
         return;
       }
       if (e.data === "bye") return socket.close(4001, "bye");
-      socket.send(`${e.data} from ${await this.env.FUNCTIONS.run("whoami")}`);
+      const { value, code } = await this.tryUse("FUNCTIONS", "run", "whoami");
+      socket.send(`${e.data} from ${value ?? code}`);
     });
     return response;
   }
