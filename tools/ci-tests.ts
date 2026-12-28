@@ -17,11 +17,6 @@ const OUT: Record<string, string> = {
     "waits five minutes for the sweep of engine-auth",
   "zenith-backend/tests/unit/cells-workerd.test.ts WORKERD_BIN":
     "it hides the variable, does not need it",
-  "tests/e2e/crm_erp.test.ts":
-    "tests the doubles written in the file itself, nothing of the engine",
-  "tests/e2e/phase1.test.ts": "the same",
-  "tests/e2e/phase2.test.ts": "the same",
-  "tests/e2e/phase3.test.ts": "the same",
 };
 
 const OPTIONAL = new Set([

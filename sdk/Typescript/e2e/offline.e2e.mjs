@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { launch } from "./browser.mjs";
 
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = new URL("../dist/", import.meta.url);
@@ -53,7 +53,7 @@ before(async () => {
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${site.address().port}`;
-  browser = await chromium.launch({ executablePath: process.env.E2E_CHROME ?? "/usr/bin/google-chrome" });
+  browser = await launch();
 });
 after(async () => {
   await browser?.close();

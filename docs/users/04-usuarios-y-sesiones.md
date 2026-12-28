@@ -376,7 +376,7 @@ También puedes pasar un firmador tuyo que cumpla `ZenithSessionSigner`: `alg: "
 :::caution
 
 `syncbin-sign` no ha pasado una auditoría externa. La firma aguanta mientras aguante una de sus dos mitades. Está
-probada en Chrome con un Zenith real; en Firefox y Safari no.
+probada en Chrome, Firefox y WebKit (el motor de Safari, en Linux) con un Zenith real; en un Safari de Apple no.
 
 :::
 

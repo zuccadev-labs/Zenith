@@ -423,7 +423,7 @@ const texto = new TextDecoder().decode(await e2ee.decrypt(mensaje));
   medio.
 - **Quien consiga la clave privada de un dispositivo lee todo lo que se le mandó.**
 - `syncbin-kem` sigue un borrador (draft-connolly-cfrg-xwing-kem-11) y no ha pasado una auditoría externa. Está
-  probado en Chrome; en Firefox y Safari no.
+  probado en Chrome, Firefox y WebKit (el motor de Safari, en Linux); en un Safari de Apple no.
 
 :::
 
@@ -461,8 +461,8 @@ y micrófono simulados en una sola máquina. También con todo el tráfico
 obligado a pasar por coturn 4.19. No he probado Safari, redes distintas ni las salas SFrame.
 
 Las llamadas por LiveKit 1.14.1 las he probado con 18 personas en Chrome, con cámara y micrófono simulados, dos
-servidores de Zenith y todo en una máquina. No las he probado con redes distintas, con TURN tras un NAT real, en
-teléfonos, en Safari ni en Firefox, ni contra LiveKit Cloud o con varios nodos de LiveKit.
+servidores de Zenith y todo en una máquina, y con 6 en Firefox 162. No las he probado con redes distintas, con TURN tras
+un NAT real, en teléfonos ni en Safari, ni contra LiveKit Cloud o con varios nodos de LiveKit.
 
 :::
 
