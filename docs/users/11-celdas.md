@@ -236,7 +236,8 @@ claves KV. Lo que guarden tus propias clases lo borras tú.
 - **Si quitaste una concesión,** en `local` se borra igual. En `workerd` hace falta que el proyecto tenga la clase: si no, el
   error dice qué falta (una concesión `d1:` o `kv:`, o el workflow). Vuelve a generar el proyecto con ella, arráncalo y
   repite.
-- **KV en `workerd`:** se borran los espacios que la configuración declara en ese momento. Antes de quitar uno, borra lo suyo.
+- **KV en `workerd`:** se borran los espacios que la configuración declara en ese momento. Si quitaste una
+  concesión `kv:`, sus entradas se quedan y nada lo avisa: declárala otra vez antes de borrar el cliente.
 - **En `local` con varias réplicas,** solo se borra lo que guarda la que atiende la petición: cada una tiene sus celdas.
 
 ### Bases SQL (D1)

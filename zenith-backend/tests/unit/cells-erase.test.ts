@@ -5,7 +5,7 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { zenithContext } from "../../src/core/context.ts";
 import { createCellsApi } from "../../src/traits/cells/api.ts";
-import { CELL_DATA_CLASS } from "../../src/traits/cells/data-ops.ts";
+import { CELL_DATA_CLASS, createDataOps } from "../../src/traits/cells/data-ops.ts";
 import { WORKFLOW_BINDING, workflowClass } from "../../src/traits/cells/workflow.ts";
 import { isReservedClass } from "../../src/traits/rest/crud.guard.ts";
 import { fakeDb } from "./_fake_db.ts";
@@ -112,6 +112,42 @@ Deno.test("cells D1: the record of a database is read once, and the second delet
     await api.close();
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+Deno.test("cells D1: a customer made again is recorded again by a replica that knew the one before", async () => {
+  const db = fakeDb() as Any;
+  const erased: string[] = [];
+  const cell = { batch: () => Promise.resolve([]), exec: () => Promise.resolve({}) };
+  // Two replicas on workerd: one database, the same cells, and what each process remembers.
+  const replica = () =>
+    createDataOps({
+      ...{ db: () => db, appId: () => "app", contents: () => undefined, maxBytes: () => 1 },
+      cells: () => ({ getByName: () => cell }) as Any,
+      className: () => "ZenithD1",
+      erase: (row) => Promise.resolve(void erased.push(row.cell)),
+      eraseKv: () => Promise.resolve(),
+    });
+  const [a, b] = [replica(), replica()];
+  const write = () =>
+    zenithContext.run(
+      { appId: "app", tenantId: "acme" },
+      () => b.run({ cls: "X", grants: ["d1:SQL"], op: "d1.exec", args: ["SQL", "SELECT 1"] }),
+    );
+  const now = Date.now;
+  try {
+    await write();
+    assertEquals(await a.eraseTenant("acme"), { [CELL_DATA_CLASS]: 1 });
+    // Used all the time: each call must not put the reading off.
+    for (const later of [40_000, 80_000]) {
+      Date.now = () => now() + later;
+      await write();
+    }
+  } finally {
+    Date.now = now;
+  }
+  assertEquals(db.rows[CELL_DATA_CLASS].map((r: Any) => r.cell), ["d1@acme:SQL"]);
+  assertEquals(await a.eraseTenant("acme"), { [CELL_DATA_CLASS]: 1 });
+  assertEquals(erased.at(-1), "d1@acme:SQL");
 });
 
 Deno.test("cells: nobody but the engine touches the classes of the bindings of data", () => {

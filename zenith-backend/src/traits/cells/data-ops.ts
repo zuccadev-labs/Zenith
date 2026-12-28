@@ -37,6 +37,7 @@ export interface DataDeps extends R2StoreDeps {
 export const CELL_DATA_CLASS = "_CellData";
 /** The last time each cron trigger fired, and whose replica did it. */
 export const CELL_CRON_CLASS = "_CellCron";
+const RECORDED_MS = 60_000;
 const MAX_SQL = 100_000;
 const MAX_PARAMS = 100;
 const MAX_STATEMENTS = 1000;
@@ -69,8 +70,11 @@ const STREAMED = ["r2.get", "r2.put", "r2.part"];
 export function createDataOps(deps: DataDeps): DataOps {
   const r2 = new R2Store(deps);
   const indexed = new WeakSet<object>();
-  /** The databases of customers whose record this process has already seen. */
-  const recorded = new Set<string>();
+  /**
+   * The databases of customers whose record this process has seen, and until when it is not read again: another replica
+   * may delete the customer, and one with the same id may come later.
+   */
+  const recorded = new Map<string, number>();
   /** What was erased of each customer, until it is asked again. */
   const erasedOnce = new Map<string, Any[]>();
   /** The cell `name` of the customer whose work is running. `isNew`: it is going to keep something. */
@@ -101,7 +105,10 @@ export function createDataOps(deps: DataDeps): DataOps {
     }
     // Written before the cell has anything.
     const objectId = (await sha256Hex(`${binding}\0${cell}`)).slice(0, 32);
-    if (!recorded.has(objectId) && !await db.read(CELL_DATA_CLASS, objectId)) {
+    if ((recorded.get(objectId) ?? 0) > Date.now()) {
+      return deps.cells(binding).getByName(cell) as unknown as T;
+    }
+    if (!await db.read(CELL_DATA_CLASS, objectId)) {
       await db.create(CELL_DATA_CLASS, {
         ...{ objectId, binding, cell, tenantId: tenant, className: deps.className(binding) },
         ...(kind === "wf" ? { checkAt: Date.now() + CHECK_MS } : {}),
@@ -111,7 +118,7 @@ export function createDataOps(deps: DataDeps): DataOps {
         });
     }
     // Not the instances of workflows: each is new, and there is no end to them.
-    if (kind === "d1") recorded.add(objectId);
+    if (kind === "d1") recorded.set(objectId, Date.now() + RECORDED_MS);
     return deps.cells(binding).getByName(cell) as unknown as T;
   };
   const d1 = async (method: string, name: string, sent: unknown, id: string | null) => {
