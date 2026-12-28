@@ -25,16 +25,18 @@ export interface DataDeps extends R2StoreDeps {
   appId: () => string;
   /** The cells of an internal class. */
   cells: (binding: string) => DurableObjectNamespace;
+  /** The class of an internal binding: `local` keeps the cells by it. */
+  className: (binding: string) => string;
+  /** Deletes what a cell keeps, also when the configuration no longer has its class. */
+  erase: (cell: { binding: string; cell: string; className: string }) => Promise<void>;
+  /** Deletes the entries of a customer in every `kv:` namespace. */
+  eraseKv: (tenantId: string) => Promise<void>;
 }
 
 /** The cells that keep what a customer has, to delete them with it: workerd cannot list its own. */
 export const CELL_DATA_CLASS = "_CellData";
 /** The last time each cron trigger fired, and whose replica did it. */
 export const CELL_CRON_CLASS = "_CellCron";
-/** What a cell of this kind has to delete everything it keeps. */
-interface Erasable {
-  erase(): Promise<void>;
-}
 const MAX_SQL = 100_000;
 const MAX_PARAMS = 100;
 const MAX_STATEMENTS = 1000;
@@ -67,6 +69,10 @@ const STREAMED = ["r2.get", "r2.put", "r2.part"];
 export function createDataOps(deps: DataDeps): DataOps {
   const r2 = new R2Store(deps);
   const indexed = new WeakSet<object>();
+  /** The databases of customers whose record this process has already seen. */
+  const recorded = new Set<string>();
+  /** What was erased of each customer, until it is asked again. */
+  const erasedOnce = new Map<string, Any[]>();
   /** The cell `name` of the customer whose work is running. `isNew`: it is going to keep something. */
   const cellOf = async <T extends object>(
     binding: string,
@@ -95,15 +101,17 @@ export function createDataOps(deps: DataDeps): DataOps {
     }
     // Written before the cell has anything.
     const objectId = (await sha256Hex(`${binding}\0${cell}`)).slice(0, 32);
-    if (!await db.read(CELL_DATA_CLASS, objectId)) {
+    if (!recorded.has(objectId) && !await db.read(CELL_DATA_CLASS, objectId)) {
       await db.create(CELL_DATA_CLASS, {
-        ...{ objectId, binding, cell, tenantId: tenant },
+        ...{ objectId, binding, cell, tenantId: tenant, className: deps.className(binding) },
         ...(kind === "wf" ? { checkAt: Date.now() + CHECK_MS } : {}),
       })
         .catch(async (e: unknown) => {
           if (!await db.read(CELL_DATA_CLASS, objectId)) throw e;
         });
     }
+    // Not the instances of workflows: each is new, and there is no end to them.
+    if (kind === "d1") recorded.add(objectId);
     return deps.cells(binding).getByName(cell) as unknown as T;
   };
   const d1 = async (method: string, name: string, sent: unknown, id: string | null) => {
@@ -264,16 +272,24 @@ export function createDataOps(deps: DataDeps): DataOps {
     async eraseTenant(tenantId) {
       const db = deps.db();
       const erased = await r2.eraseTenant(tenantId);
+      await deps.eraseKv(tenantId);
+      // The tenant piece asks twice. Another replica may have written meanwhile in a database whose record is gone.
+      for (const row of erasedOnce.get(tenantId) ?? []) await deps.erase(row);
+      const gone: Any[] = [];
       let cells = 0;
       for (;;) {
         const rows = await db.find(CELL_DATA_CLASS, { tenantId }, { limit: 200 });
         if (!rows.length) break;
-        for (const { objectId, binding, cell } of rows) {
-          await (deps.cells(binding).getByName(cell) as unknown as Erasable).erase();
-          await db.delete(CELL_DATA_CLASS, { objectId });
+        for (const row of rows) {
+          await deps.erase(row);
+          await db.delete(CELL_DATA_CLASS, { objectId: row.objectId });
+          recorded.delete(row.objectId);
+          if (row.cell.startsWith("d1@")) gone.push(row);
           cells++;
         }
       }
+      if (gone.length) erasedOnce.set(tenantId, gone);
+      else erasedOnce.delete(tenantId);
       return {
         ...(erased ? { [OBJECT_CLASS]: erased } : {}),
         ...(cells ? { [CELL_DATA_CLASS]: cells } : {}),

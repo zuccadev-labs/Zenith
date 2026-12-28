@@ -137,8 +137,8 @@ interface World {
   onCall: { way: null | ((next: () => Promise<Response>, req: Request) => Promise<Response>) };
   calls: Request[];
   node?: WorkerdNode;
-  /** Kills workerd, as a machine that goes off, and starts it again. */
-  crash(): Promise<void>;
+  /** Kills workerd, as a machine that goes off, and starts it again, with another project if it comes. */
+  crash(changes?: { grants: Record<string, string[]>; workflows: [] }): Promise<void>;
   /** The last of the two engines. */
   app: Any;
 }
@@ -184,8 +184,9 @@ async function withWorld(
   try {
     let node: WorkerdNode | undefined;
     let start: (() => Promise<WorkerdNode>) | undefined;
+    let generate: (changes: Any) => ReturnType<typeof generateWorkerdProject>;
     if (provider === "workerd") {
-      const project = await generateWorkerdProject({
+      const options = {
         name: "zenith-parity",
         outDir: `${dir}/project`,
         classes: Object.entries({
@@ -197,7 +198,9 @@ async function withWorld(
         ...{ grants: GRANTS, zenithURL: `http://127.0.0.1:${zenithPort}` },
         vars: { REGION: 'e"u\\' },
         agentSessions: true,
-      });
+      };
+      generate = (changes) => generateWorkerdProject({ ...options, ...changes });
+      const project = await generate({});
       start = () => startWorkerd({ projectDir: project.dir, port: workerdPort, token });
       node = await start();
       close.push(() => node!.close());
@@ -233,9 +236,10 @@ async function withWorld(
     });
     await test({
       ...{ appId, dir, masterKey, llm, http, onCall, calls, node, app, db: client.db(appId) },
-      async crash() {
+      async crash(changes) {
         Deno.kill(node!.pid, "SIGKILL");
         await node!.close();
+        if (changes) await generate(changes);
         node = await start!();
       },
       as: (userId, tenantId, fn) =>
@@ -330,6 +334,31 @@ both("env.DB is Zen.DB: ACL, CLP, triggers, customers and reserved classes", asy
     assertEquals(await fails(server, "ana", "find", reserved, {}, { useMasterKey: true }), [
       ...["ZenithError", 119, 403],
     ]);
+  }
+  // Nor the ones that say where the contents of the buckets are: neither a cell nor /classes with the master key.
+  const names = ["_CellObject", "_CellObjectUpload", "_CellData", "_CellCron"];
+  for (const name of names) {
+    assertEquals(await fails(server, "ana", "insert", name, { a: 1 }, { useMasterKey: true }), [
+      ...["ZenithError", 119, 403],
+    ], name);
+    const r = await w.app.handler(
+      Object.assign(
+        new Request(`http://127.0.0.1/classes/${name}`, {
+          method: "POST",
+          headers: {
+            ...{ "x-parse-application-id": w.appId, "x-parse-master-key": w.masterKey },
+            "content-type": "application/json",
+          },
+          body: "{}",
+        }),
+        { __socketAddr: { transport: "tcp", hostname: "127.0.0.1", port: 9 } },
+      ),
+    );
+    const { error } = await r.json();
+    assert(
+      r.status === 403 && error.includes(`${name} is internal`),
+      `${name} ${r.status} ${error}`,
+    );
   }
   // The master key of a call is a grant of its own.
   assertEquals(await fails(c, "ana", "find", "CellNote", {}, { useMasterKey: true }), [
@@ -488,6 +517,15 @@ both("env.<KV>: one space per customer", async (w) => {
   if (own) assertEquals(await w.as("ana", "acme", () => own.get("k")), "acme's");
   await kv("acme", "delete", "k");
   assertEquals(await kv("acme", "get", "k"), null);
+  // A customer that leaves takes its entries, and nobody else's.
+  for (const tenant of ["acme", "other", null]) await kv(tenant, "put", "k2", `of ${tenant}`);
+  await w.app.engine.cells.eraseTenant("acme");
+  assertEquals(await kv("acme", "get", "k2"), null);
+  assertEquals([await kv("other", "get", "k2"), await kv(null, "get", "k2")], [
+    ...["of other", "of null"],
+  ]);
+  await kv("acme", "put", "k2", "again");
+  assertEquals(await kv("acme", "get", "k2"), "again");
 });
 
 both("env.<QUEUE>: the consumer gets the message as it was, in its customer", async (w) => {
@@ -1238,6 +1276,31 @@ both(
   },
   { FLOW: ["*/1 * * * *"], TICKER: ["* * * * *"] },
 );
+
+onWorkerd("a customer whose cells left the project is not deleted by halves", async (w) => {
+  const as = (tenant: string, fn: () => Promise<Any>) => w.as("ana", tenant, fn);
+  const env = Zen.Cells.env(w.appId) as Any;
+  await as("sql", () => env.SQL.exec("CREATE TABLE t (v)"));
+  await as("flow", () => env.FLOW.create({ id: "x" }));
+  const erase = (tenant: string) => w.app.engine.cells.eraseTenant(tenant);
+  await w.crash({ grants: { BOUND: ["kv:CACHE"] }, workflows: [] });
+  for (const [tenant, what] of [["sql", "a d1: grant"], ["flow", "the workflow FLOW"]]) {
+    const e = await assertRejects(() => erase(tenant), Error, what) as Any;
+    assertEquals(e.code, "unsupported");
+  }
+  assertEquals(await w.db.collection("_CellData").countDocuments(), 2);
+  await w.crash({ grants: {}, workflows: [] });
+  await assertRejects(() => erase("sql"), Error, "a kv: grant");
+  // With the project as it was, what they kept is there and is deleted.
+  await w.crash({} as Any);
+  assertEquals((await as("sql", () => env.SQL.prepare("SELECT v FROM t").all())).results, []);
+  assertEquals([await erase("sql"), await erase("flow")], [{ _CellData: 1 }, { _CellData: 1 }]);
+  await assertRejects(
+    () => as("sql", () => env.SQL.exec("SELECT v FROM t")),
+    Error,
+    "no such table",
+  );
+});
 
 onWorkerd("a workflow goes on after a crash, without the steps that finished", async (w) => {
   const as = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);

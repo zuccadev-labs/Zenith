@@ -189,12 +189,25 @@ const factura = await this.env.FILES.get(`facturas/${id}.pdf`, { range: request.
   réplicas. Un `put()` cortado no cambia el objeto.
 - **En workerd** un `put()` tiene 5 minutos para enviar su contenido y no se repite si se corta. Sube
   `workerd.timeoutMs`, que limita la llamada entera a la celda.
-- **Al borrar un cliente** con sus datos se borran sus objetos. La pieza `backup` no los copia: usa las herramientas de tu
-  almacenamiento y de MongoDB.
+- **Base de datos:** hace falta MongoDB. ScyllaDB y SurrealDB no tienen borrados condicionales, y cada operación responde
+  `unsupported` sin guardar nada.
+- **Copias:** la pieza `backup` no copia los objetos: usa las herramientas de tu almacenamiento y de MongoDB.
 
 Respecto a Cloudflare: `put()` admite además un _stream_ sin longitud conocida. No hay `ssecKey`, clases de
 almacenamiento (`storageClass`), notificaciones, reglas de ciclo de vida ni URLs firmadas o públicas: una opción que
 no existe lanza un `CellError`, no se ignora.
+
+### Al borrar un cliente
+
+Borrar un cliente con sus datos borra también lo suyo en las celdas: sus objetos R2, bases D1, instancias de workflows y
+claves KV. Lo que guarden tus propias clases lo borras tú.
+
+- **Si algo falla,** el borrado se detiene con un error y conserva el registro de lo que queda: vuelve a pedirlo.
+- **Si quitaste una concesión,** en `local` se borra igual. En `workerd` hace falta que el proyecto tenga la clase: si no, el
+  error dice qué falta (una concesión `d1:` o `kv:`, o el workflow). Vuelve a generar el proyecto con ella, arráncalo y
+  repite.
+- **KV en `workerd`:** se borran los espacios que la configuración declara en ese momento. Antes de quitar uno, borra lo suyo.
+- **En `local` con varias réplicas,** solo se borra lo que guarda la que atiende la petición: cada una tiene sus celdas.
 
 ### Bases SQL (D1)
 
@@ -221,7 +234,7 @@ const [alta, suma] = await this.env.SHOP.batch([ // o las dos o ninguna
   respuesta. Una escritura que devuelve más con `RETURNING` tampoco se hace. En `local` la base ocupa como mucho
   `cells.maxStorageBytesPerCell`.
 - **Errores:** `CellError` `bad_request` con el texto de D1 (`D1_ERROR: …`, `D1_EXEC_ERROR: …`, `D1_TYPE_ERROR: …`).
-- **Al borrar un cliente** con sus datos se borran sus bases. La pieza `backup` no las copia: copia la carpeta de las
+- **Copias:** la pieza `backup` no copia las bases: copia la carpeta de las
   celdas, o el almacenamiento de workerd.
 
 Respecto a Cloudflare: no hay `withSession()`, `dump()`, réplicas de lectura, _Time Travel_ ni migraciones de `wrangler`;
@@ -263,7 +276,7 @@ const { status, output, error } = await pedido.status();
 - **Instancias:** `create`, `createBatch`, `get` y `deleteBatch`; y en cada una `status`, `pause`, `resume`, `restart`
   (también desde un paso), `terminate`, `sendEvent` y `delete`. `pause` espera a que terminen los pasos empezados.
 - **Quién la ejecuta:** el servidor, en el cliente que la creó, con las concesiones de `cells.grants.ORDER`. Un cliente no ve
-  las instancias de otro, y al borrarlo con sus datos se borran.
+  las instancias de otro.
 - **Límites:** 1 MiB por resultado, por evento y por llamada; 10 000 pasos; 100 instancias por lote; 5 años por espera. Lo
   terminado se borra a los 7 días, o a los que diga `retention` (30 como máximo).
 - **En `local`,** el acceso a Zenith dentro de un paso dura 5 minutos. Entre pasos se renueva.

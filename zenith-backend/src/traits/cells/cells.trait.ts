@@ -230,7 +230,7 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
         if (typeof op !== "string" || !Array.isArray(args)) {
           throw new CellError("bad_request", "op: a text; args: a list");
         }
-        const out = await cells.runStream(granted, op, args, body);
+        const out = await cells.runWithBody(granted, op, args, body);
         return new Response(
           cellFrame({ value: out.value }, out.body ?? null) as BodyInit,
           { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } },

@@ -234,6 +234,9 @@ function readCursor(text: unknown): From {
   throw bad("list(): the cursor is not one of an earlier page");
 }
 
+/** Whether the database can delete a record only if nobody replaced it (MongoDB; not ScyllaDB nor SurrealDB). */
+const canKeep = (db: Any): boolean => !!db?.supports("updateIf") && db.supports("deleteIf");
+
 /** The buckets of the cells of an app. */
 export class R2Store {
   readonly #d: R2StoreDeps;
@@ -289,14 +292,23 @@ export class R2Store {
 
   /** Deletes the objects of a customer, contents first, and answers how many there were. */
   async eraseTenant(tenantId: string): Promise<number> {
-    const db = this.#db();
+    const db = this.#d.db();
+    // Such a database never had an object, and its customers can be deleted.
+    if (!canKeep(db)) return 0;
     let n = 0;
     for (const cls of [OBJECT_CLASS, OBJECT_UPLOAD_CLASS]) {
       for (;;) {
         const rows: Any[] = await db.find(cls, { tenantId }, { limit: 200 });
         if (!rows.length) break;
         for (const row of rows) {
-          await this.#remove(row.store, row.contents ?? []);
+          // One that fails stops it with its record kept, so that asking again finds the content.
+          for (const name of row.contents ?? []) {
+            const contents = this.#d.contents();
+            if (!contents) {
+              throw new CellError("unsupported", "deleting R2 objects needs the storage piece on");
+            }
+            await contents.of({ store: row.store }).remove(name);
+          }
           await db.delete(cls, { objectId: row.objectId });
           if (cls === OBJECT_CLASS) n++;
         }
@@ -309,8 +321,11 @@ export class R2Store {
 
   #db(): Any {
     const db = this.#d.db();
-    if (!db?.updateIf || !db.deleteIf) {
-      throw new CellError("unsupported", "an R2 bucket needs a database with conditional writes");
+    if (!canKeep(db)) {
+      throw new CellError(
+        "unsupported",
+        "R2 buckets need MongoDB: this database has no conditional deletes",
+      );
     }
     return db;
   }

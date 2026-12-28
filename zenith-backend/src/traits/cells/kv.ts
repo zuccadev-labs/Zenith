@@ -86,10 +86,19 @@ export class ZenithKVCell {
   /** Creates the table of entries. */
   constructor(ctx: DurableObjectState, _env: CellEnv) {
     this.#ctx = ctx;
-    ctx.storage.sql.exec(
+    this.#table();
+  }
+  #table() {
+    this.#ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value BLOB NOT NULL, expiration INTEGER," +
         " metadata TEXT) WITHOUT ROWID",
     );
+  }
+  /** Deletes everything. */
+  async erase(): Promise<void> {
+    await this.#ctx.storage.deleteAlarm();
+    await this.#ctx.storage.deleteAll();
+    this.#table();
   }
   #live(key: string): SqlRow | undefined {
     const rows = this.#ctx.storage.sql.exec(

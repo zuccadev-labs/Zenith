@@ -167,6 +167,11 @@ Deno.test(
       const ops = createDataOps({
         ...{ db: () => db, appId: () => "app", contents: () => undefined, maxBytes: () => 1 },
         cells: (binding) => p.namespace(binding),
+        ...{
+          className: () => "Quick",
+          erase: () => Promise.resolve(),
+          eraseKv: () => Promise.resolve(),
+        },
       });
       const run = (op: string, ...args: unknown[]) =>
         zenithContext.run(
@@ -218,6 +223,7 @@ Deno.test("cells cron: who fires each time, and the parser that runs outside Zen
   const ops = createDataOps({
     ...{ db: () => db, appId: () => "app", contents: () => undefined, maxBytes: () => 1 },
     cells: () => ({}) as Any,
+    ...{ className: () => "", erase: () => Promise.resolve(), eraseKv: () => Promise.resolve() },
   });
   const claim = (owner: string, at: number) => ops.claimCron(owner, "B", "* * * * *", at);
   const first = await Promise.all(["a", "b", "c"].map((o) => claim(o, 60)));

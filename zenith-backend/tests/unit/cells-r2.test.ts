@@ -183,3 +183,39 @@ Deno.test("cells R2: conditions, ranges and the end of a prefix", () => {
     ...["a0", "b", null],
   ]);
 });
+
+Deno.test("cells R2: a customer whose content cannot be deleted keeps its record, and is asked again", async () => {
+  const { db, kept, run } = world();
+  await run(0, "put", ["k", {}], "acme's");
+  const own = db.rows["_CellObject"][0];
+  let fail = true;
+  const store = {
+    remove: (key: string) =>
+      fail
+        ? Promise.reject(new Error("the storage is down"))
+        : Promise.resolve(void kept.delete(key)),
+  } as unknown as ContentStore;
+  const r2 = new R2Store({
+    db: () => db,
+    contents: () => ({ current: () => store, of: () => store }),
+    maxBytes: () => 1,
+  });
+  await assertRejects(() => r2.eraseTenant("acme"), Error, "the storage is down");
+  assertEquals([db.rows["_CellObject"], kept.size], [[own], 1]);
+  fail = false;
+  assertEquals(await r2.eraseTenant("acme"), 1);
+  assertEquals([db.rows["_CellObject"], kept.size], [[], 0]);
+});
+
+Deno.test("cells R2: a database without conditional deletes is refused before anything is stored", async () => {
+  const { db, kept, run } = world();
+  // As db.trait.ts over ScyllaDB: the method is there, and throws.
+  db.supports = (name: string) => name !== "deleteIf";
+  db.deleteIf = () => {
+    throw new Error("db.deleteIf: this database adapter has no conditional deletes");
+  };
+  const e = await assertRejects(() => run(0, "put", ["k", {}], "x"), CellError, "need MongoDB");
+  assertEquals([(e as CellError).code, kept.size], ["unsupported", 0]);
+  const r2 = new R2Store({ db: () => db, contents: () => undefined, maxBytes: () => 1 });
+  assertEquals(await r2.eraseTenant("acme"), 0, "its customers can still be deleted");
+});

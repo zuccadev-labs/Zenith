@@ -11,7 +11,7 @@ import { ZenithErrors } from "../../core/errors.ts";
 import { AGENT_SESSIONS_BINDING, type AgentRuntime } from "./agent-cell.ts";
 import { type BindingDeps, opError, runCellOp } from "./bindings.ts";
 import { dataBindings } from "./data-bindings.ts";
-import { createDataOps } from "./data-ops.ts";
+import { createDataOps, type DataDeps } from "./data-ops.ts";
 import {
   cellDeadline,
   checkGrants,
@@ -149,7 +149,7 @@ export interface CellsApi extends CellsHandle {
   /** Runs an operation of a cell for the call `granted`, in its context. Throws what the cell gets. */
   runOp(granted: GrantedCall, op: string, args: unknown[], requestId?: string): Promise<unknown>;
   /** The same for an operation with a content, which is not held in memory. */
-  runStream(
+  runWithBody(
     granted: GrantedCall,
     op: string,
     args: unknown[],
@@ -235,7 +235,41 @@ export function createCellsApi(
     contents: () => deps.contents?.(),
     maxBytes: () => config.maxObjectBytes ?? DEFAULT_MAX_OBJECT_BYTES,
     cells: (binding) => internal(binding),
+    className: (binding) =>
+      [...defs].find(([name, d]) => (d.options.binding ?? name) === binding)?.[0] ??
+        binding.slice(2),
+    erase: (o) => eraseCell(o),
+    async eraseKv(tenantId) {
+      const own = `kv@${tenantId}:`;
+      // `local` lists its cells, so it also finds the namespaces that are no longer declared.
+      const cells = kind() === "local"
+        ? localProvider().list(KV_CELL_CLASS).flatMap((c) => c.name?.startsWith(own) ? c.name : [])
+        : [...kvNames()].map((name) => own + name);
+      for (const cell of cells) {
+        await eraseCell({ binding: `__${KV_CELL_CLASS}`, className: KV_CELL_CLASS, cell });
+      }
+    },
   });
+  /** Deletes what a cell of the engine keeps, also when the configuration no longer has its class. */
+  const eraseCell: DataDeps["erase"] = async ({ binding, className, cell }) => {
+    if (kind() === "local") return await localProvider().discard(className, cell);
+    try {
+      await internal(binding).getByName(cell).erase();
+    } catch (e) {
+      const { name, code } = e as CellError;
+      if (code !== "not_found" && name !== "TypeError") throw e;
+      const what = binding.startsWith(WORKFLOW_BINDING)
+        ? `the workflow ${binding.slice(WORKFLOW_BINDING.length)}`
+        : binding === `__${D1_CELL_CLASS}`
+        ? "a d1: grant"
+        : "a kv: grant";
+      throw new CellError(
+        "unsupported",
+        `the customer keeps data in cells that the workerd project cannot delete: generate it again with ${what}, ` +
+          "start it and delete the customer again",
+      );
+    }
+  };
   const bindingDeps: BindingDeps = {
     data,
     ...{ db: deps.db, ai: deps.ai, jobs },
@@ -260,7 +294,7 @@ export function createCellsApi(
         throw ZenithErrors.unauthorized("the cell's grant has expired");
       }
       const by = { cls: binding, context: zenithContext.getStore() ?? { appId, job: "cells" } };
-      if (body !== undefined) return await api.runStream(by, op, args, body);
+      if (body !== undefined) return await api.runWithBody(by, op, args, body);
       return { value: await api.runOp(by, op, args) };
     });
     return Object.assign(
@@ -518,7 +552,7 @@ export function createCellsApi(
         const grants = grantsOf(cls) ?? [];
         return runCellOp(bindingDeps, { ...{ cls, grants, op, args, requestId } });
       }),
-    runStream: ({ cls, context }, op, args, body) =>
+    runWithBody: ({ cls, context }, op, args, body) =>
       zenithContext.run(
         context,
         () => data.run({ cls, grants: grantsOf(cls) ?? [], op, args }, body),

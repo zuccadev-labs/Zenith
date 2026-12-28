@@ -121,6 +121,7 @@ export function fakeDb() {
       if (r) return Object.assign(r, structuredClone(data));
       return await db.create(c, { ...where, ...data });
     },
+    supports: (name: string) => typeof (db as Record<string, unknown>)[name] === "function",
     deleteIf: async (c: string, id: string, cond: Record<string, unknown>) => {
       const before = table(c).length;
       rows[c] = table(c).filter((r) => r.objectId !== id || !match(r, cond));

@@ -263,6 +263,25 @@ export class LocalCellsProvider {
       }));
   }
 
+  /** Deletes what the cell `name` keeps, with its own `erase()` or, if its class is no longer defined, its files. */
+  async discard(className: string, name: string): Promise<void> {
+    if (this.#classes.has(className)) {
+      const ns = this.namespace<{ erase(): Promise<void> }>(className);
+      await (ns.getByName(name) as unknown as { erase(): Promise<void> }).erase();
+      return;
+    }
+    this.#ensureStarted();
+    const id = new CellIdFactory(this.#o.scriptName, className).fromName(name).toString();
+    for (const end of ["", "-wal", "-shm"]) {
+      await Deno.remove(`${this.#o.dir}/${className}/${id}.sqlite${end}`).catch((e) => {
+        if (!(e instanceof Deno.errors.NotFound)) throw e;
+      });
+    }
+    for (const table of ["alarms", "cells"]) {
+      this.#index!.prepare(`DELETE FROM ${table} WHERE cls = ? AND id = ?`).run(className, id);
+    }
+  }
+
   /** Whether the cell is in memory. */
   isResident(className: string, id: DurableObjectId | string): boolean {
     return this.#resident.has(`${className}:${String(id)}`);

@@ -13,7 +13,7 @@
 - **Cells: R2 buckets over the `storage` piece**, on both providers. An `r2:<NAME>` grant, or `r2:<NAME>/<prefix>` for some
   of its keys, gives a class Cloudflare's `R2Bucket`: `head`, `get` with ranges and conditions, `put` with conditions,
   metadata and checksums, `delete`, `list` with `prefix`, `cursor` and `delimiter`, and multipart uploads. Contents are
-  streamed, up to `cells.maxObjectBytes` (100 MiB) per call, and each app, customer and bucket has its own keys. Deleting
+  streamed, up to `cells.maxObjectBytes` (100 MiB) per call. They need MongoDB, and each app, customer and bucket has its own keys. Deleting
   a customer with its data deletes them. Cells on workerd need the project generated again to use them.
 - **Cells: D1 databases**, on both providers. A `d1:<NAME>` grant gives a class Cloudflare's `D1Database`: `prepare`, `bind`,
   `first`, `all`, `run`, `raw`, `batch` as one transaction and `exec`. Each database is a cell of its own for each app and
@@ -31,6 +31,8 @@
 - **Cells on `local`, `sql.exec()`:** as workerd, a query with fewer values than parameters throws instead of taking NULL for
   the rest, and `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` throw inside a transaction, which they ended
   halfway. `raw()` keeps two columns with one name.
+- **Cells, KV:** deleting a customer with its data also deletes its entries, which stayed. On workerd the project has to be
+  generated again first: with an older one that has KV, deleting a customer fails and says so.
 - **Cells:** `env` no longer shows the engine's own namespaces (`__ZenithKV`).
 - **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,
   large calls by hand in Firefox.
