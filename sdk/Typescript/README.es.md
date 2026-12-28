@@ -261,7 +261,8 @@ Una consulta que filtra, ordena o recoge con `select` un campo que el CLP (`prot
 - **Llamadas de más de 16 personas:** si el servidor tiene la pieza `mediaSfu`, `npm i livekit-client` e
   `import "@zuccadev-labs/zenith-client/livekit"` una vez. `ZenithMediaRoom` funciona igual; `setRemoteQuality()` elige la
   calidad de cada vídeo, y quien modera tiene `removeParticipant()`, `muteParticipant()` y `closeRoom()`. La librería
-  solo se carga al entrar en una de esas salas
+  solo se carga al entrar en una de esas salas. `e2ee: { key, worker }` cifra la llamada de extremo a extremo con una
+  clave tuya, que no se manda a ningún sitio
 - **LiveQuery, los canales y la sala de medios:** abiertos a usuarios con sesión. `LiveQueryClient.subscribe()` recibe los
   eventos de una consulta filtrados por el CLP de la clase y el ACL de cada objeto; `LiveQueryClient.channel("sala:1")` manda
   mensajes a los demás clientes de un canal y dice quién está (`ZenithChannel`), si la regla del servidor para ese
@@ -303,10 +304,9 @@ await e2ee.revokeKey(lostKeyId); // DELETE /e2ee/keys/:keyId
 ```
 
 Algoritmos: `ECDH-P256`, `ECDH-P384`, `X25519` (acuerdo de claves) y `ECDSA-P256`, `ECDSA-P384`, `Ed25519`
-(firmas). `ZenithMediaRoom` todavía no cifra las tramas, así que no usa estas claves: para cifrar los medios,
-deriva una clave por participante (o envuelve una clave de sala con la clave compartida de cada uno) e instálala en
-tu propia transformación SFrame o de Insertable Streams, con `extractable: true` si esa transformación necesita la
-clave en bruto.
+(firmas). `ZenithMediaRoom` no usa estas claves por su cuenta. Para cifrar una llamada con servidor de medios, crea una
+clave de sala al azar, mándala a cada dispositivo cifrada con su clave compartida y dásela a la sala en `e2ee`. Una sala sin
+servidor de medios no cifra las tramas más allá del propio WebRTC.
 
 ### Mensajes poscuánticos
 

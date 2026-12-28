@@ -209,6 +209,40 @@ Deno.test(
     }),
 );
 
+Deno.test(
+  "workflows: a short cells.identityMs is for callers, not for what the server runs",
+  options,
+  () =>
+    withDir(async (dir) => {
+      class Slow {
+        #env: Any;
+        constructor(_ctx: unknown, env: Any) {
+          this.#env = env;
+        }
+        async run(_event: unknown, step: Any) {
+          await step.do("long", () => new Promise((r) => setTimeout(r, 400)));
+          await step.do("after", { retries: { limit: 0, delay: 0 } }, async () => {
+            await this.#env.SQL.exec("CREATE TABLE t (v)");
+          });
+        }
+      }
+      const db = fakeDb() as Any;
+      const api = createCellsApi({}, { db: () => db });
+      api.configure({
+        ...{ dir, appId: "identity-test", identityMs: 200 },
+        grants: { SLOW: ["d1:SQL"], X: ["workflow:SLOW"] },
+      });
+      api.define("Slow", workflowClass(Slow, "SLOW"), { binding: "__ZenithWF_SLOW" });
+      const own = await api.workflow("SLOW").create({ id: "x" });
+      const last = await until(async () => {
+        const s = await own.status();
+        return ["complete", "errored"].includes(s.status) ? s : undefined;
+      });
+      assertEquals([last.status, last.error], ["complete", undefined]);
+      await api.close();
+    }),
+);
+
 Deno.test("workflows: durations", () => {
   assertEquals(["5 seconds", "1 minute", "1.5 hours", 7].map((v) => workflowMs(v, "x")), [
     ...[5000, 60_000, 5400_000, 7],

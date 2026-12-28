@@ -29,8 +29,9 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers";
 import { CellId, CellIdFactory } from "./ids.ts";
 import { zenithContext } from "../../core/context.ts";
-import { alarmContext, cellDeadline, GRANT_TTL_MS } from "./grant.ts";
+import { alarmContext, type CellDeadline, cellDeadline, GRANT_TTL_MS } from "./grant.ts";
 import { cellDecode, cellEncode, CellSocket, NOT_RPC } from "./portable.ts";
+import type { KeptSocket } from "./renewal.ts";
 import { CellStorage } from "./storage.ts";
 import {
   type AlarmInvocationInfo,
@@ -67,8 +68,12 @@ export interface LocalCellsOptions {
   vars?: Record<string, unknown>;
   /** The app the alarms run for (default: none, the first of the process). */
   appId?: string;
-  /** Changes the `env` of the class of `binding` before its cells get it. */
-  bindings?: (binding: string, env: CellEnv) => CellEnv;
+  /** How long the identity of an event lasts, in ms (default {@linkcode GRANT_TTL_MS}). */
+  identityMs?: number;
+  /** Told of each WebSocket opened from outside the cells, in the context of who opened it, to renew its identity. */
+  keep?: (socket: KeptSocket) => void;
+  /** Changes the `env` of the class of `binding` before a cell gets it. `hold` is that cell's `ctx.waitUntil`. */
+  bindings?: (binding: string, env: CellEnv, hold: (p: Promise<unknown>) => void) => CellEnv;
 }
 
 /** How a cell class is registered. */
@@ -146,8 +151,8 @@ export class LocalCellsProvider {
   /** Provider kind. */
   readonly kind = "local" as const;
   readonly #o:
-    & Required<Omit<LocalCellsOptions, "bindings">>
-    & Pick<LocalCellsOptions, "bindings">;
+    & Required<Omit<LocalCellsOptions, "bindings" | "keep">>
+    & Pick<LocalCellsOptions, "bindings" | "keep">;
   readonly #classes = new Map<string, ClassEntry>();
   readonly #bindings = new Map<string, ClassEntry>();
   readonly #resident = new Map<string, Host>();
@@ -173,6 +178,8 @@ export class LocalCellsProvider {
       alarmRetryBaseMs: options.alarmRetryBaseMs ?? 2000,
       vars: options.vars ?? {}, // kept by reference: the caller may add bindings later
       appId: options.appId ?? "",
+      identityMs: options.identityMs ?? GRANT_TTL_MS,
+      keep: options.keep,
       bindings: options.bindings,
     };
   }
@@ -224,7 +231,7 @@ export class LocalCellsProvider {
   }
 
   /** The `env` a cell of `className` receives: every namespace, the variables and its extras. */
-  env(className?: string): CellEnv {
+  env(className?: string, hold: (p: Promise<unknown>) => void = () => {}): CellEnv {
     const env: CellEnv = { ...this.#o.vars };
     // The cells of the engine are reached through what the grants give, never by their name.
     // The cron cell is of the engine too, and it calls them.
@@ -233,7 +240,7 @@ export class LocalCellsProvider {
     for (const [b, e] of this.#bindings) if (all || !b.startsWith("__Zenith")) env[b] = e.ns;
     if (!entry) return env;
     Object.assign(env, entry.env);
-    return this.#o.bindings?.(entry.binding, env) ?? env;
+    return this.#o.bindings?.(entry.binding, env, hold) ?? env;
   }
 
   /** Counters for the admin API and the tests. */
@@ -379,15 +386,29 @@ export class LocalCellsProvider {
   }
 
   #stub(className: string, id: CellId): DurableObjectStub {
-    const fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const req = new Request(input instanceof URL ? input.href : input, init);
-      return this.#deliver(className, id, (h) => {
+      const outside = !cellDeadline.getStore();
+      const own = this.#deadline();
+      const r = await this.#deliver(className, id, (h) => {
         const f = h.instance?.fetch;
         if (typeof f !== "function") {
           throw new CellError("unsupported", `${className} has no fetch() handler`);
         }
         return f.call(h.instance, req);
-      }) as Promise<Response>;
+      }, own) as Response;
+      const socket = (r as { webSocket?: CellSocket }).webSocket;
+      if (outside && socket instanceof CellSocket) {
+        this.#o.keep?.({
+          open: () => socket.readyState === 1,
+          renew: () => void (own.until = Date.now() + this.#o.identityMs),
+          end: (code, error) => {
+            own.ended = error;
+            socket.close(code, error.message);
+          },
+        });
+      }
+      return r;
     };
     const base = { id, name: id.name, fetch };
     return new Proxy(base, {
@@ -428,12 +449,16 @@ export class LocalCellsProvider {
     }
   }
 
+  /** The deadline of a new event: its caller's, when it is another cell, as it is now. */
+  #deadline(): CellDeadline {
+    return { ...(cellDeadline.getStore() ?? { until: Date.now() + this.#o.identityMs }) };
+  }
+
   /**
    * Queues `fn` on the cell, activating it if needed. It runs in the caller's context: the cell takes it from its queue
    * later, in the context of whoever woke the queue.
    */
-  #deliver(className: string, id: CellId, fn: EventFn): Promise<unknown> {
-    const until = cellDeadline.getStore() ?? Date.now() + GRANT_TTL_MS;
+  #deliver(className: string, id: CellId, fn: EventFn, until = this.#deadline()): Promise<unknown> {
     const bound = cellDeadline.run(until, () => AsyncLocalStorage.bind(fn));
     return new Promise((resolve, reject) => {
       try {
@@ -521,7 +546,8 @@ export class LocalCellsProvider {
       const ctxId = name !== undefined && id.name === undefined
         ? new CellId(id.toString(), name)
         : id;
-      host.instance = new entry.cls(this.#state(host, ctxId), this.env(className));
+      const state = this.#state(host, ctxId);
+      host.instance = new entry.cls(state, this.env(className, state.waitUntil));
     } catch (e) {
       this.#resident.delete(key);
       host.closed = true;
@@ -581,8 +607,14 @@ export class LocalCellsProvider {
     const context = AsyncLocalStorage.snapshot();
     const socket: CellSocket = new CellSocket(to(() => client), (event) => {
       if (h.closed) return;
-      context(() => this.#deliver(h.entry.className, h.id, (now) => now === h ? event() : null))
-        .catch(() => {});
+      context(() =>
+        this.#deliver(
+          h.entry.className,
+          h.id,
+          (now) => now === h ? event() : null,
+          cellDeadline.getStore(), // the socket's own, which is renewed
+        )
+      ).catch(() => {});
     });
     const client: CellSocket = new CellSocket(to(() => socket), (event) => void event());
     h.sockets.add(socket);
@@ -690,7 +722,8 @@ export class LocalCellsProvider {
         alarmContext(this.#o.appId, entry.binding, row.tenant),
         () =>
           cellDeadline.run(
-            Date.now() + GRANT_TTL_MS,
+            // The server's own work: there is no caller to look at again after `identityMs`.
+            { until: Date.now() + GRANT_TTL_MS },
             () => this.#deliver(cls, id, (h) => this.#runAlarm(h, Number(row.retry))),
           ),
       )

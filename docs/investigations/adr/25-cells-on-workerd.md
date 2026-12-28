@@ -78,6 +78,18 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
   si el proceso muere, esa sigue. No uso la pieza `workflow`, que ejecuta grafos guardados y no código.
 - **Cron:** una sola celda lleva los horarios de la app. En `local` cada réplica tiene la suya, y ahí decide además un
   registro en la base (`_CellCron`).
+- Desde el 2026-12-28, `env.AI.stream` va por la misma ruta: Zenith responde un JSON por línea y la última dice que
+  terminó, así que un corte no se confunde con el final. Descarté un WebSocket propio: HTTP ya da el ritmo y la
+  cancelación, y la credencial es la misma. En `local` la celda lee los mismos eventos, con los mismos límites, sin
+  pasar por la red.
+- Desde el 2026-12-28, la identidad de un WebSocket se renueva mientras está abierto. La comprueba el lado de Zenith, que
+  tiene la sesión, y la celda recibe la nueva en una llamada aparte, por el _router_ y con su token: meterla entre los
+  mensajes obligaba a dar formato a todos. No alargué los 5 minutos ni le di a la celda nada con que renovarla ella. Si la
+  sesión ya no vale, la identidad termina en el acto y el WebSocket se cierra (4001 o 4003, como en LiveQuery), porque
+  dejarlo abierto seguiría enviando a quien perdió el acceso.
+- Desde el 2026-12-28, Zenith cuenta y limita las peticiones que hace a cada clase, en su lado y no en el proveedor: así es
+  igual en los dos y las réplicas comparten la cuenta. A cambio no ve lo que las celdas se piden entre ellas. No hay límite
+  de CPU, porque ninguno de los dos la da por llamada.
 
 ## Verificación
 

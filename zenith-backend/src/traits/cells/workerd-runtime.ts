@@ -3,7 +3,7 @@
  *
  * What the generated project runs in workerd around the cell classes (ADR-025): it carries whose work each call is, and
  * gives the cells the bindings their `grants` allow. Like portable.ts, it is written here and copied as it is into the
- * project, so it uses only its parameters, web globals and the functions of portable.ts and kv.ts.
+ * project, so it uses only its parameters, web globals and the functions of portable.ts, kv.ts and stream.ts.
  */
 import type { AsyncLocalStorage } from "node:async_hooks";
 import { AgentSessionCell } from "./agent-cell.ts";
@@ -26,6 +26,7 @@ import {
   zenithBindings,
 } from "./portable.ts";
 import { cellFrame, cellUnframe } from "./r2.ts";
+import { cellLines, cellStream, STREAM_SOURCE } from "./stream.ts";
 
 /** What the entry of the project knows of it. */
 export interface WorkerdCellsProject {
@@ -42,6 +43,8 @@ export type CellOutcome = { ok: true; value: unknown } | { ok: false; error: Cel
 
 /** The header that carries the call's context to `fetch()` of a cell. */
 export const CONTEXT_HEADER = "zenith-cells-context";
+/** The header with the name Zenith gives to the WebSocket a `fetch()` opens, to renew its identity. */
+export const SOCKET_HEADER = "zenith-cells-socket";
 /** The header of an answer that is an error the cell's `fetch()` threw. */
 export const ERROR_HEADER = "zenith-cell-error";
 
@@ -54,6 +57,8 @@ export function workerdCells(
   project: WorkerdCellsProject,
 ): { wrap(Inner: Any, Base: Any, binding: string): Any } {
   const text = new TextEncoder();
+  /** The context of the events that opened a WebSocket Zenith renews, by the name Zenith gave it. */
+  const renewed = new Map<string, CellCallContext>();
   const base64url = (bytes: Uint8Array) =>
     btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(
       /=+$/,
@@ -72,6 +77,7 @@ export function workerdCells(
   /** What a call of `binding` to Zenith shows: this event's grant or, in an alarm, its ticket signed for a minute. */
   const credential = async (env: Any, binding: string): Promise<string> => {
     const call = calls.getStore();
+    if (call?.ended) throw cellErrorOf(call.ended);
     if (call?.p) {
       const sign = call.m?.[binding];
       if (sign) return `zc1.${call.p}.${binding}.${sign}`;
@@ -94,6 +100,22 @@ export function workerdCells(
     return `za1.${p}.${binding}.${sign}`;
   };
 
+  const bodyOf = (op: string, args: unknown[]) => {
+    try {
+      return JSON.stringify({ op, args: cellEncode(args), id: crypto.randomUUID() });
+    } catch (e) {
+      throw cellFailure("bad_request", `${op}: ${(e as Error).message}`);
+    }
+  };
+  const headersOf = async (env: Any, binding: string) => {
+    const call = calls.getStore();
+    return {
+      "content-type": "application/json",
+      "zen-application-id": String(payload(call?.p ?? call?.t)?.app),
+      "zen-cells-grant": await credential(env, binding),
+    };
+  };
+
   /**
    * One operation in Zenith. A database or queue call that gets no answer is asked again with the same id, which
    * Zenith does once; a model or a function is not, since it would run twice.
@@ -102,20 +124,9 @@ export function workerdCells(
     const once = !/^(ai|functions|agents)\./.test(op);
     const limit = once ? 30_000 : 120_000;
     const end = Date.now() + limit;
-    let body: string;
-    try {
-      body = JSON.stringify({ op, args: cellEncode(args), id: crypto.randomUUID() });
-    } catch (e) {
-      throw cellFailure("bad_request", `${op}: ${(e as Error).message}`);
-    }
-    const call = calls.getStore();
-    const appId = payload(call?.p ?? call?.t)?.app;
+    const body = bodyOf(op, args);
     for (let attempt = 1;; attempt++) {
-      const headers = {
-        "content-type": "application/json",
-        "zen-application-id": String(appId),
-        "zen-cells-grant": await credential(env, binding),
-      };
+      const headers = await headersOf(env, binding);
       let why: string;
       let pending = false;
       try {
@@ -149,25 +160,20 @@ export function workerdCells(
    * One operation with a content, which is not held here. It is asked once: a stream is not read twice. The five
    * minutes are for sending it; the answer's content arrives at the pace of whoever reads it.
    */
-  const streamZenith = async (
+  const withBodyZenith = async (
     env: Any,
     binding: string,
     op: string,
     args: unknown[],
     body: Blob | ReadableStream<Uint8Array> | null,
   ) => {
-    const call = calls.getStore();
     const limit = new AbortController();
     const timer = setTimeout(() => limit.abort(), 5 * 60_000);
     let r: Response;
     try {
       r = await env.ZENITH.fetch(`${project.url}/zen/cells/bindings/stream`, {
         ...{ method: "POST", body: cellFrame({ op, args }, body), redirect: "manual" },
-        headers: {
-          "content-type": "application/octet-stream",
-          "zen-application-id": String(payload(call?.p ?? call?.t)?.app),
-          "zen-cells-grant": await credential(env, binding),
-        },
+        headers: { ...await headersOf(env, binding), "content-type": "application/octet-stream" },
         signal: limit.signal,
       });
     } catch (e) {
@@ -187,6 +193,28 @@ export function workerdCells(
     }
     const answer = await cellUnframe(r.body);
     return { value: (answer.head as Any)?.value, body: answer.body };
+  };
+
+  /** An operation that answers in pieces, for whoever asked for it. It is not asked again: the model would run twice. */
+  const streamZenith = (env: Any, binding: string, op: string, args: unknown[]) => {
+    const call = calls.getStore();
+    return cellStream(async function* (signal) {
+      const body = bodyOf(op, args);
+      const headers = await calls.run(call, () => headersOf(env, binding));
+      const r = await env.ZENITH.fetch(`${project.url}/zen/cells/bindings`, {
+        ...{ method: "POST", headers, body, redirect: "manual" },
+        // Zenith ends a stream before (stream.ts): this is for one that does not answer.
+        signal: AbortSignal.any([signal, AbortSignal.timeout(330_000)]),
+      }).catch((e: Error) => {
+        throw cellFailure("remote", `Zenith is unreachable (${op}): ${e?.message ?? e}`);
+      });
+      if (r.ok && r.body) return yield* cellLines(r.body);
+      const { name = "ZenithError", error: message, code } = await r.json().catch(() => ({}));
+      if (code === undefined) {
+        throw cellFailure("remote", `Zenith is unreachable (${op}): HTTP ${r.status}`);
+      }
+      throw cellErrorOf({ name, message, code, httpStatus: r.status });
+    });
   };
 
   /** A native WebSocket as a `CellSocket`; its listeners run as whoever opened it. */
@@ -278,10 +306,11 @@ export function workerdCells(
     const kv = (name: string) => kvNamespace(namespaceOf(env.__ZenithKV), name, tenant);
     const call = (op: string, args: unknown[]) => callZenith(env, binding, op, args);
     const grants = project.grants[binding] ?? [];
+    const stream = (op: string, args: unknown[]) => streamZenith(env, binding, op, args);
     return Object.assign(
       out,
-      zenithBindings(grants, call, kv),
-      dataBindings(grants, call, (op, args, body) => streamZenith(env, binding, op, args, body)),
+      zenithBindings(grants, call, kv, stream),
+      dataBindings(grants, call, (op, args, body) => withBodyZenith(env, binding, op, args, body)),
     );
   };
 
@@ -321,9 +350,17 @@ export function workerdCells(
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       throw new TypeError("ctx.upgradeWebSocket() needs a request with Upgrade: websocket");
     }
-    const [webSocket, server] = Object.values(new (globalThis as Any).WebSocketPair());
+    const [webSocket, server]: Any[] = Object.values(
+      new (globalThis as Any).WebSocketPair(),
+    );
     const socket = socketOf(server);
     socket.accept();
+    const call = calls.getStore();
+    const forget = () => {
+      for (const [name, c] of renewed) if (c === call) renewed.delete(name);
+    };
+    server.addEventListener("close", forget);
+    server.addEventListener("error", forget);
     return { response: new Response(null, { status: 101, webSocket } as Any), socket };
   };
 
@@ -400,18 +437,29 @@ export function workerdCells(
           const call = JSON.parse(request.headers.get("zenith-cells-context") ?? "null");
           const headers = new Headers(request.headers);
           headers.delete("zenith-cells-context");
+          const socket = headers.get("zenith-cells-socket");
+          headers.delete("zenith-cells-socket");
           return calls.run(call ?? undefined, async () => {
             try {
               const cell = await this.#instance();
               if (typeof cell.fetch !== "function") {
                 throw cellFailure("unsupported", `${Inner.name} has no fetch() handler`);
               }
-              return await cell.fetch(new Request(request, { headers }));
+              const r = await cell.fetch(new Request(request, { headers }));
+              if (socket && call && r.webSocket) renewed.set(socket, call);
+              return r;
             } catch (e) {
               const error = cellErrorInfo(e);
               return Response.json(error, { status: 500, headers: { "zenith-cell-error": "1" } });
             }
           });
+        }
+        /** The identity of an open WebSocket from now on: another one, or none. False when it is not open here. */
+        zenithRenew(socket: string, context: Partial<CellCallContext>): boolean {
+          const call = renewed.get(socket);
+          // In place: the socket's listeners, and whatever its event left running, hold this object.
+          if (call) Object.assign(call, context);
+          return !!call;
         }
         runAlarm(info: Any): Promise<void> {
           const t = this.#ticket();
@@ -438,6 +486,7 @@ export const RUNTIME_SOURCE: string = [
   KV_SOURCE,
   DATA_SOURCE,
   CRON_CELL_SOURCE,
+  STREAM_SOURCE,
   String(AgentSessionCell),
   String(workerdCells),
   `export { ${ZenithKVCell.name}, ${ZenithD1Cell.name}, ${ZenithCronCell.name}, ${workflowCell.name}, ${AgentSessionCell.name}, ${workerdCells.name} };`,

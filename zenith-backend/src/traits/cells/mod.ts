@@ -67,6 +67,7 @@ export {
   type CellsDeps,
   createCellsApi,
 } from "./api.ts";
+export { type CellLimits } from "./meter.ts";
 export {
   type CellDefinition,
   cellDefinitions,

@@ -9,7 +9,7 @@ import { assert, assertEquals, assertRejects } from "@std/assert";
 import { MongoClient } from "mongodb";
 import { createZenithApp, Zen } from "../../src/mod.ts";
 import { defineSchema } from "../../src/core/cloud-schema.ts";
-import { type ZenithContext, zenithContext } from "../../src/core/context.ts";
+import { asRequest, type ZenithContext, zenithContext } from "../../src/core/context.ts";
 import { grantKey, mintContext } from "../../src/traits/cells/grant.ts";
 import {
   generateWorkerdProject,
@@ -52,7 +52,7 @@ function freePort(): number {
 
 const GRANTS = {
   BOUND: ["db", "ai", "function:whoami", "kv:CACHE", "queue:MAIL"],
-  SERVER: ["db", "db:server", "function:whoami"],
+  SERVER: ["db", "db:server", "function:whoami", "function:ask-bound"],
   PEER: ["function:whoami"],
   DATA: ["r2:FILES", "r2:OTHER", "d1:SQL", "d1:SQL2"],
   PART: ["r2:FILES/pub/", "d1:SQL2"],
@@ -96,6 +96,11 @@ function cloudCode() {
     const who = r.user?.objectId ?? (store?.job ? "server" : "nobody");
     return Promise.resolve(`${who}@${store?.tenantId ?? "-"}`);
   }, { requireUser: false } as Any);
+  Zen.Cloud.define(
+    "ask-bound",
+    () => (Zen.Cells.get("BOUND", "a") as Any).echo(1),
+    { requireUser: false } as Any,
+  );
   Zen.Cloud.define("notGranted", () => Promise.resolve("never"));
   Zen.Cloud.beforeSave("CellNote", (r: Any) => {
     saves++;
@@ -136,6 +141,7 @@ interface World {
   /** What happens to each call of workerd to Zenith before an engine gets it (`null`: nothing). */
   onCall: { way: null | ((next: () => Promise<Response>, req: Request) => Promise<Response>) };
   calls: Request[];
+  engines: Any[];
   node?: WorkerdNode;
   /** Kills workerd, as a machine that goes off, and starts it again, with another project if it comes. */
   crash(changes?: { grants: Record<string, string[]>; workflows: [] }): Promise<void>;
@@ -146,7 +152,7 @@ interface World {
 async function withWorld(
   provider: "local" | "workerd",
   test: (w: World) => Promise<void>,
-  crons?: Record<string, string[]>,
+  config: Any = {},
 ) {
   await using llm = fakeLlm();
   const dir = await Deno.makeTempDir({ prefix: "zenith-cells-parity-" });
@@ -162,6 +168,7 @@ async function withWorld(
   const handlers: Array<(r: Request) => Promise<Response>> = [];
   const onCall: World["onCall"] = { way: null };
   const calls: Request[] = [];
+  const engines: Any[] = [];
   let turn = 0;
   const http = (path: string, init: RequestInit) => {
     const req = new Request(`http://zenith.test${path}`, init);
@@ -211,13 +218,14 @@ async function withWorld(
         ...{ appId, masterKey, port: 1, serverURL: "http://localhost:1/parse" },
         databaseURI: `${MONGO}/${appId}?directConnection=true`,
         rateLimit: { store: "mongo" },
-        features: { ai: true, agents: true, cells: true, queue: true },
+        ...config,
+        features: { ai: true, agents: true, cells: true, queue: true, ...config.features },
         cells: {
           provider,
           ...{ dir: `${dir}/cells-${n}`, grants: GRANTS, vars: { REGION: 'e"u\\' } },
           maxObjectBytes: 6 * MIB,
-          ...(crons ? { crons } : {}),
           workerd: { url: `http://127.0.0.1:${workerdPort}`, token, experimental: true },
+          ...config.cells,
         },
         aiConfig: {
           providers: {
@@ -227,6 +235,7 @@ async function withWorld(
         },
       } as Any);
       handlers.push(app.handler as Any);
+      engines.push(app.engine);
       registerAgent();
     }
     const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
@@ -235,7 +244,19 @@ async function withWorld(
       await client.close();
     });
     await test({
-      ...{ appId, dir, masterKey, llm, http, onCall, calls, node, app, db: client.db(appId) },
+      ...{
+        appId,
+        dir,
+        masterKey,
+        llm,
+        http,
+        onCall,
+        calls,
+        engines,
+        node,
+        app,
+        db: client.db(appId),
+      },
       async crash(changes) {
         Deno.kill(node!.pid, "SIGKILL");
         await node!.close();
@@ -243,14 +264,18 @@ async function withWorld(
         node = await start!();
       },
       as: (userId, tenantId, fn) =>
-        zenithContext.run({
-          appId,
-          ...(userId ? { auth: { userId, roles: [] } } : {}),
-          ...(userId
-            ? { principal: { kind: "user", userId, roles: [], ...(tenantId ? { tenantId } : {}) } }
-            : {}),
-          ...(tenantId ? { tenantId } : {}),
-        } as ZenithContext, fn),
+        asRequest(() =>
+          zenithContext.run({
+            appId,
+            ...(userId ? { auth: { userId, roles: [] } } : {}),
+            ...(userId
+              ? {
+                principal: { kind: "user", userId, roles: [], ...(tenantId ? { tenantId } : {}) },
+              }
+              : {}),
+            ...(tenantId ? { tenantId } : {}),
+          } as ZenithContext, fn)
+        ),
       cell: (binding, name) => Zen.Cells.get(binding, name, appId),
     });
   } finally {
@@ -261,18 +286,14 @@ async function withWorld(
   }
 }
 
-const both = (
-  name: string,
-  test: (w: World) => Promise<void>,
-  crons?: Record<string, string[]>,
-) => {
+const both = (name: string, test: (w: World) => Promise<void>, config?: Any) => {
   for (const provider of ["local", "workerd"] as const) {
     Deno.test({
       name: `cells on ${provider}: ${name}`,
       ignore: !MONGO || (provider === "workerd" && !BIN),
       sanitizeOps: false,
       sanitizeResources: false,
-      fn: () => withWorld(provider, test, crons),
+      fn: () => withWorld(provider, test, config),
     });
   }
 };
@@ -411,6 +432,186 @@ both("env.AI counts against the user and the customer of the call", async (w) =>
     const e = await w.as("ana", "acme", () => c.tryUse("AI", "chat", "hi", o));
     assertEquals([e.code, e.httpStatus], [142, 400], JSON.stringify(e));
   }
+});
+
+/** A streamed answer of the model that the test feeds. `gone` settles when its reader leaves. */
+function modelStream() {
+  const line = (v: unknown) =>
+    new TextEncoder().encode(`data: ${typeof v === "string" ? v : JSON.stringify(v)}\n\n`);
+  let to: ReadableStreamDefaultController<Uint8Array>;
+  const gone = Promise.withResolvers<void>();
+  let asked = 0;
+  let endless = "";
+  const chunk = (content: string, finish_reason: string | null = null) =>
+    line({ model: "m", choices: [{ index: 0, delta: { content }, finish_reason }] });
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => void (to = c),
+    pull(c) {
+      if (!endless) return;
+      asked++;
+      c.enqueue(chunk(endless));
+    },
+    cancel: () => gone.resolve(),
+  });
+  return {
+    answer: new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    say: (text: string) => to.enqueue(chunk(text)),
+    /** From now on, `text` each time it is read. */
+    repeat: (text: string) => {
+      endless = text;
+      to.enqueue(chunk(text));
+    },
+    asked: () => asked,
+    end() {
+      to.enqueue(chunk("", "stop"));
+      to.enqueue(line("[DONE]"));
+      to.close();
+    },
+    cut: () => to.error(new Error("cut")),
+    gone: gone.promise,
+  };
+}
+const within = <T>(p: Promise<T>, ms = 10_000) =>
+  Promise.race([p, sleep(ms).then(() => Promise.reject(new Error("timed out waiting")))]);
+
+both("env.AI.stream: chunks as they come, to a loop, a WebSocket and a response", async (w) => {
+  const c = w.cell("BOUND", "stream");
+  const ana = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+  const bob = (fn: () => Promise<Any>) => w.as("bob", "acme", fn);
+  // A loop: the text, and the whole reply at the end, as Zen.AI gives it.
+  const one = modelStream();
+  w.llm.answer(one.answer);
+  one.say("a");
+  one.say("ñ");
+  one.end();
+  const { got } = await ana(() => c.stream("hi", { maxTokens: 5 }));
+  assertEquals(got.slice(0, 2), ["a", "ñ"]);
+  assertEquals([got.length, got[2].type, got[2].reply.text], [3, "done", "añ"]);
+  assertEquals(w.llm.received.at(-1)!.body.stream, true);
+
+  // A streamed response: the first chunk is out before the model says the second.
+  const two = modelStream();
+  w.llm.answer(two.answer);
+  const r = await ana(() => c.fetch("http://c/ai"));
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  two.say("first");
+  assertEquals((await within(reader.read()) as Any).value, "first");
+  two.say("second");
+  assertEquals((await within(reader.read()) as Any).value, "second");
+  two.end();
+  assertEquals((await within(reader.read()) as Any).done, true);
+  assertEquals(await ana(() => c.said()), "all");
+
+  // It counts as any other call, and the refusal is the same as chat's.
+  const over = await ana(() => c.stream("hi"));
+  assertEquals([over.got, over.name, over.code, over.httpStatus], [[], "ZenithError", 155, 429]);
+
+  // A WebSocket.
+  const three = modelStream();
+  w.llm.answer(three.answer);
+  await bob(async () => {
+    const { webSocket } = await c.fetch("http://c/", { headers: { upgrade: "websocket" } });
+    const heard: string[] = [];
+    webSocket.addEventListener("message", (e: Any) => heard.push(e.data));
+    webSocket.accept();
+    webSocket.send("ai");
+    three.say("x");
+    await until(() => Promise.resolve(heard.includes("x") || undefined));
+    three.say("y");
+    three.end();
+    await until(() => Promise.resolve(heard.includes("done") || undefined));
+    assertEquals(heard, ["hello", "x", "y", "done"]);
+    webSocket.close();
+  });
+  // Refused before it starts, as the other calls.
+  const bad = await bob(() => c.stream("hi", { limited: false }));
+  assertEquals([bad.code, bad.httpStatus], [142, 400]);
+  const none = await bob(() =>
+    w.cell("PEER", "s").tryUse("AI", "stream", "hi").catch((e: Any) => e)
+  );
+  assert(none.message.includes("undefined"), "a class without the grant has no env.AI");
+});
+
+both(
+  "env.AI.stream: who stops reading ends the model's call, and a slow one holds it",
+  async (w) => {
+    const c = w.cell("BOUND", "stop");
+    const ana = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+    const bob = (fn: () => Promise<Any>) => w.as("bob", "acme", fn);
+    // `break`, with the model still talking.
+    const one = modelStream();
+    w.llm.answer(one.answer);
+    one.say("a");
+    one.say("b");
+    assertEquals(await ana(() => c.stream("hi", {}, 1)), { got: ["a"] });
+    await within(one.gone);
+    // Whoever reads the cell's response leaves. workerd hears of it when it sends the next chunk.
+    const two = modelStream();
+    w.llm.answer(two.answer);
+    two.say("a");
+    const r = await ana(() => c.fetch("http://c/ai"));
+    const reader = r.body.getReader();
+    await within(reader.read());
+    await reader.cancel();
+    if (w.node) two.say("b");
+    await within(two.gone);
+    // A cell that takes one chunk and waits: the model's answer stays where it is, instead of piling up here.
+    const three = modelStream();
+    w.llm.answer(three.answer);
+    three.repeat("x".repeat(16 * 1024));
+    const slow = bob(() => c.stream("hi", {}, 2, 3000));
+    let before = -1;
+    await until(async () => {
+      before = three.asked();
+      await sleep(500);
+      return before > 0 && three.asked() === before || undefined;
+    }, 2900);
+    assertEquals((await slow).got.length, 2);
+    await within(three.gone);
+    // And one that never stops is stopped.
+    const four = modelStream();
+    w.llm.answer(four.answer);
+    four.repeat("x".repeat(256 * 1024));
+    const much = await bob(() => c.stream("hi"));
+    assertEquals([much.name, much.code, much.httpStatus], ["CellError", "capacity", 503]);
+    assertEquals(much.got.length, 31);
+    await within(four.gone);
+  },
+);
+
+both("env.AI.stream: a failure half way is a CellError, and nothing is asked twice", async (w) => {
+  const c = w.cell("BOUND", "fail");
+  const asked = w.llm.received.length;
+  const one = modelStream();
+  w.llm.answer(one.answer);
+  one.say("a");
+  const run = w.as("ana", "acme", () => c.stream("hi"));
+  await until(() => Promise.resolve(w.llm.received.length > asked || undefined));
+  await sleep(200);
+  one.cut();
+  const e = await run;
+  assertEquals([e.got, e.name, e.code], [["a"], "CellError", "remote"]);
+  assert(e.message.startsWith("the model's stream failed"), e.message);
+  assertEquals(w.llm.received.length, asked + 1);
+});
+
+onWorkerd("a stream of Zenith that is cut is not taken for a whole one", async (w) => {
+  const c = w.cell("BOUND", "cutstream");
+  const one = modelStream();
+  w.llm.answer(one.answer);
+  one.say("a");
+  w.onCall.way = async (next) => {
+    const r = await next();
+    // The first line, and the connection closes in good order.
+    const reader = r.body!.getReader();
+    const { value } = await reader.read();
+    await reader.cancel();
+    return new Response(value, { status: r.status, headers: r.headers });
+  };
+  const e = await w.as("ana", "acme", () => c.stream("hi"));
+  assertEquals([e.got, e.name, e.code], [["a"], "CellError", "remote"]);
+  assertEquals([w.calls.length, w.llm.received.length], [1, 1]);
+  await within(one.gone);
 });
 
 both("values and errors arrive the same", async (w) => {
@@ -567,6 +768,201 @@ both("WebSockets from Zen.Cells: text, bytes, the caller, a refusal and the end"
     assertEquals([no.status, await no.text(), no.webSocket], [403, "not you", undefined]);
   });
 });
+
+const IDENTITY_MS = 3000;
+both(
+  "a WebSocket keeps its identity while its session stands, and is closed when it does not",
+  async (w) => {
+    const user = (objectId: string) => ({ __type: "Pointer", className: "_User", objectId });
+    const row = (name: string, doc: Any) =>
+      w.db.collection(name).insertOne({ _id: crypto.randomUUID().slice(0, 10), ...doc } as Any);
+    const later = Date.now() + 3600_000;
+    await row("_Tenant", { tenantId: "acme", name: "Acme", status: "active" });
+    await row("_Tenant", { tenantId: "gone", name: "Gone", status: "active" });
+    await row("_Role", { name: "editor", users: [user("bob")] });
+    const opened: Any[] = [];
+    Zen.Cloud.define("open", async (r: Any) => {
+      const { webSocket } = await Zen.Cells.get("BOUND", `s-${r.params.name}`).fetch("http://c/", {
+        headers: { upgrade: "websocket" },
+      }) as Any;
+      const s = { webSocket, heard: [] as string[], closed: undefined as Any };
+      webSocket.addEventListener("message", (e: Any) => s.heard.push(e.data));
+      webSocket.addEventListener("close", (e: Any) => s.closed = [e.code, e.reason]);
+      webSocket.accept();
+      opened.push(s);
+      return opened.length - 1;
+    }, { requireUser: true } as Any);
+    /** A socket that `name` opens with a session of their own, over HTTP, as a client does. */
+    const open = async (name: string, session: Any = {}, tenant = "acme") => {
+      const token = `r:${name.charCodeAt(0).toString(16).padStart(64, "0")}`;
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+      await w.db.collection("_User").insertOne({ _id: name, username: name } as Any);
+      await row("_TenantMember", { tenantId: tenant, userId: name, role: "member" });
+      await row("_Session", {
+        ...{ sub: name, user: user(name), groups: [], scope: "", clientId: "zenith" },
+        tokenHash: [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+        ...{ refresh: "x", accessExp: Math.floor(later / 1000), leaseUntil: 0, expiresAt: later },
+        ...session,
+      });
+      const r = await w.http("/functions/open", {
+        method: "POST",
+        headers: {
+          "x-parse-application-id": w.appId,
+          "x-parse-session-token": token,
+          "zen-tenant-id": tenant,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name }),
+      });
+      const { result } = await r.json();
+      return { name, tenant, ...{ get: () => opened[result] } };
+    };
+    type Open = Awaited<ReturnType<typeof open>>;
+    const ask = async (s: Open) => {
+      const { webSocket, heard } = s.get();
+      const word = crypto.randomUUID();
+      webSocket.send(word);
+      const answer = await until(() =>
+        Promise.resolve(heard.find((h: string) => h.startsWith(word)))
+      );
+      return answer.slice(word.length + 6);
+    };
+
+    /** A busy machine can renew late; an identity that is not renewed never comes back. */
+    const works = (s: Open) =>
+      until(async () => await ask(s) === `${s.name}@${s.tenant}` || undefined);
+
+    const stays = await open("stays");
+    // Its handle ends as a cookie session's does, while the session goes on.
+    const cookie = await open("cookie", { accessUntil: Date.now() + 1500 });
+    // Nobody can say whether this one stands: its engine-auth does not answer.
+    const unknown = await open("unknown", { accessExp: Math.floor(Date.now() / 1000) + 7 });
+    const revoked = await open("revoked");
+    const deleted = await open("deleted");
+    const bob = await open("bob");
+    const left = await open("left");
+    const suspended = await open("tom", {}, "gone");
+    // Not a session Zenith can look at again: nothing renews it.
+    const plain: Open = await w.as("plain", "acme", async () => {
+      const { webSocket } = await w.cell("BOUND", "plain").fetch("http://c/", {
+        headers: { upgrade: "websocket" },
+      });
+      const heard: string[] = [];
+      webSocket.addEventListener("message", (e: Any) => heard.push(e.data));
+      webSocket.accept();
+      return { name: "plain", tenant: "acme", get: () => ({ webSocket, heard }) } as Any;
+    });
+    const all = [stays, cookie, revoked, deleted, bob, left, suspended];
+    for (const s of all) await works(s);
+
+    // Twice the life of an identity, and more.
+    await sleep(IDENTITY_MS * 2.2);
+    for (const s of all) await works(s);
+    assertEquals(await ask(plain), "212");
+
+    await w.db.collection("_Session").deleteOne({ sub: "revoked" });
+    await w.db.collection("_User").deleteOne({ _id: "deleted" } as Any);
+    await w.as(null, null, async () => {
+      const [role] = await Zen.DB.find("_Role", { where: { name: "editor" } }, {
+        useMasterKey: true,
+      });
+      await Zen.DB.delete("_Role", role.objectId, { useMasterKey: true });
+    });
+    await w.db.collection("_TenantMember").deleteOne({ userId: "left" });
+    // By each engine: one keeps what it read of a customer for up to 30 s.
+    for (const e of w.engines) await e.tenantManager.updateTenant("gone", { status: "suspended" });
+    const ended = [
+      [revoked, 4001, "The session of this WebSocket has ended.", 209, 401],
+      [deleted, 4001, "The session of this WebSocket has ended.", 209, 401],
+      [bob, 4003, "Your roles have changed.", 119, 403],
+      [left, 4003, "Your place in this tenant has changed.", 119, 403],
+      [suspended, 4003, "This tenant is suspended.", 119, 403],
+    ] as const;
+    for (const [s, code, reason, error, httpStatus] of ended) {
+      assertEquals(await until(() => Promise.resolve(s.get().closed)), [code, reason], s.name);
+      // The cell hears it too, and why its `env` does not answer any more.
+      const seen = await until(() =>
+        w.as("ana", "acme", () => w.cell("BOUND", `s-${s.name}`).closed())
+      );
+      assertEquals([seen.code, seen.reason], [code, reason]);
+      assertEquals([seen.env.code, seen.env.httpStatus, seen.env.message], [
+        ...[error, httpStatus, reason],
+      ]);
+    }
+    // Without an answer the socket is left open, and the identity ends when its time comes.
+    await until(async () => await ask(unknown) === "212" || undefined);
+    assertEquals(unknown.get().closed, undefined);
+    await works(stays);
+    await works(cookie);
+    for (const s of [stays, cookie, unknown, plain]) s.get().webSocket.close();
+  },
+  {
+    features: { multiTenant: true },
+    engineAuth: {
+      ...{ url: "http://127.0.0.1:9", issuer: "http://127.0.0.1:9", audience: "https://z.test" },
+      ...{ clientId: "zenith", sessionKey: btoa("k".repeat(32)) },
+    },
+    cells: { identityMs: IDENTITY_MS },
+  },
+);
+
+both(
+  "cells.limits: one count for every engine, a clear error, and metrics that name no cell",
+  async (w) => {
+    // The whole test in one minute: that is the window.
+    const left = 60_000 - Date.now() % 60_000;
+    if (left < 15_000) await sleep(left);
+    const [one, two] = w.engines.map((e) => (name: string, binding = "BOUND") =>
+      e.cells.namespace(binding).getByName(name)
+    );
+    const refusal = async (p: Promise<unknown>) => {
+      const e = await assertRejects(() => p) as Any;
+      return [e.code, e.httpStatus ?? e.status, e.message.replace(/\d+ s\.$/, "N s.")];
+    };
+    await w.as("ana", "acme", async () => {
+      // Each cell takes three, whichever engine asks. What a cell asks another does not count.
+      assertEquals([await one("a").echo(1), await two("a").echo(2)], [1, 2]);
+      assertEquals(await one("a").peer("whoSlow", 0), "ana@acme");
+      const mine = "The request limit of a cell of BOUND is 3 per minute; try again in N s.";
+      assertEquals(await refusal(two("a").echo(4)), [155, 429, mine]);
+      assertEquals(await refusal(one("a").fetch("http://c/")), [155, 429, mine]);
+      // The class takes six, and the two refused above are not among them.
+      await assertRejects(() => two("b").throws(), Error, "on purpose");
+      assertEquals([await one("b").echo(5), await two("c").echo(6)], [5, 6]);
+      const all = "The request limit of all the cells of BOUND is 6 per minute; try again in N s.";
+      assertEquals(await refusal(one("d").echo(7)), [155, 429, all]);
+      // Another class has its own, or none. Code of Zenith that a cell runs counts, and the cell gets the error.
+      const seen = await one("s", "SERVER").tryUse("FUNCTIONS", "run", "ask-bound");
+      assertEquals([seen.code, seen.httpStatus], [155, 429]);
+    });
+    // Over HTTP too.
+    const r = await w.engines[0]["cells-routes"].find((x: Any) => x.path.includes("/rpc/"))
+      .handler(
+        new Request("http://z/zen/cells/BOUND/a/rpc/echo", { method: "POST", body: "{}" }),
+      );
+    assertEquals([r.status, (await r.json()).code], [429, 155]);
+
+    const counted: Record<string, number> = {};
+    for (const e of w.engines) {
+      const { counters, histograms } = e["metric-registry"].snapshot();
+      for (const { name, labels, value } of counters) {
+        if (name !== "zenith_cells_requests_total") continue;
+        const key = `${labels.class} ${labels.kind} ${labels.result}`;
+        counted[key] = (counted[key] ?? 0) + value;
+        assertEquals(Object.keys(labels).sort(), ["class", "kind", "result"]);
+      }
+      const times = histograms.filter((h: Any) =>
+        h.name === "zenith_cells_request_duration_seconds"
+      );
+      assert(times.length > 0 && times.every((h: Any) => Object.keys(h.labels).join() === "class"));
+    }
+    assertEquals(counted, {
+      ...{ "BOUND rpc ok": 5, "BOUND rpc error": 1, "BOUND rpc limited": 4 },
+      ...{ "BOUND fetch limited": 1, "SERVER rpc ok": 1 },
+    });
+  },
+  { cells: { limits: { BOUND: { requestsPerMinute: 6, requestsPerMinutePerCell: 3 } } } },
+);
 
 both("an agent's session keeps the conversation and its user", async (w) => {
   const made = await w.db.collection("ADKSession").insertOne({
@@ -1274,7 +1670,7 @@ both(
       assertEquals(output.schedule, { cron: "*/1 * * * *", scheduledTime: at });
     }
   },
-  { FLOW: ["*/1 * * * *"], TICKER: ["* * * * *"] },
+  { cells: { crons: { FLOW: ["*/1 * * * *"], TICKER: ["* * * * *"] } } },
 );
 
 onWorkerd("a customer whose cells left the project is not deleted by halves", async (w) => {

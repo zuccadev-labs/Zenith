@@ -24,6 +24,7 @@ Zen.Cloud.beforeWatch((req) => {
   if (!req.permissions) return;
   if (req.user?.objectId === users[0].id) req.permissions.moderate = true;
   if (req.user?.objectId === users.at(-1)!.id) req.permissions.publish = [];
+  if (req.roomId === "secret") req.permissions.e2ee = true;
 });
 /** What the metering piece counted, for the test to read. */
 const usage = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async () => {

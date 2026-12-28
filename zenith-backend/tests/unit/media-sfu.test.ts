@@ -76,6 +76,7 @@ function server(id = "main") {
 interface Options {
   sfu?: ReturnType<typeof server> | null;
   max?: number;
+  requireE2ee?: boolean;
   beforeWatch?: (r: any) => void;
   beforePublish?: (r: any) => void;
   db?: ReturnType<typeof fakeDb>;
@@ -119,7 +120,11 @@ async function rig(o: Options = {}) {
   });
   const piece = made["media-sfu"];
   await piece.configure(
-    { ...(sfu ? { server: sfu.provider } : {}), maxParticipants: o.max ?? 30 },
+    {
+      ...(sfu ? { server: sfu.provider } : {}),
+      maxParticipants: o.max ?? 30,
+      requireE2ee: o.requireE2ee,
+    },
     { appId: "app", production: true, now: () => clock.t, env: () => "k".repeat(40) },
   );
   const routes = made["media-sfu-routes"] as any[];
@@ -259,7 +264,15 @@ test("beforeWatch gives permissions: only listening, or moderating", {
   assertEquals(mod.joined.sfu.moderate, true);
 });
 
-for (const bad of [null, { publish: ["screen"] }, { publish: "audio" }, { moderate: "yes" }]) {
+for (
+  const bad of [
+    null,
+    { publish: ["screen"] },
+    { publish: "audio" },
+    { moderate: "yes" },
+    { e2ee: 1 },
+  ]
+) {
   test(`beforeWatch leaving ${JSON.stringify(bad)} as permissions refuses the entry`, {
     beforeWatch: (q) => q.permissions = bad,
   }, async (r) => assertEquals((await r.refused("ana"))[2], 4003));
@@ -275,8 +288,53 @@ test("beforePublish throwing leaves a member who only listens", {
   assertEquals(r.sfu.grant((await r.join("ana")).token).publish, ["audio", "video"]);
 });
 
-test("end-to-end encryption is refused, not pretended", {}, async (r) => {
-  assertEquals(await r.refused("ana", { e2eeMode: "strict_sframe" }), ["error", 355, 4003]);
+test(
+  "an SDK that asks for encryption without knowing how is refused, not let in in clear",
+  {},
+  async (r) => {
+    assertEquals(await r.refused("ana", { e2eeMode: "strict_sframe" }), ["error", 355, 4003]);
+  },
+);
+
+test("encrypted and clear do not mix in a room, whoever arrives first", {}, async (r) => {
+  const ana = await r.join("ana", { e2ee: true });
+  assertEquals(ana.joined.sfu.e2ee, true);
+  assertEquals(await r.refused("bob"), ["error", 355, 4003]);
+  // Only what the protocol says counts as saying it.
+  assertEquals(await r.refused("bob", { e2ee: "true" }), ["error", 355, 4003]);
+  await r.join("bob", { e2ee: true });
+  const mod = await r.join("mod", {}, "r2");
+  assertEquals(mod.joined.sfu.e2ee, false);
+  assertEquals(await r.refused("bob", { e2ee: true }, "r2"), ["error", 355, 4003]);
+  // Alone in it, the same person may change their mind.
+  await r.join("mod", { e2ee: true }, "r2");
+});
+
+test("encrypted and clear at the same instant never end up together", {}, async (r) => {
+  const [a, b] = [await r.open("ana", { e2ee: true }), await r.open("bob")];
+  const both = await Promise.all([a.next(), b.next()]);
+  assert(both.filter((m) => m.type === "joined").length < 2);
+});
+
+test("a project can require encryption, and beforeWatch decide each room", {
+  requireE2ee: true,
+  beforeWatch: (q) => {
+    assertEquals(q.permissions.e2ee, true);
+    if (q.roomId === "open") q.permissions.e2ee = false;
+  },
+}, async (r) => {
+  assertEquals(await r.refused("ana"), ["error", 355, 4003]);
+  assertEquals(await r.refused("ana", { e2eeMode: "off" }), ["error", 355, 4003]);
+  assertEquals(r.db.rows["_MediaSession"] ?? [], []);
+  await r.join("ana", { e2ee: true });
+  await r.join("ana", {}, "open");
+});
+
+test("beforeWatch can require encryption in one room", {
+  beforeWatch: (q) => q.permissions.e2ee = q.roomId === "r1",
+}, async (r) => {
+  assertEquals(await r.refused("ana"), ["error", 355, 4003]);
+  await r.join("ana", {}, "r2");
 });
 
 test("with the media server down joining fails, and nobody is told of a member", {}, async (r) => {

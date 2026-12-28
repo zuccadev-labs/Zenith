@@ -29,8 +29,11 @@ contrata. Y es una pieza apagada por defecto: sin ella, las salas siguen siendo 
 5. **Los nombres de las salas son un HMAC** de app, cliente y sala con un secreto de la base de datos. Dos clientes, o
    dos Zenith que compartan LiveKit, no coinciden ni se adivinan.
 6. **Sin servidor de medios no hay sala.** No se cae a una malla: con 100 personas no funcionaría.
-7. **El cifrado de extremo a extremo se rechaza** en estas salas. El SFU descifra el transporte para reenviar, y el SDK
-   todavía no cifra las tramas. LiveKit lo permite con claves que reparte la app; es otro trabajo.
+7. **El cifrado de extremo a extremo es el de `livekit-client`**, con una clave que la app da al SDK (2026-12-28; antes se
+   rechazaba). La clave no pasa por ninguna ruta: Zenith solo sabe si cada uno dice que cifra. Con eso separa a quien cifra de
+   quien no y puede exigirlo en un proyecto o en una sala. Comprobarlo no puede, y la guía lo dice. El SDK no se fía de
+   LiveKit: no reproduce una pista que LiveKit anuncie en claro. Un SDK anterior a la 0.11.0 que pide `strict_sframe` se
+   sigue rechazando, porque enviaría en claro.
 8. **`livekit-client` es una dependencia opcional**, detrás de una entrada propia del SDK. Un `import()` en la entrada
    principal habría roto la compilación con webpack de quien no la tiene instalada.
 

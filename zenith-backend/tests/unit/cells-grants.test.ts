@@ -164,6 +164,14 @@ Deno.test("local cells: each event runs as its caller, an alarm as nobody's user
   }
 });
 
+Deno.test("cells.identityMs: shorter than five minutes, never longer", () => {
+  const api = createCellsApi();
+  for (const identityMs of [0, -1, NaN, 300_001]) {
+    assertThrows(() => api.configure({ identityMs }), Error, "cells.identityMs");
+  }
+  api.configure({ identityMs: 60_000 });
+});
+
 Deno.test("cells.grants on local: only what is declared, and not after its five minutes", async () => {
   const dir = await Deno.makeTempDir({ prefix: "zenith-cells-" });
   const api = createCellsApi();
@@ -192,7 +200,10 @@ Deno.test("cells.grants on local: only what is declared, and not after its five 
     assertEquals(await keys("NONE"), ["NONE", "OLD", "SOME", "V"]);
     assertEquals(await keys("OLD"), ["CACHE", "NONE", "OLD", "SOME", "V"]);
     const late = await assertRejects(() =>
-      cellDeadline.run(Date.now() - 1, () => (api.namespace("SOME").getByName("a") as Any).count())
+      cellDeadline.run(
+        { until: Date.now() - 1 },
+        () => (api.namespace("SOME").getByName("a") as Any).count(),
+      )
     ) as Any;
     assertEquals([late.code, late.httpStatus], [212, 401]);
   } finally {
@@ -253,4 +264,32 @@ Deno.test("workerd project: grants need Zenith's URL, https or loopback, and mod
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+Deno.test("cells.limits: checked at boot, and a class nobody declared is not a new series", async () => {
+  const seen: Record<string, string>[] = [];
+  const ratelimit = () => ({ limit: () => Promise.resolve({ allowed: false, resetMs: 1500 }) });
+  const metrics = () => ({ increment: (_: string, l: Any) => seen.push(l), histogram() {} });
+  const api = createCellsApi({}, { ratelimit, metrics });
+  for (
+    const bad of [
+      ...[{ requestsPerMinute: 0 }, { requestsPerMinute: 1.5 }],
+      { requestsPerMinutePerCell: "9" },
+      { perMinute: 9 },
+    ]
+  ) {
+    assertThrows(() => api.configure({ limits: { ROOM: bad as Any } }), CellError, "limits.ROOM");
+  }
+  const limits = { ROOM: { requestsPerMinute: 1 } };
+  assertThrows(() => createCellsApi().configure({ limits }), CellError, "rate limit piece");
+  api.configure({
+    limits,
+    provider: "workerd",
+    workerd: { url: "http://127.0.0.1:9", token: "t", experimental: true },
+  });
+  const ask = (binding: string) => (api.namespace(binding).getByName("a") as Any).hi();
+  await assertRejects(() => ask("ROOM"), Error, "all the cells of ROOM is 1 per minute");
+  await assertRejects(() => ask("ROOM_OF_ANA"));
+  await api.close();
+  assertEquals(seen.map((l) => [l.class, l.result]), [["ROOM", "limited"], ["other", "error"]]);
 });

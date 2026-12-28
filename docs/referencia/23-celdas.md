@@ -153,11 +153,11 @@ La hace el proyecto generado, con la cabecera Zen-Cells-Grant que Zenith firmó 
 
 **Cuerpo** (`application/json`)
 
-| Nombre | Tipo        | Requerido | Descripción                                                                 |
-| ------ | ----------- | --------- | --------------------------------------------------------------------------- |
-| `op`   | `string`    | Sí        | La operación: db.find, ai.chat, functions.run, agents.turn, queue.send…     |
-| `args` | `unknown[]` | Sí        | Sus argumentos                                                              |
-| `id`   | `string`    | No        | Id de la llamada: repetida con el mismo, una escritura no se hace dos veces |
+| Nombre | Tipo        | Requerido | Descripción                                                                        |
+| ------ | ----------- | --------- | ---------------------------------------------------------------------------------- |
+| `op`   | `string`    | Sí        | La operación: db.find, ai.chat, ai.stream, functions.run, agents.turn, queue.send… |
+| `args` | `unknown[]` | Sí        | Sus argumentos                                                                     |
+| `id`   | `string`    | No        | Id de la llamada: repetida con el mismo, una escritura no se hace dos veces        |
 
 **Respuestas**
 

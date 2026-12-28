@@ -499,8 +499,18 @@ Deno.test({
         (await a.call("POST", "/login", { body: { username: "ana", password: PASSWORD } })).body
           .sessionToken;
       assertEquals((await a.call("GET", "/whoami", { token: t2 })).body?.via, "session");
+      // What an open WebSocket with a cell asks, by the session and not by its token (cells/renewal.ts).
+      const auth = b.composed.authentication;
+      const ref = await auth.sessionRef(
+        (await a.call("POST", "/login", { body: { username: "ana", password: PASSWORD } })).body
+          .sessionToken,
+      );
+      await tdb.expireAccess();
+      const me = (await a.call("GET", "/whoami", { token: t2 })).body;
+      assertEquals((await auth.sessionIdentity(ref))?.sub, me.userId);
       assert((await ea.cli(["user", "disable", "ana@example.test"])).ok);
       await tdb.expireAccess();
+      assertEquals(await auth.sessionIdentity(ref), null);
       await new Promise((r) => setTimeout(r, 5_100));
       assertEquals((await b.call("GET", "/whoami", { token: t2 })).body, null);
       assertEquals((await tdb.sessions()).length, 0);

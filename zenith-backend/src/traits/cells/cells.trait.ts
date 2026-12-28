@@ -31,6 +31,7 @@ import { cellFrame, cellUnframe } from "./r2.ts";
 import type { GrantedCall } from "./grant.ts";
 import { cellDecode, cellEncode } from "./portable.ts";
 import type { JobQueueLike } from "./queue.ts";
+import { eventLines, LINES_TYPE } from "./stream.ts";
 import { CellError } from "./types.ts";
 
 /** A failure over HTTP: Parse's number in `code`, the runtime's word (`CellError.code`) in `reason`. */
@@ -183,6 +184,12 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
         if (id !== undefined && !(typeof id === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(id))) {
           throw new CellError("bad_request", "id: 8 to 128 letters, digits, - or _");
         }
+        if (body.op === "ai.stream") {
+          const off = new AbortController();
+          const args = cellDecode(body.args) as unknown[];
+          const events = cells.runStream(granted, body.op, args, off.signal);
+          return await eventLines(events, () => off.abort(), opError);
+        }
         const value = await cells.runOp(granted, body.op, cellDecode(body.args) as unknown[], id);
         // Not jsonRes: it rewrites every ACL for the SDKs, and a cell reads what Zen.DB answers.
         return Response.json({ value: cellEncode(value) });
@@ -244,13 +251,25 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
   describeBodies([...routes, back], {
     "POST /zen/cells/:binding/:name/hibernate": null,
     "POST /zen/cells/bindings": object({
-      op: "string! La operación: db.find, ai.chat, functions.run, agents.turn, queue.send…",
+      op:
+        "string! La operación: db.find, ai.chat, ai.stream, functions.run, agents.turn, queue.send…",
       args: "array! Sus argumentos",
       id: "string Id de la llamada: repetida con el mismo, una escritura no se hace dos veces",
     }),
   });
   describeAnswers([back, stream], {
-    "POST /zen/cells/bindings": object({ value: "any Lo que devuelve la operación" }),
+    "POST /zen/cells/bindings": {
+      content: {
+        "application/json": { schema: object({ value: "any Lo que devuelve la operación" }) },
+        [LINES_TYPE]: {
+          schema: {
+            type: "string",
+            description:
+              "Con ai.stream: un JSON por línea, { value } por trozo y al final { end } o { error }",
+          },
+        },
+      },
+    },
     "POST /zen/cells/bindings/stream": content("application/octet-stream"),
   });
   const failed = object({
@@ -318,6 +337,12 @@ export const CellsTrait: AnyTraitDescriptor = createTraitDescriptor({
       db: () => deps.traits?.["db"],
       ai: () => deps.traits?.["ai"],
       contents: () => deps.traits?.["storage"]?.contents?.(),
+      ratelimit: () => deps.traits?.["ratelimit"],
+      metrics: () => deps.traits?.["metric-registry"],
+      identity: {
+        authentication: () => deps.traits?.["authentication"],
+        tenants: () => deps.traits?.["tenantManager"],
+      },
     });
     return { cells, "cells-routes": cellsRoutes(cells) };
   },

@@ -97,13 +97,13 @@ Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto e
 - **La vuelta de workerd a Zenith entre máquinas:** la IA, `db`, las funciones, los agentes, KV, R2, D1, los workflows, las colas y los
   WebSockets funcionan en workerd como en `local` ([Celdas](../users/11-celdas.md#lo-que-zenith-da-a-una-celda)), probado
   con dos réplicas en una máquina. Falta probarlo con `https`, en máquinas distintas y con un clúster.
-- **`env.AI.stream`:** el RPC de una celda devuelve un valor entero, no trozos. Hace falta un canal propio en los dos
-  proveedores.
-- **Identidad de más de 5 minutos:** un WebSocket con una celda pierde el acceso a Zenith a los 5 minutos. Renovarlo
-  exige volver a comprobar la sesión del usuario, y la celda no la tiene.
+- **Identidad de más de 5 minutos:** la de un WebSocket que abre un usuario se renueva
+  ([Celdas](../users/11-celdas.md#la-identidad-de-un-websocket)). Faltan los que abre una API key, un dispositivo o un
+  token OAuth, y los de una celda con otra.
 - **Bindings que faltan:** WebSockets hibernables y facets.
 - **Pasar a celdas** `realtime` (salas), `ratelimit`, `workflow` y `ZenithAgentOrchestrator`.
-- **Cuotas y métricas por celda:** CPU y peticiones por celda, y contadores en `observability`.
+- **CPU por celda:** las [peticiones](../users/11-celdas.md#límites-y-métricas-por-clase) se cuentan y se limitan; la CPU no,
+  porque ni Deno ni workerd la dan por llamada.
 
 ## Huecos de compatibilidad con Parse
 
@@ -136,7 +136,8 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
 - **Medios:** Safari, redes distintas y las salas SFrame con la pieza encendida. Las
   llamadas entre Chrome y Firefox en una máquina, sí ([Medios](../users/12-medios-en-tiempo-real.md#límites)).
 - **Llamadas grandes con LiveKit (`mediaSfu`):** redes distintas, TURN tras un NAT real, teléfonos, Safari,
-  LiveKit Cloud y varios nodos de LiveKit. Faltan por hacer la grabación y el cifrado de extremo a extremo.
+  LiveKit Cloud y varios nodos de LiveKit. Falta por hacer la grabación. El cifrado de extremo a extremo está probado en
+  Chrome; en los demás navegadores, en teléfonos y con las librerías nativas de LiveKit, no.
 - **`zen`:** `zen deploy --target docker` y `--target k8s` contra un registro y un clúster reales; la instalación con
   el nombre `zenith` desde JSR (`zenith-cli/mod.ts` es la entrada `.` y se presenta como `zenith`).
 - **Stripe y ScyllaDB:** ver [arriba](#probar-contra-servicios-reales).

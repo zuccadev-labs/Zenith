@@ -10,6 +10,7 @@
  * back to the first registered app, anonymous.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { CellErrorInfo } from "../traits/cells/portable.ts";
 import type { Device } from "./device.ts";
 import type { ZenithAuthContext, ZenithPrincipal } from "./types.ts";
 
@@ -53,3 +54,21 @@ export interface ZenithContext {
 }
 
 export const zenithContext = new AsyncLocalStorage<ZenithContext>();
+
+/** Until when the running event of a local cell may use its bindings. */
+export interface CellDeadline {
+  /** In ms since the epoch. It moves while the WebSocket the event opened is renewed (renewal.ts). */
+  until: number;
+  /** Why it ended before. */
+  ended?: CellErrorInfo;
+}
+
+export const cellDeadline: AsyncLocalStorage<CellDeadline> = new AsyncLocalStorage();
+
+/**
+ * Runs a request of the network with nobody's context. In Deno 2.9, an `import()` made inside an `AsyncLocalStorage`
+ * leaves its context to the requests that arrive later: without this, one that loads an SDK from a cell would make
+ * them all part of that cell's call.
+ */
+export const asRequest = <T>(fn: () => T): T =>
+  zenithContext.run(undefined as never, () => cellDeadline.run(undefined as never, fn));
