@@ -335,6 +335,7 @@ export const UserManagementTrait = createTraitDescriptor({
       sessionRef: async (token: string) => (facade ? await facade.sessionRef(token) : null),
       sessionStands: async (ref: string, userId: string) =>
         facade ? await facade.sessionStands(ref, userId) : true,
+      sessionIdentity: async (ref: string) => (facade ? await facade.sessionIdentity(ref) : null),
       /**
        * Pipeline hook: the `_Role` names of a verified user, inherited ones included (security/roles.ts). They
        * join `ctx.auth.roles`, so ACL `role:<name>`, CLP rules and Cloud Code validators see them.

@@ -136,15 +136,15 @@ export class Room {
 }
 ```
 
-| Concesión           | En `env`                   | Qué hace                                                                                                                              |
-| ------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `db`                | `DB`                       | `find`, `findOne`, `count`, `insert`, `update`, `updateIf`, `increment` y `delete`, como `Zen.DB`: ACL, CLP y triggers de quien llama |
-| `db:server`         | `DB` con `useMasterKey`    | Deja pasar `{ useMasterKey: true }` como última opción de esas llamadas. Sin ella, 119                                                |
-| `ai`                | `AI`                       | `chat`, `run`, `rag` y `embed`, como `Zen.AI`. `run` recibe nombres de herramientas registradas, no funciones. No hay `stream`        |
-| `function:<nombre>` | `FUNCTIONS.run(nombre, …)` | Ejecuta esa Cloud Function como quien llama. Como `Zen.Cloud.run`, no pasa por su validador                                           |
-| `agents`            | `AGENT_RUNTIME`            | Un turno de un agente, para una clase como `AgentSessionCell`                                                                         |
-| `kv:<NOMBRE>`       | `<NOMBRE>`                 | Un `KVNamespace`                                                                                                                      |
-| `queue:<NOMBRE>`    | `<NOMBRE>`                 | Un productor `Queue` sobre la cola de trabajos                                                                                        |
+| Concesión           | En `env`                   | Qué hace                                                                                                                                                     |
+| ------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `db`                | `DB`                       | `find`, `findOne`, `count`, `insert`, `update`, `updateIf`, `increment` y `delete`, como `Zen.DB`: ACL, CLP y triggers de quien llama                        |
+| `db:server`         | `DB` con `useMasterKey`    | Deja pasar `{ useMasterKey: true }` como última opción de esas llamadas. Sin ella, 119                                                                       |
+| `ai`                | `AI`                       | `chat`, `run`, `rag`, `embed` y [`stream`](#la-respuesta-del-modelo-a-trozos), como `Zen.AI`. `run` recibe nombres de herramientas registradas, no funciones |
+| `function:<nombre>` | `FUNCTIONS.run(nombre, …)` | Ejecuta esa Cloud Function como quien llama. Como `Zen.Cloud.run`, no pasa por su validador                                                                  |
+| `agents`            | `AGENT_RUNTIME`            | Un turno de un agente, para una clase como `AgentSessionCell`                                                                                                |
+| `kv:<NOMBRE>`       | `<NOMBRE>`                 | Un `KVNamespace`                                                                                                                                             |
+| `queue:<NOMBRE>`    | `<NOMBRE>`                 | Un productor `Queue` sobre la cola de trabajos                                                                                                               |
 
 - **Sin concesiones no hay nada.** En `local`, una clase que no aparece en `grants` conserva lo que recibía antes: los
   espacios de `kv`, las colas de `queues` y los `vars`. En workerd, solo los `vars`. Un nombre mal escrito detiene el
@@ -158,9 +158,39 @@ export class Room {
 - **Consultas:** los operadores de `where` de `/classes`; 100 objetos por defecto y 1000 como máximo.
 - **Límite de IA:** cuenta en el del usuario que llama (`aiConfig.limits`), y la celda no puede quitárselo. Una alarma
   es trabajo del servidor y no cuenta.
-- **Cinco minutos:** la identidad de una llamada caduca a los 5 minutos; después `env` responde 401 (código 212). Le
-  pasa a un WebSocket abierto más tiempo: ciérralo y que el cliente vuelva a entrar, que además vuelve a comprobar
-  quién es.
+- **Cinco minutos:** la identidad de una llamada caduca a los 5 minutos (`cells.identityMs`); después `env` responde 401
+  (código 212). La de un [WebSocket](#la-identidad-de-un-websocket) se renueva mientras quien lo abrió siga en pie.
+
+### La respuesta del modelo a trozos
+
+`env.AI.stream(mensajes, opciones)` devuelve un `ReadableStream` con los eventos de `Zen.AI.stream`:
+`{ type: "text", text }` por trozo y, al final, `{ type: "done", reply }` con la respuesta entera. Toma las opciones de
+`chat`. Se recorre o se conecta a otra cosa:
+
+```ts
+// A un WebSocket
+for await (const e of this.env.AI.stream(pregunta)) {
+  if (e.type === "text") socket.send(e.text);
+}
+
+// A una respuesta: quien llama a fetch() de la celda la lee según llega
+const bytes = new TextEncoder();
+const texto = new TransformStream({
+  transform: (e, c) => e.type === "text" && c.enqueue(bytes.encode(e.text)),
+});
+return new Response(this.env.AI.stream(pregunta).pipeThrough(texto));
+```
+
+- **Un método RPC sigue devolviendo un valor entero.** Los trozos salen de la celda por `fetch()` o por un WebSocket.
+- **Ritmo:** el modelo se pide con la primera lectura, y cada trozo cuando la celda lo lee. Una celda lenta frena al
+  proveedor, salvo lo que guardan los búferes de la red. Con Claude no lo frena: su SDK lee la respuesta entera, y lo que
+  sobra espera en la memoria de Zenith.
+- **Cancelar:** salir del bucle, `cancel()` o que se vaya quien lee la respuesta aborta la llamada al proveedor. En
+  workerd, si se va quien lee la respuesta, se nota al enviarle el trozo siguiente.
+- **Errores:** antes del primer trozo, el mismo error que `chat`. Después, un `CellError` con `code` `remote`. Un corte
+  también es `remote`, nunca un final normal, y la llamada no se repite.
+- **Límites:** 5 minutos, contando lo que tarda la celda en leer (`timeout`), y 8 Mi caracteres de eventos en JSON
+  (`capacity`).
 
 ### WebSockets
 
@@ -182,6 +212,29 @@ r.webSocket.send("hola");
 Los bytes llegan como `ArrayBuffer`. Si la celda contesta otra cosa que un 101, `fetch` devuelve esa respuesta, sin
 `webSocket`. Se cierra con 1000 o un código de 3000 a 4999. Una celda `local` con un WebSocket abierto no hiberna.
 
+#### La identidad de un WebSocket
+
+Un WebSocket que abres desde Zenith dura más que los 5 minutos de una llamada. Cada 2 minutos Zenith vuelve a comprobar a
+quien lo abrió y, si sigue en pie, da a la celda una identidad nueva por otros 5. La celda no hace nada y no recibe nunca
+la sesión.
+
+| Qué encuentra Zenith                                                          | Qué pasa con el WebSocket        | Qué recibe la celda de `env`                   |
+| ----------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------- |
+| La sesión, el usuario, sus roles y su sitio en el cliente siguen igual        | Sigue abierto                    | Lo de siempre                                  |
+| La sesión se cerró, se revocó o caducó, o el usuario ya no existe             | Se cierra con 4001               | 401, código 209                                |
+| Cambiaron sus roles, sus grupos o su papel en el cliente, o este se suspendió | Se cierra con 4003               | 403, código 119, y el motivo                   |
+| La base o engine-auth no contestan                                            | Sigue abierto; se vuelve a mirar | Lo de siempre hasta los 5 minutos; después 212 |
+
+- **Los dos extremos oyen `close`** con ese código y el motivo. La celda puede guardar su estado en ese momento, pero ya
+  no llamar a Zenith. Si tu código une el WebSocket de un navegador con el de la celda, cierra también el del navegador:
+  con 4003 puede volver a entrar y tendrá sus roles nuevos; con 4001 tiene que iniciar sesión.
+- **Cuánto tarda en notarse:** 2 minutos, y hasta 30 segundos más con un cliente suspendido. Baja `cells.identityMs` para
+  que sea antes: se mira a los 2/5 de ese tiempo, con unas cuatro lecturas de la base por WebSocket y vez.
+- **Sin usuario** (un job, o la llamada de alguien sin sesión) no hay nada que revocar y se renueva; solo se mira que el
+  cliente siga activo.
+- **No se renueva** lo que abre una API key, un dispositivo o un token OAuth de un cliente, ni el WebSocket de una celda con
+  otra: su identidad termina a los 5 minutos y el WebSocket sigue abierto.
+
 ## Configuración
 
 ```ts
@@ -202,25 +255,27 @@ export default {
 };
 ```
 
-| Campo                    | Por defecto                                          | Qué hace                                                                                                            |
-| ------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `provider`               | `local`                                              | `local` o `workerd` (este necesita `workerd.experimental: true`)                                                    |
-| `dir`                    | `ZENITH_CELLS_DIR` o `.zenith/cells`, más `/<appId>` | Carpeta de las bases SQLite (`local`)                                                                               |
-| `maxResidentCells`       | 1000                                                 | Celdas en memoria. Al llegar al tope hiberna la inactiva usada hace más tiempo; si no hay ninguna, la llamada falla |
-| `maxStorageBytesPerCell` | 256 MiB                                              | Tamaño máximo de la base de una celda. Una escritura que lo pasa falla                                              |
-| `hibernateAfterMs`       | 60 000                                               | Inactividad antes de hibernar                                                                                       |
-| `blockTimeoutMs`         | 30 000                                               | Tope de `blockConcurrencyWhile()`. Si lo pasa, la celda se reinicia                                                 |
-| `alarmRetries`           | 6                                                    | Reintentos de una alarma que lanza                                                                                  |
-| `alarmRetryBaseMs`       | 2000                                                 | Espera antes del primer reintento; se dobla en cada uno                                                             |
-| `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                            |
-| `grants`                 |                                                      | Lo que recibe cada clase de Zenith ([arriba](#lo-que-zenith-da-a-una-celda))                                        |
-| `kv`                     |                                                      | Espacios `KVNamespace`, cada uno sobre una celda, para Cloud Code y las clases `local` sin `grants`                 |
-| `queues`                 |                                                      | Productores `Queue` para lo mismo, sobre la cola de trabajos                                                        |
-| `workerd.url`            |                                                      | URL del listener de workerd, o del proxy que tenga delante. `https`, o `http` solo hacia localhost                  |
-| `workerd.timeoutMs`      | 30 000                                               | Tope de cada llamada a workerd. Si lo pasa, la ruta responde 504 `timeout`                                          |
-| `workerd.tokenEnv`       | `ZENITH_CELLS_TOKEN`                                 | Variable de entorno con el token                                                                                    |
-| `workerd.token`          |                                                      | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código                                      |
-| `workerd.experimental`   |                                                      | Tiene que ser `true`                                                                                                |
+| Campo                    | Por defecto                                          | Qué hace                                                                                                                  |
+| ------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `provider`               | `local`                                              | `local` o `workerd` (este necesita `workerd.experimental: true`)                                                          |
+| `dir`                    | `ZENITH_CELLS_DIR` o `.zenith/cells`, más `/<appId>` | Carpeta de las bases SQLite (`local`)                                                                                     |
+| `maxResidentCells`       | 1000                                                 | Celdas en memoria. Al llegar al tope hiberna la inactiva usada hace más tiempo; si no hay ninguna, la llamada falla       |
+| `maxStorageBytesPerCell` | 256 MiB                                              | Tamaño máximo de la base de una celda. Una escritura que lo pasa falla                                                    |
+| `hibernateAfterMs`       | 60 000                                               | Inactividad antes de hibernar                                                                                             |
+| `blockTimeoutMs`         | 30 000                                               | Tope de `blockConcurrencyWhile()`. Si lo pasa, la celda se reinicia                                                       |
+| `alarmRetries`           | 6                                                    | Reintentos de una alarma que lanza                                                                                        |
+| `alarmRetryBaseMs`       | 2000                                                 | Espera antes del primer reintento; se dobla en cada uno                                                                   |
+| `limits`                 | ninguno                                              | [Cuántas peticiones acepta cada clase](#límites-y-métricas-por-clase) en un minuto                                        |
+| `identityMs`             | 300 000                                              | Cuánto dura la identidad de una llamada sin volver a comprobarla. 5 minutos es también el máximo                          |
+| `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                                  |
+| `grants`                 |                                                      | Lo que recibe cada clase de Zenith ([arriba](#lo-que-zenith-da-a-una-celda))                                              |
+| `kv`                     |                                                      | Espacios `KVNamespace`, cada uno sobre una celda, para Cloud Code y las clases `local` sin `grants`                       |
+| `queues`                 |                                                      | Productores `Queue` para lo mismo, sobre la cola de trabajos                                                              |
+| `workerd.url`            |                                                      | URL del listener de workerd, o del proxy que tenga delante. `https`, o `http` solo hacia localhost                        |
+| `workerd.timeoutMs`      | 30 000                                               | Tope de cada llamada a workerd (en `fetch()`, hasta que empieza la respuesta). Si lo pasa, la ruta responde 504 `timeout` |
+| `workerd.tokenEnv`       | `ZENITH_CELLS_TOKEN`                                 | Variable de entorno con el token                                                                                          |
+| `workerd.token`          |                                                      | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código                                            |
+| `workerd.experimental`   |                                                      | Tiene que ser `true`                                                                                                      |
 
 `workerd.url` tiene que ser `https` porque cada llamada lleva el token; con `http` solo se aceptan `localhost` y las
 direcciones de loopback, y cualquier otra URL detiene el arranque.
@@ -231,6 +286,42 @@ para la misma cola sustituye al anterior. Corre sobre la cola de trabajos de cad
 avisa en el log y deja los mensajes en la cola. Los traits y el `engine` que devuelve `createZenithApp` tienen
 además `consume()` en la capacidad `cells`, solo para esa app. Los mensajes sin `ack` (porque el consumidor lanza o
 llama a `retry()`) vuelven a la cola de trabajos con su espera.
+
+## Límites y métricas por clase
+
+`cells.limits` dice cuántas peticiones acepta una clase en un minuto, entre todas sus celdas o cada una:
+
+```ts
+cells: {
+  limits: {
+    SALA: { requestsPerMinute: 6000, requestsPerMinutePerCell: 120 },
+  },
+}
+```
+
+- **Al pasarse**, la llamada falla antes de llegar a la celda: 429, código 155, con la clase, el límite y los segundos que
+  faltan. Lo rechazado por el límite de una celda no gasta el de su clase.
+- **Entre réplicas:** se cuenta donde diga `rateLimit.store`. Con `mongo`, el valor en producción, el límite es uno para todas
+  y cada llamada a esa clase hace una escritura más por límite. Si Mongo no contesta, cada réplica cuenta por su cuenta.
+- **Es una petición** cada llamada a un método o `fetch()` que Zenith hace a una celda, también la que abre un WebSocket. No
+  lo son lo que una celda pide a otra, sus alarmas ni los mensajes de un WebSocket: no pasan por Zenith en `workerd`, y
+  `local` cuenta lo mismo.
+- **La clase** se escribe con su _binding_. Con límites, dos llamadas que haces a la vez sin esperar la primera pueden llegar
+  en otro orden.
+
+La pieza `observability` publica, con límites o sin ellos:
+
+| Métrica                                 | Etiquetas                                                             |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `zenith_cells_requests_total`           | `class`, `kind` (`rpc`, `fetch`), `result` (`ok`, `error`, `limited`) |
+| `zenith_cells_request_duration_seconds` | `class`                                                               |
+
+El nombre de una celda nunca es una etiqueta: habría una serie por sala o por usuario. Una clase que la configuración y el
+código no nombran sale como `other`. Para saber qué celda pide más, usa un límite por celda y el error que da.
+
+**La CPU no se mide.** La duración es tiempo de reloj, e incluye esperar a la base o al modelo. En `local` todas las celdas
+comparten el hilo de Zenith y Deno no dice cuánto usó cada una; workerd no publica la CPU de una llamada y su límite de CPU es
+del servicio de Cloudflare. Para verla, mira la del proceso de workerd.
 
 ## Administración (solo master key)
 
@@ -365,7 +456,7 @@ le des en `env`, no el resto del entorno de Zenith.
 ### La vuelta a Zenith
 
 Zenith firma, para cada llamada a una celda, una credencial con la app, el cliente y el usuario, y una firma por cada
-clase con concesiones. Caduca a los 5 minutos y solo vale en `POST /zen/cells/bindings`. No es
+clase con concesiones. Caduca a los 5 minutos, o a los `cells.identityMs`, y solo vale en `POST /zen/cells/bindings`. No es
 [`Zen-Internal-Token`](./05-seguridad.md#acceso-master-por-red), que da acceso master a todas las rutas.
 
 - **Lo que decide es `cells.grants` de Zenith**, no el proyecto generado: con una concesión solo en el proyecto, la
@@ -380,7 +471,7 @@ clase con concesiones. Caduca a los 5 minutos y solo vale en `POST /zen/cells/bi
 - **Si Zenith no responde,** la celda recibe un `CellError` con `code` `remote`, o `timeout` a los 30 s (120 s en `AI`,
   `FUNCTIONS` y `AGENT_RUNTIME`). Una escritura que falla así pudo llegar a hacerse.
 - **`workerd.timeoutMs`** limita la llamada entera a la celda, con lo que ella espere al modelo: con agentes o IA, sube
-  los 30 s por defecto.
+  los 30 s por defecto. De un `fetch()` limita lo que tarda en empezar la respuesta, no su cuerpo.
 - **Tamaño:** cada llamada lleva como mucho 1 MiB. Los bytes van en base64, así que ocupan un tercio más.
 
 Lo que cuesta, medido en una máquina compartida (Linux x86-64, MongoDB, workerd y Zenith en ella, y un modelo de

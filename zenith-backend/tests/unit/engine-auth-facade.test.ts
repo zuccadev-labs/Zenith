@@ -146,6 +146,33 @@ Deno.test("engine-auth facade: a failed refresh ends the session only on invalid
   assertEquals(sessions().length, 0);
 });
 
+Deno.test("engine-auth facade: sessionIdentity asks engine-auth when it is time, and tells an end from no answer", async () => {
+  const { f, db, engine } = facade();
+  const { sessionToken } = await f.signUp(
+    { email: "a@example.com", password: "Str0ng!Pass" },
+    "203.0.113.1",
+  );
+  const ref = (await f.sessionRef(sessionToken))!;
+  const session = () => db.tables["_Session"][0];
+  const expireAccess = () => Object.assign(session(), { accessExp: 0, leaseUntil: 0 });
+  const asked = () => engine.calls.filter((c) => c === "/oauth/token").length;
+  assertEquals([(await f.sessionIdentity(ref))?.sub, asked()], ["u1", 0]);
+  // Without a token that works any more (a cookie renewed it), the session is still asked about.
+  session().accessUntil = Date.now() - 1;
+  expireAccess();
+  engine.answers["/oauth/token"] = () => Response.json(tokens(Math.floor(Date.now() / 1000) + 900));
+  assertEquals([(await f.sessionIdentity(ref))?.sub, asked()], ["u1", 1]);
+  assert(session().accessExp > Date.now() / 1000);
+
+  expireAccess();
+  engine.answers["/oauth/token"] = () => new Response("down", { status: 503 });
+  await assertRejects(() => f.sessionIdentity(ref), Error, "could not be checked");
+  expireAccess();
+  engine.answers["/oauth/token"] = () => Response.json({ error: "invalid_grant" }, { status: 400 });
+  assertEquals(await f.sessionIdentity(ref), null);
+  assertEquals(await f.sessionIdentity(ref), null);
+});
+
 Deno.test("engine-auth facade: without a JWKS yet, a failed fetch is not retried for 30 s", async () => {
   const { f, engine } = facade();
   engine.answers["/.well-known/jwks.json"] = () => new Response("down", { status: 503 });

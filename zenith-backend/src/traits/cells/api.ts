@@ -6,14 +6,16 @@
  * registrations are kept, so `configure()` can switch the provider after composition (mod.ts does it
  * with the app's config) and they are applied again.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { zenithContext } from "../../core/context.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 import { AGENT_SESSIONS_BINDING, type AgentRuntime } from "./agent-cell.ts";
-import { type BindingDeps, opError, runCellOp } from "./bindings.ts";
+import { type BindingDeps, opError, runCellOp, runCellStream } from "./bindings.ts";
 import {
   cellDeadline,
   checkGrants,
   GRANT_HEADER,
+  GRANT_TTL_MS,
   type GrantedCall,
   grantKey,
   mintContext,
@@ -22,6 +24,8 @@ import {
 import { cellDecode, cellEncode, cellErrorOf, zenithBindings } from "./portable.ts";
 import { KV_CELL_CLASS, type KVNamespace, kvNamespace, ZenithKVCell } from "./kv.ts";
 import { type CellClassOptions, type CellsStats, LocalCellsProvider } from "./local.ts";
+import { type CellLimits, checkLimits, type MeterDeps, metered } from "./meter.ts";
+import { identityCheck, type IdentityDeps, keepIdentity, type KeptSocket } from "./renewal.ts";
 import {
   type JobQueueLike,
   type Queue,
@@ -38,6 +42,7 @@ import {
   registerCellsApp,
   unregisterCellsApp,
 } from "./registry.ts";
+import { cellStream, STREAM_MS } from "./stream.ts";
 import { type CellClass, type CellEnv, CellError, type DurableObjectNamespace } from "./types.ts";
 import { WorkerdCellsClient } from "./workerd.ts";
 
@@ -72,6 +77,16 @@ export interface CellsConfig {
    * none.
    */
   readonly grants?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * How long a cell works as its caller without Zenith looking at them again, in ms: 300 000 (5 minutes) by default,
+   * and at most. A WebSocket opened from Zenith is looked at, and renewed, after 2/5 of it.
+   */
+  readonly identityMs?: number;
+  /**
+   * The most requests a class (by its binding) takes from Zenith in a minute, all its cells or each one; past it, 429
+   * with code 155. Counted where `rateLimit.store` says: with `mongo`, among all the replicas.
+   */
+  readonly limits?: Readonly<Record<string, CellLimits>>;
   /** The workerd deployment (provider `workerd`; see `generateWorkerdProject`). */
   readonly workerd?: {
     /** URL of the Worker listener, or of the proxy in front of it: `https`, or plain `http` only to localhost/loopback. */
@@ -80,7 +95,10 @@ export interface CellsConfig {
     readonly token?: string;
     /** Environment variable that holds the token (default `ZENITH_CELLS_TOKEN`). */
     readonly tokenEnv?: string;
-    /** Upper bound of one call to workerd in ms (default 30 000); past it the route answers 504. */
+    /**
+     * Upper bound of one call to workerd in ms (default 30 000); past it the route answers 504. Of a `fetch()`, until
+     * its answer starts: a streamed body may take longer.
+     */
     readonly timeoutMs?: number;
     /** Must be `true`: the workerd provider is experimental (ADR-025). */
     readonly experimental: boolean;
@@ -130,18 +148,27 @@ export interface CellsApi extends CellsHandle {
   grantOf(req: Request): Promise<GrantedCall>;
   /** Runs an operation of a cell for the call `granted`, in its context. Throws what the cell gets. */
   runOp(granted: GrantedCall, op: string, args: unknown[], requestId?: string): Promise<unknown>;
+  /** The events of an operation that answers in pieces, for the call `granted`. `signal` ends it. */
+  runStream(
+    granted: GrantedCall,
+    op: string,
+    args: unknown[],
+    signal?: AbortSignal,
+  ): AsyncGenerator<unknown>;
   /** Closes the provider. */
   close(): Promise<void>;
 }
 
 /** Dependencies of `createCellsApi`. */
-export interface CellsDeps {
+export interface CellsDeps extends MeterDeps {
   /** The job queue for Queue bindings, when the `queue` capability is there. */
   jobs?: () => JobQueueLike | undefined;
   /** The app's database, for the writes of workerd cells that must run once. */
   db?: BindingDeps["db"];
   /** The `ai` piece, for `env.AI`. */
   ai?: BindingDeps["ai"];
+  /** Who knows whether the caller of an open WebSocket still stands. */
+  identity?: IdentityDeps;
 }
 
 /**
@@ -209,27 +236,66 @@ export function createCellsApi(
       }
     },
   };
+  /** Runs what a cell asked of Zenith. It is Zenith's code and not the cell's, also when the cell is in this process. */
+  const inZenith = <T>(context: GrantedCall["context"], fn: () => T): T =>
+    cellDeadline.run(undefined as never, () => zenithContext.run(context, fn));
   const tenant = () => zenithContext.getStore()?.tenantId;
+  /** Renews the identity of a WebSocket the running request opened, while it is open and its caller stands. */
+  const keep = (socket: KeptSocket) => {
+    const everyMs = (config.identityMs ?? GRANT_TTL_MS) * 0.4;
+    identityCheck(zenithContext.getStore(), deps.identity ?? {}).then(
+      (check) => check && keepIdentity(socket, check, everyMs, opError),
+      (e) => console.warn("[cells] a WebSocket's identity will not be renewed:", e?.message ?? e),
+    );
+  };
 
   /** The `env` of a local class with grants: the same as on workerd, and the operations run here. */
-  const localEnv = (binding: string, env: CellEnv): CellEnv => {
+  const localEnv = (binding: string, env: CellEnv, hold: (p: Promise<unknown>) => void) => {
     const grants = grantsOf(binding);
     if (!grants) return env;
     const out = { ...env };
     for (const name of [...(config.kv ?? []), ...(config.queues ?? [])]) delete out[name];
+    const live = () => {
+      const { ended, until = Infinity } = cellDeadline.getStore() ?? {};
+      if (ended) throw cellErrorOf(ended);
+      if (until >= Date.now()) return;
+      throw cellErrorOf(opError(ZenithErrors.unauthorized("the cell's grant has expired")));
+    };
+    const caller = () => ({
+      ...{ cls: binding, context: zenithContext.getStore() ?? { appId, job: "cells" } },
+    });
     const call = async (op: string, args: unknown[]) => {
-      if ((cellDeadline.getStore() ?? Infinity) < Date.now()) {
-        throw cellErrorOf(opError(ZenithErrors.unauthorized("the cell's grant has expired")));
-      }
+      live();
       const copy = cellDecode(cellEncode(args)) as unknown[];
-      const context = zenithContext.getStore() ?? { appId, job: "cells" };
       try {
-        return cellDecode(cellEncode(await api.runOp({ cls: binding, context }, op, copy)));
+        return cellDecode(cellEncode(await api.runOp(caller(), op, copy)));
       } catch (e) {
         throw cellErrorOf(opError(e));
       }
     };
-    return Object.assign(out, zenithBindings(grants, call, (name) => kv(name)));
+    const stream = (op: string, args: unknown[]) => {
+      const granted = caller();
+      const check = AsyncLocalStorage.bind(live);
+      return cellStream(async function* (signal) {
+        // As on workerd, a cell stays in memory while it reads; one that leaves the stream half read, until its limit.
+        const over = Promise.withResolvers<void>();
+        const timer = setTimeout(over.resolve, STREAM_MS);
+        hold(over.promise.finally(() => clearTimeout(timer)));
+        signal.addEventListener("abort", () => over.resolve());
+        try {
+          check();
+          const copy = cellDecode(cellEncode(args)) as unknown[];
+          for await (const event of api.runStream(granted, op, copy, signal)) {
+            yield cellDecode(cellEncode(event));
+          }
+        } catch (e) {
+          throw cellErrorOf(opError(e));
+        } finally {
+          over.resolve();
+        }
+      });
+    };
+    return Object.assign(out, zenithBindings(grants, call, (name) => kv(name), stream));
   };
   const kvNames = () =>
     new Set([
@@ -256,7 +322,7 @@ export function createCellsApi(
       alarmRetries: config.alarmRetries,
       alarmRetryBaseMs: config.alarmRetryBaseMs,
       vars,
-      appId,
+      ...{ appId, identityMs: config.identityMs, keep },
       bindings: localEnv,
     });
     if (kvNames().size) {
@@ -289,11 +355,29 @@ export function createCellsApi(
     remote = new WorkerdCellsClient({
       ...{ url: c.url, token, timeoutMs: c.timeoutMs },
       ...(masterKey
-        ? { context: async () => await mintContext(await signingKey(masterKey), appId, classes) }
+        ? {
+          keep,
+          context: async () =>
+            await mintContext(await signingKey(masterKey), appId, classes, config.identityMs),
+        }
         : {}),
     });
     deployToken = token;
     return remote;
+  };
+  /** The namespace of a binding or class name, with the requests from Zenith counted. */
+  const counted = <T>(name: string): DurableObjectNamespace<T> => {
+    const cls = defs.get(name);
+    const binding = cls ? cls.options.binding ?? name : name;
+    const { limits = {}, grants = {} } = config;
+    // On workerd the class may be only in the project, and a name nobody declared must not be a new series.
+    const known = binding === AGENT_SESSIONS_BINDING || Object.hasOwn(limits, binding) ||
+      Object.hasOwn(grants, binding) ||
+      [...defs].some(([className, d]) => (d.options.binding ?? className) === binding);
+    return metered((kind() === "workerd" ? workerd() : localProvider()).namespace<T>(name), {
+      ...{ deps, appId, binding, label: known ? binding : "other" },
+      limits: Object.hasOwn(limits, binding) ? limits[binding] : undefined,
+    });
   };
   let deployToken = "";
   let derived: { from: string; key: Promise<Uint8Array> } | undefined;
@@ -308,6 +392,11 @@ export function createCellsApi(
     configure(c) {
       checkProvider(c);
       checkGrants(c.grants, Object.keys(c.vars ?? {}));
+      checkLimits(c.limits, deps);
+      const { identityMs = GRANT_TTL_MS } = c;
+      if (!(identityMs > 0 && identityMs <= GRANT_TTL_MS)) {
+        throw new CellError("bad_request", `cells.identityMs: from 1 to ${GRANT_TTL_MS}`);
+      }
       const old = local;
       local = null;
       remote = null;
@@ -341,16 +430,13 @@ export function createCellsApi(
       if (kind() === "workerd") workerd();
       else localProvider();
     },
-    namespace(binding) {
-      if (kind() === "workerd") return workerd().namespace(binding);
-      return localProvider().namespace(binding);
-    },
+    namespace: (binding) => counted(binding),
     env(className) {
       if (kind() === "workerd") {
         const env: CellEnv = { ...(config.vars ?? {}) };
         for (const [name, d] of defs) {
           const b = d.options.binding ?? name;
-          env[b] = workerd().namespace(b);
+          env[b] = counted(b);
         }
         for (const name of kvNames()) env[name] = kv(name);
         for (const name of config.queues ?? []) env[name] = api.queue(name);
@@ -393,10 +479,26 @@ export function createCellsApi(
       return await verifyGrant(req.headers.get(GRANT_HEADER), { key, appId, token: deployToken });
     },
     runOp: ({ cls, context }, op, args, requestId) =>
-      zenithContext.run(context, () => {
+      inZenith(context, () => {
         const grants = grantsOf(cls) ?? [];
         return runCellOp(bindingDeps, { ...{ cls, grants, op, args, requestId } });
       }),
+    async *runStream({ cls, context }, op, args, signal) {
+      const run = <T>(fn: () => T) => inZenith(context, fn);
+      const grants = grantsOf(cls) ?? [];
+      const events = run(() =>
+        runCellStream(bindingDeps, { ...{ cls, grants, op, args } }, signal)
+      );
+      try {
+        while (true) {
+          const { value, done } = await run(() => events.next());
+          if (done) return;
+          yield value;
+        }
+      } finally {
+        await events.return(undefined);
+      }
+    },
     async close() {
       off();
       offConsumers();

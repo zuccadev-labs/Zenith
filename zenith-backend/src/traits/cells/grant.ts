@@ -13,7 +13,6 @@
  *
  * It is not `Zen-Internal-Token`: that one is the master key of the app, on every route.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import { type ZenithContext, zenithContext } from "../../core/context.ts";
 import {
   fromBase64Url,
@@ -23,15 +22,14 @@ import {
 } from "../../core/crypto.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
+import type { CellErrorInfo } from "./portable.ts";
 import { CellError } from "./types.ts";
 
-/** How long a call's identity lasts: a cell calls Zenith within it, whatever runtime it is on. */
+/** How long a call's identity lasts, at most and by default (`cells.identityMs`): a cell calls Zenith within it, whatever runtime it is on. */
 export const GRANT_TTL_MS = 5 * 60_000;
 /** The header of a call back. */
 export const GRANT_HEADER = "Zen-Cells-Grant";
-
-/** Until when the running event of a local cell may use its bindings, in ms since the epoch. */
-export const cellDeadline: AsyncLocalStorage<number> = new AsyncLocalStorage();
+export { type CellDeadline, cellDeadline } from "../../core/context.ts";
 
 /** What a call takes to a workerd cell: who it is for (`p`), a signature per class (`m`) and the alarm ticket (`t`). */
 export interface CellCallContext {
@@ -41,6 +39,8 @@ export interface CellCallContext {
   m?: Record<string, string>;
   /** The ticket of an alarm armed during this call. */
   t: string;
+  /** Why the identity ended before its time: the WebSocket it was renewed for lost it (renewal.ts). */
+  ended?: CellErrorInfo;
 }
 
 type Identity = Omit<ZenithContext, "appId">;
@@ -123,15 +123,16 @@ function identityOf(store: ZenithContext | undefined): Identity | null {
   };
 }
 
-/** The context of a call to a workerd cell, for the running request. `classes`: the ones with grants. */
+/** The context of a call to a workerd cell, for the running request, good for `ttlMs`. `classes`: the ones with grants. */
 export async function mintContext(
   key: Uint8Array,
   appId: string,
   classes: readonly string[],
+  ttlMs: number = GRANT_TTL_MS,
 ): Promise<CellCallContext> {
   const now = Date.now();
   const store = zenithContext.getStore();
-  const p = b64({ app: appId, exp: now + GRANT_TTL_MS, who: identityOf(store) });
+  const p = b64({ app: appId, exp: now + ttlMs, who: identityOf(store) });
   const m: Record<string, string> = {};
   for (const cls of classes) m[cls] = await mac(key, `call\0${p}\0${cls}`);
   const ticket = b64({ app: appId, tenant: store?.tenantId });
