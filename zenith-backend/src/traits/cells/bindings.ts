@@ -24,6 +24,7 @@ import { idempotencyCaller, onceRequest } from "../rest/idempotency.ts";
 import type { AgentRuntime } from "./agent-cell.ts";
 import { type CellErrorInfo, cellErrorInfo } from "./portable.ts";
 import { type JobQueueLike, sendToQueue } from "./queue.ts";
+import { boundedEvents } from "./stream.ts";
 import { CellError } from "./types.ts";
 
 type Doc = Record<string, unknown>;
@@ -160,6 +161,22 @@ export async function runCellOp(deps: BindingDeps, o: CellOp): Promise<unknown> 
   throw new CellError("bad_request", `no operation "${o.op}"`);
 }
 
+/**
+ * The events of `op` for the cell class `o.cls`, run in the current context. `signal` ends the model's call.
+ */
+export function runCellStream(
+  deps: BindingDeps,
+  o: CellOp,
+  signal?: AbortSignal,
+): AsyncGenerator<unknown> {
+  if (o.op !== "ai.stream") throw new CellError("bad_request", `no stream "${o.op}"`);
+  if (!o.grants.includes("ai")) throw denied(o.cls, "ai");
+  const ai = aiOf(deps);
+  const { provider, options } = aiOptions(o.args[1], ["tools"]);
+  const messages = conversation(o.args[0]);
+  return boundedEvents((s) => ai.stream(provider, messages, { ...options, signal: s }), signal);
+}
+
 /** Who asks: a request id of somebody else is another request. */
 async function scopeOf(o: CellOp): Promise<string> {
   const store = zenithContext.getStore();
@@ -289,20 +306,27 @@ async function once(
 const conversation = (messages: unknown): AiMessage[] =>
   typeof messages === "string" ? [{ role: "user", content: messages }] : messages as AiMessage[];
 
-/** The options a cell sets. Whom the call counts against, and what `rag` may read, are not among them. */
-async function runAi(deps: BindingDeps, method: string, args: unknown[]): Promise<unknown> {
+const aiOf = (deps: BindingDeps): AiApi => {
   const ai = deps.ai?.();
-  if (!ai) {
-    throw new ZenithError(ZenithErrorCode.MISSING_PROVIDER, "env.AI needs the ai piece.", 503);
-  }
-  const common = ["provider", "model", "maxTokens", "temperature"];
+  if (ai) return ai;
+  throw new ZenithError(ZenithErrorCode.MISSING_PROVIDER, "env.AI needs the ai piece.", 503);
+};
+
+/** The options a cell sets. Whom the call counts against, and what `rag` may read, are not among them. */
+const aiOptions = (sent: unknown, more: string[]) => {
+  const { provider, ...options } = only(sent, [
+    ...["provider", "model", "maxTokens", "temperature"],
+    ...more,
+  ]);
+  return { provider: provider as string | undefined, options: options as AiChatOptions };
+};
+
+async function runAi(deps: BindingDeps, method: string, args: unknown[]): Promise<unknown> {
+  const ai = aiOf(deps);
   if (method === "embed") {
     return await ai.embed(args[0] as string[], only(args[1], ["provider", "model"]));
   }
-  const given = (more: string[]) => {
-    const { provider, ...options } = only(args[1], [...common, ...more]);
-    return { provider: provider as string | undefined, options: options as AiChatOptions };
-  };
+  const given = (more: string[]) => aiOptions(args[1], more);
   if (method === "chat") {
     const { provider, options } = given(["tools"]);
     return await ai.chat(provider, conversation(args[0]), options);

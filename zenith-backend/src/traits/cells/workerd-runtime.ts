@@ -3,7 +3,7 @@
  *
  * What the generated project runs in workerd around the cell classes (ADR-025): it carries whose work each call is, and
  * gives the cells the bindings their `grants` allow. Like portable.ts, it is written here and copied as it is into the
- * project, so it uses only its parameters, web globals and the functions of portable.ts and kv.ts.
+ * project, so it uses only its parameters, web globals and the functions of portable.ts, kv.ts and stream.ts.
  */
 import type { AsyncLocalStorage } from "node:async_hooks";
 import { AgentSessionCell } from "./agent-cell.ts";
@@ -21,6 +21,7 @@ import {
   PORTABLE_SOURCE,
   zenithBindings,
 } from "./portable.ts";
+import { cellLines, cellStream, STREAM_SOURCE } from "./stream.ts";
 
 /** What the entry of the project knows of it. */
 export interface WorkerdCellsProject {
@@ -89,6 +90,22 @@ export function workerdCells(
     return `za1.${p}.${binding}.${sign}`;
   };
 
+  const bodyOf = (op: string, args: unknown[]) => {
+    try {
+      return JSON.stringify({ op, args: cellEncode(args), id: crypto.randomUUID() });
+    } catch (e) {
+      throw cellFailure("bad_request", `${op}: ${(e as Error).message}`);
+    }
+  };
+  const headersOf = async (env: Any, binding: string) => {
+    const call = calls.getStore();
+    return {
+      "content-type": "application/json",
+      "zen-application-id": String(payload(call?.p ?? call?.t)?.app),
+      "zen-cells-grant": await credential(env, binding),
+    };
+  };
+
   /**
    * One operation in Zenith. A database or queue call that gets no answer is asked again with the same id, which
    * Zenith does once; a model or a function is not, since it would run twice.
@@ -97,20 +114,9 @@ export function workerdCells(
     const once = !/^(ai|functions|agents)\./.test(op);
     const limit = once ? 30_000 : 120_000;
     const end = Date.now() + limit;
-    let body: string;
-    try {
-      body = JSON.stringify({ op, args: cellEncode(args), id: crypto.randomUUID() });
-    } catch (e) {
-      throw cellFailure("bad_request", `${op}: ${(e as Error).message}`);
-    }
-    const call = calls.getStore();
-    const appId = payload(call?.p ?? call?.t)?.app;
+    const body = bodyOf(op, args);
     for (let attempt = 1;; attempt++) {
-      const headers = {
-        "content-type": "application/json",
-        "zen-application-id": String(appId),
-        "zen-cells-grant": await credential(env, binding),
-      };
+      const headers = await headersOf(env, binding);
       let why: string;
       let pending = false;
       try {
@@ -138,6 +144,28 @@ export function workerdCells(
       }
       await new Promise((r) => setTimeout(r, wait));
     }
+  };
+
+  /** An operation that answers in pieces, for whoever asked for it. It is not asked again: the model would run twice. */
+  const streamZenith = (env: Any, binding: string, op: string, args: unknown[]) => {
+    const call = calls.getStore();
+    return cellStream(async function* (signal) {
+      const body = bodyOf(op, args);
+      const headers = await calls.run(call, () => headersOf(env, binding));
+      const r = await env.ZENITH.fetch(`${project.url}/zen/cells/bindings`, {
+        ...{ method: "POST", headers, body, redirect: "manual" },
+        // Zenith ends a stream before (stream.ts): this is for one that does not answer.
+        signal: AbortSignal.any([signal, AbortSignal.timeout(330_000)]),
+      }).catch((e: Error) => {
+        throw cellFailure("remote", `Zenith is unreachable (${op}): ${e?.message ?? e}`);
+      });
+      if (r.ok && r.body) return yield* cellLines(r.body);
+      const { name = "ZenithError", error: message, code } = await r.json().catch(() => ({}));
+      if (code === undefined) {
+        throw cellFailure("remote", `Zenith is unreachable (${op}): HTTP ${r.status}`);
+      }
+      throw cellErrorOf({ name, message, code, httpStatus: r.status });
+    });
   };
 
   /** A native WebSocket as a `CellSocket`; its listeners run as whoever opened it. */
@@ -224,7 +252,8 @@ export function workerdCells(
     };
     const kv = (name: string) => kvNamespace(namespaceOf(env.__ZenithKV), name, tenant);
     const call = (op: string, args: unknown[]) => callZenith(env, binding, op, args);
-    return Object.assign(out, zenithBindings(project.grants[binding] ?? [], call, kv));
+    const stream = (op: string, args: unknown[]) => streamZenith(env, binding, op, args);
+    return Object.assign(out, zenithBindings(project.grants[binding] ?? [], call, kv, stream));
   };
 
   /** Keeps, next to the alarm, the ticket of the call that armed it. */
@@ -378,6 +407,7 @@ export function workerdCells(
 export const RUNTIME_SOURCE: string = [
   PORTABLE_SOURCE,
   KV_SOURCE,
+  STREAM_SOURCE,
   String(AgentSessionCell),
   String(workerdCells),
   `export { ${ZenithKVCell.name}, ${AgentSessionCell.name}, ${workerdCells.name} };`,

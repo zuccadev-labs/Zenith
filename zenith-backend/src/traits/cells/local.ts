@@ -66,8 +66,8 @@ export interface LocalCellsOptions {
   vars?: Record<string, unknown>;
   /** The app the alarms run for (default: none, the first of the process). */
   appId?: string;
-  /** Changes the `env` of the class of `binding` before its cells get it. */
-  bindings?: (binding: string, env: CellEnv) => CellEnv;
+  /** Changes the `env` of the class of `binding` before a cell gets it. `hold` is that cell's `ctx.waitUntil`. */
+  bindings?: (binding: string, env: CellEnv, hold: (p: Promise<unknown>) => void) => CellEnv;
 }
 
 /** How a cell class is registered. */
@@ -223,13 +223,13 @@ export class LocalCellsProvider {
   }
 
   /** The `env` a cell of `className` receives: every namespace, the variables and its extras. */
-  env(className?: string): CellEnv {
+  env(className?: string, hold: (p: Promise<unknown>) => void = () => {}): CellEnv {
     const env: CellEnv = { ...this.#o.vars };
     for (const [b, e] of this.#bindings) env[b] = e.ns;
     const entry = className ? this.#classes.get(className) : undefined;
     if (!entry) return env;
     Object.assign(env, entry.env);
-    return this.#o.bindings?.(entry.binding, env) ?? env;
+    return this.#o.bindings?.(entry.binding, env, hold) ?? env;
   }
 
   /** Counters for the admin API and the tests. */
@@ -498,7 +498,8 @@ export class LocalCellsProvider {
       const ctxId = name !== undefined && id.name === undefined
         ? new CellId(id.toString(), name)
         : id;
-      host.instance = new entry.cls(this.#state(host, ctxId), this.env(className));
+      const state = this.#state(host, ctxId);
+      host.instance = new entry.cls(state, this.env(className, state.waitUntil));
     } catch (e) {
       this.#resident.delete(key);
       host.closed = true;

@@ -61,6 +61,10 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
     proyecto generado, así que un binding no puede comportarse distinto en cada uno;
   - `workerd.capnp` en lugar de `wrangler.json` cuando las celdas llaman a Zenith, porque con `wrangler.json` workerd
     rechaza las direcciones privadas y no hay forma de abrir solo una.
+- Desde el 2026-12-28, `env.AI.stream` va por la misma ruta: Zenith responde un JSON por línea y la última dice que
+  terminó, así que un corte no se confunde con el final. Descarté un WebSocket propio: HTTP ya da el ritmo y la
+  cancelación, y la credencial es la misma. En `local` la celda lee los mismos eventos, con los mismos límites, sin
+  pasar por la red.
 
 ## Verificación
 

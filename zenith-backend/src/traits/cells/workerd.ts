@@ -679,7 +679,7 @@ export interface WorkerdClientOptions {
   token: string;
   /** `fetch` to use (tests). */
   fetch?: typeof fetch;
-  /** Upper bound of one call in ms (default 30 000). */
+  /** Upper bound of one call in ms (default 30 000); of a `fetch()`, until its answer starts. */
   timeoutMs?: number;
   /** The identity each call takes to the cell (grant.ts). Without it, the cells cannot call Zenith. */
   context?: () => Promise<CellCallContext>;
@@ -761,6 +761,18 @@ export class WorkerdCellsClient {
       }
       if (name === "AbortError") throw e;
       throw new CellError("remote", `workerd is unreachable: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
+  /** {@linkcode #call} for an answer that may be a long stream: the time limit is for its headers, not for its body. */
+  async #fetch(path: string, init: RequestInit): Promise<Response> {
+    const off = new AbortController();
+    const late = () => off.abort(new DOMException("no answer", "TimeoutError"));
+    const timer = setTimeout(late, this.#o.timeoutMs);
+    try {
+      return await this.#call(path, { ...init, signal: off.signal });
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -884,7 +896,7 @@ export class WorkerdCellsClient {
         const socket = headers.get("upgrade")?.toLowerCase() === "websocket";
         const r = socket
           ? await this.#open(path, headers)
-          : await this.#call(path, { method: req.method, headers, body: req.body });
+          : await this.#fetch(path, { method: req.method, headers, body: req.body });
         if (r.headers.has(ERROR_HEADER)) throw remoteError(await r.json());
         return r;
       },

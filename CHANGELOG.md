@@ -14,9 +14,14 @@
   media server: LiveKit's own encryption, with a key of the app that never goes to Zenith or to the media server. Encrypted and
   clear do not mix in a room, and `sfu.requireE2ee` or `permissions.e2ee` in `beforeWatch` refuse whoever enters in clear.
   Zenith cannot check that a client does encrypt.
+- **Cells, `env.AI.stream`:** a cell reads the model's reply chunk by chunk, on both providers, as a `ReadableStream` it can
+  iterate, send through a WebSocket or answer with. Whoever stops reading aborts the provider's call; a failure half way is a
+  `CellError`; 5 minutes and 8 Mi characters at most. Generate the workerd project again to have it.
 
 ### Changed
 
+- **`cells.workerd.timeoutMs`** limits, in a `fetch()` of a cell, the time until its answer starts: a streamed body may take
+  longer. It used to cut the body too.
 - **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,
   large calls by hand in Firefox.
 
