@@ -281,11 +281,15 @@ export function workflowCell(Inner: Any, name: string): Any {
     name: String(e?.name ?? "Error"),
     message: String(e?.message ?? e),
   });
+  const failure = (name: string, message: string) => {
+    const e = new Error(message);
+    e.name = name;
+    return e;
+  };
   const thrown = (text: unknown) => {
     const { name, message } = JSON.parse(String(text));
-    return Object.assign(new Error(message), { name });
+    return failure(name, message);
   };
-  const failure = (name: string, message: string) => Object.assign(new Error(message), { name });
   const over = (status: string) => ["complete", "errored", "terminated"].includes(status);
 
   class ZenithWorkflow {

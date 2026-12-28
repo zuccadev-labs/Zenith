@@ -132,6 +132,10 @@ const RESERVED = [
   "_SearchDoc",
   "_FileUpload",
   "_FileVariant",
+  "_CellObject",
+  "_CellObjectUpload",
+  "_CellData",
+  "_CellCron",
 ];
 /** Where the API keys are; an ordinary word, so only the name of a class counts. */
 const API_KEYS = "api_keys";
