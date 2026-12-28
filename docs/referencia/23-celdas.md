@@ -11,13 +11,14 @@ generado: zen generate docs
 
 El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas a sus métodos.
 
-| Operación                                                                | Ruta                                            | Acceso  |
-| ------------------------------------------------------------------------ | ----------------------------------------------- | ------- |
-| [Proveedor, clases y contadores de las cells](#get-zen-cells)            | `GET /zen/cells`                                | Master  |
-| [Cells existentes de una clase](#get-zen-cells-binding)                  | `GET /zen/cells/{binding}`                      | Master  |
-| [Hiberna una cell](#post-zen-cells-binding-name-hibernate)               | `POST /zen/cells/{binding}/{name}/hibernate`    | Master  |
-| [Llama a un método de una cell](#post-zen-cells-binding-name-rpc-method) | `POST /zen/cells/{binding}/{name}/rpc/{method}` | Master  |
-| [Llamada de una celda de workerd a Zenith](#post-zen-cells-bindings)     | `POST /zen/cells/bindings`                      | Pública |
+| Operación                                                                           | Ruta                                            | Acceso  |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------- | ------- |
+| [Proveedor, clases y contadores de las cells](#get-zen-cells)                       | `GET /zen/cells`                                | Master  |
+| [Cells existentes de una clase](#get-zen-cells-binding)                             | `GET /zen/cells/{binding}`                      | Master  |
+| [Hiberna una cell](#post-zen-cells-binding-name-hibernate)                          | `POST /zen/cells/{binding}/{name}/hibernate`    | Master  |
+| [Llama a un método de una cell](#post-zen-cells-binding-name-rpc-method)            | `POST /zen/cells/{binding}/{name}/rpc/{method}` | Master  |
+| [Llamada de una celda de workerd a Zenith](#post-zen-cells-bindings)                | `POST /zen/cells/bindings`                      | Pública |
+| [Llamada de una celda de workerd con un contenido](#post-zen-cells-bindings-stream) | `POST /zen/cells/bindings/stream`               | Pública |
 
 ## Proveedor, clases y contadores de las cells {#get-zen-cells}
 
@@ -168,4 +169,30 @@ curl -X POST "http://localhost:1409/zen/cells/bindings" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{"op":"<op>","args":[]}'
+```
+
+## Llamada de una celda de workerd con un contenido {#post-zen-cells-bindings-stream}
+
+`POST /zen/cells/bindings/stream`
+
+**Acceso:** pública, sin credenciales.
+
+Llamada de una celda de workerd con un contenido (R2)
+
+Como POST /zen/cells/bindings, con la misma cabecera. El cuerpo es una línea de JSON con op y args, y después el contenido en trozos, cada uno tras su longitud (4 bytes) y con uno de longitud 0 al final; la respuesta, igual, con value en la línea.
+
+**Cuerpo** (`application/octet-stream`)
+
+El contenido del archivo, tal cual.
+
+**Respuestas**
+
+- `200`: correcto. `application/octet-stream`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cells/bindings/stream" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @archivo
 ```

@@ -61,6 +61,13 @@ un clúster experimental sobre un bucket. Seguir con celld es depender de un bin
     proyecto generado, así que un binding no puede comportarse distinto en cada uno;
   - `workerd.capnp` en lugar de `wrangler.json` cuando las celdas llaman a Zenith, porque con `wrangler.json` workerd
     rechaza las direcciones privadas y no hay forma de abrir solo una.
+- **R2** (2026-12-28) está sobre la pieza `storage`, sin otro servicio:
+  - cada contenido se escribe una vez, con un nombre al azar, y un registro en la base apunta a él. Cambiar de contenido
+    es una escritura condicional: dos réplicas no mezclan un objeto y ninguna clave llega al almacenamiento;
+  - los contenidos vuelven a Zenith por una ruta propia, sin cargarse en memoria, en lugar de subir el límite de 1 MiB de
+    todas las llamadas;
+  - esa ruta escribe el final del contenido. workerd cierra bien una petición aunque se rompa el _stream_ que la
+    alimenta, y sin esa marca Zenith guardaba medio archivo como si estuviera entero.
 
 ## Verificación
 

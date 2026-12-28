@@ -119,7 +119,7 @@ código corre en los dos proveedores con el mismo resultado:
 // zen.config.ts
 cells: {
   grants: { // por el binding de cada clase
-    ROOMS: ["db", "ai", "function:notify", "kv:CACHE", "queue:EMAILS"],
+    ROOMS: ["db", "ai", "function:notify", "kv:CACHE", "queue:EMAILS", "r2:FILES"],
   },
 }
 ```
@@ -145,6 +145,7 @@ export class Room {
 | `agents`            | `AGENT_RUNTIME`            | Un turno de un agente, para una clase como `AgentSessionCell`                                                                         |
 | `kv:<NOMBRE>`       | `<NOMBRE>`                 | Un `KVNamespace`                                                                                                                      |
 | `queue:<NOMBRE>`    | `<NOMBRE>`                 | Un productor `Queue` sobre la cola de trabajos                                                                                        |
+| `r2:<NOMBRE>`       | `<NOMBRE>`                 | Un [`R2Bucket`](#archivos-r2) sobre la pieza `storage`. Con `r2:<NOMBRE>/<prefijo>`, solo las claves que empiezan por ese prefijo     |
 
 - **Sin concesiones no hay nada.** En `local`, una clase que no aparece en `grants` conserva lo que recibía antes: los
   espacios de `kv`, las colas de `queues` y los `vars`. En workerd, solo los `vars`. Un nombre mal escrito detiene el
@@ -161,6 +162,37 @@ export class Room {
 - **Cinco minutos:** la identidad de una llamada caduca a los 5 minutos; después `env` responde 401 (código 212). Le
   pasa a un WebSocket abierto más tiempo: ciérralo y que el cliente vuelva a entrar, que además vuelve a comprobar
   quién es.
+
+### Archivos (R2)
+
+`env.FILES`, con la concesión `r2:FILES`, es el `R2Bucket` de Cloudflare: `head`, `get`, `put`, `delete`, `list` y las
+subidas por partes. Los contenidos van a donde guarda los suyos la pieza `storage` (la carpeta o el bucket S3 de
+[Archivos](./06-archivos.md)), y lo que se sabe de cada objeto, a la clase `_CellObject`:
+
+```ts
+await this.env.FILES.put(`facturas/${id}.pdf`, request.body, {
+  httpMetadata: { contentType: "application/pdf" },
+  onlyIf: { etagDoesNotMatch: "*" }, // solo si no existe
+});
+const factura = await this.env.FILES.get(`facturas/${id}.pdf`, { range: request.headers });
+```
+
+- **Quién llega a qué:** cada app, cliente y bucket tiene sus propias claves. Una clave es un texto y nunca una ruta de
+  la carpeta o del bucket S3, así que `..` no sale de ningún sitio. Con `r2:FILES/publico/`, cualquier clave de fuera, y un
+  `list` sin ese prefijo, responden 119. En Cloud Code, `Zen.Cells.env().FILES` es el bucket entero.
+- **Tamaño:** los contenidos no se cargan en memoria. Un `put()` o una parte admiten `cells.maxObjectBytes` (100 MiB);
+  si lo pasan, `storage_limit` y no se guarda nada. Para más, hasta 10 000 partes, todas iguales menos la última y de
+  5 MiB como mínimo. Una subida sin completar se borra a los 7 días, cuando empieza otra.
+- **Escrituras a la vez:** gana una entera, y `onlyIf` se comprueba en el momento de escribir, también con varias
+  réplicas. Un `put()` cortado no cambia el objeto.
+- **En workerd** un `put()` tiene 5 minutos para enviar su contenido y no se repite si se corta. Sube
+  `workerd.timeoutMs`, que limita la llamada entera a la celda.
+- **Al borrar un cliente** con sus datos se borran sus objetos. La pieza `backup` no los copia: usa las herramientas de tu
+  almacenamiento y de MongoDB.
+
+Respecto a Cloudflare: `put()` admite además un _stream_ sin longitud conocida. No hay `ssecKey`, clases de
+almacenamiento (`storageClass`), notificaciones, reglas de ciclo de vida ni URLs firmadas o públicas: una opción que
+no existe lanza un `CellError`, no se ignora.
 
 ### WebSockets
 
@@ -214,6 +246,7 @@ export default {
 | `alarmRetryBaseMs`       | 2000                                                 | Espera antes del primer reintento; se dobla en cada uno                                                             |
 | `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                            |
 | `grants`                 |                                                      | Lo que recibe cada clase de Zenith ([arriba](#lo-que-zenith-da-a-una-celda))                                        |
+| `maxObjectBytes`         | 100 MiB                                              | Contenido máximo de un `put()` o de una parte en un bucket `r2:`                                                    |
 | `kv`                     |                                                      | Espacios `KVNamespace`, cada uno sobre una celda, para Cloud Code y las clases `local` sin `grants`                 |
 | `queues`                 |                                                      | Productores `Queue` para lo mismo, sobre la cola de trabajos                                                        |
 | `workerd.url`            |                                                      | URL del listener de workerd, o del proxy que tenga delante. `https`, o `http` solo hacia localhost                  |
@@ -365,7 +398,8 @@ le des en `env`, no el resto del entorno de Zenith.
 ### La vuelta a Zenith
 
 Zenith firma, para cada llamada a una celda, una credencial con la app, el cliente y el usuario, y una firma por cada
-clase con concesiones. Caduca a los 5 minutos y solo vale en `POST /zen/cells/bindings`. No es
+clase con concesiones. Caduca a los 5 minutos y solo vale en `POST /zen/cells/bindings` y en `POST /zen/cells/bindings/stream`, la de los
+contenidos de R2. No es
 [`Zen-Internal-Token`](./05-seguridad.md#acceso-master-por-red), que da acceso master a todas las rutas.
 
 - **Lo que decide es `cells.grants` de Zenith**, no el proyecto generado: con una concesión solo en el proyecto, la
@@ -381,7 +415,8 @@ clase con concesiones. Caduca a los 5 minutos y solo vale en `POST /zen/cells/bi
   `FUNCTIONS` y `AGENT_RUNTIME`). Una escritura que falla así pudo llegar a hacerse.
 - **`workerd.timeoutMs`** limita la llamada entera a la celda, con lo que ella espere al modelo: con agentes o IA, sube
   los 30 s por defecto.
-- **Tamaño:** cada llamada lleva como mucho 1 MiB. Los bytes van en base64, así que ocupan un tercio más.
+- **Tamaño:** cada llamada lleva como mucho 1 MiB. Los bytes van en base64, así que ocupan un tercio más. Los contenidos
+  de R2 van por su propia ruta, tal cual y en trozos.
 
 Lo que cuesta, medido en una máquina compartida (Linux x86-64, MongoDB, workerd y Zenith en ella, y un modelo de
 mentira que contesta al instante; mediana y percentil 95):
@@ -472,6 +507,8 @@ nodo sirve el proyecto de su disco. El estado que haya en el bucket de celld no 
 - `workerd.capnp` en un clúster.
 - El clúster contra S3, R2, GCS o Azure. Con RustFS 1.1.0 sí: el 2026-12-24, con dos nodos en una máquina, maté al
   dueño de una celda y el otro la retomó en 18 s con todas las escrituras confirmadas.
+- R2 con los contenidos en S3: las pruebas de las celdas usan la carpeta. El almacenamiento S3 tiene las suyas en
+  `storage`.
 - Nodos en máquinas distintas, cortes de red entre ellos, más de dos nodos y Kubernetes.
 - El empaquetado con `esbuild` (TypeScript o módulos con imports).
 - macOS, Windows y ARM: solo lo he corrido en Linux x86-64.

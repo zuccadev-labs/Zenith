@@ -8,6 +8,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Cells: R2 buckets over the `storage` piece**, on both providers. An `r2:<NAME>` grant, or `r2:<NAME>/<prefix>` for some
+  of its keys, gives a class Cloudflare's `R2Bucket`: `head`, `get` with ranges and conditions, `put` with conditions,
+  metadata and checksums, `delete`, `list` with `prefix`, `cursor` and `delimiter`, and multipart uploads. Contents are
+  streamed, up to `cells.maxObjectBytes` (100 MiB) per call, and each app, customer and bucket has its own keys. Deleting
+  a customer with its data deletes them. Cells on workerd need the project generated again to use them.
+
 ### Changed
 
 - **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,

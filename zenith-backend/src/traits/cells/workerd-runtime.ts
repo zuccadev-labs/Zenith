@@ -7,6 +7,7 @@
  */
 import type { AsyncLocalStorage } from "node:async_hooks";
 import { AgentSessionCell } from "./agent-cell.ts";
+import { DATA_SOURCE, dataBindings } from "./data-bindings.ts";
 import type { CellCallContext } from "./grant.ts";
 import { KV_SOURCE, kvNamespace, ZenithKVCell } from "./kv.ts";
 import {
@@ -21,6 +22,7 @@ import {
   PORTABLE_SOURCE,
   zenithBindings,
 } from "./portable.ts";
+import { cellFrame, cellUnframe } from "./r2.ts";
 
 /** What the entry of the project knows of it. */
 export interface WorkerdCellsProject {
@@ -140,6 +142,50 @@ export function workerdCells(
     }
   };
 
+  /**
+   * One operation with a content, which is not held here. It is asked once: a stream is not read twice. The five
+   * minutes are for sending it; the answer's content arrives at the pace of whoever reads it.
+   */
+  const streamZenith = async (
+    env: Any,
+    binding: string,
+    op: string,
+    args: unknown[],
+    body: Blob | ReadableStream<Uint8Array> | null,
+  ) => {
+    const call = calls.getStore();
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), 5 * 60_000);
+    let r: Response;
+    try {
+      r = await env.ZENITH.fetch(`${project.url}/zen/cells/bindings/stream`, {
+        ...{ method: "POST", body: cellFrame({ op, args }, body), redirect: "manual" },
+        headers: {
+          "content-type": "application/octet-stream",
+          "zen-application-id": String(payload(call?.p ?? call?.t)?.app),
+          "zen-cells-grant": await credential(env, binding),
+        },
+        signal: limit.signal,
+      });
+    } catch (e) {
+      if ((e as Error)?.name === "CellError") throw e;
+      if (limit.signal.aborted) throw cellFailure("timeout", `Zenith did not answer ${op} in time`);
+      throw cellFailure("remote", `Zenith is unreachable (${op}): ${(e as Error)?.message ?? e}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!r.ok) {
+      const answer = await r.json().catch(() => undefined) as Any;
+      if (answer?.code === undefined) {
+        throw cellFailure("remote", `Zenith is unreachable (${op}): HTTP ${r.status}`);
+      }
+      const { name = "ZenithError", error: message, code } = answer;
+      throw cellErrorOf({ name, message, code, httpStatus: r.status });
+    }
+    const answer = await cellUnframe(r.body);
+    return { value: (answer.head as Any)?.value, body: answer.body };
+  };
+
   /** A native WebSocket as a `CellSocket`; its listeners run as whoever opened it. */
   const socketOf = (native: Any): CellSocket => {
     const call = calls.getStore();
@@ -224,7 +270,12 @@ export function workerdCells(
     };
     const kv = (name: string) => kvNamespace(namespaceOf(env.__ZenithKV), name, tenant);
     const call = (op: string, args: unknown[]) => callZenith(env, binding, op, args);
-    return Object.assign(out, zenithBindings(project.grants[binding] ?? [], call, kv));
+    const grants = project.grants[binding] ?? [];
+    return Object.assign(
+      out,
+      zenithBindings(grants, call, kv),
+      dataBindings(grants, call, (op, args, body) => streamZenith(env, binding, op, args, body)),
+    );
   };
 
   /** Keeps, next to the alarm, the ticket of the call that armed it. */
@@ -378,6 +429,7 @@ export function workerdCells(
 export const RUNTIME_SOURCE: string = [
   PORTABLE_SOURCE,
   KV_SOURCE,
+  DATA_SOURCE,
   String(AgentSessionCell),
   String(workerdCells),
   `export { ${ZenithKVCell.name}, ${AgentSessionCell.name}, ${workerdCells.name} };`,

@@ -18,15 +18,19 @@ import {
 } from "../../src/traits/cells/workerd.ts";
 import { fakeLlm } from "../unit/_fake_llm.ts";
 import { Bound, Peer, Server } from "../fixtures/cells/bound-cell.js";
+import { Data, Part } from "../fixtures/cells/data-cell.js";
+import { cellFrame } from "../../src/traits/cells/r2.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const BIN = Deno.env.get("WORKERD_BIN");
 const MODULE = new URL("../fixtures/cells/bound-cell.js", import.meta.url).pathname;
+const DATA_MODULE = new URL("../fixtures/cells/data-cell.js", import.meta.url).pathname;
 if (!MONGO) console.warn("[skip] cells-parity: set ZENITH_TEST_MONGO");
 else if (!BIN) console.warn("[skip] cells-parity, workerd: set WORKERD_BIN");
 
+const MIB = 1024 * 1024;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(what: () => Promise<T | undefined>, ms = 20_000): Promise<T> {
   const end = Date.now() + ms;
@@ -48,6 +52,8 @@ const GRANTS = {
   BOUND: ["db", "ai", "function:whoami", "kv:CACHE", "queue:MAIL"],
   SERVER: ["db", "db:server", "function:whoami"],
   PEER: ["function:whoami"],
+  DATA: ["r2:FILES", "r2:OTHER"],
+  PART: ["r2:FILES/pub/"],
 };
 const say = (content: string) => ({
   model: "m",
@@ -72,6 +78,8 @@ function cloudCode() {
   Zen.Cells.define("Bound", Bound as Any, { binding: "BOUND" });
   Zen.Cells.define("Server", Server as Any, { binding: "SERVER" });
   Zen.Cells.define("Peer", Peer as Any, { binding: "PEER" });
+  Zen.Cells.define("Data", Data as Any, { binding: "DATA" });
+  Zen.Cells.define("Part", Part as Any, { binding: "PART" });
   Zen.Cloud.define("whoami", (r: Any) => {
     const store = zenithContext.getStore();
     const who = r.user?.objectId ?? (store?.job ? "server" : "nobody");
@@ -105,6 +113,7 @@ const registerAgent = () =>
 
 interface World {
   appId: string;
+  dir: string;
   masterKey: string;
   llm: ReturnType<typeof fakeLlm>;
   db: ReturnType<MongoClient["db"]>;
@@ -117,11 +126,14 @@ interface World {
   onCall: { way: null | ((next: () => Promise<Response>, req: Request) => Promise<Response>) };
   calls: Request[];
   node?: WorkerdNode;
+  /** The last of the two engines. */
+  app: Any;
 }
 
 async function withWorld(provider: "local" | "workerd", test: (w: World) => Promise<void>) {
   await using llm = fakeLlm();
   const dir = await Deno.makeTempDir({ prefix: "zenith-cells-parity-" });
+  Deno.env.set("ZENITH_FILES_DIR", `${dir}/files`);
   const appId = `cells${provider}${Date.now()}`;
   const masterKey = crypto.randomUUID() + crypto.randomUUID();
   const token = crypto.randomUUID();
@@ -146,7 +158,7 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
       return await http(pathname, {
         method: req.method,
         headers: req.headers,
-        body: await req.bytes(),
+        body: pathname.endsWith("/stream") ? req.body : await req.bytes(),
       });
     };
     return onCall.way ? onCall.way(next, req) : next();
@@ -158,8 +170,9 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
       const project = await generateWorkerdProject({
         name: "zenith-parity",
         outDir: `${dir}/project`,
-        classes: ["Bound", "Server", "Peer"].map((className) => ({
-          ...{ className, binding: className.toUpperCase(), module: MODULE },
+        classes: ["Bound", "Server", "Peer", "Data", "Part"].map((className) => ({
+          ...{ className, binding: className.toUpperCase() },
+          module: ["Data", "Part"].includes(className) ? DATA_MODULE : MODULE,
         })),
         ...{ grants: GRANTS, zenithURL: `http://127.0.0.1:${zenithPort}` },
         vars: { REGION: 'e"u\\' },
@@ -168,8 +181,9 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
       node = await startWorkerd({ projectDir: project.dir, port: workerdPort, token });
       close.push(node.close);
     }
+    let app: Any;
     for (const n of [1, 2]) {
-      const app = await createZenithApp({
+      app = await createZenithApp({
         ...{ appId, masterKey, port: 1, serverURL: "http://localhost:1/parse" },
         databaseURI: `${MONGO}/${appId}?directConnection=true`,
         rateLimit: { store: "mongo" },
@@ -177,6 +191,7 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
         cells: {
           provider,
           ...{ dir: `${dir}/cells-${n}`, grants: GRANTS, vars: { REGION: 'e"u\\' } },
+          maxObjectBytes: 6 * MIB,
           workerd: { url: `http://127.0.0.1:${workerdPort}`, token, experimental: true },
         },
         aiConfig: {
@@ -195,7 +210,7 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
       await client.close();
     });
     await test({
-      ...{ appId, masterKey, llm, http, onCall, calls, node, db: client.db(appId) },
+      ...{ appId, dir, masterKey, llm, http, onCall, calls, node, app, db: client.db(appId) },
       as: (userId, tenantId, fn) =>
         zenithContext.run({
           appId,
@@ -210,6 +225,7 @@ async function withWorld(provider: "local" | "workerd", test: (w: World) => Prom
   } finally {
     for (const c of close) await c();
     await server.shutdown();
+    Deno.env.delete("ZENITH_FILES_DIR");
     await Deno.remove(dir, { recursive: true });
   }
 }
@@ -386,7 +402,9 @@ both("values and errors arrive the same", async (w) => {
     assertEquals(await w.cell("PEER", "v").keys(), [
       "AGENT_SESSIONS",
       "BOUND",
+      "DATA",
       "FUNCTIONS",
+      "PART",
       "PEER",
       "REGION",
       "SERVER",
@@ -506,6 +524,326 @@ both("an agent's session keeps the conversation and its user", async (w) => {
   await assertRejects(run, Error, "Too many requests");
 });
 
+const contents = async (w: World): Promise<string[]> => {
+  try {
+    return Array.from(Deno.readDirSync(`${w.dir}/files`), (f) => f.name);
+  } catch {
+    return await Promise.resolve([]);
+  }
+};
+
+both("env.<R2>: put, get, head, delete, ranges, conditions and metadata", async (w) => {
+  const c = w.cell("DATA", "r2");
+  const r2 = (method: string, ...args: unknown[]) =>
+    w.as("ana", "acme", () => c.r2("FILES", method, ...args));
+  const value = async (method: string, ...args: unknown[]) => {
+    const r = await r2(method, ...args);
+    assert("value" in r, JSON.stringify(r));
+    return r.value;
+  };
+  const fails = async (method: string, ...args: unknown[]) => {
+    const { name, code, message } = await r2(method, ...args);
+    assertEquals(name, "CellError", message);
+    return [code, message];
+  };
+  const expiry = new Date("2027-01-02T03:04:05Z");
+  const put = await value("put", "a/é.txt", "hello world", {
+    httpMetadata: { contentType: "text/plain", cacheExpiry: expiry },
+    customMetadata: { "a.b": "1", $c: "2" },
+    sha256: "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+  });
+  assertEquals([put.key, put.size, put.etag], [
+    ...["a/é.txt", 11, "5eb63bbbe01eeed093cb22bb8f5acdc3"],
+  ]);
+  assertEquals(put.httpEtag, `"${put.etag}"`);
+  assert(put.uploaded instanceof Date && Math.abs(Date.now() - put.uploaded.getTime()) < 60_000);
+  assertEquals(Object.keys(put.checksums), ["md5", "sha256"]);
+  assertEquals(put.customMetadata, { "a.b": "1", $c: "2" });
+  assertEquals(put.headers, { "content-type": "text/plain", expires: expiry.toUTCString() });
+  assertEquals(await value("head", "a/é.txt"), put);
+  const got = await value("get", "a/é.txt");
+  assertEquals([got.text, got.isStream, got.used, got.range, got.version], [
+    ...["hello world", true, true, { offset: 0, length: 11 }, put.version],
+  ]);
+  assertEquals([await value("get", "nope"), await value("head", "nope")], [null, null]);
+
+  // Ranges.
+  const range = async (range: unknown) => {
+    const o = await value("get", "a/é.txt", { range });
+    return [o.text, o.range.offset, o.range.length];
+  };
+  assertEquals(await range({ offset: 6 }), ["world", 6, 5]);
+  assertEquals(await range({ offset: 1, length: 3 }), ["ell", 1, 3]);
+  assertEquals(await range({ length: 100 }), ["hello world", 0, 11]);
+  assertEquals(await range({ suffix: 4 }), ["orld", 7, 4]);
+  for (const range of [{ offset: 11 }, { suffix: 0 }, { offset: -1 }]) {
+    const [code, message] = await fails("get", "a/é.txt", { range });
+    assert(code === "bad_request" && message.endsWith("(10039)"), message);
+  }
+  assertEquals(
+    (await fails("get", "a/é.txt", { range: { suffix: 1, offset: 1 } }))[0],
+    "bad_request",
+  );
+  const byHeaders = async (headers: Record<string, string>) =>
+    (await w.as("ana", "acme", () => c.r2Headers("a/é.txt", headers))).value;
+  assertEquals((await byHeaders({ range: "bytes=0-4" })).text, "hello");
+  assertEquals((await byHeaders({ range: "lines=1" })).text, "hello world");
+  const notModified = await byHeaders({ "if-none-match": `W/"${put.etag}"` });
+  assertEquals([notModified.etag, notModified.text], [put.etag, undefined]);
+  assertEquals(
+    (await byHeaders({ "if-modified-since": put.uploaded.toUTCString() })).text,
+    undefined,
+  );
+  assertEquals((await byHeaders({ "if-match": '"other"' })).text, undefined);
+
+  // Conditions: the object of `get` without its body, and a `put` that is not done.
+  assertEquals((await value("get", "a/é.txt", { onlyIf: { etagMatches: "x" } })).text, undefined);
+  assertEquals(
+    (await value("get", "a/é.txt", { onlyIf: { etagMatches: put.etag } })).text,
+    "hello world",
+  );
+  const past = new Date(Date.now() - 3600_000);
+  assertEquals(
+    (await value("get", "a/é.txt", { onlyIf: { uploadedBefore: past } })).text,
+    undefined,
+  );
+  assertEquals(await value("put", "a/é.txt", "no", { onlyIf: { etagDoesNotMatch: "*" } }), null);
+  assertEquals(await value("put", "new", "no", { onlyIf: { etagMatches: "*" } }), null);
+  assertEquals((await value("put", "new", "yes", { onlyIf: { etagDoesNotMatch: "*" } })).size, 3);
+  // One of many writers creates the key.
+  const many = await Promise.all(
+    Array.from(
+      { length: 8 },
+      (_, i) => value("put", "race", `w${i}`, { onlyIf: { etagDoesNotMatch: "*" } }),
+    ),
+  );
+  assertEquals(many.filter((o) => o !== null).length, 1);
+  await Promise.all(Array.from({ length: 8 }, (_, i) => value("put", "race", `v${i}`)));
+  assert((await value("get", "race")).text.startsWith("v"));
+
+  // What is not there is said, never ignored.
+  assertEquals((await fails("get", "new", { ssecKey: "k" }))[0], "unsupported");
+  assertEquals(
+    (await fails("put", "new", "x", { storageClass: "InfrequentAccess" }))[0],
+    "unsupported",
+  );
+  assertEquals((await fails("put", "new", "x", { nope: 1 }))[0], "bad_request");
+  assertEquals((await fails("put", "new", "x", { customMetadata: { a: 1 } }))[0], "bad_request");
+  assertEquals(
+    (await fails("put", "new", "x", { customMetadata: { a: "x".repeat(9000) } }))[0],
+    "bad_request",
+  );
+  assert((await fails("put", "new", "x", { md5: "00" }))[1].endsWith("(10037)"));
+  assertEquals(
+    (await fails("get", "new", { onlyIf: { etagMatches: put.httpEtag } }))[0],
+    "bad_request",
+  );
+  for (const key of ["", "x".repeat(1025), "\ud800", undefined]) {
+    assertEquals((await fails("head", key))[0], "bad_request");
+  }
+  assertEquals((await value("get", "new")).text, "yes");
+  const text = async (how: string) => {
+    const r = await w.as("ana", "acme", () => c.r2Put("kind", how));
+    return r.value ? (await value("get", "kind")).text : r.name;
+  };
+  assertEquals(await Promise.resolve(text("blob")), "blob");
+  assertEquals([await text("view"), await text("nothing"), await text("number")], [
+    "hi",
+    "",
+    "TypeError",
+  ]);
+  assertEquals((await w.as("ana", "acme", () => c.r2Put("kind", "headers"))).value.headers, {
+    ...{ "cache-control": "no-cache", "content-type": "text/plain" },
+  });
+
+  await value("delete", "a/é.txt");
+  await value("delete", ["new", "race", "kind", "never there"]);
+  assertEquals((await value("list")).objects, []);
+  // Every content that was replaced, refused or deleted is gone from the storage.
+  assertEquals(await contents(w), []);
+});
+
+both("env.<R2>: list by prefix, delimiter, pages and metadata", async (w) => {
+  const c = w.cell("DATA", "list");
+  const list = async (options?: unknown) => {
+    const r = await w.as("ana", "acme", () => c.r2("FILES", "list", options));
+    if (!r.value) return [r.code];
+    const { objects, delimitedPrefixes, truncated, cursor } = r.value;
+    assertEquals(truncated, cursor !== undefined);
+    return [objects.map((o: Any) => o.key), delimitedPrefixes, cursor, objects];
+  };
+  const keys = [
+    "a",
+    "a/1",
+    "a/2",
+    "a/b/3",
+    "a0",
+    "b/1",
+    "\u{ffff}",
+    "\u{1f600}",
+    "2026-01-01T00:00:00.000Z",
+  ];
+  await w.as("ana", "acme", async () => {
+    for (const key of keys) {
+      await c.r2("FILES", "put", key, key, {
+        ...{ customMetadata: { k: "v" }, httpMetadata: { contentType: "text/plain" } },
+      });
+    }
+  });
+  // In the order of the UTF-8 bytes, not of UTF-16.
+  const all = [
+    "2026-01-01T00:00:00.000Z",
+    "a",
+    "a/1",
+    "a/2",
+    "a/b/3",
+    "a0",
+    "b/1",
+    "\u{ffff}",
+    "\u{1f600}",
+  ];
+  const [found, none, , objects] = await list();
+  assertEquals([found, none], [all, []]);
+  assertEquals([objects[0].httpMetadata, objects[0].customMetadata], [undefined, undefined]);
+  const [, , , full] = await list({ include: ["httpMetadata", "customMetadata"], limit: 1 });
+  assertEquals([full[0].httpMetadata, full[0].customMetadata], [{ contentType: "text/plain" }, {
+    k: "v",
+  }]);
+  assertEquals((await list({ prefix: "a/" }))[0], ["a/1", "a/2", "a/b/3"]);
+  assertEquals((await list({ delimiter: "/" })).slice(0, 2), [
+    ["2026-01-01T00:00:00.000Z", "a", "a0", "\u{ffff}", "\u{1f600}"],
+    ["a/", "b/"],
+  ]);
+  assertEquals((await list({ delimiter: "/", prefix: "a/" })).slice(0, 2), [["a/1", "a/2"], [
+    "a/b/",
+  ]]);
+  assertEquals((await list({ startAfter: "a0" }))[0], ["b/1", "\u{ffff}", "\u{1f600}"]);
+  for (const options of [{}, { delimiter: "/" }, { prefix: "a" }]) {
+    const [whole, groups] = await list(options);
+    for (const limit of [1, 2, 3]) {
+      const got: unknown[][] = [[], []];
+      let cursor: unknown;
+      do {
+        const page = await list({ ...options, limit, cursor });
+        assert(page[0].length + page[1].length <= limit);
+        got[0].push(...page[0]);
+        got[1].push(...page[1]);
+        cursor = page[2];
+      } while (cursor);
+      assertEquals(got, [whole, groups], JSON.stringify([options, limit]));
+    }
+  }
+  for (
+    const bad of [{ limit: 0 }, { limit: 1001 }, { cursor: "x" }, { include: ["x"] }, { foo: 1 }]
+  ) {
+    assertEquals(await list(bad), ["bad_request"], JSON.stringify(bad));
+  }
+});
+
+both("env.<R2>: each bucket, customer and prefix apart", async (w) => {
+  const c = w.cell("DATA", "apart"), part = w.cell("PART", "apart");
+  const r2 = (tenant: string | null, bucket: string, method: string, ...args: unknown[]) =>
+    w.as("ana", tenant, () => c.r2(bucket, method, ...args));
+  await r2("acme", "FILES", "put", "k", "acme's");
+  await r2(null, "FILES", "put", "k", "the app's");
+  await r2("acme", "OTHER", "put", "k", "the other bucket's");
+  assertEquals((await r2("acme", "FILES", "get", "k")).value.text, "acme's");
+  assertEquals((await r2(null, "FILES", "get", "k")).value.text, "the app's");
+  // A key is a text: no path leaves the space of its customer.
+  const tricks = [
+    ...["../acme/k", "..%2Facme%2Fk", "../../acme/FILES/k", "/k", "k\0", '","acme","FILES"]\0k'],
+    ...["acme:FILES/k", "%00", ".."],
+  ];
+  for (const key of tricks) {
+    assertEquals((await r2("other", "FILES", "get", key)).value, null, key);
+    await r2("other", "FILES", "put", key, "other's");
+    assertEquals((await r2("other", "FILES", "get", key)).value.text, "other's", key);
+  }
+  assertEquals((await r2("other", "FILES", "list")).value.objects.length, tricks.length);
+  assertEquals((await r2("acme", "FILES", "list")).value.objects.length, 1);
+  assertEquals((await r2("acme", "FILES", "get", "k")).value.text, "acme's");
+  // An upload in parts belongs to its bucket, key and customer.
+  const id = (await w.as("ana", "acme", () => c.r2Multipart("up", [3]))).value.uploadId;
+  assertEquals(typeof id, "string");
+  // No name of a customer is empty or a path.
+  for (const tenant of ["", "..", "acme/FILES", "acme%2F"]) {
+    const e = await w.as("ana", null, () =>
+      zenithContext.run(
+        { ...zenithContext.getStore(), tenantId: tenant } as ZenithContext,
+        () => c.r2("FILES", "get", "k"),
+      ));
+    assertEquals([e.name, e.code], ["CellError", "bad_request"], tenant);
+  }
+
+  const mine = (method: string, ...args: unknown[]) =>
+    w.as("ana", "acme", () => part.r2("FILES", method, ...args));
+  assertEquals((await mine("put", "pub/x", "x")).value.key, "pub/x");
+  assertEquals((await mine("get", "pub/x")).value.text, "x");
+  assertEquals((await mine("list", { prefix: "pub/" })).value.objects.length, 1);
+  for (
+    const [method, ...args] of [
+      ...[["get", "k"], ["head", "pub"], ["put", "k", "x"], ["delete", ["pub/x", "k"]], ["list"]],
+      ...[["list", { prefix: "p" }], ["createMultipartUpload", "k"], ["get", "../pub/x"]],
+    ] as Array<[string, ...unknown[]]>
+  ) {
+    const e = await mine(method, ...args);
+    assertEquals([e.name, e.code, e.httpStatus], ["ZenithError", 119, 403], method);
+  }
+  assertEquals((await mine("get", "pub/x")).value.text, "x");
+  // Cloud Code is the server: whole buckets, in the customer of the request.
+  const own = Zen.Cells.env(w.appId).FILES as Any;
+  assertEquals(await w.as("ana", "acme", async () => await (await own.get("k")).text()), "acme's");
+  // A customer that leaves takes its objects and their contents, and nobody else's.
+  const before = (await contents(w)).length;
+  const erased = await w.app.engine.cells.eraseTenant("other");
+  assertEquals([erased, before - (await contents(w)).length], [tricks.length, tricks.length]);
+  assertEquals((await r2("other", "FILES", "list")).value.objects, []);
+  assertEquals((await r2("acme", "FILES", "get", "k")).value.text, "acme's");
+});
+
+both("env.<R2>: large contents are streamed, up to the limit, and in parts", async (w) => {
+  const c = w.cell("DATA", "large");
+  const ana = (fn: () => Promise<Any>) => w.as("ana", "acme", fn);
+  // Larger than what a call without a content may carry.
+  const size = 3 * MIB + 7;
+  assertEquals((await ana(() => c.r2Large("large", size))).value, { size, read: size, wrong: 0 });
+  const over = await ana(() => c.r2Large("large", 6 * MIB + 1));
+  assertEquals([over.name, over.code, over.httpStatus], ["CellError", "storage_limit", 507]);
+  // A source that breaks half way stores nothing, and the object is still the one before.
+  const broken = await ana(() => c.r2Large("large", size, 2 * MIB));
+  assert(broken.message, `a broken source must fail: ${JSON.stringify(broken)}`);
+  assertEquals((await ana(() => c.r2("FILES", "head", "large"))).value.size, size);
+  assertEquals(await until(async () => (await contents(w)).length === 1 || undefined), true);
+
+  const PART = 5 * MIB;
+  const made = (await ana(() =>
+    c.r2Multipart("parts", [PART, PART, 10], "complete", { customMetadata: { a: "b" } })
+  )).value;
+  assertEquals([made.size, made.same, made.customMetadata], [2 * PART + 10, true, { a: "b" }]);
+  assert(/^[0-9a-f]{32}-3$/.test(made.etag), made.etag);
+  const edge = await ana(() =>
+    c.r2Edge("parts", PART - 1, 2)
+  );
+  assertEquals(edge, new Uint8Array([(PART / 65536 - 1) % 251, 0]));
+  assertEquals((await ana(() => c.r2Edge("parts", 2 * PART - 1, 11))).length, 11);
+  const small = await ana(() => c.r2Multipart("small", [10, 10]));
+  assert(small.message.endsWith("(10011)"), small.message);
+  const uneven = await ana(() => c.r2Multipart("small", [PART, PART + 1, 1]));
+  assert(uneven.message.endsWith("(10048)"), uneven.message);
+  const late = await ana(() => c.r2Multipart("small", [10], "abort"));
+  assertEquals([late.value.name, late.value.code], ["CellError", "not_found"]);
+  assertEquals((await ana(() => c.r2("FILES", "head", "small"))).value, null);
+  // The objects, and the parts of the two uploads that were neither completed nor aborted.
+  assertEquals((await contents(w)).length, 1 + 3 + 2 + 3);
+  // Those go when their time ends, with the next upload.
+  await w.db.collection("_CellObjectUpload").updateMany({ expiresAt: { $exists: true } }, {
+    $set: { expiresAt: 1 },
+  });
+  await ana(() => c.r2Multipart("small", [1]));
+  assertEquals((await contents(w)).length, 1 + 3 + 1);
+  assertEquals(await w.db.collection("_CellObjectUpload").countDocuments({}), 0);
+});
+
 onWorkerd(
   "a call that is cut is asked again and done once, whichever engine answers",
   async (w) => {
@@ -560,7 +898,7 @@ onWorkerd(
   async (w) => {
     const key = await grantKey(w.masterKey, w.appId);
     const mint = (k = key, app = w.appId) =>
-      w.as("ana", "acme", () => mintContext(k, app, ["BOUND", "PEER"]));
+      w.as("ana", "acme", () => mintContext(k, app, ["BOUND", "PEER", "PART"]));
     const ask = async (
       grant: string | null,
       op = "db.count",
@@ -595,8 +933,32 @@ onWorkerd(
         ["functions.run", "notGranted"],
         ["agents.turn", "parity", [], "hi"],
         ["queue.send", "MAIL", [{ body: 1 }]],
+        ["r2.head", "FILES", "k"],
       ]
     ) assertEquals(await ask(`zc1.${p}.PEER.${m!.PEER}`, op as string, args), [403, 119]);
+    // The route of the contents, the same.
+    const stream = async (grant: string | null, op: string, args: unknown[], body = "x") => {
+      const r = await w.http("/zen/cells/bindings/stream", {
+        method: "POST",
+        headers: { "zen-application-id": w.appId, ...(grant ? { "zen-cells-grant": grant } : {}) },
+        body: cellFrame({ op, args }, new Blob([body])) as BodyInit,
+      });
+      const code = r.ok ? undefined : (await r.json()).code;
+      await r.body?.cancel().catch(() => {});
+      return [r.status, code];
+    };
+    const part = `zc1.${p}.PART.${m!.PART}`;
+    assertEquals(await stream(part, "r2.put", ["FILES", "pub/a", {}]), [200, undefined]);
+    assertEquals(await stream(part, "r2.put", ["FILES", "a", {}]), [403, 119]);
+    assertEquals(await stream(part, "r2.put", ["OTHER", "pub/a", {}]), [403, 119]);
+    assertEquals((await stream(part, "db.count", ["CellNote", {}]))[0], 400);
+    assertEquals(await stream(good, "r2.get", ["FILES", "pub/a", {}]), [403, 119]);
+    for (const grant of [null, `${part}x`, t]) {
+      assertEquals(await stream(grant, "r2.put", ["FILES", "pub/a", {}]), [401, 212]);
+    }
+    // A content never goes by the other route, where it would be held in memory.
+    assertEquals((await ask(part, "r2.put", ["FILES", "pub/a", {}]))[0], 400);
+
     // The ticket of an alarm opens nothing without the deployment's token.
     assertEquals(await ask(t), [401, 212]);
     assertEquals(await ask(good, "db.count", ["CellNote", {}], 1024 * 1024 + 1), [

@@ -70,7 +70,11 @@ const LEFT_OUT = new Map<string, string>([
     "_NotificationEvent",
     ...["_MediaRoom", "_MediaSignal", "_MediaSession", "_MediaRule"],
   ),
-  ...because("uploads that did not finish", "_FileUpload"),
+  ...because("uploads that did not finish", "_FileUpload", "_CellObjectUpload"),
+  ...because(
+    "the objects of the cells' R2 buckets: copy the file storage and this class with their own tools",
+    "_CellObject",
+  ),
   ...because("Zenith makes them again", "_FileVariant", "_SearchIndex", "_SearchDoc"),
   ...because("state of this server, not of the app", "_Migration", "_ZenithFeature"),
   ...because("a time series: back it up with the database's own tools", "_TimeSeries"),

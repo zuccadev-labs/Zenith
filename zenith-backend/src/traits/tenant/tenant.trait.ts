@@ -289,6 +289,8 @@ export const TenantTrait = createTraitDescriptor({
       if (cms) erased["_CmsEntry"] = (erased["_CmsEntry"] ?? 0) + cms;
       const files = await deps.traits["storage"]?.eraseTenant?.(tenantId);
       if (files) erased["_File"] = (erased["_File"] ?? 0) + files;
+      const objects = await deps.traits["cells"]?.eraseTenant?.(tenantId);
+      if (objects) erased["_CellObject"] = (erased["_CellObject"] ?? 0) + objects;
       const vectors = await deps.traits["vectordb"]?.eraseTenant?.(tenantId);
       if (vectors) erased["_VectorPoint"] = (erased["_VectorPoint"] ?? 0) + vectors;
       for (const cls of scopedClasses()) {
@@ -314,6 +316,7 @@ export const TenantTrait = createTraitDescriptor({
         ...scopedClasses(),
         ...(deps.traits["cms"] ? ["_CmsEntry"] : []),
         ...(deps.traits["storage"] ? ["_File"] : []),
+        ...(deps.traits["cells"] ? ["_CellObject"] : []),
       ];
       for (const cls of own) {
         const n = await db.count(cls, { tenantId });

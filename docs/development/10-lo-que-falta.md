@@ -94,14 +94,14 @@ Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto e
   el proxy con TLS. Con dos nodos en una máquina y RustFS 1.1.0 el _failover_ funciona
   ([ADR-025](../investigations/adr/25-cells-on-workerd.md#verificación)). Hasta entonces se activa con
   `cells.workerd.experimental: true`.
-- **La vuelta de workerd a Zenith entre máquinas:** la IA, `db`, las funciones, los agentes, KV, las colas y los
+- **La vuelta de workerd a Zenith entre máquinas:** la IA, `db`, las funciones, los agentes, KV, R2, las colas y los
   WebSockets funcionan en workerd como en `local` ([Celdas](../users/11-celdas.md#lo-que-zenith-da-a-una-celda)), probado
   con dos réplicas en una máquina. Falta probarlo con `https`, en máquinas distintas y con un clúster.
 - **`env.AI.stream`:** el RPC de una celda devuelve un valor entero, no trozos. Hace falta un canal propio en los dos
   proveedores.
 - **Identidad de más de 5 minutos:** un WebSocket con una celda pierde el acceso a Zenith a los 5 minutos. Renovarlo
   exige volver a comprobar la sesión del usuario, y la celda no la tiene.
-- **Bindings que faltan:** R2 sobre `storage`, Workflows y Cron sobre alarmas, D1, WebSockets hibernables y facets.
+- **Bindings que faltan:** Workflows y Cron sobre alarmas, D1, WebSockets hibernables y facets.
 - **Pasar a celdas** `realtime` (salas), `ratelimit`, `workflow` y `ZenithAgentOrchestrator`.
 - **Cuotas y métricas por celda:** CPU y peticiones por celda, y contadores en `observability`.
 

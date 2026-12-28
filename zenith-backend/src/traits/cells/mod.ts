@@ -2,7 +2,7 @@
  * @module @zenith/traits/cells
  *
  * Cells (ADR-019): the binding surface (Cloudflare Durable Objects API), the `local` and `workerd`
- * providers, KV and Queue bindings, and the agent conversation cell.
+ * providers, KV, Queue and R2 bindings, and the agent conversation cell.
  */
 export * from "./types.ts";
 export { CellId, CellIdFactory } from "./ids.ts";
@@ -77,3 +77,20 @@ export {
   type ZenCellsAPI,
 } from "./registry.ts";
 export { cellsRoutes, CellsTrait } from "./cells.trait.ts";
+export type {
+  R2Bucket,
+  R2Checksums,
+  R2Conditional,
+  R2GetOptions,
+  R2HTTPMetadata,
+  R2ListOptions,
+  R2MultipartOptions,
+  R2MultipartUpload,
+  R2Object,
+  R2ObjectBody,
+  R2Objects,
+  R2PutOptions,
+  R2Range,
+  R2UploadedPart,
+  R2Value,
+} from "./r2.ts";
