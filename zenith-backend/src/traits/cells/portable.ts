@@ -162,13 +162,14 @@ export function cellErrorOf(info: CellErrorInfo): Error {
 
 /**
  * The bindings of a cell class with `grants` (`cells.grants`): `env.DB`, `env.AI`, `env.FUNCTIONS`,
- * `env.AGENT_RUNTIME`, and its queues and KV namespaces by name. `call` runs an operation in Zenith: directly here,
- * over HTTP from workerd.
+ * `env.AGENT_RUNTIME`, and its queues and KV namespaces by name. `call` runs an operation in Zenith, and `stream` one
+ * that answers in pieces: directly here, over HTTP from workerd.
  */
 export function zenithBindings(
   grants: readonly string[],
   call: (op: string, args: unknown[]) => Promise<unknown>,
   kv: (name: string) => KVNamespace,
+  stream: (op: string, args: unknown[]) => ReadableStream<unknown>,
 ): Record<string, unknown> {
   const env: Record<string, unknown> = {};
   const methods = (piece: string, names: string[]) =>
@@ -184,8 +185,12 @@ export function zenithBindings(
         ...["find", "findOne", "count", "insert"],
         ...["update", "updateIf", "increment", "delete"],
       ]);
-    } else if (kind === "ai") env.AI = methods("ai", ["chat", "run", "rag", "embed"]);
-    else if (kind === "function") env.FUNCTIONS = methods("functions", ["run"]);
+    } else if (kind === "ai") {
+      env.AI = {
+        ...methods("ai", ["chat", "run", "rag", "embed"]),
+        stream: (...args: unknown[]) => stream("ai.stream", args),
+      };
+    } else if (kind === "function") env.FUNCTIONS = methods("functions", ["run"]);
     else if (kind === "agents") env.AGENT_RUNTIME = methods("agents", ["turn"]);
     else if (kind === "kv") env[name] = kv(name);
     else if (kind === "queue") {

@@ -19,11 +19,29 @@
   (`startRecording()`, `stopRecording()`) and the master key (`/zen/calls/:roomId/recording`, `Zen.Media`). Everybody inside is
   told (`onRecording`, `isRecording`), before publishing too. A room encrypted end to end is not recorded, nor one of a
   customer's own LiveKit.
+- **Cells, `env.AI.stream`:** a cell reads the model's reply chunk by chunk, on both providers, as a `ReadableStream` it can
+  iterate, send through a WebSocket or answer with. Whoever stops reading aborts the provider's call; a failure half way is a
+  `CellError`; 5 minutes and 8 Mi characters at most. Generate the workerd project again to have it.
+- **Cells, WebSockets past 5 minutes:** the identity of a WebSocket that a user opened from Zenith is renewed while it is open,
+  after looking again at the session, the user, their roles and their customer. When one of them no longer stands, `env` says so
+  and the socket is closed: 4001 without a session, 4003 for a change of roles or customer. `cells.identityMs` shortens the
+  5 minutes. Generate the workerd project again to have it.
+- **Cells, limits and metrics per class:** `cells.limits` caps the requests a minute that a class, or each of its cells, takes
+  from Zenith (429, code 155), counted among all the replicas with `rateLimit.store: "mongo"`. `observability` publishes
+  `zenith_cells_requests_total` and `zenith_cells_request_duration_seconds` by class, never by cell. CPU is not measured.
 
 ### Changed
 
+- **`cells.workerd.timeoutMs`** limits, in a `fetch()` of a cell, the time until its answer starts: a streamed body may take
+  longer. It used to cut the body too.
 - **Client SDK:** the browser tests also run in Firefox and WebKit (`E2E_BROWSER`): offline and post-quantum keys in the CI,
   large calls by hand in Firefox.
+
+### Fixed
+
+- **Cells on `local`, a deadline that reached other requests:** when a cell loaded a module on its first use (the AI SDK, with
+  `env.AI`), the requests that came later ran as part of that cell's call, and 5 minutes on their calls to cells with
+  `cells.grants` answered 212. A request now starts with a context of its own.
 
 ### Removed
 

@@ -1568,6 +1568,25 @@ export class EngineAuthFacade {
     return !!parent && parent.sub === doc.sub && parent.expiresAt > Date.now();
   }
 
+  /**
+   * Who the session `ref` is now, whatever its token: read from the database and, past the life of its access token,
+   * asked of engine-auth, as for a request. `null` when it ended. It throws when that cannot be known.
+   */
+  async sessionIdentity(ref: string): Promise<Identity | null> {
+    const read = async () => {
+      const doc = (await this.#db.findOne(SESSIONS, { where: { objectId: ref } })) as
+        | SessionDoc
+        | null;
+      return doc && await this.sessionStands(ref, doc.sub) ? doc : null;
+    };
+    const doc = await read();
+    if (!doc || doc.accessExp - 5 > nowS()) return doc && this.#identityOf(doc);
+    const fresh = await this.#refresh(doc, doc.tokenHash);
+    if (fresh) return this.#identityOf(fresh);
+    if (await read()) throw new Error("the session could not be checked with engine-auth");
+    return null;
+  }
+
   /** Whether the session of `tokenHash` still exists, belongs to `userId` and has not expired. */
   async sessionAlive(tokenHash: string, userId: string): Promise<boolean> {
     const doc = await this.#session(tokenHash);

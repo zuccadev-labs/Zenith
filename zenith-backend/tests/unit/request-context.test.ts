@@ -4,7 +4,8 @@
  */
 import { assertEquals } from "@std/assert";
 import { ZenithRouter } from "../../src/core/router.ts";
-import { zenithContext } from "../../src/core/cloud.ts";
+import { cellDeadline, zenithContext } from "../../src/core/context.ts";
+import { createRequestHandler } from "../../src/core/pipeline.ts";
 
 Deno.test("router: each request runs in its own context (app and user, never master)", async () => {
   const router = new ZenithRouter();
@@ -26,4 +27,17 @@ Deno.test("router: each request runs in its own context (app and user, never mas
   });
   assertEquals(master, { appId: "a2" });
   assertEquals(zenithContext.getStore(), undefined, "nothing leaks outside the request");
+});
+
+Deno.test("a request starts with nobody's context, whatever the runtime left behind", async () => {
+  const seen: unknown[] = [];
+  const handler = createRequestHandler([], () => {
+    seen.push(cellDeadline.getStore(), zenithContext.getStore());
+    return Promise.resolve(new Response());
+  });
+  await zenithContext.run(
+    { appId: "someone" },
+    () => cellDeadline.run({ until: 0 }, () => handler(new Request("http://x/"))),
+  );
+  assertEquals(seen, [undefined, undefined]);
 });

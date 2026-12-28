@@ -74694,7 +74694,7 @@
                 "properties": {
                   "op": {
                     "type": "string",
-                    "description": "La operación: db.find, ai.chat, functions.run, agents.turn, queue.send…"
+                    "description": "La operación: db.find, ai.chat, ai.stream, functions.run, agents.turn, queue.send…"
                   },
                   "args": {
                     "type": "array",
@@ -74726,6 +74726,12 @@
                       "description": "Lo que devuelve la operación"
                     }
                   }
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string",
+                  "description": "Con ai.stream: un JSON por línea, { value } por trozo y al final { end } o { error }"
                 }
               }
             }
