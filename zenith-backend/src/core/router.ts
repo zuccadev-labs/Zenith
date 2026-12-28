@@ -177,8 +177,8 @@ export function actorOf(principal: ZenithPrincipal): string {
   }
 }
 
-const forbidden = (error: string): Response =>
-  new Response(JSON.stringify({ code: 119, error }), {
+const forbidden = (error: string, reason?: string): Response =>
+  new Response(JSON.stringify({ code: 119, error, reason }), {
     status: 403,
     headers: { "Content-Type": "application/json" },
   });
@@ -547,7 +547,9 @@ export class ZenithRouter {
           route.inbound &&
           (enrichedCtx.license as { app?: string } | undefined)?.app !== route.inbound.app
         ) {
-          return finish(forbidden(`license required: ${route.inbound.app}`));
+          return finish(
+            forbidden(`license required: ${route.inbound.app}`, "license_required"),
+          );
         }
         try {
           // Read the body up to the route's limit before the handler sees it: a 413 (code 116) past it.

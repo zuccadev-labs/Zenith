@@ -427,7 +427,13 @@ export const LicensesTrait = createTraitDescriptor({
         if (isMaster(g.ctx)) return;
         const tenantId = g.ctx.tenantId;
         const license = tenantId ? await current(tenantId, app.id) : null;
-        if (!license) return refuse(403, 119, `license required: ${app.id}`);
+        if (!license) {
+          return json({
+            code: 119,
+            error: `license required: ${app.id}`,
+            reason: "license_required",
+          }, 403);
+        }
         g.ctx.license = effective(license);
       },
     };

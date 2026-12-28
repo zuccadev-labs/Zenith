@@ -256,6 +256,7 @@ Deno.test("inbound route: without a license in force the customer is refused wit
   const none = await e.call("/support/hooks/github/int-acme", body, headers);
   assertEquals([none.status, none.body.code], [403, 119]);
   assertEquals(none.body.error, "license required: support");
+  assertEquals(none.body.reason, "license_required");
 
   await e.license("acme", { status: "suspended" });
   e.traits.licenses.invalidate();

@@ -656,6 +656,7 @@ Deno.test("Zen.Cloud.run: keeps the customer and principal, applies the target a
     // The caller's app is licensed, the target's is not: refused with 119.
     let r = await call();
     assertEquals([r.status, r.body.code, r.body.error], [400, 119, `license required: ${b}`]);
+    assertEquals(r.body.reason, "license_required");
     assertEquals(seen, undefined);
 
     await e.license("acme", b);
@@ -670,7 +671,7 @@ Deno.test("Zen.Cloud.run: keeps the customer and principal, applies the target a
     // Naming another customer inside a request: refused, the target never runs.
     seen = undefined;
     r = await call("other");
-    assertEquals([r.status, r.body.code], [400, 119]);
+    assertEquals([r.status, r.body.code, r.body.reason], [400, 119, undefined]);
     assertEquals(seen, undefined);
 
     // Outside a request (a job): no customer needs master; a customer needs its licence, master or not.
@@ -682,6 +683,7 @@ Deno.test("Zen.Cloud.run: keeps the customer and principal, applies the target a
       const beta = await ZenCloud.run(`${b}_target`, {}, { tenantId: "beta", master: true })
         .catch((x) => x);
       assertEquals([beta.code, beta.message], [119, `license required: ${b}`]);
+      assertEquals([beta.reason, noTenant.reason], ["license_required", "license_required"]);
       assertEquals(await ZenCloud.run(`${b}_target`, {}, { tenantId: "acme" }), "done");
       assertEquals(seen.tenantId, "acme");
       const unknown = await ZenCloud.run(`nope${uid()}`, {}).catch((x) => x);

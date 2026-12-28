@@ -295,7 +295,8 @@ zen licenses set --id <licenseId> --status suspended
 ```
 
 Antes de cada función o ruta de una micro-app, Zenith comprueba que el cliente tiene una licencia activa y en
-vigor. Si no la tiene, responde 403 con el código 119 y el texto `license required: memory`. Un cambio de licencia
+vigor. Si no la tiene, responde 403 con el código 119 y `reason: "license_required"`, que lo distingue de las demás
+negativas con ese código. Un cambio de licencia
 tarda como mucho 30 segundos en aplicarse.
 
 Tu función recibe la licencia ya resuelta, con el plan y lo que cambia en ella:
