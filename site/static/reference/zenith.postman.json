@@ -1704,6 +1704,34 @@
       "name": "Admin",
       "item": [
         {
+          "name": "Lista los servicios de IA que puede tener un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/ai/services",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "ai",
+                "services"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Lista las apps del catálogo con sus releases",
           "request": {
             "method": "GET",
@@ -6375,6 +6403,106 @@
                 "admin",
                 "tenants",
                 ":tenantId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee el servicio de IA de un cliente, sin su clave",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/:tenantId/ai",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                ":tenantId",
+                "ai"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guarda el servicio de IA de un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/:tenantId/ai",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                ":tenantId",
+                "ai"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita el servicio de IA de un cliente y su clave",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/:tenantId/ai",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                ":tenantId",
+                "ai"
               ]
             }
           },

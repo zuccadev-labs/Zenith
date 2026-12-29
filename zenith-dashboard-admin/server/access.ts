@@ -48,6 +48,8 @@ const ROUTES: Record<string, string[]> = {
     "/admin/licenses",
     "/admin/licenses/apps",
     "/admin/plans/*/*",
+    "/admin/ai/services",
+    `${CUSTOMER}/ai`,
     "/admin/usage",
     "/admin/usage.csv",
     "/admin/billing/people",
@@ -143,6 +145,7 @@ const ROUTES: Record<string, string[]> = {
     "/zen/notifications/read-all",
   ],
   PUT: [
+    `${CUSTOMER}/ai`,
     ...[...CRM, ...ERP].map((list) => `${list}/*`),
     "/admin/erp/series/*",
     CUSTOMER,
@@ -164,6 +167,7 @@ const ROUTES: Record<string, string[]> = {
     "/zen/notifications/*/read",
   ],
   DELETE: [
+    `${CUSTOMER}/ai`,
     ...[...CRM, "/admin/erp/products", "/admin/erp/suppliers"].map((list) => `${list}/*`),
     `${CUSTOMER}/invitations/*`,
     `${CUSTOMER}/members/*`,

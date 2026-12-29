@@ -44,6 +44,7 @@ export const allowsAtom = atom((get) => {
     readLicences: can(has, "licenses:read") && on("licenses"),
     plans: can(has, "plans:manage"),
     usage: can(has, "usage:read") && on("metering"),
+    readAi: can(has, "tenants:read") && on("ai"),
   };
 });
 
@@ -107,6 +108,50 @@ export const membersAtom = part<Page<Member>>((zenith, id, signal, get) =>
   zenith.call(customerPath(id, "/members"), { query: pageQuery(get(membersPageAtom)), signal }));
 export const invitationsAtom = part<Invitation[]>((zenith, id, signal) =>
   zenith.call<{ results: Invitation[] }>(customerPath(id, "/invitations"), { signal }).then((r) => r.results));
+
+// ── Its own AI service ──
+export interface AiService {
+  id: string;
+  name: string;
+  models: string[];
+  needsBaseURL: boolean;
+}
+/** What Zenith tells of it: never the key. */
+export interface AiConnection {
+  service: string;
+  model: string;
+  baseURL?: string;
+  limits?: Record<string, number>;
+  updatedAt?: When;
+}
+export interface CustomerAi {
+  services: AiService[];
+  connection: AiConnection | null;
+}
+/** Nothing, when Zenith answers one of these: the server does not offer it, or there is none yet. */
+const orNull = <T>(run: Promise<T>, ...statuses: number[]): Promise<T | null> =>
+  run.catch((e) => {
+    if (e instanceof ApiError && statuses.includes(e.status)) return null;
+    throw e;
+  });
+export const customerAiAtom = part<CustomerAi | null>(async (zenith, id, signal) => {
+  const offered = await orNull(zenith.call<{ results: AiService[] }>("/admin/ai/services", { signal }), 404, 501);
+  if (!offered) return null;
+  return {
+    services: offered.results,
+    connection: await orNull(zenith.call<AiConnection>(customerPath(id, "/ai"), { signal }), 404),
+  };
+}, (get) => get(allowsAtom).readAi);
+
+/** Without the slash at the end, as Zenith keeps it. */
+export const tidyUrl = (text: string): string => text.trim().replace(/\/+$/, "");
+export const goodUrl = (text: string): boolean => {
+  const u = URL.canParse(text) ? new URL(text) : null;
+  return u?.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash;
+};
+/** Zenith keeps the stored key only for the same service at the same address: another one would receive it. */
+export const needsKey = (before: AiConnection | null, service: string, baseURL: string): boolean =>
+  !before || before.service !== service || (before.baseURL ?? "") !== baseURL;
 
 // ── Licences and plans ──
 export type Limits = Record<string, unknown>;

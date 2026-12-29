@@ -152,10 +152,21 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
   for (const r of ADMIN_ROUTES) {
     assert(r.path.startsWith("/admin/"), r.path);
     assert(
-      ["tenant-routes", "licenses-routes", "metering-routes", "crud-routes", "user-routes"]
-        .includes(r.target.capability),
+      [
+        "tenant-routes",
+        "ai-routes",
+        "licenses-routes",
+        "metering-routes",
+        "crud-routes",
+        "user-routes",
+      ].includes(r.target.capability),
       r.target.capability,
     );
+    // From the ai piece only the customers' own services: never a call to a model.
+    if (r.target.capability === "ai-routes") {
+      assert(r.target.path.startsWith("/ai/tenants/"), r.target.path);
+      assertEquals(permissionOf(r), r.method === "GET" ? "tenants:read" : "tenants:manage");
+    }
     if (r.target.capability === "crud-routes") {
       assertEquals(r.method, "GET");
       assertEquals(r.target.params?.className, "_User");

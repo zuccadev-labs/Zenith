@@ -15,8 +15,8 @@
  *   set to `null`): `licenses:manage` only moves numbers.
  * - **From where.** `admin.allowedIps`, when set, limits the callers' addresses (the pipeline's client address, so
  *   behind `trustedProxies` the real client).
- * - **What.** Only the routes in {@link ADMIN_ROUTES} (customers and their members, licenses and the micro-app
- *   catalogue, usage, reading users and ending their sessions) and `/admin/roles`. Not schemas, API keys, hooks,
+ * - **What.** Only the routes in {@link ADMIN_ROUTES} (customers, their members and their own AI service, licenses and
+ *   the micro-app catalogue, usage, reading users and ending their sessions) and `/admin/roles`. Not schemas, API keys, hooks,
  *   config, Cloud Code or shell.
  *   Each republished call runs the original route's handler with master rights, so the rules stay in one place.
  * - **Roles.** Base roles and custom ones, each a list of permissions. Nobody creates, edits or hands out a role
@@ -168,6 +168,30 @@ export const ADMIN_ROUTES: Array<
   },
   {
     method: "GET",
+    path: "/admin/ai/services",
+    summary: "Lista los servicios de IA que puede tener un cliente",
+    target: { capability: "ai-routes", method: "GET", path: "/ai/tenants/services" },
+  },
+  {
+    method: "GET",
+    path: "/admin/tenants/:tenantId/ai",
+    summary: "Lee el servicio de IA de un cliente, sin su clave",
+    target: { capability: "ai-routes", method: "GET", path: "/ai/tenants/:tenantId/connection" },
+  },
+  {
+    method: "PUT",
+    path: "/admin/tenants/:tenantId/ai",
+    summary: "Guarda el servicio de IA de un cliente",
+    target: { capability: "ai-routes", method: "PUT", path: "/ai/tenants/:tenantId/connection" },
+  },
+  {
+    method: "DELETE",
+    path: "/admin/tenants/:tenantId/ai",
+    summary: "Quita el servicio de IA de un cliente y su clave",
+    target: { capability: "ai-routes", method: "DELETE", path: "/ai/tenants/:tenantId/connection" },
+  },
+  {
+    method: "GET",
     path: "/admin/licenses/apps",
     summary: "Lista las micro-apps y sus planes",
     target: { capability: "licenses-routes", method: "GET", path: "/licenses/apps" },
@@ -309,6 +333,7 @@ export function permissionOf(r: (typeof ADMIN_ROUTES)[number]): string {
   const read = r.method === "GET";
   switch (r.target.capability) {
     case "tenant-routes":
+    case "ai-routes": // only a customer's own service
       return read ? "tenants:read" : "tenants:manage";
     case "licenses-routes":
       if (read) return "licenses:read";
@@ -336,6 +361,7 @@ export const AdminTrait = createTraitDescriptor({
     "uses:crm",
     "uses:erp",
     "uses:billing",
+    "uses:ai",
     "uses:automation",
     "uses:workflow",
     "uses:push",

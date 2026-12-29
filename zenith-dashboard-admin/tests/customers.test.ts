@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { ApiError } from "@core/api/client";
-import { addressOf, daysOf, goodAddress, minorMoney, standing } from "../src/customers/data";
+import { addressOf, daysOf, goodAddress, goodUrl, minorMoney, needsKey, standing, tidyUrl } from "../src/customers/data";
 import { caps, limitName, saying } from "../src/customers/show";
 import { customerTexts, wordOf } from "../src/customers/texts";
 
@@ -47,4 +47,13 @@ it("a refusal is said in the words of the screen, and any other as it came", asy
   await expect(saying(fail(400, 137), { 137: "taken" })).rejects.toThrow("taken");
   await expect(saying(fail(409), { 409: "last" })).rejects.toThrow("last");
   await expect(saying(fail(403, 119), { 409: "last" })).rejects.toBeInstanceOf(ApiError);
+});
+
+it("the key of an AI service is asked for again when it would go somewhere else", () => {
+  const before = { service: "custom", model: "m", baseURL: "https://ai.example.com/v1" };
+  expect(needsKey(null, "openai", "")).toBe(true);
+  expect(needsKey(before, "custom", tidyUrl(" https://ai.example.com/v1/ "))).toBe(false);
+  expect(needsKey(before, "custom", "https://other.example.com/v1")).toBe(true);
+  expect(needsKey({ service: "openai", model: "m" }, "anthropic", "")).toBe(true);
+  expect(["https://a.b/v1", "http://a.b", "https://u:p@a.b", "https://a.b/?k=1", "a.b"].map(goodUrl)).toEqual([true, false, false, false, false]);
 });

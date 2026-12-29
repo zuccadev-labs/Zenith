@@ -17,6 +17,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 
 | Operación                                                                                                       | Ruta                                                          | Acceso  |
 | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
+| [Lista los servicios de IA que puede tener un cliente](#get-admin-ai-services)                                  | `GET /admin/ai/services`                                      | Usuario |
 | [Lista las apps del catálogo con sus releases](#get-admin-apps)                                                 | `GET /admin/apps`                                             | Usuario |
 | [Crea una app en el catálogo](#post-admin-apps)                                                                 | `POST /admin/apps`                                            | Usuario |
 | [Cambia una app del catálogo](#put-admin-apps)                                                                  | `PUT /admin/apps`                                             | Usuario |
@@ -157,6 +158,9 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Crea un cliente](#post-admin-tenants)                                                                          | `POST /admin/tenants`                                         | Usuario |
 | [Lee un cliente](#get-admin-tenants-tenantid)                                                                   | `GET /admin/tenants/{tenantId}`                               | Usuario |
 | [Cambia o suspende un cliente](#put-admin-tenants-tenantid)                                                     | `PUT /admin/tenants/{tenantId}`                               | Usuario |
+| [Lee el servicio de IA de un cliente, sin su clave](#get-admin-tenants-tenantid-ai)                             | `GET /admin/tenants/{tenantId}/ai`                            | Usuario |
+| [Guarda el servicio de IA de un cliente](#put-admin-tenants-tenantid-ai)                                        | `PUT /admin/tenants/{tenantId}/ai`                            | Usuario |
+| [Quita el servicio de IA de un cliente y su clave](#delete-admin-tenants-tenantid-ai)                           | `DELETE /admin/tenants/{tenantId}/ai`                         | Usuario |
 | [Borra un cliente suspendido y todos sus datos](#post-admin-tenants-tenantid-erase)                             | `POST /admin/tenants/{tenantId}/erase`                        | Usuario |
 | [Lista las invitaciones pendientes de un cliente](#get-admin-tenants-tenantid-invitations)                      | `GET /admin/tenants/{tenantId}/invitations`                   | Usuario |
 | [Invita a alguien a un cliente por su email](#post-admin-tenants-tenantid-invitations)                          | `POST /admin/tenants/{tenantId}/invitations`                  | Usuario |
@@ -187,6 +191,25 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Cambia el papel o el estado de un miembro](#put-admin-workspaces-members-memberid)                             | `PUT /admin/workspaces/members/{memberId}`                    | Usuario |
 | [Quita a un miembro de su espacio de trabajo](#delete-admin-workspaces-members-memberid)                        | `DELETE /admin/workspaces/members/{memberId}`                 | Usuario |
 | [Busca a quién añadir, por su nombre o su email](#get-admin-workspaces-people)                                  | `GET /admin/workspaces/people`                                | Usuario |
+
+## Lista los servicios de IA que puede tener un cliente {#get-admin-ai-services}
+
+`GET /admin/ai/services`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:read (RBAC); ejecuta GET /ai/tenants/services.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].name`, `results[].models`, `results[].needsBaseURL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/ai/services" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
 
 ## Lista las apps del catálogo con sus releases {#get-admin-apps}
 
@@ -4153,6 +4176,96 @@ curl -X PUT "http://localhost:1409/admin/tenants/<tenantId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
+```
+
+## Lee el servicio de IA de un cliente, sin su clave {#get-admin-tenants-tenantid-ai}
+
+`GET /admin/tenants/{tenantId}/ai`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:read (RBAC); ejecuta GET /ai/tenants/:tenantId/connection.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `tenantId`, `service`, `model`, `baseURL`, `limits`, `limits.rpm`, `limits.tpm`, `limits.rpd`, `hasKey`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/tenants/<tenantId>/ai" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Guarda el servicio de IA de un cliente {#put-admin-tenants-tenantid-ai}
+
+`PUT /admin/tenants/{tenantId}/ai`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:manage (RBAC); ejecuta PUT /ai/tenants/:tenantId/connection.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre       | Tipo      | Requerido | Descripción                                   |
+| ------------ | --------- | --------- | --------------------------------------------- |
+| `service`    | `string`  | Sí        |                                               |
+| `model`      | `string`  | Sí        |                                               |
+| `key`        | `string`  | No        |                                               |
+| `baseURL`    | `string`  | No        | Dirección pública https; `custom` la necesita |
+| `limits`     | `object`  | No        |                                               |
+| `limits.rpm` | `integer` | No        |                                               |
+| `limits.tpm` | `integer` | No        |                                               |
+| `limits.rpd` | `integer` | No        |                                               |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `tenantId`, `service`, `model`, `baseURL`, `limits`, `limits.rpm`, `limits.tpm`, `limits.rpd`, `hasKey`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/tenants/<tenantId>/ai" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"service":"<service>","model":"<model>"}'
+```
+
+## Quita el servicio de IA de un cliente y su clave {#delete-admin-tenants-tenantid-ai}
+
+`DELETE /admin/tenants/{tenantId}/ai`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:manage (RBAC); ejecuta DELETE /ai/tenants/:tenantId/connection.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `removed`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/tenants/<tenantId>/ai" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
 ## Borra un cliente suspendido y todos sus datos {#post-admin-tenants-tenantid-erase}
