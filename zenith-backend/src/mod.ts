@@ -1595,7 +1595,7 @@ export async function createZenithApp(
     if (engine.observability_init) engine.observability_init();
     if (engine.acl_init) engine.acl_init(config);
     if (engine.ratelimit_init) await engine.ratelimit_init();
-    if (engine.ai_init) engine.ai_init(config);
+    if (engine.ai_init) await engine.ai_init(config);
 
     if (config.pluginsPath || config.linkedPlugins) {
       console.log(

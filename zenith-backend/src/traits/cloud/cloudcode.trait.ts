@@ -764,7 +764,12 @@ export const CloudCodeTrait = createTraitDescriptor({
               const reason = e instanceof ZenReauthRequired || e instanceof ZenLicenseRequired
                 ? { reason: e.reason }
                 : {};
-              return json(400, { code, error: err.message ?? "Cloud function failed.", ...reason });
+              return json(400, {
+                ...(e instanceof ZenithError ? e.extra : {}),
+                code,
+                error: err.message ?? "Cloud function failed.",
+                ...reason,
+              });
             }
             console.error(`[Cloud:${functionName}] failed:`, e);
             return json(400, { code: 141, error: "Cloud function failed." });

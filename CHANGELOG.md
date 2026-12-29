@@ -13,6 +13,20 @@
 - **Licenses:** the refusal of a customer without a license in force carries `reason: "license_required"`, in functions, routes,
   inbound routes and the error of `Zen.Cloud.run`. Code 119 also means other things, and only the text told them apart.
 
+- **AI: each customer may bring its own service and key** (`aiConfig.tenantConnections`, over syncbin's engine-llm 0.10.0).
+  `provider: "tenant"` in `Zen.AI.chat`, `stream`, `run` and `rag` uses the service of the request's customer, never the
+  project's. `Zen.AI.tenants` and the master routes `/ai/tenants/…` read, set and remove it; the key is encrypted at rest,
+  never comes back and is deleted with the customer. Only public `https` addresses are reached.
+
+### Changed
+
+- `ai_init` is asynchronous.
+
+### Fixed
+
+- The extra fields of a `ZenithError` (such as `reason`) thrown in a Cloud function reach its caller; before, only `code`
+  and `error` did.
+
 ## [0.13.0] — 2026-12-28
 
 ### Added

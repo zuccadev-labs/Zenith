@@ -7956,6 +7956,134 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Lista los servicios de IA que puede elegir un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai/tenants/services",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "tenants",
+                "services"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consulta el servicio de IA propio de un cliente, sin su clave",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai/tenants/:tenantId/connection",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "tenants",
+                ":tenantId",
+                "connection"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guarda el servicio de IA propio de un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/ai/tenants/:tenantId/connection",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "tenants",
+                ":tenantId",
+                "connection"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita el servicio de IA propio de un cliente y su clave",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai/tenants/:tenantId/connection",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "tenants",
+                ":tenantId",
+                "connection"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },

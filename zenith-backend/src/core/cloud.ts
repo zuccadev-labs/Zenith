@@ -24,6 +24,7 @@ import type {
   AiRunOptions,
   AiSource,
 } from "../traits/ai/ai.trait.ts";
+import type { AiTenantConnections } from "../traits/ai/tenant-connections.ts";
 import type { AiRunResult } from "../traits/ai/tool-loop.ts";
 import type { AiEvent, AiMessage, AiReply } from "../adapters/ai/types.ts";
 import type {
@@ -3359,7 +3360,7 @@ export const ZenVectorDB: {
 
 /** What every {@link ZenAI} call takes besides its own options. */
 export interface ZenAIOptions {
-  /** A name of `aiConfig.providers`; without it, the default one. */
+  /** A name of `aiConfig.providers`, or `tenant` for the customer's own service; without it, the default one. */
   provider?: string;
   /** Runs as the server: outside the limit per user and, in `rag`, over every ACL. */
   useMasterKey?: boolean;
@@ -3408,7 +3409,17 @@ export const ZenAI: {
   ): Promise<AiReply & { sources: AiSource[] }>;
   /** One vector per text, with the provider that has `embeddingModel`. */
   embed(texts: string[], options?: { provider?: string; model?: string }): Promise<number[][]>;
+  /**
+   * The customers' own AI services (`aiConfig.tenantConnections`), used with `provider: "tenant"`. It checks nobody's
+   * permission: the function that calls it does.
+   */
+  readonly tenants: AiTenantConnections;
 } = {
+  get tenants() {
+    const found = aiPiece().tenants;
+    if (found) return found;
+    throw new Error("Zen.AI.tenants: it is off (aiConfig.tenantConnections).");
+  },
   chat: async (messages, { provider, useMasterKey, ...options } = {}) =>
     await aiPiece().chat(provider, conversation(messages), { ...options, limited: !useMasterKey }),
   stream: async function* (messages, { provider, useMasterKey, ...options } = {}) {

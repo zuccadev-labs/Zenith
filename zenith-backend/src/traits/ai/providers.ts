@@ -6,6 +6,7 @@ import { createAnthropicAdapter } from "../../adapters/ai/anthropic.adapter.ts";
 import { createGeminiAdapter } from "../../adapters/ai/gemini.adapter.ts";
 import { createOpenAIAdapter } from "../../adapters/ai/openai.adapter.ts";
 import type { AiAdapter } from "../../adapters/ai/types.ts";
+import type { AiTenantConnectionsConfig } from "./tenant-connections.ts";
 
 /** The API a provider speaks. `openai-compatible`: any server with OpenAI's (Ollama, vLLM, LM Studio…). */
 export type AiProviderKind = "anthropic" | "openai" | "openai-compatible" | "gemini";
@@ -49,6 +50,11 @@ export interface AiConfig {
   /** Providers by name. */
   readonly providers?: Readonly<Record<string, AiProviderConfig>>;
   readonly limits?: AiLimits;
+  /**
+   * Customers may bring their own AI service and key, used with `provider: "tenant"`. It needs syncbin's engine-llm
+   * 0.10.0 or later, and `ZENITH_CHANNEL_SECRETS_KEY` in production.
+   */
+  readonly tenantConnections?: true | AiTenantConnectionsConfig;
   /** With `defaultProvider: "ollama"` (default `http://localhost:11434`). */
   readonly ollamaUrl?: string;
   /** With `defaultProvider: "custom"`: the base URL of a server with OpenAI's API. */
