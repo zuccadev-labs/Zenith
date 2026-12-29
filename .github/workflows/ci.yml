@@ -475,10 +475,10 @@ jobs:
           ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
           ENGINE_MAIL_LIB_DIR: ${{ runner.temp }}/engine-mail/features
           ENGINE_CALENDAR_LIB_DIR: ${{ runner.temp }}/engine-calendar/features
+          DENO_CERT: ${{ runner.temp }}/mail-lab/ca.pem
         run: |
           ../tools/mail-lab.sh up "$RUNNER_TEMP/mail-lab"
           source "$RUNNER_TEMP/mail-lab/env"
-          export DENO_CERT="$RUNNER_TEMP/mail-lab/ca.pem"
           deno test --allow-all --no-check --unstable-kv --frozen --filter "/, engine-(mail|calendar):/" \
             tests/integration/mail-real.test.ts tests/integration/calendar-real.test.ts
           ../tools/mail-lab.sh down
