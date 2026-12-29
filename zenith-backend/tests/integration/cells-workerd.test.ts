@@ -17,6 +17,7 @@ import {
   type WorkerdNode,
 } from "../../src/traits/cells/workerd.ts";
 import { CellError } from "../../src/traits/cells/types.ts";
+import { freePort } from "../_free_port.ts";
 
 const FIXTURES = new URL("../fixtures/cells/", import.meta.url).pathname;
 const BIN = Deno.env.get("WORKERD_BIN");
@@ -35,13 +36,6 @@ if (!BIN) {
 if (BIN && !MONGO) console.warn("[skip] cells-workerd, app boot: set ZENITH_TEST_MONGO");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function freePort(): number {
-  const l = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const port = (l.addr as Deno.NetAddr).port;
-  l.close();
-  return port;
-}
 
 async function until(cond: () => Promise<boolean>, ms: number) {
   const end = Date.now() + ms;
