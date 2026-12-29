@@ -94,6 +94,7 @@ function failure(where: string, code: string, detail = ""): ZenithError {
       return say("the server did not take the message.");
     case "unknown_outcome":
       return say("the connection was cut while sending: the message may have been sent.");
+    case "bad_certificate": // after 0.1.0; before, in the text of the next one
     case "upstream_unavailable":
       return /certificate/.test(detail)
         ? say("the certificate is not valid for this host, so nothing was sent to it.")

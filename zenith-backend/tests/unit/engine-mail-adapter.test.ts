@@ -126,6 +126,13 @@ Deno.test("engine-mail: a failure says what happened in our words, not the engin
     "may have been sent",
   );
   assert(!cut.message.includes("whatever"));
+  for (const word of ["upstream_unavailable", "bad_certificate"]) {
+    await assertRejects(
+      () => send(engine(new Error(`${word}: the certificate is not valid`))),
+      Error,
+      "certificate is not valid for this host",
+    );
+  }
   await assertRejects(
     () => send(engine(new Error("bad_key: x"))),
     Error,
