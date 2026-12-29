@@ -224,8 +224,11 @@ export function channelOAuth(use: OAuthUse, secret: () => string): ChannelOAuth 
     }
     if (status === 200 && typeof answer?.access_token === "string") return answer;
     if (answer?.error === "invalid_grant") throw reconnect();
-    const code = /^[a-z_]{1,40}$/.test(String(answer?.error)) ? answer.error : status;
-    console.error(`[channelOAuth] ${name}: ${code}`);
+    // Only words of ours reach the log.
+    const who = name === "google" ? "google" : "microsoft";
+    const code = ["invalid_client", "invalid_request", "invalid_scope", "unauthorized_client"]
+      .find((c) => c === answer?.error);
+    console.error(`[channelOAuth] ${who}: ${code ?? "another error"} (HTTP ${status})`);
     throw ZenithErrors.providerFailed(`${name} did not give the tokens.`);
   };
 
