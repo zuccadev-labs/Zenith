@@ -587,6 +587,7 @@ Deno.test({
     // deno-lint-ignore no-explicit-any
     let cloud: any;
     let later: Promise<void> | undefined;
+    const { promise: returned, resolve: tenantFromReturned } = Promise.withResolvers<void>();
     const routes = () => {
       Zen.Cloud.define("probe_nested", () => {
         attempt("nested run", victim);
@@ -606,7 +607,8 @@ Deno.test({
           // A trigger fired by a write tenantFrom makes runs in tenantFrom's context.
           await cloud.runBeforeSave("ProbeRow", { object: { n: 1 }, master: true });
           later = new Promise((r) =>
-            setTimeout(() => {
+            setTimeout(async () => {
+              await returned; // however slow this computer is
               attempt("timer", victim);
               attempt("timer with grant", () =>
                 forTenantId(zenithContext.getStore(), "globex", { grant }));
@@ -621,7 +623,10 @@ Deno.test({
           );
           return ok ? "acme" : null;
         },
-        handler: () => Response.json({ ok: true }),
+        handler: () => {
+          tenantFromReturned();
+          return Response.json({ ok: true });
+        },
       });
     };
     const e = await engine({ routes: () => quiet(routes) });
