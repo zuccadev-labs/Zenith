@@ -14,11 +14,13 @@
  */
 import { P, ParseError, usernameRefusal } from "./engine-auth.ts";
 import { AccountApiError, type AccountLookupApi, isAnonymousAccount } from "./account-client.ts";
-import { Limiter } from "./account-flows.ts";
+import { Limiter, type SharedLimits } from "./account-flows.ts";
 
 export interface AccountLookupOptions {
   readonly api: AccountLookupApi;
   readonly now?: () => number;
+  /** Where the attempts of every replica count (account-flows.ts). */
+  readonly limits?: SharedLimits;
   readonly log?: (msg: string) => void;
 }
 
@@ -43,7 +45,7 @@ export class AccountLookup {
   constructor(o: AccountLookupOptions) {
     this.#api = o.api;
     this.#log = o.log ?? ((m) => console.warn(`[engine-auth] ${m}`));
-    this.#checkByIp = new Limiter(30, 60_000, o.now ?? (() => Date.now()));
+    this.#checkByIp = new Limiter("username-ip", 30, 60_000, o.now ?? (() => Date.now()), o.limits);
   }
 
   /** `POST /account/username/check {username}`: `{available, username}`, or 400 (142) with `reason` for an invalid name. */
@@ -51,7 +53,7 @@ export class AccountLookup {
     body: Record<string, unknown>,
     ip: string,
   ): Promise<{ available: boolean; username: string }> {
-    if (!this.#checkByIp.take(ip)) {
+    if (!await this.#checkByIp.take(ip)) {
       throw new ParseError(P.REQUEST_LIMIT_EXCEEDED, "Too many requests; try again later.", 429);
     }
     const raw = typeof body.username === "string" ? body.username : "";

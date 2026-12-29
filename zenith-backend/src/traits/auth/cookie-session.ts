@@ -186,7 +186,7 @@ export function proofClaimsRefusal(p: ParsedProof, origin: string, nowS: number)
   return null;
 }
 
-/** Proof ids seen lately: a proof is good once. In memory: one Zenith process (b-00); see the docs for replicas. */
+/** Proof ids seen lately by this process, before asking the database (`claimProof`): a proof is good once. */
 export class ProofReplay {
   readonly #seen = new Map<string, number>();
   constructor(readonly ttlMs = (PROOF_SKEW_S * 2 + 5) * 1000, readonly max = 100_000) {}

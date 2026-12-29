@@ -211,11 +211,12 @@ esa persona. Los registros de auditoría la nombran `device:<keyId>` y la medici
 | `POST /device/code`                                 | 10 por minuto e IP         |
 | `POST /device/token`                                | 120 por minuto e IP        |
 | `/device/verify`, `/device/approve`, `/device/deny` | 20 por minuto y persona    |
-| Códigos desconocidos o caducados, entre todos       | 100 por minuto y réplica   |
+| Códigos desconocidos o caducados, entre todos       | 100 por minuto             |
 | Vida de la clave                                    | `maxKeyTtlDays`, hasta 365 |
 | Peticiones por minuto de una clave de dispositivo   | 600                        |
 
-Los límites por IP cuentan en cada réplica. Sin una dirección de cliente fiable (un proxy fuera de
+Los límites cuentan entre todas las réplicas con `rateLimit.store: "mongo"` (lo normal en producción); con `memory`, en
+cada una. Sin una dirección de cliente fiable (un proxy fuera de
 `trustedProxies`), las rutas sin sesión responden 503, como la recuperación de cuenta.
 
 ## Lo que no he comprobado

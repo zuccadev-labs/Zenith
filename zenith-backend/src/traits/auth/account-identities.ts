@@ -24,7 +24,7 @@ import {
   type SocialIdentity,
   socialProviderOf,
 } from "./account-client.ts";
-import { Limiter } from "./account-flows.ts";
+import { Limiter, type SharedLimits } from "./account-flows.ts";
 import { engineRefusal, P, ParseError, passkeyAssertion } from "./engine-auth.ts";
 
 /** An engine-auth provider id, as `engineAuth.social.providers` and the `authData` keys name it. */
@@ -70,6 +70,8 @@ export interface AccountIdentitiesOptions {
   /** After a provider is linked or a passkey registered: the account e-mail's notice (`what` is in Spanish). */
   readonly notify?: (userId: string, what: string) => Promise<void>;
   readonly now?: () => number;
+  /** Where the attempts of every replica count (account-flows.ts). */
+  readonly limits?: SharedLimits;
   readonly log?: (msg: string) => void;
 }
 
@@ -105,7 +107,13 @@ export class AccountIdentities {
   constructor(o: AccountIdentitiesOptions) {
     this.#o = { ...o, log: o.log ?? ((m) => console.warn(`[engine-auth] ${m}`)) };
     this.#social = new Set(o.social ?? []);
-    this.#changes = new Limiter(30, 15 * 60_000, o.now ?? (() => Date.now()));
+    this.#changes = new Limiter(
+      "identity-change",
+      30,
+      15 * 60_000,
+      o.now ?? (() => Date.now()),
+      o.limits,
+    );
   }
 
   get socialEnabled(): boolean {
@@ -156,7 +164,7 @@ export class AccountIdentities {
    */
   async applyAuthData(userId: string, authData: unknown): Promise<void> {
     const plan = await this.planAuthData(authData);
-    if (!this.#changes.take(userId)) throw limited();
+    if (!await this.#changes.take(userId)) throw limited();
     // What was linked before this request: an id mismatch undoes only a link this request made.
     const before = plan.some((s) => !("unlink" in s))
       ? (await this.#call(() => this.#o.api.socials({ userId }))).identities ?? []
@@ -242,7 +250,7 @@ export class AccountIdentities {
   /** `POST /account/passkeys/register/options`: `{ceremony, options}` for `navigator.credentials.create()`. */
   async registerOptions(userId: string): Promise<PasskeyCeremony> {
     await this.requirePasskeys();
-    if (!this.#changes.take(userId)) throw limited();
+    if (!await this.#changes.take(userId)) throw limited();
     const r = await this.#call(() => this.#o.api.passkeyRegisterOptions({ userId }));
     return { ceremony: r.ceremony, options: r.options };
   }
@@ -279,7 +287,7 @@ export class AccountIdentities {
     await this.requirePasskeys();
     const pid = this.#passkeyId(id);
     const name = this.#name(body.name, true)!;
-    if (!this.#changes.take(userId)) throw limited();
+    if (!await this.#changes.take(userId)) throw limited();
     await this.#call(() => this.#o.api.passkeyRename({ userId, id: pid, name }));
     return { ok: true };
   }
@@ -288,7 +296,7 @@ export class AccountIdentities {
   async remove(userId: string, id: unknown): Promise<{ ok: true }> {
     await this.requirePasskeys();
     const pid = this.#passkeyId(id);
-    if (!this.#changes.take(userId)) throw limited();
+    if (!await this.#changes.take(userId)) throw limited();
     await this.#call(() => this.#o.api.passkeyDelete({ userId, id: pid }));
     return { ok: true };
   }

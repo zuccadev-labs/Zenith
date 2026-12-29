@@ -22,7 +22,7 @@ import {
   type SessionsApi,
 } from "./account-client.ts";
 import type { Device } from "../../core/device.ts";
-import { Limiter } from "./account-flows.ts";
+import { Limiter, type SharedLimits } from "./account-flows.ts";
 
 const SESSIONS = "_Session";
 /** engine-auth session ids (`eas_<hex>`, UUIDs) and Zenith/engine-auth user ids. */
@@ -34,6 +34,8 @@ export interface AccountSessionsOptions {
   /** Deletes the Zenith sessions (`_Session`) of `userId` whose engine-auth `sid` is in `sids`; how many. */
   readonly dropSessions: (userId: string, sids: ReadonlySet<string>) => Promise<number>;
   readonly now?: () => number;
+  /** Where the attempts of every replica count (account-flows.ts). */
+  readonly limits?: SharedLimits;
   readonly log?: (msg: string) => void;
 }
 
@@ -70,7 +72,13 @@ export class AccountSessions {
 
   constructor(o: AccountSessionsOptions) {
     this.#o = { ...o, log: o.log ?? ((m) => console.warn(`[engine-auth] ${m}`)) };
-    this.#revokeByUser = new Limiter(30, 15 * 60_000, o.now ?? (() => Date.now()));
+    this.#revokeByUser = new Limiter(
+      "session-revoke",
+      30,
+      15 * 60_000,
+      o.now ?? (() => Date.now()),
+      o.limits,
+    );
   }
 
   /** `{results: [...]}`, newest first, the caller's own session marked `current` (`currentSid`). */
@@ -109,7 +117,7 @@ export class AccountSessions {
   async revoke(userId: string, sid: unknown): Promise<{ revoked: number }> {
     this.#id(userId, "userId");
     const id = this.#id(sid, "sid");
-    if (!this.#revokeByUser.take(userId)) throw limited();
+    if (!await this.#revokeByUser.take(userId)) throw limited();
     return await this.#ending(
       userId,
       () => this.#call(() => this.#o.api.revokeSession({ userId, sid: id })),
@@ -124,7 +132,7 @@ export class AccountSessions {
   async revokeOthers(userId: string, keepSid?: string): Promise<{ revoked: number }> {
     this.#id(userId, "userId");
     if (keepSid !== undefined) this.#id(keepSid, "keepSid");
-    if (!this.#revokeByUser.take(userId)) throw limited();
+    if (!await this.#revokeByUser.take(userId)) throw limited();
     return await this.#ending(
       userId,
       () =>

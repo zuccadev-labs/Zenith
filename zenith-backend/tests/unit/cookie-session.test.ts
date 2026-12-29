@@ -15,6 +15,8 @@ import {
   type SessionSigner,
 } from "../../src/traits/auth/cookie-session.ts";
 import { cookieSessionRoutes, withCookieSignIn } from "../../src/traits/auth/cookie-routes.ts";
+import { claimDelivery } from "../../src/security/inbound-replay.ts";
+import { fakeDb } from "./_fake_db.ts";
 import { corsHeadersFor, setCredentialedOrigins } from "../../src/core/pipeline.ts";
 
 type Row = Record<string, any>;
@@ -127,7 +129,7 @@ function proof(kid: string, over: Record<string, unknown> = {}) {
   return `${payload}.${enc(`sig.${kid}.${msg}`)}`;
 }
 
-function setup() {
+function setup(claimProof?: (jti: string, ttlSeconds: number) => Promise<boolean>) {
   const db = memCrud();
   const engine = fakeEngine();
   const f = new EngineAuthFacade(cfg, db.crud, {
@@ -137,7 +139,7 @@ function setup() {
   });
   const signer = fakeSigner();
   const options = cookieSessionsOptions({ origins: [ORIGIN], accessSeconds: 120 });
-  const deps = { facade: () => f, signer: () => signer, options: () => options };
+  const deps = { facade: () => f, signer: () => signer, options: () => options, claimProof };
   const [refresh, logout] = cookieSessionRoutes(deps);
   const signUp: (req: Request, ctx: unknown) => Promise<Response> = async (req) => {
     const body = await req.json();
@@ -325,6 +327,24 @@ Deno.test("cookie sessions: refresh is refused while engine-auth's tokens are be
   const first = await signIn(signInReq(), {});
   sessions()[0].leaseUntil = Date.now() + 30_000;
   assertEquals((await refresh.handler(refreshReq(cookieOf(first)!, proof("kA")))).status, 409);
+});
+
+Deno.test("cookie sessions: a proof another replica took is refused; without the database, 503", async () => {
+  const shared = fakeDb() as never;
+  const claim = async (jti: string, ttlSeconds: number) =>
+    !!await claimDelivery(shared, "session.proof", jti, { ttlSeconds });
+  const [a, b] = [setup(claim), setup(claim)];
+  const p = proof("kA");
+  const first = await a.signIn(signInReq(), {});
+  assertEquals((await a.refresh.handler(refreshReq(cookieOf(first)!, p))).status, 200);
+  const other = cookieOf(await b.signIn(signInReq(), {}))!;
+  assertEquals((await b.refresh.handler(refreshReq(other, p))).status, 400);
+
+  const down = setup(() => Promise.reject(new Error("no database")));
+  const cookie = cookieOf(await down.signIn(signInReq(), {}))!;
+  const res = await down.refresh.handler(refreshReq(cookie, proof("kA")));
+  assertEquals(res.status, 503);
+  assertEquals(res.headers.get("set-cookie"), null, "the session is kept");
 });
 
 Deno.test("cookie sessions: 501 when not configured", async () => {

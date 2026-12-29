@@ -17,7 +17,8 @@
  * only in the mailed link.
  */
 import type { EmailAdapter } from "../../adapters/email/types.ts";
-import { randomBytes, toBase64Url } from "../../core/crypto.ts";
+import { randomBytes, sha256Hex, toBase64Url } from "../../core/crypto.ts";
+import type { RateLimitStore } from "../../security/rate-limit-store.ts";
 import { type AccountApi, AccountApiError, type AccountView } from "./account-client.ts";
 import { type AuthCrud, P, ParseError, USERNAME_REFUSALS, usernameRefusal } from "./engine-auth.ts";
 
@@ -44,21 +45,52 @@ export interface AccountFlowsOptions {
   /** Ends the user's Zenith sessions (`_Session`), but `keepToken`'s. */
   readonly endSessions: (userId: string, keepToken?: string) => Promise<void>;
   readonly now?: () => number;
+  /** Where the attempts of every replica count. Without it, each replica counts its own. */
+  readonly limits?: SharedLimits;
   readonly log?: (msg: string) => void;
 }
 
-/** A sliding window of attempts per key, in memory (per instance; engine-auth limits codes globally). */
+/** The store of the ratelimit piece, asked on each attempt: the boot sets it after these classes are made. */
+export type SharedLimits = () => RateLimitStore | undefined;
+
+/**
+ * Attempts per key: a sliding window in this process and, when the ratelimit piece counts in MongoDB, a fixed window
+ * shared by every replica too. While MongoDB does not answer, only the first one limits. The keys are addresses,
+ * e-mails and user ids: the shared store gets their hash.
+ */
 export class Limiter {
   #hits = new Map<string, number[]>();
-  constructor(readonly max: number, readonly windowMs: number, readonly now: () => number) {}
+  constructor(
+    readonly name: string,
+    readonly max: number,
+    readonly windowMs: number,
+    readonly now: () => number,
+    readonly shared?: SharedLimits,
+  ) {}
+
+  async #of(key: string): Promise<{ store: RateLimitStore; id: string } | null> {
+    const store = this.shared?.();
+    if (!store || store.kind === "memory") return null;
+    return { store, id: `try:${this.name}:${(await sha256Hex(key)).slice(0, 32)}` };
+  }
+
   /** Whether `key` has used up the window, without counting. */
-  full(key: string): boolean {
+  async full(key: string): Promise<boolean> {
     const t = this.now();
-    return (this.#hits.get(key) ?? []).filter((x) => t - x < this.windowMs).length >= this.max;
+    if ((this.#hits.get(key) ?? []).filter((x) => t - x < this.windowMs).length >= this.max) {
+      return true;
+    }
+    const s = await this.#of(key);
+    return !!s && await s.store.peek(s.id, this.windowMs, t) >= this.max;
   }
   /** Counts one; false when over the limit. */
-  take(key: string): boolean {
+  async take(key: string): Promise<boolean> {
     const t = this.now();
+    if (!this.#takeHere(key, t)) return false;
+    const s = await this.#of(key);
+    return !s || await s.store.hit(s.id, this.windowMs, t) <= this.max;
+  }
+  #takeHere(key: string, t: number): boolean {
     const recent = (this.#hits.get(key) ?? []).filter((x) => t - x < this.windowMs);
     if (recent.length >= this.max) {
       this.#hits.set(key, recent);
@@ -99,11 +131,11 @@ export class AccountFlows {
       now,
       log: o.log ?? console.warn,
     };
-    this.#mailByEmail = new Limiter(3, 60 * 60_000, now);
-    this.#mailByIp = new Limiter(10, 60 * 60_000, now);
-    this.#redeemByEmail = new Limiter(10, 15 * 60_000, now);
-    this.#redeemByIp = new Limiter(30, 15 * 60_000, now);
-    this.#changeByUser = new Limiter(10, 15 * 60_000, now);
+    this.#mailByEmail = new Limiter("mail-email", 3, 60 * 60_000, now, o.limits);
+    this.#mailByIp = new Limiter("mail-ip", 10, 60 * 60_000, now, o.limits);
+    this.#redeemByEmail = new Limiter("redeem-email", 10, 15 * 60_000, now, o.limits);
+    this.#redeemByIp = new Limiter("redeem-ip", 30, 15 * 60_000, now, o.limits);
+    this.#changeByUser = new Limiter("account-change", 10, 15 * 60_000, now, o.limits);
   }
 
   /** Parse `POST /requestPasswordReset {email}`: the same `{}` whether the address has an account or not. */
@@ -121,7 +153,7 @@ export class AccountFlows {
     const email = this.#email(body.email);
     const code = this.#code(body.token);
     const password = this.#password(body.password);
-    this.#redeemLimit(email, ip);
+    await this.#redeemLimit(email, ip);
     const account = await this.#call(() =>
       this.#o.api.codeRedeem({ email, purpose: "reset", code, password })
     );
@@ -145,7 +177,7 @@ export class AccountFlows {
   async verifyEmail(body: Record<string, unknown>, ip: string): Promise<{ ok: true }> {
     const email = this.#email(body.email);
     const code = this.#code(body.token);
-    this.#redeemLimit(email, ip);
+    await this.#redeemLimit(email, ip);
     const account = await this.#call(() =>
       this.#o.api.codeRedeem({ email, purpose: "verify", code })
     );
@@ -162,7 +194,7 @@ export class AccountFlows {
     body: Record<string, unknown>,
     keep: { token: string; sid?: string },
   ): Promise<{ ok: true }> {
-    if (!this.#changeByUser.take(userId)) throw limited();
+    if (!await this.#changeByUser.take(userId)) throw limited();
     const current = this.#required(body.currentPassword, "currentPassword");
     const password = this.#password(body.password);
     if (password === current) {
@@ -199,7 +231,7 @@ export class AccountFlows {
    * the old one gets a notice, so a taken-over session cannot move the account away silently.
    */
   async changeEmail(userId: string, body: Record<string, unknown>, ip: string) {
-    if (!this.#changeByUser.take(userId)) throw limited();
+    if (!await this.#changeByUser.take(userId)) throw limited();
     const email = this.#email(body.email);
     const current = this.#required(body.currentPassword, "currentPassword");
     // The current password proves it is the owner, not just someone holding a session.
@@ -225,7 +257,7 @@ export class AccountFlows {
    * `_` or `-`, one alphabet) decides whether the name is valid; the profile keeps the form it stored.
    */
   async changeUsername(userId: string, body: Record<string, unknown>) {
-    if (!this.#changeByUser.take(userId)) throw limited();
+    if (!await this.#changeByUser.take(userId)) throw limited();
     const username = typeof body.username === "string" ? body.username.trim() : "";
     if (!username) throw new ParseError(P.USERNAME_MISSING, "username is required.");
     // Only a bound on what is sent: 64 code points can take up to 4 bytes each, and NFC may grow a name a little.
@@ -239,7 +271,9 @@ export class AccountFlows {
   // ── helpers ───────────────────────────────────────────────────────────────
 
   async #mailCode(email: string, ip: string, purpose: "reset" | "verify") {
-    if (!this.#mailByIp.take(ip) || !this.#mailByEmail.take(`${purpose}:${email}`)) throw limited();
+    if (!await this.#mailByIp.take(ip) || !await this.#mailByEmail.take(`${purpose}:${email}`)) {
+      throw limited();
+    }
     const code = toBase64Url(randomBytes(32));
     let issued: { issued: boolean; user?: AccountView };
     try {
@@ -296,8 +330,8 @@ export class AccountFlows {
     }
   }
 
-  #redeemLimit(email: string, ip: string) {
-    if (!this.#redeemByIp.take(ip) || !this.#redeemByEmail.take(email)) throw limited();
+  async #redeemLimit(email: string, ip: string) {
+    if (!await this.#redeemByIp.take(ip) || !await this.#redeemByEmail.take(email)) throw limited();
   }
 
   async #setProfile(userId: string, fields: Record<string, unknown>) {
