@@ -9,6 +9,7 @@ import { MongoClient } from "mongodb";
 import { createZenithApp, Zen } from "../../src/mod.ts";
 import { stopBackground } from "../../src/core/lifecycle.ts";
 import { FEDERATION, federationDefinition } from "../../src/traits/cluster/federation.ts";
+import { freePort } from "../_free_port.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const PROTO = new URL("../../src/traits/cluster/zenith.proto", import.meta.url).pathname;
@@ -17,12 +18,6 @@ const Client = grpc.makeGenericClientConstructor(
   proto[FEDERATION] as grpc.ServiceDefinition,
   FEDERATION,
 );
-
-function freePort(): number {
-  const l = Deno.listen({ port: 0, hostname: "127.0.0.1" });
-  l.close();
-  return (l.addr as Deno.NetAddr).port;
-}
 
 Deno.test("the engine's gRPC descriptor is zenith.proto", () => {
   const shape = (d: any) =>
