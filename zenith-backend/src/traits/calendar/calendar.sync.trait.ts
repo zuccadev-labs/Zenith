@@ -53,7 +53,9 @@ import {
   resolvePublicAddresses,
 } from "../../security/outbound-http.ts";
 import { caldavAdapter } from "./caldav.adapter.ts";
-import { CONFLICT_WORK, knownZone, occurrencesOf, Work } from "./recurrence.ts";
+import { engineCalendarAdapter } from "./engine-calendar.adapter.ts";
+import { type ChannelEngineConfig, openChannelEngine } from "../rest/channel-engines.ts";
+import { CONFLICT_WORK, knownZone, occurrences, occurrencesOf, Work } from "./recurrence.ts";
 import { newObjectId } from "../fieldencryption/field-crypto.ts";
 import {
   type Access,
@@ -200,7 +202,7 @@ export interface CalendarSlot {
 const CALENDAR_ADAPTERS = new Map<string, CalendarAdapterDef>();
 /** The adapters the engine brings. */
 const CALDAV = caldavAdapter();
-const BUILT_IN = new Map<string, CalendarAdapterDef>([["caldav", CALDAV], ["google", CALDAV]]);
+const BUILT_IN = ["caldav", "google"];
 
 /** Where a calendar was left, for {@link CalendarAdapterDef.syncEvents}. */
 export interface CalendarSyncPosition {
@@ -212,7 +214,7 @@ export interface CalendarSyncPosition {
   signal: AbortSignal;
   /** The `version` of the objects of `ids` that are whole here. */
   versions(ids: string[]): Promise<Map<string, string>>;
-  /** The objects kept here that end after `since`, or repeat. */
+  /** The objects kept here that end after `since`, or repeat after it. */
   known(): Promise<string[]>;
 }
 
@@ -594,9 +596,10 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     // ── Sync job ──────────────────────────────────────────────────────────────
 
     /** The adapter of the channel's provider: the app's, or the engine's for a channel that says where it is. */
+    let ownAdapter = CALDAV;
     const adapterOf = (channel: any): CalendarAdapterDef | undefined =>
       CALENDAR_ADAPTERS.get(channel.provider) ??
-        (channel.url ? BUILT_IN.get(channel.provider) : undefined);
+        (channel.url && BUILT_IN.includes(channel.provider) ? ownAdapter : undefined);
 
     /** The channel with what an adapter needs to connect. */
     const connectable = async (opened: any) => await connectableCalendar(opened, hostResolver);
@@ -755,9 +758,16 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
               providerObject: { $ne: null },
               status: { $ne: "cancelled" },
             });
+            const work = new Work();
+            const horizon = new Date(since.getTime() + 3650 * DAY_MS);
+            /** A series that ended is like an event that ended: the server does not list it, and it is not gone. */
+            const goesOn = (r: any) =>
+              r.recurrence
+                ? occurrences(r, since, horizon, 1, work).length > 0 || work.short
+                : new Date(r.endAt) > since;
             return [
               ...new Set(
-                rows.filter((r) => r.recurrence || new Date(r.endAt) > since)
+                rows.filter(goesOn)
                   .map((r) => r.providerObject as string),
               ),
             ];
@@ -951,6 +961,12 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const api = {
       /** `channelOAuth` of the project: the applications people connect their account with. */
       useOAuth: (config?: ChannelOAuthConfig) => oauth.configure(config),
+      /** `channelEngines.calendar`: from now on, engine-calendar instead of the adapter of Zenith. */
+      useEngine(config?: boolean | ChannelEngineConfig) {
+        if (!config) return;
+        const own = config === true ? {} : config;
+        ownAdapter = engineCalendarAdapter(openChannelEngine("calendar", own), own);
+      },
       /** Encrypts the credentials saved before there was a key. */
       async startBackground(): Promise<void> {
         await credentials.sealStored();

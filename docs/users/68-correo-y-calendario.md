@@ -268,12 +268,35 @@ Zen.Email.registerAdapter({
 
 El calendario de Microsoft (Graph) y el feed de solo lectura (`ical`) no los lee Zenith: necesitan un adaptador tuyo.
 
+## Con los motores de syncbin
+
+Zenith trae sus propios conectores de IMAP, SMTP y CalDAV. En su lugar puedes usar `engine-mail` y `engine-calendar`, las
+mismas piezas que usan otras aplicaciones de syncbin:
+
+```ts title="zen.config.ts"
+channelEngines: {
+  mail: true, // engine-mail 0.1.0 o posterior
+  calendar: { libDir: "/opt/engine-calendar/features" }, // engine-calendar 0.3.0 o posterior
+},
+```
+
+Sin `libDir`, la biblioteca se busca en `SYNCBIN_LIB_DIR`; si no está, Zenith no arranca. `ca` es el certificado (PEM) de tu
+propia autoridad, si tus servidores no usan uno público.
+
+- **No cambia nada para tus usuarios:** los mismos canales, rutas, permisos y credenciales cifradas.
+- **Puedes ir y volver.** Un buzón o un calendario que cambia de conector no repite mensajes ni eventos.
+- **Un usuario no puede llegar a tu red interna:** el motor solo conecta con direcciones públicas. Las privadas valen si la
+  dirección la escribió la master key.
+- **Hasta 8 cuentas a la vez** por proceso; las demás esperan su turno.
+- **Un adaptador tuyo gana** a los dos.
+
 ## Lo que no he comprobado
 
 - **Conectar con una cuenta real de Google o de Microsoft.** Los dos pasos, la renovación y la entrada con el permiso han corrido
   contra servicios simulados.
-- **Contra servidores reales** han corrido Dovecot, Mailpit y Radicale, en contenedores. No lo he probado con Gmail, Fastmail,
-  iCloud, Nextcloud, Exchange ni ningún otro servicio de correo o de calendario.
+- **Contra servidores reales** han corrido Dovecot, Mailpit y Radicale, en contenedores, con los conectores de Zenith y con los
+  motores de syncbin. No lo he probado con Gmail, Fastmail, iCloud, Nextcloud, Exchange ni ningún otro servicio de correo o
+  de calendario.
 - **CalDAV sin `sync-token`** (se compara por `ctag` y `etag`) solo lo he probado contra un servidor simulado.
 - **Que un servidor mande las invitaciones** a los asistentes: Radicale no lo hace.
 - **El adaptador de ejemplo** ha corrido contra un servicio simulado.

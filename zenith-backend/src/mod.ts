@@ -1599,6 +1599,8 @@ export async function createZenithApp(
     for (const piece of [engine.emailSync, engine.calendarSync] as any[]) {
       piece?.useOAuth(config.channelOAuth);
     }
+    (engine.emailSync as any)?.useEngine(config.channelEngines?.mail);
+    (engine.calendarSync as any)?.useEngine(config.channelEngines?.calendar);
 
     if (config.pluginsPath || config.linkedPlugins) {
       console.log(

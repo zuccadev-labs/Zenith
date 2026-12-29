@@ -410,6 +410,9 @@ export interface ZenithConfig {
   /** "Connect with Google / Microsoft" for the mail and calendar channels: your applications, registered with each. */
   readonly channelOAuth?: import("../traits/rest/channel-oauth.ts").ChannelOAuthConfig;
 
+  /** The mail and calendar channels through syncbin's engines instead of Zenith's own adapters. */
+  readonly channelEngines?: import("../traits/rest/channel-engines.ts").ChannelEnginesConfig;
+
   /**
    * Feature flags (attack surface reduction): turn business layers on or off so pure
    * infrastructure instances expose only what they need. Each flag maps to the traits it enables.

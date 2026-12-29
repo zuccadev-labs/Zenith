@@ -1,6 +1,7 @@
 /**
  * The mail adapter the engine brings, against real servers: Dovecot (IMAP) and Mailpit (SMTP), both with TLS from a test
- * CA, and MongoDB. Needs ZENITH_TEST_MONGO and what `tools/mail-lab.sh up <folder>` prints, with its CA in DENO_CERT.
+ * CA, and MongoDB. Each test runs with Zenith's own adapter and, with ENGINE_MAIL_LIB_DIR, with engine-mail. Needs
+ * ZENITH_TEST_MONGO and what `tools/mail-lab.sh up <folder>` prints, with its CA in DENO_CERT.
  */
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
@@ -15,6 +16,7 @@ const IMAP = Number(env("ZENITH_TEST_IMAP_PORT"));
 const IMAP_STARTTLS = Number(env("ZENITH_TEST_IMAP_STARTTLS_PORT"));
 const SMTP = Number(env("ZENITH_TEST_SMTP_PORT"));
 const MAILPIT = env("ZENITH_TEST_MAILPIT");
+const ENGINE = env("ENGINE_MAIL_LIB_DIR");
 const MASTER = { master: true };
 
 /** A mailbox of its own: the server takes any user with the password. */
@@ -63,9 +65,20 @@ interface Lab {
 }
 
 function test(name: string, replicas: number, fn: (lab: Lab) => Promise<void>) {
+  for (const engine of [false, true]) testWith(engine, name, replicas, fn, () => engine);
+}
+
+function testWith(
+  viaEngine: boolean,
+  name: string,
+  replicas: number,
+  fn: (lab: Lab) => Promise<void>,
+  /** Which replicas use engine-mail. */
+  onEngine: (replica: number) => boolean,
+) {
   Deno.test({
-    name: `mail, real servers: ${name}`,
-    ignore: !MONGO || !PASSWORD || !IMAP,
+    name: `mail, real servers${viaEngine ? ", engine-mail" : ""}: ${name}`,
+    ignore: !MONGO || !PASSWORD || !IMAP || (viaEngine && !ENGINE),
     sanitizeResources: false,
     sanitizeOps: false,
     fn: async () => {
@@ -87,6 +100,13 @@ function test(name: string, replicas: number, fn: (lab: Lab) => Promise<void>) {
             serverURL: "http://localhost:1/parse",
             port: 1,
             databaseURI: `${MONGO}/?directConnection=true`,
+            ...(onEngine(i)
+              ? {
+                channelEngines: {
+                  mail: { libDir: ENGINE, ca: Deno.readTextFileSync(env("DENO_CERT")) },
+                },
+              }
+              : {}),
           } as any);
           engines.push(engine);
         }
@@ -388,6 +408,27 @@ test(
     assertEquals((await api.syncChannel(id)).synced, 1);
     assertEquals((await messages(db, id)).length, 3);
     const [ch] = await db.collection("EmailChannel").find({}).toArray();
-    assertEquals(ch.syncState.uidValidity, "4242");
+    assertStringIncludes(JSON.stringify(ch.syncState), "4242");
   },
+);
+
+testWith(
+  true,
+  "a mailbox that changes adapter files nothing twice, in either direction",
+  2,
+  async ({ mail: [own, viaEngine], db, channel }) => {
+    const user = newUser();
+    await deliver(user, simple(1), simple(2));
+    const id = await channel(user);
+    assertEquals((await own.syncChannel(id)).synced, 2);
+    await deliver(user, simple(3));
+    assertEquals((await viaEngine.syncChannel(id)).synced, 1);
+    await deliver(user, simple(4));
+    assertEquals((await own.syncChannel(id)).synced, 1);
+    assertEquals(
+      (await messages(db, id)).map((m) => m.subject),
+      [1, 2, 3, 4].map((n) => `Pedido ${n}`),
+    );
+  },
+  (replica) => replica === 1,
 );

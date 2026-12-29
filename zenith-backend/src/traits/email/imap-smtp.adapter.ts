@@ -82,7 +82,7 @@ interface Target {
   addresses: string[];
 }
 
-function targetOf(channel: EmailChannel, kind: "imap" | "smtp"): Target {
+export function targetOf(channel: EmailChannel, kind: "imap" | "smtp"): Target {
   const host = kind === "imap" ? channel.imapHost : channel.smtpHost;
   if (!host) throw ZenithErrors.validationFailed(`The channel has no ${kind}Host.`);
   const port = (kind === "imap" ? channel.imapPort : channel.smtpPort) ??
@@ -114,7 +114,7 @@ const tlsOf = (target: Target, limits: MailLimits) => ({
 });
 
 /** `credentials` of a channel: `{ user, accessToken }`, or `{ user?, password }` and `smtp: { user?, password }` when sending uses others. */
-function loginOf(
+export function loginOf(
   channel: EmailChannel,
   kind: "imap" | "smtp",
 ): { user: string; pass: string; accessToken?: undefined } | { user: string; accessToken: string } {
