@@ -241,3 +241,41 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "imap and smtp: a connected account signs in with its token (XOAUTH2), only under TLS",
+  ignore: !tls,
+  ...net,
+  fn: async () => {
+    const credentials = { user: "ana@example.test", accessToken: "tok-1" };
+    const said = btoa("user=ana@example.test\x01auth=Bearer tok-1\x01\x01");
+    const api = imapSmtpAdapter({ ...LIMITS, ca: tls!.cert });
+    const imap = lineServer("* OK [CAPABILITY IMAP4rev1 AUTH=XOAUTH2 SASL-IR] hello\r\n", (l) => {
+      const [tag, verb] = l.split(" ");
+      if (verb === "CAPABILITY") {
+        return `* CAPABILITY IMAP4rev1 AUTH=XOAUTH2 SASL-IR\r\n${tag} OK done\r\n`;
+      }
+      return `${tag} NO no\r\n`;
+    }, true);
+    const smtp = lineServer(
+      "220 hello\r\n",
+      (l) => /^EHLO/i.test(l) ? "250-hello\r\n250 AUTH XOAUTH2 LOGIN\r\n" : "535 no\r\n",
+      true,
+    );
+    try {
+      const at = { credentials, imapPort: imap.port, smtpPort: smtp.port };
+      const mine = channel({ ...at, imapTls: "implicit", smtpTls: "implicit" });
+      await assertRejects(() => api.fetchMessages(mine, new Date(0)), Error, "did not accept");
+      await assertRejects(
+        () => api.sendMessage(mine, ["b@example.test"], "s", "b"),
+        Error,
+        "did not",
+      );
+      assert(imap.got.some((l) => l.includes(`AUTHENTICATE XOAUTH2 ${said}`)), imap.got.join("\n"));
+      assert(smtp.got.includes(`AUTH XOAUTH2 ${said}`), smtp.got.join("\n"));
+    } finally {
+      imap.close();
+      smtp.close();
+    }
+  },
+});

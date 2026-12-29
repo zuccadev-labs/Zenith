@@ -8,6 +8,13 @@
 
 ## Unreleased
 
+### Added
+
+- **Mail and calendar: "connect with Google / Microsoft"** (`channelOAuth`): `POST /zen/email/channels/connect` and `…/finish`, and
+  the same under `/zen/calendar` (Google). With PKCE, finished only by the person who started it; the tokens are encrypted,
+  renewed by the engine and sent only to the provider's own servers. Gmail, Outlook and Google Calendar no longer need an
+  adapter of yours.
+
 ## [0.14.0] — 2026-12-29
 
 ### Added

@@ -339,7 +339,10 @@ test(
         .errorMsg as string;
     const wrong = await channel({ credentials: { password: "not-the-password" } });
     await assertRejects(() => api.syncChannel(wrong), Error, "did not accept");
-    assertStringIncludes(await errorOf(wrong), "did not accept the user or the password");
+    assertStringIncludes(
+      await errorOf(wrong),
+      "did not accept the user, or its password or permission",
+    );
     assert(!(await errorOf(wrong)).includes("not-the-password"));
     const event = { channelId: wrong, title: "x", startAt: iso(TEN), endAt: iso(TEN + 1000) };
     await assertRejects(() => api.createEvent(event, MASTER), Error, "did not accept");

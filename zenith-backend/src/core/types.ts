@@ -407,6 +407,9 @@ export interface ZenithConfig {
   /** The ai piece: model providers, by name, and the limit per user. Their keys come from the environment. */
   readonly aiConfig?: import("../traits/ai/providers.ts").AiConfig;
 
+  /** "Connect with Google / Microsoft" for the mail and calendar channels: your applications, registered with each. */
+  readonly channelOAuth?: import("../traits/rest/channel-oauth.ts").ChannelOAuthConfig;
+
   /**
    * Feature flags (attack surface reduction): turn business layers on or off so pure
    * infrastructure instances expose only what they need. Each flag maps to the traits it enables.
