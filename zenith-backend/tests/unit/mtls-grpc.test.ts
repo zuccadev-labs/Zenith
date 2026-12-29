@@ -22,6 +22,7 @@ import {
 import { gRPCTrait } from "../../src/traits/cluster/grpc.trait.ts";
 import { FEATURE_CATALOG } from "../../src/traits/catalog.ts";
 import { selectFeatures, traitsOf } from "../../src/core/feature-catalog.ts";
+import { freePort } from "../_free_port.ts";
 
 const HAS_OPENSSL = await new Deno.Command("openssl", { args: ["version"], stdout: "null" })
   .output().then((o) => o.success).catch(() => false);
@@ -164,13 +165,6 @@ const echoService = {
       cb(null, { echo: call.request }),
   },
 };
-
-function freePort(): number {
-  const l = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const port = (l.addr as Deno.NetAddr).port;
-  l.close();
-  return port;
-}
 
 const quiet = () => {};
 

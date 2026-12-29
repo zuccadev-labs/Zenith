@@ -21,6 +21,7 @@ import { Bound, Peer, Server } from "../fixtures/cells/bound-cell.js";
 import { Data, Part } from "../fixtures/cells/data-cell.js";
 import { Flow, Starter, Stranger, Ticker } from "../fixtures/cells/flow.js";
 import { cellFrame } from "../../src/traits/cells/r2.ts";
+import { freePort } from "../_free_port.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -43,13 +44,6 @@ async function until<T>(what: () => Promise<T | undefined>, ms = 20_000): Promis
   }
   throw new Error("timed out waiting");
 }
-function freePort(): number {
-  const l = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const { port } = l.addr as Deno.NetAddr;
-  l.close();
-  return port;
-}
-
 const GRANTS = {
   BOUND: ["db", "ai", "function:whoami", "kv:CACHE", "queue:MAIL"],
   SERVER: ["db", "db:server", "function:whoami", "function:ask-bound"],
