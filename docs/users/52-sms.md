@@ -75,6 +75,16 @@ El log dice el código de Twilio, sin el número ni el texto.
   mensaje aceptado. En producción tiene que ser HTTPS y una dirección pública.
 - **En código:** un objeto con `name` y `send({ to, text })`.
 
+### Con engine-push
+
+`{ type: "engine-push" }` manda los SMS por [`engine-push`](./32-push.md), el motor de avisos de syncbin (0.1.9 o
+posterior). La cuenta de Twilio, o la dirección de tu servicio, y su clave están en la configuración del motor: Zenith no
+las ve.
+
+- **El motor tiene límites propios**, que se suman a los de Zenith. Por defecto, 50 mensajes por hora y app y 200 por hora en
+  total. Súbelos allí si tus `countries` piden más.
+- **Si no se sabe si salió**, el error 100 lleva `reason: "unknown_outcome"`. No lo repitas: podría llegar dos veces.
+
 ## Límites
 
 - No sirve para iniciar sesión con un código:

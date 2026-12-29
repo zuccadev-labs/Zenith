@@ -1,6 +1,6 @@
 /**
  * engine-push by its socket: the client, the `enginePush` capability and its consumers (ZenithPush,
- * ZenithNotifications), against an in-memory engine-push on a temporary Unix socket. One more test runs
+ * ZenithNotifications), against an in-memory engine-push on a temporary Unix socket. Two more run
  * the real daemon when `ENGINE_PUSH_BIN` points to zutool's engine-push binary.
  */
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
@@ -16,6 +16,7 @@ import {
   targetFingerprint,
 } from "../../src/traits/push/engine-push-client.ts";
 import { createEnginePushApi, EnginePushTrait } from "../../src/traits/push/engine-push.trait.ts";
+import { smsProvider, SmsProviderError } from "../../src/traits/sms/providers.ts";
 import { PushTrait } from "../../src/traits/push/push.trait.ts";
 import { NotificationsTrait } from "../../src/traits/notifications/notifications.trait.ts";
 
@@ -320,4 +321,73 @@ Deno.test("ZenithPush: targets come from _Installation (Parse SDK rows, restarts
   } finally {
     await push.close();
   }
+});
+
+Deno.test({
+  name:
+    "with the real engine-push: an SMS reaches the project's own service, and a cut one is not known",
+  ignore: !haveReal,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "zenith-sms-real-" });
+    const got: unknown[] = [];
+    let status = 200;
+    const http = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, async (req) => {
+      got.push([req.headers.get("authorization"), await req.json()]);
+      return Response.json({ id: "m1" }, { status });
+    });
+    const origin = `http://127.0.0.1:${http.addr.port}`;
+    await Deno.writeTextFile(`${dir}/key`, "Bearer own-service", { mode: 0o600 });
+    await Deno.writeTextFile(
+      `${dir}/config.json`,
+      JSON.stringify({
+        sms: {
+          connection: { service: "http", url: `${origin}/send` },
+          keyFile: `${dir}/key`,
+          allowHosts: [origin],
+          countries: { "+34": 2 },
+        },
+      }),
+    );
+    const socket = `${dir}/engine-push.sock`;
+    const child = new Deno.Command(realBin, {
+      args: [
+        "--socket",
+        socket,
+        "--state-dir",
+        `${dir}/state`,
+        "--config",
+        `${dir}/config.json`,
+        "daemon",
+      ],
+      stdout: "null",
+      stderr: "null",
+    }).spawn();
+    try {
+      const client = new EnginePushClient({ socket });
+      for (let i = 0; i < 100 && !(await client.available()); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const sms = smsProvider({ type: "engine-push" }, { push: { client, scope: "app" } });
+      const to = "+34600000001";
+      assertEquals(await sms.send({ to, text: "hola" }), { id: "m1" });
+      assertEquals(got, [["Bearer own-service", { to, text: "hola" }]]);
+      status = 500;
+      const kind = async (number: string) =>
+        (await assertRejects(() => sms.send({ to: number, text: "x" }), SmsProviderError)).kind;
+      assertEquals(await kind(to), "unknown");
+      // The engine's own limit, and a country it has closed: nothing goes out.
+      assertEquals([await kind("+34600000002"), await kind("+447700900100")], [
+        "provider",
+        "provider",
+      ]);
+      assertEquals(got.length, 2);
+    } finally {
+      try {
+        child.kill("SIGTERM");
+      } catch { /* exited */ }
+      await child.status;
+      await http.shutdown();
+      await Deno.remove(dir, { recursive: true });
+    }
+  },
 });
