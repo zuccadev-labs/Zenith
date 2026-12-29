@@ -479,7 +479,7 @@ jobs:
         run: |
           ../tools/mail-lab.sh up "$RUNNER_TEMP/mail-lab"
           source "$RUNNER_TEMP/mail-lab/env"
-          deno test --allow-all --no-check --unstable-kv --frozen --filter "/, engine-(mail|calendar):/" \
+          deno test --allow-all --no-check --unstable-kv --frozen --filter=/engine-/ \
             tests/integration/mail-real.test.ts tests/integration/calendar-real.test.ts
           ../tools/mail-lab.sh down
       # An app with every service at once, the sensitive fields with their keys in a local keyring and in Vault, and a
