@@ -6,7 +6,8 @@
  * - **Computers** (`_Device`): `registerDevice` (with the user's session) creates or updates one per `deviceId` and
  *   returns a `dvt_…` token **once**; only its sha256 is kept, and registering again rotates it. At most 50 active
  *   computers per user. The token is valid only for `deviceHeartbeat`, `pullUpdateCommands`, `reportUpdateCommand`
- *   and `getLatestRelease`; a revoked or unknown token is 209.
+ *   and `getLatestRelease`; a revoked or unknown token is 209,
+ *   and the one a revocation ended carries `reason: "device_revoked"`.
  * - **Orders** (`_UpdateCommand`): `requestAppUpdate` creates one per targeted computer with a `batchId` and cancels
  *   that computer's unstarted order for the same app. Targets: `deviceObjectIds`, `allDevices`, `userId`, or an
  *   audience (`roles` and/or `segments`: the computers of their users; managers only). The heartbeat delivers them with the release resolved from
@@ -62,8 +63,14 @@ const sha256Hex = async (s: string) =>
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))),
     (b) => b.toString(16).padStart(2, "0"),
   ).join("");
-const deviceDenied = () =>
-  new ZenithError(ZenithErrorCode.INVALID_SESSION_TOKEN, "Invalid device token.", 400);
+/** The mark is in the text too: engine-auth passes on only `code` and `error`. */
+const deviceDenied = (revoked: boolean) =>
+  new ZenithError(
+    ZenithErrorCode.INVALID_SESSION_TOKEN,
+    `${revoked ? "device_revoked: " : ""}Invalid device token.`,
+    400,
+    revoked ? { reason: "device_revoked" } : undefined,
+  );
 const now = () => new Date().toISOString();
 
 /** Installed apps as sent by a computer: `[{appId, version, channel?}]`, at most 100. */
@@ -172,11 +179,16 @@ export const DevicesTrait = createTraitDescriptor({
       const d = await db.findOne(DEVICE_CLASS, { tokenHash: await sha256Hex(token) });
       return d && !d.revoked ? d : null;
     };
-    const deviceOf = async (req: Doc) => {
-      const d = await fromToken(req?.params?.deviceToken);
-      if (!d) throw deviceDenied();
-      return d;
+    /** The computer of a token; 209 without one, with `reason: "device_revoked"` only for the token a revocation ended. */
+    const deviceOfToken = async (token: unknown): Promise<Doc> => {
+      const d = await fromToken(token);
+      if (d) return d;
+      throw deviceDenied(
+        typeof token === "string" && token.startsWith("dvt_") &&
+          !!(await db.findOne(DEVICE_CLASS, { revokedTokenHash: await sha256Hex(token) })),
+      );
     };
+    const deviceOf = (req: Doc) => deviceOfToken(req?.params?.deviceToken);
     const finish = (status: string) => (FINAL.includes(status) ? { finishedAt: now() } : {});
     /**
      * The ids of the users holding any of `roles` (inherited roles included) or in any of `segments` (segmentation
@@ -272,7 +284,7 @@ export const DevicesTrait = createTraitDescriptor({
         if (c.managers) managers = c.managers.map(String);
       },
       /** The active computer of a `dvt_` token, for `getLatestRelease` (apps piece). */
-      deviceFromToken: fromToken,
+      deviceFromToken: deviceOfToken,
       /**
        * Every user's computers, for the admin piece (which checks `devices:read`): optionally only those of `owners`,
        * with `appId` installed, or revoked too; the most recent contact first. With `appId`, each row carries that
@@ -314,6 +326,7 @@ export const DevicesTrait = createTraitDescriptor({
         ensureIndexes(db, "devices", [
           [DEVICE_CLASS, { owner: 1, deviceId: 1 }, { unique: true }],
           [DEVICE_CLASS, { tokenHash: 1 }],
+          [DEVICE_CLASS, { revokedTokenHash: 1 }],
           [COMMAND_CLASS, { deviceObjectId: 1, status: 1 }],
           [COMMAND_CLASS, { owner: 1, createdAt: -1 }],
         ]),
@@ -357,6 +370,7 @@ export const DevicesTrait = createTraitDescriptor({
         ...(str(p.app, 120) ? { appId: str(p.app, 120) } : {}),
         surface: ["desktop", "mobile", "server", "web"].includes(p.surface) ? p.surface : "desktop",
         tokenHash: await sha256Hex(token),
+        revokedTokenHash: null,
         revoked: false,
         revokedAt: null,
       };
@@ -379,6 +393,7 @@ export const DevicesTrait = createTraitDescriptor({
       await db.update(DEVICE_CLASS, d.objectId, {
         revoked: true,
         tokenHash: null,
+        revokedTokenHash: d.tokenHash ?? d.revokedTokenHash ?? null,
         revokedAt: now(),
         ...(str(req.params?.reason, 300) ? { revokeReason: str(req.params?.reason, 300) } : {}),
       });

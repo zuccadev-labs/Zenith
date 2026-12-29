@@ -12,6 +12,9 @@
 
 - **Licenses:** the refusal of a customer without a license in force carries `reason: "license_required"`, in functions, routes,
   inbound routes and the error of `Zen.Cloud.run`. Code 119 also means other things, and only the text told them apart.
+- **Devices:** the 209 of a computer's token that `revokeDevice` ended carries `reason: "device_revoked"`, and its
+  text starts with `device_revoked:`. A token replaced by
+  registering again, or that never existed, answers as before. Computers revoked before this version have no `reason`.
 
 ## [0.13.0] — 2026-12-28
 

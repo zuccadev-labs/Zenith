@@ -78,7 +78,9 @@ desde cualquier SDK de Parse.
 2. El equipo llama con `deviceToken` en los parámetros, sin la sesión del
    usuario. Ese token solo vale para `deviceHeartbeat`, `pullUpdateCommands`,
    `reportUpdateCommand` y `getLatestRelease`; uno revocado o desconocido
-   es 209.
+   es 209. Si lo anuló `revokeDevice`, lleva además `reason: "device_revoked"`
+   y su texto empieza por `device_revoked:`;
+   uno sustituido al registrar de nuevo el equipo, o que nunca existió, no.
 3. `deviceHeartbeat {apps?, status?, statusMessage?, osVersion?, platform?, arch?, hostname?}`
    actualiza el equipo y devuelve `{device, commands, serverTime}`, con sus
    órdenes ya resueltas.
