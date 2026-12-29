@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 682 rutas con todas las piezas: 354 se montan con las piezas por defecto y 328 son de piezas opcionales, marcadas en su página.
+Documenta 686 rutas con todas las piezas: 358 se montan con las piezas por defecto y 328 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 237 son master, 358 son de usuario y 87 son públicas.
+De ellas, 237 son master, 362 son de usuario y 87 son públicas.
 
 ## Errores
 
@@ -81,8 +81,8 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Favoritos](./37-favoritos.md)                             | 3     | Los favoritos del usuario y su orden.                                                                              |
 | [Etiquetas](./38-etiquetas.md)                             | 8     | Etiquetas personales o de un workspace y su asignación a registros.                                                |
 | [CSV](./39-csv.md)                                         | 5     | Importar y exportar registros en CSV.                                                                              |
-| [Email](./40-email.md)                                     | 11    | Canales IMAP/SMTP, hilos, mensajes y envío.                                                                        |
-| [Calendario](./41-calendario.md)                           | 16    | Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.                                        |
+| [Email](./40-email.md)                                     | 13    | Canales IMAP/SMTP, hilos, mensajes y envío.                                                                        |
+| [Calendario](./41-calendario.md)                           | 18    | Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.                                        |
 | [Automatizaciones](./42-automatizaciones.md)               | 9     | Reglas IF-THEN, sus acciones, sus pruebas y su historial.                                                          |
 | [Agentes ADK](./43-agentes-adk.md)                         | 6     | Agentes de IA disponibles, sus ejecuciones y sus sesiones de conversación.                                         |
 | [Orquestador de agentes](./44-orquestador-de-agentes.md)   | 4     | Registrar agentes y lanzar ejecuciones.                                                                            |

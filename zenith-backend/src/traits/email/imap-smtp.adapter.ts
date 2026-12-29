@@ -113,9 +113,13 @@ const tlsOf = (target: Target, limits: MailLimits) => ({
   ...(limits.ca ? { ca: limits.ca } : {}),
 });
 
-/** `credentials` of a channel: `{ user?, password }`, and `smtp: { user?, password }` when sending uses others. */
-function loginOf(channel: EmailChannel, kind: "imap" | "smtp"): { user: string; pass: string } {
+/** `credentials` of a channel: `{ user, accessToken }`, or `{ user?, password }` and `smtp: { user?, password }` when sending uses others. */
+function loginOf(
+  channel: EmailChannel,
+  kind: "imap" | "smtp",
+): { user: string; pass: string; accessToken?: undefined } | { user: string; accessToken: string } {
   const all = channel.credentials ?? {};
+  if (typeof all.accessToken === "string") return { user: all.user, accessToken: all.accessToken };
   const own = kind === "smtp" && all.smtp && typeof all.smtp === "object" ? all.smtp : all;
   const user = own.user ?? channel.email;
   if (typeof own.password !== "string" || !own.password || typeof user !== "string" || !user) {
@@ -141,7 +145,7 @@ function failure(kind: "IMAP" | "SMTP", target: Target, e: unknown): ZenithError
   const where = `${target.host}:${target.port}`;
   const say = (what: string) => ZenithErrors.providerFailed(`${kind} ${where}: ${what}`);
   if (err.authenticationFailed || code === "EAUTH") {
-    return say("the server did not accept the user or the password.");
+    return say("the server did not accept the user, or its password or permission.");
   }
   if (CERTIFICATE.test(code) || /certificate/i.test(text)) {
     return say("the certificate is not valid for this host, so nothing was sent to it.");
@@ -468,7 +472,7 @@ async function send(
       secure: target.implicit,
       requireTLS: !target.implicit,
       tls: tlsOf(target, limits),
-      auth,
+      auth: auth.accessToken === undefined ? auth : { type: "OAuth2" as const, ...auth },
       name: domain, // not the name of this machine
       connectionTimeout: limits.connectMs,
       greetingTimeout: limits.connectMs,

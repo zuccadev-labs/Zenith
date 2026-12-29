@@ -22,6 +22,8 @@ export interface ChannelCredentials {
   protect(objectId: string, credentials: unknown): Promise<unknown>;
   /** The channel as its adapter gets it, with the credentials in clear. */
   open<T extends Doc>(channel: T): Promise<T>;
+  /** The key, to seal something else of the channels; 503 without it. */
+  secret(): string;
   /** `message` without any value of the credentials: adapters quote them in their errors. */
   redact(channel: Doc, message: string): string;
   /** Encrypts the credentials stored in clear. Returns how many. Without the key it does nothing. */
@@ -47,7 +49,15 @@ function* leaves(v: unknown): Generator<string> {
 export function channelCredentials(
   db: any,
   className: string,
-  options: { env?: (name: string) => string | undefined; production?: boolean } = {},
+  options: {
+    env?: (name: string) => string | undefined;
+    production?: boolean;
+    /** The last step of `open`: what the adapter gets, and how to keep new credentials (`channel-oauth.ts`). */
+    access?: <T extends Doc>(
+      channel: T,
+      save: (credentials: any) => Promise<unknown>,
+    ) => Promise<T>;
+  } = {},
 ): ChannelCredentials {
   const env = options.env ?? fromEnv;
   const context = (objectId: string) => `${className}:${objectId}`;
@@ -78,18 +88,34 @@ export function channelCredentials(
       credentials: await sealWith(k, row.objectId, row.credentials),
     });
 
+  const access = <T extends Doc>(channel: T, stored: unknown): Promise<T> | T =>
+    options.access?.(
+      channel,
+      async (next) =>
+        await db.updateIf(className, channel.objectId, { credentials: stored }, {
+          credentials: await protect(channel.objectId, next),
+        }),
+    ) ?? channel;
+
+  const protect: ChannelCredentials["protect"] = async (objectId, credentials) => {
+    if (credentials === undefined || credentials === null) return credentials;
+    const k = key();
+    if (k) return await sealWith(k, objectId, credentials);
+    if (options.production ?? productionMode()) {
+      throw refuse(
+        `${CHANNEL_SECRETS_KEY_ENV} is not set: credentials are not stored unencrypted in production.`,
+      );
+    }
+    warnPlain();
+    return credentials;
+  };
+
   return {
-    async protect(objectId, credentials) {
-      if (credentials === undefined || credentials === null) return credentials;
+    protect,
+    secret() {
       const k = key();
-      if (k) return await sealWith(k, objectId, credentials);
-      if (options.production ?? productionMode()) {
-        throw refuse(
-          `${CHANNEL_SECRETS_KEY_ENV} is not set: credentials are not stored unencrypted in production.`,
-        );
-      }
-      warnPlain();
-      return credentials;
+      if (!k) throw refuse(`${CHANNEL_SECRETS_KEY_ENV} is not set.`);
+      return k;
     },
     async open(channel) {
       const stored = channel.credentials;
@@ -105,14 +131,15 @@ export function channelCredentials(
           `The credentials are encrypted and ${CHANNEL_SECRETS_KEY_ENV} is not set.`,
         );
       }
+      let clear: string;
       try {
-        const clear = await unseal(k, stored, context(channel.objectId));
-        return { ...channel, credentials: JSON.parse(clear) };
+        clear = await unseal(k, stored, context(channel.objectId));
       } catch {
         throw refuse(
           `The credentials do not open with this ${CHANNEL_SECRETS_KEY_ENV}: set the key they were saved with, or save them again.`,
         );
       }
+      return await access({ ...channel, credentials: JSON.parse(clear) }, stored);
     },
     redact(channel, message) {
       let out = message;

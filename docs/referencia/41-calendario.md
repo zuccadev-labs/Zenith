@@ -11,24 +11,26 @@ generado: zen generate docs
 
 Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.
 
-| Operación                                                                                 | Ruta                                                        | Acceso  |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------- |
-| [Lista los canales de calendario](#get-zen-calendar-channels)                             | `GET /zen/calendar/channels`                                | Usuario |
-| [Crea un canal de calendario](#post-zen-calendar-channels)                                | `POST /zen/calendar/channels`                               | Usuario |
-| [Lista los huecos disponibles](#get-zen-calendar-channels-channelid-slots)                | `GET /zen/calendar/channels/{channelId}/slots`              | Usuario |
-| [Crea un hueco de disponibilidad](#post-zen-calendar-channels-channelid-slots)            | `POST /zen/calendar/channels/{channelId}/slots`             | Usuario |
-| [Actualiza un canal de calendario](#put-zen-calendar-channels-objectid)                   | `PUT /zen/calendar/channels/{objectId}`                     | Usuario |
-| [Borra un canal de calendario](#delete-zen-calendar-channels-objectid)                    | `DELETE /zen/calendar/channels/{objectId}`                  | Usuario |
-| [Sincroniza ya un canal de calendario](#post-zen-calendar-channels-objectid-sync)         | `POST /zen/calendar/channels/{objectId}/sync`               | Usuario |
-| [Detecta conflictos de horario](#post-zen-calendar-conflicts)                             | `POST /zen/calendar/conflicts`                              | Usuario |
-| [Lista los eventos](#get-zen-calendar-events)                                             | `GET /zen/calendar/events`                                  | Usuario |
-| [Crea un evento y lo envía al proveedor](#post-zen-calendar-events)                       | `POST /zen/calendar/events`                                 | Usuario |
-| [Lee un evento](#get-zen-calendar-events-objectid)                                        | `GET /zen/calendar/events/{objectId}`                       | Usuario |
-| [Actualiza un evento](#put-zen-calendar-events-objectid)                                  | `PUT /zen/calendar/events/{objectId}`                       | Usuario |
-| [Cancela un evento](#delete-zen-calendar-events-objectid)                                 | `DELETE /zen/calendar/events/{objectId}`                    | Usuario |
-| [Feed iCal de un canal](#get-zen-calendar-ics-channel-channelid)                          | `GET /zen/calendar/ics/channel/{channelId}`                 | Usuario |
-| [Feed iCal de un registro del CRM](#get-zen-calendar-ics-record-targetclassname-targetid) | `GET /zen/calendar/ics/record/{targetClassName}/{targetId}` | Usuario |
-| [Reserva un hueco](#post-zen-calendar-slots-objectid-book)                                | `POST /zen/calendar/slots/{objectId}/book`                  | Master  |
+| Operación                                                                                                      | Ruta                                                        | Acceso  |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------- |
+| [Lista los canales de calendario](#get-zen-calendar-channels)                                                  | `GET /zen/calendar/channels`                                | Usuario |
+| [Crea un canal de calendario](#post-zen-calendar-channels)                                                     | `POST /zen/calendar/channels`                               | Usuario |
+| [Lista los huecos disponibles](#get-zen-calendar-channels-channelid-slots)                                     | `GET /zen/calendar/channels/{channelId}/slots`              | Usuario |
+| [Crea un hueco de disponibilidad](#post-zen-calendar-channels-channelid-slots)                                 | `POST /zen/calendar/channels/{channelId}/slots`             | Usuario |
+| [Actualiza un canal de calendario](#put-zen-calendar-channels-objectid)                                        | `PUT /zen/calendar/channels/{objectId}`                     | Usuario |
+| [Borra un canal de calendario](#delete-zen-calendar-channels-objectid)                                         | `DELETE /zen/calendar/channels/{objectId}`                  | Usuario |
+| [Sincroniza ya un canal de calendario](#post-zen-calendar-channels-objectid-sync)                              | `POST /zen/calendar/channels/{objectId}/sync`               | Usuario |
+| [Empieza a conectar un calendario de Google](#post-zen-calendar-channels-connect)                              | `POST /zen/calendar/channels/connect`                       | Usuario |
+| [Termina la conexión con lo que el proveedor devolvió a tu página](#post-zen-calendar-channels-connect-finish) | `POST /zen/calendar/channels/connect/finish`                | Usuario |
+| [Detecta conflictos de horario](#post-zen-calendar-conflicts)                                                  | `POST /zen/calendar/conflicts`                              | Usuario |
+| [Lista los eventos](#get-zen-calendar-events)                                                                  | `GET /zen/calendar/events`                                  | Usuario |
+| [Crea un evento y lo envía al proveedor](#post-zen-calendar-events)                                            | `POST /zen/calendar/events`                                 | Usuario |
+| [Lee un evento](#get-zen-calendar-events-objectid)                                                             | `GET /zen/calendar/events/{objectId}`                       | Usuario |
+| [Actualiza un evento](#put-zen-calendar-events-objectid)                                                       | `PUT /zen/calendar/events/{objectId}`                       | Usuario |
+| [Cancela un evento](#delete-zen-calendar-events-objectid)                                                      | `DELETE /zen/calendar/events/{objectId}`                    | Usuario |
+| [Feed iCal de un canal](#get-zen-calendar-ics-channel-channelid)                                               | `GET /zen/calendar/ics/channel/{channelId}`                 | Usuario |
+| [Feed iCal de un registro del CRM](#get-zen-calendar-ics-record-targetclassname-targetid)                      | `GET /zen/calendar/ics/record/{targetClassName}/{targetId}` | Usuario |
+| [Reserva un hueco](#post-zen-calendar-slots-objectid-book)                                                     | `POST /zen/calendar/slots/{objectId}/book`                  | Master  |
 
 ## Lista los canales de calendario {#get-zen-calendar-channels}
 
@@ -228,6 +230,67 @@ No lee cuerpo.
 curl -X POST "http://localhost:1409/zen/calendar/channels/xWMyZ4YYGX/sync" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Empieza a conectar un calendario de Google {#post-zen-calendar-channels-connect}
+
+`POST /zen/calendar/channels/connect`
+
+**Acceso:** usuario con sesión.
+
+Empieza a conectar un calendario de Google: la dirección donde la persona da permiso
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo                      | Requerido |
+| ------------- | ------------------------- | --------- |
+| `provider`    | `"google" \| "microsoft"` | Sí        |
+| `redirectURI` | `string`                  | Sí        |
+| `channelId`   | `string`                  | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `url`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/calendar/channels/connect" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"provider":"google","redirectURI":"<redirectURI>"}'
+```
+
+## Termina la conexión con lo que el proveedor devolvió a tu página {#post-zen-calendar-channels-connect-finish}
+
+`POST /zen/calendar/channels/connect/finish`
+
+**Acceso:** usuario con sesión.
+
+**Cuerpo** (`application/json`)
+
+| Nombre        | Tipo     | Requerido |
+| ------------- | -------- | --------- |
+| `state`       | `string` | Sí        |
+| `code`        | `string` | Sí        |
+| `name`        | `string` | No        |
+| `workspaceId` | `string` | No        |
+
+No admite otros campos.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `provider`, `status`, `timezone`, `createdAt`, `updatedAt`, `ACL`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/calendar/channels/connect/finish" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"state":"<state>","code":"<code>"}'
 ```
 
 ## Detecta conflictos de horario {#post-zen-calendar-conflicts}

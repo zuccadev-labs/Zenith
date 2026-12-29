@@ -8,11 +8,12 @@ tipo: guia
 Con las piezas `emailSync` y `calendarSync`, que vienen encendidas. Zenith guarda los buzones, los hilos y los eventos, cuida
 los permisos y enlaza cada uno con los contactos del [CRM](./65-crm-y-erp.md).
 
-| `provider`                                          | Quién se conecta                                                    |
-| --------------------------------------------------- | ------------------------------------------------------------------- |
-| `imap`                                              | Zenith: lee por IMAP y envía por SMTP                               |
-| `caldav`                                            | Zenith: lee y escribe por CalDAV                                    |
-| `gmail`, `outlook`, `google`, `sendgrid`, `custom`… | [Un adaptador tuyo](#otro-proveedor-un-adaptador-tuyo); sin él, 501 |
+| `provider`                   | Quién se conecta                                                            |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `imap`                       | Zenith: lee por IMAP y envía por SMTP                                       |
+| `caldav`                     | Zenith: lee y escribe por CalDAV                                            |
+| `gmail`, `outlook`, `google` | Zenith, si la persona [conecta su cuenta](#conectar-con-google-o-microsoft) |
+| `sendgrid`, `custom`…        | [Un adaptador tuyo](#otro-proveedor-un-adaptador-tuyo); sin él, 501         |
 
 Los eventos, conflictos, huecos, reservas y el feed iCal funcionan sin ninguno: el calendario es el de Zenith. Y para mandar
 los correos de cuenta (verificación, contraseña) no hace falta nada de esto ([Producción](./13-produccion.md#correo-y-cuentas)).
@@ -80,6 +81,58 @@ conectarse o llamar a tu adaptador. Si un error del adaptador las repite, en `er
   el canal.
 - **Guarda la clave aparte de las copias de la base.** Si la pierdes o la cambias, los canales responden 503 hasta que sus
   dueños vuelvan a escribir las `credentials`.
+
+## Conectar con Google o Microsoft
+
+La persona pulsa un botón, da permiso en la página de su proveedor y su buzón o su calendario queda conectado, sin escribir
+ninguna contraseña. Registra antes tu aplicación en Google Cloud o en Microsoft Entra, con la página de tu app a la que
+vuelven, y ponla en la configuración:
+
+```ts title="zen.config.ts"
+channelOAuth: {
+  redirectURIs: ["https://app.example.com/conectado"], // las mismas que registraste, letra por letra
+  google: { clientId: Deno.env.get("GOOGLE_CLIENT_ID")!, clientSecret: Deno.env.get("GOOGLE_CLIENT_SECRET")! },
+  microsoft: { clientId: Deno.env.get("MS_CLIENT_ID")!, clientSecret: Deno.env.get("MS_CLIENT_SECRET")! },
+},
+```
+
+Hace falta [`ZENITH_CHANNEL_SECRETS_KEY`](#las-credenciales-cifradas), también en desarrollo.
+
+```ts title="En tu página, con la sesión de la persona"
+// 1. El botón. Para el calendario, /zen/calendar/channels/connect
+const { url } = await pedir("POST", "/zen/email/channels/connect", {
+  provider: "google", // o "microsoft"
+  redirectURI: "https://app.example.com/conectado",
+});
+location.href = url;
+
+// 2. En /conectado, con lo que trae la dirección. Si la persona dijo que no, trae `error` en vez de `code`.
+const vuelta = new URLSearchParams(location.search);
+const buzon = await pedir("POST", "/zen/email/channels/connect/finish", {
+  state: vuelta.get("state"),
+  code: vuelta.get("code"),
+});
+```
+
+| Proveedor   | Correo | Calendario                                         |
+| ----------- | ------ | -------------------------------------------------- |
+| `google`    | Sí     | Sí, el principal de la cuenta                      |
+| `microsoft` | Sí     | No: el suyo no habla CalDAV, solo su API (`Graph`) |
+
+- **Solo lo termina quien lo empezó**, con su sesión y en 10 minutos. Una master key o una API key no pueden.
+- **El permiso se guarda cifrado** y no vuelve a salir. Zenith lo renueva solo, y lo manda únicamente a los servidores de ese
+  proveedor, aunque alguien cambie el host del canal.
+- **Si la persona lo retira**, leer o enviar responde 400 con `reason: "reconnect_required"`, y el canal queda en `error`. Repite
+  los dos pasos con `channelId` en el primero: se arregla el mismo canal, sin perder sus hilos.
+- **Conectar otra vez la misma cuenta** no hace un segundo canal.
+- **Un adaptador tuyo** para `gmail`, `outlook` o `google` va por delante del de Zenith, y recibe
+  `credentials: { user, accessToken }`.
+
+Los demás `reason` son `bad_state` (no lo empezó esa persona, o tardó), `bad_code`, `scope_missing` (dejó un permiso sin marcar),
+`other_account`, `redirect_not_allowed` y `not_offered`.
+
+**En Google**, los permisos de correo y calendario piden una revisión de Google antes de abrirlos a todo el mundo. Mientras la
+aplicación esté «en pruebas», solo entran las personas que apuntes, y el permiso caduca a los 7 días.
 
 ## Que se lea solo
 
@@ -213,15 +266,12 @@ Zen.Email.registerAdapter({
 - Los servidores que escribe un usuario (`imapHost`, `smtpHost`) tienen que ser públicos. Zenith los resuelve antes de cada
   conexión y te da las direcciones en `channel.resolvedHosts`: conecta con una de esas, no con el nombre.
 
-### Gmail, Google Calendar, Outlook y Microsoft 365 con OAuth
-
-Zenith no los trae. Cada organización registra su aplicación en Google o en Microsoft y pone sus tokens; tu adaptador los
-renueva con `refresh_token`, `client_id` y `client_secret` de esa organización y guarda el nuevo si el proveedor lo cambia.
-Con el token al día, Gmail y Outlook aceptan IMAP y SMTP con XOAUTH2, y Google Calendar habla CalDAV con `Bearer`; el calendario
-de Microsoft solo tiene su propia API (Graph). El feed de solo lectura (`ical`) tampoco lo lee Zenith.
+El calendario de Microsoft (Graph) y el feed de solo lectura (`ical`) no los lee Zenith: necesitan un adaptador tuyo.
 
 ## Lo que no he comprobado
 
+- **Conectar con una cuenta real de Google o de Microsoft.** Los dos pasos, la renovación y la entrada con el permiso han corrido
+  contra servicios simulados.
 - **Contra servidores reales** han corrido Dovecot, Mailpit y Radicale, en contenedores. No lo he probado con Gmail, Fastmail,
   iCloud, Nextcloud, Exchange ni ningún otro servicio de correo o de calendario.
 - **CalDAV sin `sync-token`** (se compara por `ctag` y `etag`) solo lo he probado contra un servidor simulado.

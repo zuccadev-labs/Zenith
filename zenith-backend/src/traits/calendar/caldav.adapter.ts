@@ -75,7 +75,9 @@ function failure(host: string, e: unknown): ZenithError {
   if (e instanceof ZenithError) return e;
   const say = (what: string) => ZenithErrors.providerFailed(`CalDAV ${host}: ${what}`);
   if (e instanceof DavStatus) {
-    if (e.status === 401) return say("the server did not accept the user or the password.");
+    if (e.status === 401) {
+      return say("the server did not accept the user, or its password or permission.");
+    }
     if (e.status === 403) return say("that user may not do it in this calendar (403).");
     if (e.status === 404 || e.status === 410) return say("there is no calendar at that url.");
     if (e.status === 412) return say("somebody changed the event at the same time.");
@@ -117,8 +119,11 @@ function clientOf(channel: CalendarChannel, limits: CaldavLimits, signal?: Abort
   if (!channel.url) throw ZenithErrors.validationFailed("The channel has no url.");
   const url = new URL(channel.url);
   if (!url.pathname.endsWith("/")) url.pathname += "/";
-  const { user = channel.email, password } = channel.credentials ?? {};
-  if (typeof password !== "string" || !password || typeof user !== "string") {
+  const { user = channel.email, password, accessToken } = channel.credentials ?? {};
+  if (
+    accessToken === undefined &&
+    (typeof password !== "string" || !password || typeof user !== "string")
+  ) {
     throw ZenithErrors.validationFailed(
       "The channel needs credentials: { user, password } (user is its email when left out).",
     );
@@ -130,7 +135,9 @@ function clientOf(channel: CalendarChannel, limits: CaldavLimits, signal?: Abort
     ? channel.resolvedAddresses.slice(0, 3)
     : [url.hostname.replace(/^\[|\]$/g, "")];
   const basic = new TextEncoder().encode(`${user}:${password}`);
-  const authorization = `Basic ${btoa(String.fromCharCode(...basic))}`;
+  const authorization = accessToken
+    ? `Bearer ${accessToken}`
+    : `Basic ${btoa(String.fromCharCode(...basic))}`;
 
   const request: Client["request"] = (path, { maxBytes, ...init }) =>
     pinnedHttps(new URL(path, url), {
