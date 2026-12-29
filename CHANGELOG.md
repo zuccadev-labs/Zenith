@@ -14,6 +14,14 @@
   the same under `/zen/calendar` (Google). With PKCE, finished only by the person who started it; the tokens are encrypted,
   renewed by the engine and sent only to the provider's own servers. Gmail, Outlook and Google Calendar no longer need an
   adapter of yours.
+- **Mail and calendar through syncbin's engines** (`channelEngines`): `mail` uses engine-mail 0.1.0 and `calendar`
+  engine-calendar 0.3.0 instead of Zenith's own IMAP, SMTP and CalDAV adapters, which stay the default. A channel may go
+  from one to the other without filing anything twice.
+
+### Fixed
+
+- **Calendar:** when a CalDAV calendar was read again from the start (the server forgot the position), a series that had
+  ended was left as cancelled.
 
 ## [0.14.0] — 2026-12-29
 

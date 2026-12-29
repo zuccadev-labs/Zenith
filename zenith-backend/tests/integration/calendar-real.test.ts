@@ -1,5 +1,6 @@
 /**
- * The CalDAV adapter the engine brings, against a real server (Radicale, with TLS from a test CA) and MongoDB. Needs
+ * The CalDAV adapter the engine brings, against a real server (Radicale, with TLS from a test CA) and MongoDB. Each test
+ * runs with Zenith's own adapter and, with ENGINE_CALENDAR_LIB_DIR, with engine-calendar. Needs
  * ZENITH_TEST_MONGO and what `tools/mail-lab.sh up <folder>` prints, with its CA in DENO_CERT.
  */
 // deno-lint-ignore-file no-explicit-any
@@ -11,6 +12,7 @@ const env = (k: string) => Deno.env.get(k) ?? "";
 const MONGO = env("ZENITH_TEST_MONGO");
 const PASSWORD = env("ZENITH_TEST_MAIL_PASSWORD");
 const SERVER = env("ZENITH_TEST_CALDAV");
+const ENGINE = env("ENGINE_CALENDAR_LIB_DIR");
 const USER = "ana@example.test";
 const MASTER = { master: true };
 const DAY = 86_400_000;
@@ -65,9 +67,20 @@ interface Lab {
 }
 
 function test(name: string, replicas: number, fn: (lab: Lab) => Promise<void>) {
+  for (const engine of [false, true]) testWith(engine, name, replicas, fn, () => engine);
+}
+
+function testWith(
+  viaEngine: boolean,
+  name: string,
+  replicas: number,
+  fn: (lab: Lab) => Promise<void>,
+  /** Which replicas use engine-calendar. */
+  onEngine: (replica: number) => boolean,
+) {
   Deno.test({
-    name: `calendar, real server: ${name}`,
-    ignore: !MONGO || !PASSWORD || !SERVER,
+    name: `calendar, real server${viaEngine ? ", engine-calendar" : ""}: ${name}`,
+    ignore: !MONGO || !PASSWORD || !SERVER || (viaEngine && !ENGINE),
     sanitizeResources: false,
     sanitizeOps: false,
     fn: async () => {
@@ -86,6 +99,13 @@ function test(name: string, replicas: number, fn: (lab: Lab) => Promise<void>) {
             serverURL: "http://localhost:1/parse",
             port: 1,
             databaseURI: `${MONGO}/?directConnection=true`,
+            ...(onEngine(i)
+              ? {
+                channelEngines: {
+                  calendar: { libDir: ENGINE, ca: Deno.readTextFileSync(env("DENO_CERT")) },
+                },
+              }
+              : {}),
           } as any);
           engines.push(engine);
         }
@@ -406,4 +426,87 @@ test(
     const all = await rows(db);
     assertEquals([all.length, new Set(all.map((e) => e.externalId)).size], [40, 40]);
   },
+);
+
+test(
+  "a series that ended is not cancelled when the calendar is read again from the start",
+  1,
+  async ({ calendars: [api], db, channel, put }) => {
+    await put("ended", single("ended", TEN - 4 * DAY, "RRULE:FREQ=DAILY;COUNT=2"));
+    const id = await channel();
+    assertEquals((await api.syncChannel(id)).created, 1);
+    // A month later, for Zenith and for the server.
+    await db.collection("CalendarEvent").updateMany({}, {
+      $set: { startAt: new Date(TEN - 40 * DAY), endAt: new Date(TEN - 40 * DAY + 3_600_000) },
+    });
+    await put("ended", single("ended", TEN - 40 * DAY, "RRULE:FREQ=DAILY;COUNT=2"));
+    await db.collection("CalendarChannel").updateMany({}, { $set: { syncState: null } });
+    assertEquals(await api.syncChannel(id), { synced: 0, created: 0, updated: 0 });
+    assertEquals((await rows(db)).map((r) => r.status), ["confirmed"]);
+  },
+);
+
+test(
+  "one day of a series: changed, and then taken out",
+  1,
+  async ({ calendars: [api], db, channel, put, url }) => {
+    const id = await channel();
+    await put(
+      "s",
+      object(
+        ...["RRULE:FREQ=DAILY", `RECURRENCE-ID:${basic(TEN + DAY)}`].flatMap((l, i) => [
+          "BEGIN:VEVENT",
+          "UID:s",
+          "DTSTAMP:20260101T000000Z",
+          `DTSTART:${basic(TEN + i * DAY)}`,
+          `DTEND:${basic(TEN + i * DAY + 3_600_000)}`,
+          `SUMMARY:${i ? "that day" : "every day"}`,
+          l,
+          "END:VEVENT",
+        ]),
+      ),
+    );
+    await api.syncChannel(id);
+    const day = (await rows(db)).find((r) => r.title === "that day");
+    await api.updateEvent(String(day._id), { title: "moved", location: "Sala 3" }, MASTER);
+    const text = await dav("GET", `${url}s.ics`);
+    for (const l of ["SUMMARY:every day", "SUMMARY:moved", "LOCATION:Sala 3"]) {
+      assertStringIncludes(text, l);
+    }
+    await api.deleteEvent(String(day._id), MASTER);
+    await api.syncChannel(id);
+    const busy = async (n: number) =>
+      (await api.checkConflicts(id, iso(TEN + n * DAY), iso(TEN + n * DAY + 60_000), MASTER))
+        .hasConflicts;
+    assertEquals([await busy(0), await busy(1), await busy(2)], [true, false, true]);
+  },
+);
+
+testWith(
+  true,
+  "a calendar that changes adapter repeats nothing, in either direction",
+  2,
+  async ({ calendars: [own, viaEngine], db, channel, put, url }) => {
+    await put("a", single("a", TEN));
+    await put("b", single("b", TEN + DAY));
+    const id = await channel();
+    assertEquals((await own.syncChannel(id)).created, 2);
+    await dav("DELETE", `${url}a.ics`);
+    await put("c", single("c", TEN + 2 * DAY));
+    assertEquals(await viaEngine.syncChannel(id), {
+      synced: 1,
+      created: 1,
+      updated: 0,
+      removed: 1,
+    });
+    await put("d", single("d", TEN + 3 * DAY));
+    assertEquals(await own.syncChannel(id), { synced: 1, created: 1, updated: 0 });
+    assertEquals((await rows(db)).map((r) => `${r.title} ${r.status}`), [
+      "a cancelled",
+      "b confirmed",
+      "c confirmed",
+      "d confirmed",
+    ]);
+  },
+  (replica) => replica === 1,
 );

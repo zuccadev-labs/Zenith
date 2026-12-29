@@ -41,17 +41,17 @@ env:
   # REGISTRY_READ_PASSWORD). A bump changes these lines only: the version and, as `sha256sum -c` reads them, the
   # sha256 of its linux/amd64 manifest (its digest: the manifest whose signature syncbin checks with
   # `syncbin engine install engine-auth --from <ref> --require-signature`), of the binary and of each feature library.
-  ENGINE_AUTH_VERSION: "0.4.0"
+  ENGINE_AUTH_VERSION: "0.6.6"
   ENGINE_AUTH_SHA256: |
-    29603c1ad55abfbe4bb7e6247f067fcfbdd1e364bfa43abba1287865d098eba2  manifest.json
-    fbcc03a99d35d6102eac66610d9a4ddee40f8856936b5e9f8eb960ec3a3c91fc  bin/engine-auth
-    0994112c893a55e7cf2739d3af7d618a4668b0c9435b8872cbe55bb7b0306978  features/libzutool_auth_core.so
-    987eea7b8eca661ec4012b37ec47af134334bc53da23facc486c5bedd850b35d  features/libzutool_auth_password.so
-    e8a9f731087736a0d1d468d07054bbcaec73c75e6965088a1aade704e3366549  features/libzutool_auth_totp.so
-    11a9e835ddb22d70b9f54ca375d9759ca339fd7efc7392e023cb836786dbc365  features/libzutool_auth_ldap.so
-    32bb2185759f14c65e804fa85dd1ef2d369c00a08921990f777aa2a8d21af0cb  features/libzutool_auth_oidc.so
-    186d993243f7b15f0b4568a44841da3d22a4f8f6267a2cae4c44645200e53c3e  features/libzutool_auth_webauthn.so
-    5542578876e51b1441b9a2392c70739fad72da36355e9d269d70d26b9a018864  features/libzutool_sign.so
+    4d40a0c60eceb69cb52050a5a3a84cabd47d9ee96cd5a1a197a5d28af632361c  manifest.json
+    b246b112b57411535ee849b089bbf1dd46b666142e65f7aef7566e08b8e858e1  bin/engine-auth
+    d0003425d2db27aef32bad2bca5023d93a7c07a469d26595eea362658d1ca234  features/libzutool_auth_core.so
+    e431511dc7bd8d6344440c6408e91d4912d3584686ddc5e110dfaddce11afcd8  features/libzutool_auth_password.so
+    65ee7146bdd04bf526946fd38b4a41a3c2f7802680b0ade5d2c73a412f0ea51c  features/libzutool_auth_totp.so
+    9d04f4a1b9242c7f9de90d5de401cc4dd8f66d1fa5fe210b4cf24ac89fd3c8d4  features/libzutool_auth_ldap.so
+    a22c325c3ec27dda6eeabf08485eb0309f74cb564d4af4221431c446e115b6b6  features/libzutool_auth_oidc.so
+    86e44cdd6026300902250946ebea4fd76150572f4ef862624871ac306daeaa44  features/libzutool_auth_webauthn.so
+    b7d767f448598ea2204057047313a2a40dce1b89f839a4fcf3dc3407c11535e0  features/libzutool_sign.so
   # engine-vault, for the sensitive fields: the same registry, and the files the tests load.
   ENGINE_VAULT_VERSION: "0.10.1"
   ENGINE_VAULT_SHA256: |
@@ -60,14 +60,23 @@ env:
     4d688af751b6dadcd914c4e2b11fe30b3af5334d619ab49d0a8b7b78c262bbae  features/libzutool_vault.so
     704af78d84d2a1e9e62c9eeb43cec581a1f698439a09e8e6e9d6ea764f3ad041  features/libzutool_keyring_hashicorp.so
   # engine-push, for the notifications that reach a device.
-  ENGINE_PUSH_VERSION: "0.1.5"
+  ENGINE_PUSH_VERSION: "0.1.9"
   ENGINE_PUSH_SHA256: |
-    cb14dc7abf426a470dd65c7dddbfe07829aae56945350c848b8c1b35907c15f3  bin/engine-push
+    2cd5b17f7e13a541d17d8d3ea2dec0db88af3b8fe65ce794247cf717c256106c  bin/engine-push
   # engine-llm, for the AI service of each customer.
-  ENGINE_LLM_VERSION: "0.10.0"
+  ENGINE_LLM_VERSION: "0.10.2"
   ENGINE_LLM_SHA256: |
-    2b6beb3bb83059adf09900d61eff822e68807b92203154b1a526906181173efb  features/features.json
-    3dce6a40c31a0a9ca7501c135326541e110d24e9652dd5450209ba3755ec25ba  features/libzutool_llm.so
+    0f763667fb7a0d8a437fcc859e226f7dddec6f988e0e7b6ae276b6631e54bb5d  features/features.json
+    d98565543aaac40cb4d2483e6645efa3b8f0532c9e93acbbe4db0d9fd2f78be0  features/libzutool_llm.so
+  # engine-mail and engine-calendar, for the channels of `channelEngines`.
+  ENGINE_MAIL_VERSION: "0.1.0"
+  ENGINE_MAIL_SHA256: |
+    9d386838d223faa2bfa5617690051f6565e058b9e663343b47c69a4c74106b78  features/features.json
+    1ad01e1e81d992f7f71e58474d01321cfac6b4fa3bbf82b8facb48787f52588e  features/libzutool_mail.so
+  ENGINE_CALENDAR_VERSION: "0.3.0"
+  ENGINE_CALENDAR_SHA256: |
+    65a974646a255bbeeb12f97c83cc6d877860563e3bd938b98a9d112384ad1abe  features/features.json
+    4218825c89900a49f4ffb05ecc412b10298172596654d571cf0179382bf2ce7c  features/libzutool_calendar.so
   # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
   ORAS_VERSION: "1.4.0"
   ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
@@ -364,6 +373,14 @@ jobs:
             "registry.zucca.dev/engines/engine-llm:${ENGINE_LLM_VERSION}"
           cd "$RUNNER_TEMP/engine-llm"
           printf '%s' "$ENGINE_LLM_SHA256" | sha256sum --strict -c -
+          for engine in mail calendar; do
+            version="ENGINE_${engine^^}_VERSION" sums="ENGINE_${engine^^}_SHA256"
+            mkdir "$RUNNER_TEMP/engine-$engine"
+            oras pull --registry-config "$auth" --platform linux/amd64 -o "$RUNNER_TEMP/engine-$engine" \
+              "registry.zucca.dev/engines/engine-$engine:${!version}"
+            cd "$RUNNER_TEMP/engine-$engine"
+            printf '%s' "${!sums}" | sha256sum --strict -c -
+          done
       - name: Forget the registry login
         if: always() && steps.creds.outputs.ok == 'true'
         run: rm -f "$RUNNER_TEMP/oras-auth.json"
@@ -450,6 +467,21 @@ jobs:
             tests/integration/cms-panel-e2e.test.ts \
             tests/integration/media-sfu-livekit.test.ts \
             tests/integration/media-room-tenants-e2e.test.ts
+      # The same tests as Zenith's own mail and calendar adapters (integration job), against the same real servers.
+      - name: Mail and calendar through engine-mail and engine-calendar
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: zenith-backend
+        env:
+          ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
+          ENGINE_MAIL_LIB_DIR: ${{ runner.temp }}/engine-mail/features
+          ENGINE_CALENDAR_LIB_DIR: ${{ runner.temp }}/engine-calendar/features
+          DENO_CERT: ${{ runner.temp }}/mail-lab/ca.pem
+        run: |
+          ../tools/mail-lab.sh up "$RUNNER_TEMP/mail-lab"
+          source "$RUNNER_TEMP/mail-lab/env"
+          deno test --allow-all --no-check --unstable-kv --frozen --filter=/engine-/ \
+            tests/integration/mail-real.test.ts tests/integration/calendar-real.test.ts
+          ../tools/mail-lab.sh down
       # An app with every service at once, the sensitive fields with their keys in a local keyring and in Vault, and a
       # notification that reaches a device's topic.
       - name: The whole lab, field encryption with engine-vault and notifications with engine-push

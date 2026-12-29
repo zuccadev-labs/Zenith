@@ -46,7 +46,9 @@ import {
   SYNC_BUDGET_MS,
   SYNC_HARD_MS,
 } from "../rest/channel-sync.ts";
+import { engineMailAdapter } from "./engine-mail.adapter.ts";
 import { imapSmtpAdapter } from "./imap-smtp.adapter.ts";
+import { type ChannelEngineConfig, openChannelEngine } from "../rest/channel-engines.ts";
 import { newObjectId } from "../fieldencryption/field-crypto.ts";
 import {
   checkOutboundUrl,
@@ -222,11 +224,9 @@ const EMAIL_ADAPTERS = new Map<string, EmailAdapterDef>();
 /** The adapters the engine brings. */
 const BUILT_IN = imapSmtpAdapter();
 /** `gmail` and `outlook` too, for a channel that says where it is (connected, or with an app password). */
-const builtIn = (channel: any): EmailAdapterDef | undefined =>
+const isImap = (channel: any): boolean =>
   channel.provider === "imap" ||
-    (["gmail", "outlook"].includes(channel.provider) && channel.imapHost)
-    ? BUILT_IN
-    : undefined;
+  (["gmail", "outlook"].includes(channel.provider) && !!channel.imapHost);
 
 /** Where a mailbox was left, for {@linkcode EmailAdapterDef.syncMessages}. */
 export interface EmailSyncPosition {
@@ -650,8 +650,10 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     // ── Sync job ──────────────────────────────────────────────────────────────
 
     /** The adapter of the channel's provider: the app's, or the engine's. Without one, the answer says so. */
+    let ownAdapter = BUILT_IN;
     const adapterFor = (channel: any): EmailAdapterDef => {
-      const adapter = EMAIL_ADAPTERS.get(channel.provider) ?? builtIn(channel);
+      const adapter = EMAIL_ADAPTERS.get(channel.provider) ??
+        (isImap(channel) ? ownAdapter : undefined);
       if (adapter) return adapter;
       throw ZenithErrors.missingProvider(
         `There is no adapter for the mail provider ${channel.provider} (emailSync.registerAdapter).`,
@@ -926,6 +928,12 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const api = {
       /** `channelOAuth` of the project: the applications people connect their account with. */
       useOAuth: (config?: ChannelOAuthConfig) => oauth.configure(config),
+      /** `channelEngines.mail`: from now on, engine-mail instead of the adapter of Zenith. */
+      useEngine(config?: boolean | ChannelEngineConfig) {
+        if (!config) return;
+        const own = config === true ? {} : config;
+        ownAdapter = engineMailAdapter(openChannelEngine("mail", own), own);
+      },
       /** Encrypts the credentials saved before there was a key. */
       async startBackground(): Promise<void> {
         await credentials.sealStored();
