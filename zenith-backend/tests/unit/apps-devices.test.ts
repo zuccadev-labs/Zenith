@@ -148,6 +148,25 @@ Deno.test("devices: a computer gets a token once; it alone runs heartbeats; revo
     209,
   );
   assertEquals((await ana("listMyDevices", {})).total, 0);
+  // Only the token the revocation ended says so: not a replaced one, nor one that never existed.
+  const reason = (deviceToken: string, fn = "getLatestRelease") =>
+    as(null)(fn, { deviceToken, appId: "no-such-app" }).then(
+      () => "accepted",
+      (e: { extra?: { reason?: string } }) => e.extra?.reason ?? "none",
+    );
+  await ana("revokeDevice", { deviceObjectId: again.device.objectId }); // twice changes nothing
+  assertEquals(await reason(again.deviceToken), "device_revoked");
+  assertEquals(await reason(again.deviceToken, "deviceHeartbeat"), "device_revoked");
+  assertEquals(await reason(reg.deviceToken), "none");
+  assertEquals(await reason("dvt_nope"), "none");
+  const back = await ana("registerDevice", {
+    deviceId: "dev_1",
+    name: "pc",
+    platform: "linux",
+    arch: "x86_64",
+  });
+  assertEquals(await reason(again.deviceToken), "none");
+  assertEquals("revokedTokenHash" in back.device, false);
 });
 
 Deno.test("devices: an order is requested, superseded, delivered with its release, reported, and listed per owner", async () => {
