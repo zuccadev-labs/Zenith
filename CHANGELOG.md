@@ -19,6 +19,8 @@
   from one to the other without filing anything twice.
 - **SMS through syncbin's engine-push** (`sms.provider: { type: "engine-push" }`, 0.1.9 or later): the service and its
   credential stay in the engine. A message that may have been sent fails with `reason: "unknown_outcome"`.
+- **Business dashboard: the AI service of a customer**, on its page: service, model and key, over the new routes
+  `/admin/ai/services` and `/admin/tenants/:tenantId/ai` (`tenants:read` and `tenants:manage`). The key is never shown again.
 
 ### Fixed
 

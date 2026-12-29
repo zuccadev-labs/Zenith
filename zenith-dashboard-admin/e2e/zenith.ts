@@ -35,6 +35,10 @@ const ea = await EngineAuth.start({
 // What delivers to the phones, in memory: nothing leaves this computer either.
 const phones = await fakeEnginePush();
 
+// Customers may bring their own AI service, when engine-llm is here (ENGINE_LLM_LIB_DIR). No service is called.
+const llm = Deno.env.get("ENGINE_LLM_LIB_DIR");
+if (llm) Deno.env.set("ZENITH_CHANNEL_SECRETS_KEY", crypto.randomUUID());
+
 const nothing = () => Promise.resolve();
 const nowhere = {
   sendMail: nothing,
@@ -68,9 +72,10 @@ const { handler, engine } = await createZenithApp({
   // A person does not open twenty pages in a minute; these tests do, all from one address.
   rateLimit: { requestsPerMinute: 1000 },
   captcha,
+  ...(llm ? { aiConfig: { tenantConnections: { libDir: llm } } } : {}),
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"push":true,"segmentation":true,"featureFlags":true,"captcha":true,"saas":true}',
+      '{"admin":true,"ai":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"push":true,"segmentation":true,"featureFlags":true,"captcha":true,"saas":true}',
   ),
   // Without them the engine does not let anyone change their password: it has to tell them by mail.
   email: { from: "Lumen <no-reply@example.test>", adapter: nowhere },
@@ -558,7 +563,9 @@ async function around(
     paper = true;
     throw new Error("The printer has no paper");
   });
-  await queue.enqueue("print-invoice", { card: "not-to-be-seen" }, { maxAttempts: 1 });
+  await queue.enqueue("print-invoice", { card: "not-to-be-seen" }, {
+    maxAttempts: 1,
+  });
   await queue.enqueue("send-newsletter", {}, { delayMs: 3_600_000 });
   await call("POST", "/cloud_code/jobs", {
     job_schedule: {
@@ -569,7 +576,9 @@ async function around(
     },
   });
   observability.logger.warn("The till of the showroom is offline");
-  observability.logger.error("Payment refused", { url: "https://u:not-to-be-seen@bank.example.test" });
+  observability.logger.error("Payment refused", {
+    url: "https://u:not-to-be-seen@bank.example.test",
+  });
 
   await call("POST", "/push_audiences", {
     name: "People in Vigo",

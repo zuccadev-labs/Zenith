@@ -908,6 +908,59 @@ describe("customers and money", () => {
     await page.getByText("This customer is not here").waitFor();
   });
 
+  it.skipIf(!process.env.ENGINE_LLM_LIB_DIR)("a customer's own AI service: the key goes in, never comes back, and stays only with its service", async () => {
+    await open();
+    await enter("sofia");
+    await visit("customers/globex", "Lumen Works");
+    const panel = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "AI service" }) });
+    await panel.getByText("It has not set its own AI service.").waitFor();
+    await panel.getByRole("button", { name: "Set it up" }).click();
+    const save = () => dialog().getByRole("button", { name: "Save" }).click();
+    const key = dialog().locator("input[name=key]");
+    expect(await key.getAttribute("type")).toBe("password");
+    await dialog().locator("select[name=service]").selectOption("custom");
+    await save();
+    await dialog().getByText("Fill in this field.").first().waitFor();
+    expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).name)).toBe("address");
+    await dialog().locator("input[name=address]").fill("http://ai.example.test/v1");
+    await dialog().getByRole("combobox", { name: "Model" }).fill("house-model");
+    await key.fill("sk-browser-secret-1");
+    await save();
+    await dialog().getByText("Write a full https address").waitFor();
+    await shot("customer-ai-form-1440");
+    await dialog().locator("input[name=address]").fill("https://ai.example.test/v1/");
+    await save();
+    await panel.getByText(", house-model").waitFor();
+    await panel.getByText("https://ai.example.test/v1").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await panel.scrollIntoViewIfNeeded();
+    await shot("customer-ai-390");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await shot("customer-ai-1440");
+
+    // Another model keeps the key; another address asks for it, here and in Zenith.
+    await panel.getByRole("button", { name: "Change" }).click();
+    await dialog().getByRole("combobox", { name: "Model" }).fill("second-model");
+    await save();
+    await panel.getByText(", second-model").waitFor();
+    await panel.getByRole("button", { name: "Change" }).click();
+    expect(await key.inputValue()).toBe("");
+    await dialog().locator("input[name=address]").fill("https://elsewhere.example.test/v1");
+    await save();
+    await dialog().getByText("Write the key: the one it has only serves").waitFor();
+    await dialog().getByRole("button", { name: "Go back" }).click();
+    const path = "/admin/tenants/globex/ai";
+    const moved = await direct("PUT", path, { service: "custom", model: "m", baseURL: "https://elsewhere.example.test/v1" });
+    expect(moved.status).toBe(400);
+    const seen = await direct("GET", path);
+    expect([seen.status, JSON.stringify(seen).includes("sk-browser-secret")]).toEqual([200, false]);
+
+    await panel.getByRole("button", { name: "Remove" }).click();
+    await confirm("Remove");
+    await panel.getByText("It has not set its own AI service.").waitFor();
+    expect((await direct("GET", path)).status).toBe(404);
+  });
+
   it("a licence is given, gets a limit of its own and is withdrawn, and a plan changes for all", async () => {
     await open();
     await enter("sofia");

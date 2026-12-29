@@ -157,7 +157,8 @@ const { text } = await Zen.AI.chat("Resume esto: …", { provider: "tenant" });
 - `stream` entrega el texto de una vez, al final. No hay `embed` ni `temperature` con `tenant`, y cancelar deja de
   esperar, pero el servicio termina la respuesta y la cobra.
 
-Con la master key están también en `/ai/tenants/…` ([rutas](../referencia/README.md)).
+Con la master key están también en `/ai/tenants/…` ([rutas](../referencia/README.md)), y tu equipo lo hace desde la ficha del
+cliente en el [panel del negocio](./64-clientes-y-dinero.md#el-servicio-de-ia-de-un-cliente).
 
 ## Límites por usuario
 

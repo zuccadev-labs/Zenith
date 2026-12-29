@@ -50,6 +50,16 @@ Son dos pasos distintos.
 Zenith comprueba las dos cosas por su cuenta: si alguien llama al servidor sin pasar por el panel, con el cliente activo
 recibe un 409 y con otro nombre un 400.
 
+## El servicio de IA de un cliente
+
+En la ficha del cliente, si el servidor lo permite (pieza `ai` y [`aiConfig.tenantConnections`](./41-modelos-de-ia.md)).
+Eliges el servicio y el modelo, y pegas la clave del cliente. Se ve con `tenants:read` y se cambia con `tenants:manage`.
+
+- **La clave no vuelve a salir**: ni en la pantalla ni en la respuesta del servidor. Para cambiar solo el modelo, déjala
+  vacía. Si cambian el servicio o la dirección, hay que escribirla otra vez.
+- **Al guardar no se prueba.** Una clave equivocada falla en la primera llamada de tu app.
+- **Quitarlo** borra la clave de Zenith, no del servicio: revócala también allí.
+
 ## Licencias y planes
 
 Una licencia dice qué plan de qué app tiene un cliente, desde cuándo y hasta cuándo. Las apps y sus planes los declara
