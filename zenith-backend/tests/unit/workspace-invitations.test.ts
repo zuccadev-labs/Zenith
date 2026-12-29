@@ -6,16 +6,23 @@ import { WorkspaceTrait } from "../../src/traits/workspace/workspace.trait.ts";
 function fakeDb() {
   const rows: Record<string, Record<string, any>[]> = {};
   const matches = (r: Record<string, any>, where: Record<string, unknown>) =>
-    Object.entries(where).every(([k, v]) => r[k] === v);
+    Object.entries(where).every(([k, v]) =>
+      k.split(".").reduce<any>((o, part) => o?.[part], r) === v
+    );
   return {
     rows,
     create: async (c: string, o: Record<string, any>) => {
+      if (o.objectId && rows[c]?.some((r) => r.objectId === o.objectId)) {
+        throw new Error("E11000 duplicate key");
+      }
       const row = { objectId: crypto.randomUUID(), ...o };
       (rows[c] ??= []).push(row);
       return { ...row };
     },
     find: async (c: string, where: Record<string, unknown>) =>
       (rows[c] ?? []).filter((r) => matches(r, where)).map((r) => ({ ...r })),
+    findOne: async (c: string, where: Record<string, unknown>) =>
+      (rows[c] ?? []).find((r) => matches(r, where)) ?? null,
     read: async (c: string, id: string) => (rows[c] ?? []).find((r) => r.objectId === id) ?? null,
     update: async (c: string, where: Record<string, unknown>, patch: Record<string, unknown>) => {
       for (const r of (rows[c] ?? []).filter((x) => matches(x, where))) Object.assign(r, patch);
@@ -124,4 +131,16 @@ Deno.test("workspace: the invitation link is accepted only by the user with the 
   const ok = await post({ user: { objectId: "u1" } });
   assertEquals(ok.status, 200, "still pending after the refusals");
   assertEquals((await ok.json()).role, "admin");
+});
+
+Deno.test("workspace: two invitations accepted at once make one membership", async () => {
+  const { db, api } = setup();
+  const tokens = await Promise.all(["member", "admin"].map(async (role) => {
+    const inv = await api.invite("ws1", "ana@example.com", role, {});
+    return new URL(inv.inviteUrl, "http://x").searchParams.get("token")!;
+  }));
+  const [a, b] = await Promise.all(tokens.map((t) => api.acceptInvitation(t, "u1")));
+  assertEquals(db.rows.WorkspaceMember.length, 1);
+  assertEquals(a.objectId, b.objectId);
+  assertEquals(db.rows.WorkspaceInvitation.map((i) => i.status), ["accepted", "accepted"]);
 });

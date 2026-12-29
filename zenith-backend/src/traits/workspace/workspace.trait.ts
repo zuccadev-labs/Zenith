@@ -22,6 +22,7 @@ import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts
 import {
   defineTraitClasses,
   errRes,
+  isDuplicate,
   jsonRes,
   now,
   pathParams,
@@ -108,6 +109,32 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
     defineTraitClasses(deps, "ZenithWorkspace", WORKSPACE_SCHEMAS, {
       WorkspaceMember: ["user.objectId,status", "workspaceId"],
     });
+
+    /**
+     * A person in; null when another request made them a member first. The id is their own in that workspace, so the
+     * database refuses the second of two at once.
+     */
+    const join = async (workspaceId: string, userId: string, role: string, invitedBy: unknown) => {
+      const at = now();
+      try {
+        const member = await db.create("WorkspaceMember", {
+          objectId: (await sha256Hex(JSON.stringify([workspaceId, userId]))).slice(0, 24),
+          user: ptr("_User", userId),
+          workspaceId,
+          role,
+          status: "active",
+          invitedBy,
+          joinedAt: at,
+          createdAt: at,
+          updatedAt: at,
+        });
+        if (events) events.emit("Workspace.memberJoined", member);
+        return member;
+      } catch (e) {
+        if (isDuplicate(e)) return null;
+        throw e;
+      }
+    };
 
     // ── traitApi ──────────────────────────────────────────────────────────────
 
@@ -214,22 +241,16 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
           });
           return already;
         }
-        const member = await db.create("WorkspaceMember", {
-          user: ptr("_User", userId),
-          workspaceId: inv.workspaceId,
-          role: inv.role,
-          status: "active",
-          invitedBy: inv.invitedBy,
-          joinedAt: now(),
-          createdAt: now(),
-          updatedAt: now(),
-        });
+        const member = await join(inv.workspaceId, userId, inv.role, inv.invitedBy);
         await db.update("WorkspaceInvitation", { objectId: inv.objectId }, {
           status: "accepted",
           acceptedAt: now(),
         });
-        if (events) events.emit("Workspace.memberJoined", member);
-        return member;
+        // Another invitation accepted at the same time: that membership stays.
+        return member ?? await db.findOne("WorkspaceMember", {
+          workspaceId: inv.workspaceId,
+          "user.objectId": userId,
+        });
       },
     };
 
@@ -290,23 +311,8 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         const same = { workspaceId, "user.objectId": userId };
         const already = () => ZenithErrors.duplicate("member", userId);
         if (await db.findOne("WorkspaceMember", same)) throw already();
-        const member = await db.create("WorkspaceMember", {
-          user: ptr("_User", userId),
-          workspaceId,
-          role,
-          status: "active",
-          invitedBy: ptr("_User", by),
-          joinedAt: now(),
-          createdAt: now(),
-          updatedAt: now(),
-        });
-        // Two at once: the first one by id stays.
-        const [first] = await db.find("WorkspaceMember", same, { order: "objectId", limit: 1 });
-        if (first && first.objectId !== member.objectId) {
-          await db.delete("WorkspaceMember", { objectId: member.objectId });
-          throw already();
-        }
-        if (events) events.emit("Workspace.memberJoined", member);
+        const member = await join(workspaceId, userId, role, ptr("_User", by));
+        if (!member) throw already();
         return member;
       },
       async change(objectId: string, patch: { role?: string; status?: string }) {

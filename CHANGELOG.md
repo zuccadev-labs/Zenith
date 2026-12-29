@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- **Workspaces:** adding the same person twice at once, or accepting two invitations at once, could leave two memberships.
 - The extra fields of a `ZenithError` (such as `reason`) thrown in a Cloud function reach its caller; before, only `code`
   and `error` did.
 

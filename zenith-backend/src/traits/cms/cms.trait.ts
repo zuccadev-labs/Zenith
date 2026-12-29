@@ -37,7 +37,7 @@ import {
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { parseSchedule } from "../../core/cloud-schedule.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
-import { errRes, jsonRes, NO_CONTENT } from "../../core/trait-utils.ts";
+import { errRes, isDuplicate, jsonRes, NO_CONTENT } from "../../core/trait-utils.ts";
 import { can, registerPermissions } from "../../security/permissions.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { MEMBER_CLASS } from "../tenant/tenant.trait.ts";
@@ -154,9 +154,6 @@ const conflict = () =>
     "The entry changed meanwhile: read it again.",
     409,
   );
-const isDuplicate = (e: unknown) =>
-  (e as { code?: number })?.code === 11000 ||
-  /\bE11000\b/.test(String((e as Error)?.message ?? ""));
 const parse = (body: string): CmsContent => JSON.parse(body);
 /** With at most this many entries for one word of a search, the rest is checked on them alone. */
 const FEW = 500;
