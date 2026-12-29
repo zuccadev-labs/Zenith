@@ -79,6 +79,11 @@ export function errRes(err: any): Response {
   );
 }
 
+/** Whether the database refused a write because its id, or a value of a unique index, is taken. */
+export const isDuplicate = (e: unknown): boolean =>
+  (e as { code?: unknown })?.code === 11000 ||
+  /\bE11000\b/.test(String((e as Error)?.message ?? ""));
+
 /** The request's body as a JSON object; anything else is Parse's 107 (400), not a 500. */
 export async function jsonObject(req: Request): Promise<Record<string, any>> {
   let body: unknown;

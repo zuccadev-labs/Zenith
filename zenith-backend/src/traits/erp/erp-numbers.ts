@@ -9,6 +9,7 @@
  *
  * It needs unique indexes (MongoDB). On another database the numbers are what they were: a prefix and the time.
  */
+import { isDuplicate } from "../../core/trait-utils.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { ERP_ORDER_CLASS } from "./erp-migrations.ts";
@@ -36,10 +37,6 @@ export const SERIES_RULES: FieldRules = {
 const FIXED = ["prefix", "start", "digits"];
 /** How long a document waits for its turn when many are numbered at once. */
 const PATIENCE_MS = 15_000;
-
-const isDuplicate = (e: unknown) =>
-  (e as { code?: unknown })?.code === 11000 ||
-  /\bE11000\b/.test(String((e as Error)?.message ?? ""));
 
 /** What a document is numbered with. Without a series, its number is only a text. */
 export interface Numbered {
