@@ -269,12 +269,12 @@ test(
     assertEquals(e.httpStatus ?? e.status, 502);
     const row = await state(wrong);
     assertEquals(row.status, "error");
-    assertStringIncludes(row.errorMsg, "did not accept the user or the password");
+    assertStringIncludes(row.errorMsg, "did not accept the user, or its password or permission");
     assert(!row.errorMsg.includes("not-the-password"));
     await assertRejects(
       () => api.sendEmail(wrong, ["a@example.test"], "s", "b"),
       Error,
-      "did not accept the user or the password",
+      "did not accept the user, or its password or permission",
     );
     // Written again, the mailbox works.
     await api.updateChannel(wrong, { credentials: { user, password: PASSWORD } }, MASTER);

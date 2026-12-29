@@ -21,6 +21,11 @@
   project's. `Zen.AI.tenants` and the master routes `/ai/tenants/…` read, set and remove it; the key is encrypted at rest,
   never comes back and is deleted with the customer. Only public `https` addresses are reached.
 
+- **Mail and calendar: "connect with Google / Microsoft"** (`channelOAuth`): `POST /zen/email/channels/connect` and `…/finish`, and
+  the same under `/zen/calendar` (Google). With PKCE, finished only by the person who started it; the tokens are encrypted,
+  renewed by the engine and sent only to the provider's own servers. Gmail, Outlook and Google Calendar no longer need an
+  adapter of yours.
+
 ### Changed
 
 - `ai_init` is asynchronous.

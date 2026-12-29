@@ -30,6 +30,14 @@ import { ZenithError, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { channelCredentials } from "../rest/channel-credentials.ts";
 import {
+  channelConnect,
+  channelOAuth,
+  type ChannelOAuthConfig,
+  CONNECT_RULES,
+  CONNECTED_RULES,
+  refuseWrittenOAuth,
+} from "../rest/channel-oauth.ts";
+import {
   AdapterFailure,
   isDuplicate,
   leaseChannel,
@@ -212,7 +220,13 @@ export interface EmailMessage {
 /** Registry of the email adapters of the app, keyed by provider. They win over the ones of the engine. */
 const EMAIL_ADAPTERS = new Map<string, EmailAdapterDef>();
 /** The adapters the engine brings. */
-const BUILT_IN = new Map<string, EmailAdapterDef>([["imap", imapSmtpAdapter()]]);
+const BUILT_IN = imapSmtpAdapter();
+/** `gmail` and `outlook` too, for a channel that says where it is (connected, or with an app password). */
+const builtIn = (channel: any): EmailAdapterDef | undefined =>
+  channel.provider === "imap" ||
+    (["gmail", "outlook"].includes(channel.provider) && channel.imapHost)
+    ? BUILT_IN
+    : undefined;
 
 /** Where a mailbox was left, for {@linkcode EmailAdapterDef.syncMessages}. */
 export interface EmailSyncPosition {
@@ -482,7 +496,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     // Threads and messages carry the ACL and workspace of their channel, also when a sync writes them.
     // `credentials` are written by the client and never returned. Only the owner changes or deletes a channel.
 
-    const credentials = channelCredentials(db, "EmailChannel");
+    const oauth = channelOAuth("mail", () => credentials.secret());
+    const credentials = channelCredentials(db, "EmailChannel", { access: oauth.access });
 
     /** A channel as the routes return it: never its credentials, nor how far its sync is. */
     const publicChannel = (c: any) => {
@@ -636,7 +651,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     /** The adapter of the channel's provider: the app's, or the engine's. Without one, the answer says so. */
     const adapterFor = (channel: any): EmailAdapterDef => {
-      const adapter = EMAIL_ADAPTERS.get(channel.provider) ?? BUILT_IN.get(channel.provider);
+      const adapter = EMAIL_ADAPTERS.get(channel.provider) ?? builtIn(channel);
       if (adapter) return adapter;
       throw ZenithErrors.missingProvider(
         `There is no adapter for the mail provider ${channel.provider} (emailSync.registerAdapter).`,
@@ -899,6 +914,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         a.caller.master ? MASTER_CHANNEL_RULES : CHANNEL_RULES,
         creating ? ["email", "provider"] : [],
       );
+      refuseWrittenOAuth(data.credentials);
       if (!a.caller.master) {
         for (const k of ["imapHost", "smtpHost"]) {
           if (data[k]) await checkPublicHost(k, data[k]);
@@ -908,6 +924,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
 
     const api = {
+      /** `channelOAuth` of the project: the applications people connect their account with. */
+      useOAuth: (config?: ChannelOAuthConfig) => oauth.configure(config),
       /** Encrypts the credentials saved before there was a key. */
       async startBackground(): Promise<void> {
         await credentials.sealStored();
@@ -1129,6 +1147,14 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     });
 
+    const connection = channelConnect({
+      db,
+      className: "EmailChannel",
+      oauth,
+      credentials,
+      create: (fields, ctx) => api.createChannel(fields, ctx),
+    });
+
     const email_routes = [
       // Channels
       route("GET", "/zen/email/channels", "Lista los canales de email", async (_r, c) => {
@@ -1156,6 +1182,18 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           await api.deleteChannel(p.objectId, c);
           return new Response(null, { status: 204 });
         },
+      ),
+      route(
+        "POST",
+        "/zen/email/channels/connect",
+        "Empieza a conectar un buzón de Google o Microsoft: la dirección donde la persona da permiso",
+        async (r, c) => jsonRes(await connection.connect(await r.json(), c)),
+      ),
+      route(
+        "POST",
+        "/zen/email/channels/connect/finish",
+        "Termina la conexión con lo que el proveedor devolvió a tu página",
+        async (r, c) => jsonRes(publicChannel(await connection.connected(await r.json(), c))),
       ),
       route(
         "POST",
@@ -1211,6 +1249,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/email/channels": ruled(CHANNEL_RULES, ["email", "provider"], {
         ownerId: "string Solo con la master key",
       }),
+      "POST /zen/email/channels/connect": ruled(CONNECT_RULES, ["provider", "redirectURI"]),
+      "POST /zen/email/channels/connect/finish": ruled(CONNECTED_RULES, ["state", "code"]),
       "PUT /zen/email/channels/:objectId": ruled(CHANNEL_RULES),
       "POST /zen/email/channels/:objectId/sync": null,
       "POST /zen/email/threads/:objectId/close": null,
@@ -1225,6 +1265,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       "GET /zen/email/channels": results(channel),
       "POST /zen/email/channels": { 201: channel },
       "PUT /zen/email/channels/:objectId": channel,
+      "POST /zen/email/channels/connect": object({ url: "string!" }),
+      "POST /zen/email/channels/connect/finish": channel,
       "DELETE /zen/email/channels/:objectId": null,
       "POST /zen/email/channels/:objectId/sync": object({
         synced: "integer!",

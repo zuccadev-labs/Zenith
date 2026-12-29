@@ -31,6 +31,14 @@ import { checkEventFields, generateICS, validEmail } from "./ics.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { channelCredentials } from "../rest/channel-credentials.ts";
 import {
+  channelConnect,
+  channelOAuth,
+  type ChannelOAuthConfig,
+  CONNECT_RULES,
+  CONNECTED_RULES,
+  refuseWrittenOAuth,
+} from "../rest/channel-oauth.ts";
+import {
   AdapterFailure,
   isDuplicate,
   leaseChannel,
@@ -191,7 +199,8 @@ export interface CalendarSlot {
 /** Registry of the calendar adapters of the app, keyed by provider. They win over the ones of the engine. */
 const CALENDAR_ADAPTERS = new Map<string, CalendarAdapterDef>();
 /** The adapters the engine brings. */
-const BUILT_IN = new Map<string, CalendarAdapterDef>([["caldav", caldavAdapter()]]);
+const CALDAV = caldavAdapter();
+const BUILT_IN = new Map<string, CalendarAdapterDef>([["caldav", CALDAV], ["google", CALDAV]]);
 
 /** Where a calendar was left, for {@link CalendarAdapterDef.syncEvents}. */
 export interface CalendarSyncPosition {
@@ -560,7 +569,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     // (the provider's tokens) are written by the client and never returned. Only the owner deletes a channel.
     // Booking a slot for someone else stays with the master key.
 
-    const credentials = channelCredentials(db, "CalendarChannel");
+    const oauth = channelOAuth("calendar", () => credentials.secret());
+    const credentials = channelCredentials(db, "CalendarChannel", { access: oauth.access });
 
     /** A channel as the routes return it: never its credentials, nor how far its sync is. */
     const publicChannel = (c: any) => {
@@ -769,7 +779,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       const adapter = adapterOf(read);
       if (!adapter) {
-        if (BUILT_IN.has(read.provider)) {
+        if (read.provider === "caldav") {
           throw ZenithErrors.validationFailed("The channel has no url.");
         }
         throw ZenithErrors.missingProvider(
@@ -939,6 +949,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const eventRules = (a: Access) => a.caller.master ? MASTER_EVENT_RULES : EVENT_RULES;
 
     const api = {
+      /** `channelOAuth` of the project: the applications people connect their account with. */
+      useOAuth: (config?: ChannelOAuthConfig) => oauth.configure(config),
       /** Encrypts the credentials saved before there was a key. */
       async startBackground(): Promise<void> {
         await credentials.sealStored();
@@ -967,6 +979,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           : a.caller.user!.objectId;
         checkWorkspace(a, workspaceId);
         await checkUrl(rest.url, a);
+        refuseWrittenOAuth(rest.credentials);
         const objectId = newObjectId();
         return db.create("CalendarChannel", {
           ...rest,
@@ -997,6 +1010,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         }
         const patch = pickFields(body, CHANNEL_CHANGES);
         await checkUrl(patch.url, a);
+        refuseWrittenOAuth(patch.credentials);
         if (patch.credentials !== undefined) {
           patch.credentials = await credentials.protect(objectId, patch.credentials);
         }
@@ -1295,6 +1309,14 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     });
 
+    const connection = channelConnect({
+      db,
+      className: "CalendarChannel",
+      oauth,
+      credentials,
+      create: (fields, ctx) => api.createChannel(fields, ctx),
+    });
+
     const calendar_routes = [
       // Channels
       route(
@@ -1327,6 +1349,18 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           await api.deleteChannel(p.objectId, c);
           return new Response(null, { status: 204 });
         },
+      ),
+      route(
+        "POST",
+        "/zen/calendar/channels/connect",
+        "Empieza a conectar un calendario de Google: la dirección donde la persona da permiso",
+        async (r, c) => jsonRes(await connection.connect(await r.json(), c)),
+      ),
+      route(
+        "POST",
+        "/zen/calendar/channels/connect/finish",
+        "Termina la conexión con lo que el proveedor devolvió a tu página",
+        async (r, c) => jsonRes(publicChannel(await connection.connected(await r.json(), c))),
       ),
       route(
         "POST",
@@ -1420,6 +1454,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       "POST /zen/calendar/channels": ruled(CHANNEL_RULES, ["email", "provider"], {
         ownerId: "string Solo con la master key",
       }),
+      "POST /zen/calendar/channels/connect": ruled(CONNECT_RULES, ["provider", "redirectURI"]),
+      "POST /zen/calendar/channels/connect/finish": ruled(CONNECTED_RULES, ["state", "code"]),
       "PUT /zen/calendar/channels/:objectId": ruled(CHANNEL_CHANGES),
       "POST /zen/calendar/channels/:objectId/sync": null,
       "POST /zen/calendar/events": ruled(EVENT_RULES, ["title", "startAt", "endAt"], {
@@ -1445,6 +1481,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       "GET /zen/calendar/channels": results(channel),
       "POST /zen/calendar/channels": { 201: channel },
       "PUT /zen/calendar/channels/:objectId": channel,
+      "POST /zen/calendar/channels/connect": object({ url: "string!" }),
+      "POST /zen/calendar/channels/connect/finish": channel,
       "DELETE /zen/calendar/channels/:objectId": null,
       "POST /zen/calendar/channels/:objectId/sync": object({
         synced: "integer!",
