@@ -60,23 +60,23 @@ env:
     4d688af751b6dadcd914c4e2b11fe30b3af5334d619ab49d0a8b7b78c262bbae  features/libzutool_vault.so
     704af78d84d2a1e9e62c9eeb43cec581a1f698439a09e8e6e9d6ea764f3ad041  features/libzutool_keyring_hashicorp.so
   # engine-push, for the notifications that reach a device.
-  ENGINE_PUSH_VERSION: "0.1.9"
+  ENGINE_PUSH_VERSION: "0.1.10"
   ENGINE_PUSH_SHA256: |
-    2cd5b17f7e13a541d17d8d3ea2dec0db88af3b8fe65ce794247cf717c256106c  bin/engine-push
+    c2f696a4b7cf8747fc3f59f90488b5cffd97f32711f3f469d7a0746dbdc5ab6b  bin/engine-push
   # engine-llm, for the AI service of each customer.
-  ENGINE_LLM_VERSION: "0.10.2"
+  ENGINE_LLM_VERSION: "0.10.3"
   ENGINE_LLM_SHA256: |
-    0f763667fb7a0d8a437fcc859e226f7dddec6f988e0e7b6ae276b6631e54bb5d  features/features.json
-    d98565543aaac40cb4d2483e6645efa3b8f0532c9e93acbbe4db0d9fd2f78be0  features/libzutool_llm.so
+    a4d41b369e05e575e10670a0faa35efd6306d3e30e4078802841000a19ac3cc6  features/features.json
+    2d795dea982c24744001058b18f24285a73627486f3135769fcce438f8076d6b  features/libzutool_llm.so
   # engine-mail and engine-calendar, for the channels of `channelEngines`.
-  ENGINE_MAIL_VERSION: "0.1.0"
+  ENGINE_MAIL_VERSION: "0.1.1"
   ENGINE_MAIL_SHA256: |
-    9d386838d223faa2bfa5617690051f6565e058b9e663343b47c69a4c74106b78  features/features.json
-    1ad01e1e81d992f7f71e58474d01321cfac6b4fa3bbf82b8facb48787f52588e  features/libzutool_mail.so
-  ENGINE_CALENDAR_VERSION: "0.3.0"
+    f2a91a243cecbe6df21905c90e1c45a367e61e2111b3c0f5cb1cd62b2666a325  features/features.json
+    e19c979dff4c9ab9f6d365aeeae712cc6750fea0e132afe93132272b1c88a22e  features/libzutool_mail.so
+  ENGINE_CALENDAR_VERSION: "0.3.1"
   ENGINE_CALENDAR_SHA256: |
-    65a974646a255bbeeb12f97c83cc6d877860563e3bd938b98a9d112384ad1abe  features/features.json
-    4218825c89900a49f4ffb05ecc412b10298172596654d571cf0179382bf2ce7c  features/libzutool_calendar.so
+    8d31b0e3fa72525f4fa5370c9ec1a6761f48665bf00cd0cb34d76474a37dc48d  features/features.json
+    19dc09ffd00dfa3b09c4d366e2ef29b14816742a4994dfe93fb54dd8b5002a00  features/libzutool_calendar.so
   # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
   ORAS_VERSION: "1.4.0"
   ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
