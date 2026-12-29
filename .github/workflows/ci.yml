@@ -522,9 +522,7 @@ jobs:
           ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
         run: |
           npm run e2e:pq
-          npx --no-install playwright-core install --with-deps firefox webkit
-          E2E_BROWSER=firefox npm run e2e:pq
-          E2E_BROWSER=webkit npm run e2e:pq
+          ../../tools/browser-e2e.sh e2e:pq
       # Its people sign in through engine-auth, so its browser tests only run here.
       - name: Business dashboard, in a browser
         if: steps.creds.outputs.ok == 'true'
@@ -656,9 +654,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run e2e
-          npx --no-install playwright-core install --with-deps firefox webkit
-          E2E_BROWSER=firefox npm run e2e
-          E2E_BROWSER=webkit npm run e2e
+          ../../tools/browser-e2e.sh e2e
       - name: Docker image
         run: docker build -f zenith-dashboard-dev/Dockerfile -t zenith-dashboard-dev:ci .
       - name: "Server of the business dashboard: format, lint, typecheck and tests"

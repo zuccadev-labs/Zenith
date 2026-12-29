@@ -3,6 +3,7 @@
  * engine. The binary runs in production mode from a folder with nothing else in it. Needs ZENITH_TEST_MONGO.
  */
 // deno-lint-ignore-file no-explicit-any
+import { freePort } from "../_free_port.ts";
 import { assert, assertEquals } from "@std/assert";
 import { fromFileUrl } from "@std/path";
 import { MongoClient } from "mongodb";
@@ -66,9 +67,7 @@ Deno.test({
     const dir = await Deno.makeTempDir();
     const appId = `compiled${Date.now()}`;
     const master = crypto.randomUUID() + crypto.randomUUID();
-    const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-    const { port } = listener.addr as Deno.NetAddr;
-    listener.close();
+    const port = freePort();
     let app: Deno.ChildProcess | undefined;
     const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
     try {
