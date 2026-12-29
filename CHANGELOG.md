@@ -8,14 +8,15 @@
 
 ## Unreleased
 
+## [0.14.0] — 2026-12-29
+
 ### Added
 
 - **Licenses:** the refusal of a customer without a license in force carries `reason: "license_required"`, in functions, routes,
   inbound routes and the error of `Zen.Cloud.run`. Code 119 also means other things, and only the text told them apart.
-- **Devices:** the 209 of a computer's token that `revokeDevice` ended carries `reason: "device_revoked"`, and its
-  text starts with `device_revoked:`. A token replaced by
-  registering again, or that never existed, answers as before. Computers revoked before this version have no `reason`.
-
+- **Devices:** the 209 of a computer's token that `revokeDevice` ended carries `reason: "device_revoked"`, and its text
+  starts with `device_revoked:`. A token replaced by registering again, or that never existed, answers as before.
+  Computers revoked before this version have no `reason`.
 - **AI: each customer may bring its own service and key** (`aiConfig.tenantConnections`, over syncbin's engine-llm 0.10.0).
   `provider: "tenant"` in `Zen.AI.chat`, `stream`, `run` and `rag` uses the service of the request's customer, never the
   project's. `Zen.AI.tenants` and the master routes `/ai/tenants/…` read, set and remove it; the key is encrypted at rest,
