@@ -1,11 +1,12 @@
 /**
  * @module @zenith/traits/sms/providers
  *
- * Who delivers the messages of the `sms` piece: Twilio, an HTTP endpoint of the project's own, or an object with
- * `name` and `send`. Credentials are read from the environment, by the name the configuration gives.
+ * Who delivers the messages of the `sms` piece: Twilio, an HTTP endpoint of the project's own, syncbin's engine-push, or
+ * an object with `name` and `send`. Credentials are read from the environment, by the name the configuration gives.
  */
 import { toBase64 } from "../../core/crypto.ts";
 import { type OutboundPolicy, outboundRequest } from "../../security/outbound-http.ts";
+import { type EnginePushClient, EnginePushError } from "../push/engine-push-client.ts";
 
 /** One message, already checked. */
 export interface SmsMessage {
@@ -19,8 +20,8 @@ export class SmsProviderError extends Error {
   override name = "SmsProviderError";
   constructor(
     message: string,
-    /** `recipient`: this number cannot get it. `provider`: anything else. */
-    readonly kind: "recipient" | "provider" = "provider",
+    /** `recipient`: this number cannot get it. `unknown`: it may have been sent. `provider`: anything else. */
+    readonly kind: "recipient" | "provider" | "unknown" = "provider",
   ) {
     super(message);
   }
@@ -56,8 +57,18 @@ export interface HttpSmsConfig {
   readonly authorizationEnv?: string;
 }
 
+/**
+ * syncbin's engine-push 0.1.9 or later, at the socket of `enginePush`: the service and its credential are in the engine's
+ * configuration (`sms`), which has limits of its own besides the ones of this piece.
+ */
+export interface EnginePushSmsConfig {
+  readonly type: "engine-push";
+}
+
 /** What a provider is built with. */
 export interface SmsProviderDeps {
+  /** engine-push's client, and whose limit the messages count in. */
+  push?: { client: Pick<EnginePushClient, "call">; scope: string };
   env?: (name: string) => string | undefined;
   /** Which destinations the HTTP provider may reach (`webhookOutboundPolicy`). */
   policy?: OutboundPolicy;
@@ -159,9 +170,43 @@ function http(c: HttpSmsConfig, deps: SmsProviderDeps, env: (n: string) => strin
   };
 }
 
+function enginePush({ push }: SmsProviderDeps): SmsProvider {
+  if (!push) throw new Error("sms.provider: engine-push is off (enginePush.enabled).");
+  return {
+    name: "engine-push",
+    async send({ to, text }) {
+      try {
+        return id(
+          (await push.client.call<{ id?: string }>("sms/send", { to, text, scope: push.scope })).id,
+        );
+      } catch (e) {
+        const { code, message } = e instanceof EnginePushError
+          ? e
+          : { code: "error", message: (e as Error)?.name };
+        // The code, and the word the engine's text starts with. It carries neither the number nor the text.
+        const word = /^[a-z_]+: ([a-z_]+)\b/.exec(message)?.[1];
+        console.warn(
+          `[sms] engine-push did not take a message: ${code}${word ? ` (${word})` : ""}`,
+        );
+        if (code === "bad_recipient") {
+          throw new SmsProviderError("This number cannot receive the message.", "recipient");
+        }
+        // Cut after asking: by the service, or by the engine itself.
+        if (word === "unknown_outcome" || /no answer to|closed the connection/.test(message)) {
+          throw new SmsProviderError(
+            "The message may have been sent: do not send it again.",
+            "unknown",
+          );
+        }
+        throw new SmsProviderError("The SMS provider did not take the message.");
+      }
+    },
+  };
+}
+
 /** The provider of the configuration; throws when it is not valid or its credential is missing. */
 export function smsProvider(
-  config: TwilioConfig | HttpSmsConfig | SmsProvider,
+  config: TwilioConfig | HttpSmsConfig | EnginePushSmsConfig | SmsProvider,
   deps: SmsProviderDeps = {},
 ): SmsProvider {
   if (typeof (config as SmsProvider)?.send === "function") return config as SmsProvider;
@@ -171,8 +216,11 @@ export function smsProvider(
     if (!v) throw new Error(`sms.provider: set ${name} in the environment.`);
     return v;
   };
-  const c = config as TwilioConfig | HttpSmsConfig | undefined;
+  const c = config as TwilioConfig | HttpSmsConfig | EnginePushSmsConfig | undefined;
   if (c?.type === "twilio") return twilio(c, deps, env);
   if (c?.type === "http") return http(c, deps, env);
-  throw new Error("sms.provider: { type: twilio | http, … } or an object with send().");
+  if (c?.type === "engine-push") return enginePush(deps);
+  throw new Error(
+    "sms.provider: { type: twilio | http | engine-push, … } or an object with send().",
+  );
 }

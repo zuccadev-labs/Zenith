@@ -17,6 +17,7 @@ import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts
 import { ensureIndexes } from "../../core/gates.ts";
 import { sha256Hex } from "../../core/crypto.ts";
 import {
+  type EnginePushSmsConfig,
   type HttpSmsConfig,
   type SmsProvider,
   smsProvider,
@@ -33,8 +34,8 @@ const DAY = 24 * HOUR;
 
 /** `sms` in the configuration. */
 export interface SmsConfig {
-  /** Twilio, an endpoint of your own, or an object with `send`. */
-  readonly provider: TwilioConfig | HttpSmsConfig | SmsProvider;
+  /** Twilio, an endpoint of your own, syncbin's engine-push, or an object with `send`. */
+  readonly provider: TwilioConfig | HttpSmsConfig | EnginePushSmsConfig | SmsProvider;
   /** Messages a day (UTC) by calling prefix: `{ "+34": 500, "+1": 200, "+1876": 0 }`. Any other prefix is refused. */
   readonly countries: Readonly<Record<string, number>>;
   /** Messages one number gets: 5 an hour and 10 a day by default. */
@@ -204,6 +205,9 @@ export const SmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           ZenithErrorCode.CONNECTION_FAILED,
           e instanceof SmsProviderError ? e.message : "The SMS provider did not take the message.",
           502,
+          e instanceof SmsProviderError && e.kind === "unknown"
+            ? { reason: "unknown_outcome" }
+            : undefined,
         );
       }
     };

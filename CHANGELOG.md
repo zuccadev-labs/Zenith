@@ -17,6 +17,8 @@
 - **Mail and calendar through syncbin's engines** (`channelEngines`): `mail` uses engine-mail 0.1.0 and `calendar`
   engine-calendar 0.3.0 instead of Zenith's own IMAP, SMTP and CalDAV adapters, which stay the default. A channel may go
   from one to the other without filing anything twice.
+- **SMS through syncbin's engine-push** (`sms.provider: { type: "engine-push" }`, 0.1.9 or later): the service and its
+  credential stay in the engine. A message that may have been sent fails with `reason: "unknown_outcome"`.
 
 ### Fixed
 

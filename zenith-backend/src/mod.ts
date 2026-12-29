@@ -89,6 +89,7 @@ import { composeZenith } from "./core/compose.ts";
 import { DEFAULT_DATABASE_URI, DEFAULT_PORT } from "./core/defaults.ts";
 import { serveMetrics } from "./observability/metrics-server.ts";
 import type { SmsProviderDeps } from "./traits/sms/providers.ts";
+import type { EnginePushApi } from "./traits/push/engine-push.trait.ts";
 import { webhookOutboundPolicy } from "./security/outbound-http.ts";
 import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
@@ -516,6 +517,7 @@ export { SmsTrait } from "./traits/sms/sms.trait.ts";
 export type { SmsApi, SmsConfig, SmsDraft } from "./traits/sms/sms.trait.ts";
 export { SmsProviderError } from "./traits/sms/providers.ts";
 export type {
+  EnginePushSmsConfig,
   HttpSmsConfig,
   SmsMessage,
   SmsProvider,
@@ -1324,7 +1326,9 @@ export async function createZenithApp(
       string,
       { configure?: (c: unknown, d: SmsProviderDeps & { appId: string }) => void }
     >)["sms"];
+    const push = (engine as unknown as Record<string, EnginePushApi | undefined>)["enginePush"];
     sms?.configure?.(config.sms, {
+      ...(push?.enabled ? { push: { client: push.client, scope: config.appId } } : {}),
       appId: config.appId,
       policy: webhookOutboundPolicy(isProductionMode()),
     });

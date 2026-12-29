@@ -174,4 +174,12 @@ Deno.test("engine-calendar: a private server only when the operator wrote it, an
   ]);
   const cut = engineCalendarAdapter(engine(() => Promise.reject(new Error("unknown_outcome: x"))));
   await assertRejects(() => cut.deleteEvent(channel(), "/x.ics"), Error, "may have been made");
+  for (const word of ["upstream_unavailable", "bad_certificate"]) {
+    const bad = engine(() => Promise.reject(new Error(`${word}: the certificate is not valid`)));
+    await assertRejects(
+      () => engineCalendarAdapter(bad).deleteEvent(channel(), "/x.ics"),
+      Error,
+      "certificate is not valid for this host",
+    );
+  }
 });
