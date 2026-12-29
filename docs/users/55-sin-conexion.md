@@ -190,4 +190,4 @@ conserve con `await navigator.storage.persist()`.
 | Dos pestañas, con Web Locks y sin ellos                | Chrome, Firefox y WebKit |
 | Cambio de usuario, cierre de sesión y consulta en vivo | Chrome, Firefox y WebKit |
 
-Se repiten con `npm run e2e` en `sdk/Typescript`, y con `E2E_BROWSER=firefox` o `webkit` en los otros dos.
+Se repiten con `npm run e2e` en `sdk/Typescript`, y con `tools/browser-e2e.sh e2e` en los otros dos, que necesita Docker.

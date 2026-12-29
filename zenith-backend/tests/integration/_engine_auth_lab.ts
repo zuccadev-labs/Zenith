@@ -5,6 +5,7 @@
  * from instead, so Zenith can be tested with the auth facade alone against an engine-auth 0.2.0, which needs
  * auth_core and the other auth_* features.
  */
+import { freePort } from "../_free_port.ts";
 import { assert } from "@std/assert";
 
 export const BIN = Deno.env.get("ENGINE_AUTH_BIN");
@@ -74,9 +75,7 @@ export class EngineAuth {
       stderr: "piped",
     }).output();
     assert(built.success, new TextDecoder().decode(built.stderr));
-    const l = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-    const port = (l.addr as Deno.NetAddr).port;
-    l.close();
+    const port = freePort();
     const url = `http://127.0.0.1:${port}`;
     const cfg = {
       issuer: url,
