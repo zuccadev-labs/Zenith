@@ -132,7 +132,8 @@ Los demás `reason` son `bad_state` (no lo empezó esa persona, o tardó), `bad_
 `other_account`, `redirect_not_allowed` y `not_offered`.
 
 **En Google**, los permisos de correo y calendario piden una revisión de Google antes de abrirlos a todo el mundo. Mientras la
-aplicación esté «en pruebas», solo entran las personas que apuntes, y el permiso caduca a los 7 días.
+aplicación esté «en pruebas», solo entran las personas que apuntes, y el permiso caduca a los 7 días. Google enseña las casillas
+de los permisos sin marcar: si la persona no marca la del correo o la del calendario, la respuesta es `scope_missing`.
 
 ## Que se lea solo
 
@@ -292,10 +293,11 @@ propia autoridad, si tus servidores no usan uno público.
 
 ## Lo que no he comprobado
 
-- **Conectar con una cuenta real de Google o de Microsoft.** Los dos pasos, la renovación y la entrada con el permiso han corrido
-  contra servicios simulados.
+- **Conectar con una cuenta real de Microsoft**, y **renovar el permiso** de una de Google cuando caduca: eso solo ha corrido
+  contra servicios simulados. Con una cuenta real de Google sí he conectado, leído y enviado correo, y leído, creado y borrado
+  eventos (2026-12-29), con los conectores de Zenith y con los motores de syncbin.
 - **Contra servidores reales** han corrido Dovecot, Mailpit y Radicale, en contenedores, con los conectores de Zenith y con los
-  motores de syncbin. No lo he probado con Gmail, Fastmail, iCloud, Nextcloud, Exchange ni ningún otro servicio de correo o
+  motores de syncbin. No lo he probado con Fastmail, iCloud, Nextcloud, Exchange ni ningún otro servicio de correo o
   de calendario.
 - **CalDAV sin `sync-token`** (se compara por `ctag` y `etag`) solo lo he probado contra un servidor simulado.
 - **Que un servidor mande las invitaciones** a los asistentes: Radicale no lo hace.

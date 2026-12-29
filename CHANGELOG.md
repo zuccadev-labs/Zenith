@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.15.0] — 2026-12-29
+
 ### Added
 
 - **Mail and calendar: "connect with Google / Microsoft"** (`channelOAuth`): `POST /zen/email/channels/connect` and `…/finish`, and
