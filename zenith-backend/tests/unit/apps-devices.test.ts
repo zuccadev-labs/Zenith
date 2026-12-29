@@ -152,7 +152,11 @@ Deno.test("devices: a computer gets a token once; it alone runs heartbeats; revo
   const reason = (deviceToken: string, fn = "getLatestRelease") =>
     as(null)(fn, { deviceToken, appId: "no-such-app" }).then(
       () => "accepted",
-      (e: { extra?: { reason?: string } }) => e.extra?.reason ?? "none",
+      (e: { extra?: { reason?: string }; message: string }) => {
+        const marked = e.message === "device_revoked: Invalid device token.";
+        assertEquals([marked, e.message.endsWith("Invalid device token.")], [!!e.extra, true]);
+        return e.extra?.reason ?? "none";
+      },
     );
   await ana("revokeDevice", { deviceObjectId: again.device.objectId }); // twice changes nothing
   assertEquals(await reason(again.deviceToken), "device_revoked");

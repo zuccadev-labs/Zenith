@@ -63,10 +63,11 @@ const sha256Hex = async (s: string) =>
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))),
     (b) => b.toString(16).padStart(2, "0"),
   ).join("");
+/** The mark is in the text too: engine-auth passes on only `code` and `error`. */
 const deviceDenied = (revoked: boolean) =>
   new ZenithError(
     ZenithErrorCode.INVALID_SESSION_TOKEN,
-    "Invalid device token.",
+    `${revoked ? "device_revoked: " : ""}Invalid device token.`,
     400,
     revoked ? { reason: "device_revoked" } : undefined,
   );
