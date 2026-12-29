@@ -136,3 +136,18 @@ Deno.test("cloud response: an unexpected error is logged, and the client gets a 
   assertEquals(JSON.stringify(logged).includes("ECONNREFUSED"), true);
   assertEquals((await call("meant")).body, { code: 142, error: "Title is required" });
 });
+
+Deno.test("the fields a ZenithError adds reach the caller of a function, never over code and error", async () => {
+  const { cloud, call } = boot();
+  cloud.define("extra_fields", () => {
+    throw new ZenithError(ZenithErrorCode.VALIDATION_ERROR, "no", 502, {
+      reason: "why",
+      code: 1,
+      error: "x",
+    });
+  });
+  assertEquals(await call("extra_fields"), {
+    status: 400,
+    body: { reason: "why", code: 142, error: "no" },
+  });
+});

@@ -110,6 +110,55 @@ const { text, sources } = await Zen.AI.rag("¿Cuánto tengo para devolverlo?", {
 Guarda antes los textos como en [Vectores](./29-vectores.md). Si un proveedor tiene `embeddingModel`, `vectordb` lo usa
 para convertir textos, salvo que tenga su propio embedder.
 
+## Que cada organización use su propia clave
+
+Si tu app da servicio a varias organizaciones, cada una puede traer su servicio de IA y pagar lo suyo. Lo mueve
+`engine-llm`, un motor de syncbin:
+
+```ts
+features: { ai: true },
+aiConfig: { tenantConnections: true }, // o { libDir, timeoutMs }
+// entorno: ZENITH_CHANNEL_SECRETS_KEY (32 caracteres o más) y SYNCBIN_LIB_DIR, la carpeta con la biblioteca del motor
+```
+
+Hace falta `engine-llm` 0.10.0 o posterior; con uno anterior, o sin él, Zenith no arranca. Puede convivir con tus
+proveedores o ir solo.
+
+Quien administra la organización guarda su servicio desde una función tuya. **`Zen.AI.tenants` no comprueba permisos: hazlo
+tú antes**, como aquí:
+
+```ts
+Zen.Cloud.define("guardar_ia", async (req) => {
+  await exigirAdministrador(req); // tu comprobación
+  return await Zen.AI.tenants.set(req.tenantId!, {
+    service: "openai", // los que hay: Zen.AI.tenants.services()
+    model: req.params.modelo,
+    key: req.params.clave,
+  });
+}, { requireUser: true });
+```
+
+Y tus funciones piden el proveedor `tenant`, que es el de la organización de la petición:
+
+```ts
+const { text } = await Zen.AI.chat("Resume esto: …", { provider: "tenant" });
+```
+
+- **Nunca se usa tu clave en su lugar.** Si la organización no ha puesto la suya, la llamada falla con 400 y
+  `reason: "ai_not_configured"`.
+- **La clave se guarda cifrada** y no vuelve a salir: `get` y `set` responden sin ella. Sin `key`, `set` conserva la que
+  hay, salvo que cambien el servicio o la dirección. Se borra con `remove` y al borrar la organización.
+- **`custom`** es un servidor suyo con la API de OpenAI. Necesita `baseURL`, `https` y pública: las direcciones internas
+  se rechazan en cada llamada, después de resolver el nombre.
+- **`limits`** (`rpm`, `tpm`, `rpd`) frena a esa organización. Se cuenta en la memoria de cada proceso y empieza de cero al
+  reiniciar. El límite por usuario de abajo se aplica igual.
+- **A la vez** esperan respuesta 4 llamadas por organización y 12 en total por proceso; la siguiente recibe 429.
+- En un job no hay organización de la petición: dila con `tenantId`.
+- `stream` entrega el texto de una vez, al final. No hay `embed` ni `temperature` con `tenant`, y cancelar deja de
+  esperar, pero el servicio termina la respuesta y la cobra.
+
+Con la master key están también en `/ai/tenants/…` ([rutas](../referencia/README.md)).
+
 ## Límites por usuario
 
 Cada usuario puede provocar 20 llamadas al modelo por minuto. Cámbialo, o añade un tope por día:
@@ -139,11 +188,17 @@ MongoDB ([Seguridad](./05-seguridad.md)).
 | 503, 155        | El proveedor ha llegado a su límite de peticiones                                                |
 | 504, 124        | El proveedor tardó más que `timeoutMs`                                                           |
 | 429, 155        | El usuario pasó su límite                                                                        |
+| 400             | Con `tenant`: la organización no ha puesto su servicio (`reason: "ai_not_configured"`)           |
+
+Desde una función el estado es siempre 400; `code` y `reason` no cambian. Con `tenant`, los fallos del servicio llevan además `reason`: `bad_key`, `quota_exceeded`, `rate_limited`,
+`model_unknown`, `blocked_address`, `timeout`, `upstream_unavailable`, `request_refused`, `bad_answer` o `unsupported`.
 
 ## Lo que no he comprobado
 
 - **Los proveedores de verdad.** Las pruebas comparan cada petición, campo a campo, con la documentación oficial del
   25 de diciembre de 2026, contra un servidor falso. No he llamado a Anthropic, OpenAI, Google ni a un Ollama real.
+- **La clave de cada organización, de principio a fin.** Con la biblioteca real de `engine-llm` 0.10.0 he comprobado que
+  rechaza las direcciones internas y que OpenAI rechaza una clave falsa. Ninguna respuesta de un servicio con clave buena.
 - **Imágenes, audio y salida con esquema:** no están. Los mensajes son texto.
 
 ## Relacionado

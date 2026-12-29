@@ -121,6 +121,7 @@ const RESERVED = [
   "_ZenithFeature",
   "_InboundDelivery",
   "_SmsUsage",
+  "_AiConnection",
   "_MediaSession",
   "_MediaRule",
   "_MediaRecording",

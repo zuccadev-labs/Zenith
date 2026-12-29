@@ -1251,6 +1251,8 @@ export const TenantTrait = createTraitDescriptor({
         await deps.traits["licenses"]?.endTenant?.(tenantId, by.actor ?? "master");
         // Their calls end, and their media server goes with their keys: a credential, whatever is kept of their data.
         await deps.traits["media-sfu"]?.eraseTenant?.(tenantId, by.eraseData === true);
+        // The key of their AI service too, for the same reason.
+        await deps.traits["ai"]?.tenants?.remove(tenantId);
         // Again: another replica may have let a write through until it saw the customer suspended.
         if (by.eraseData) await eraseObjects(tenantId, erased);
         const remaining = by.eraseData ? {} : await countObjects(tenantId);

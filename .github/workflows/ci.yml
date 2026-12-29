@@ -63,6 +63,11 @@ env:
   ENGINE_PUSH_VERSION: "0.1.5"
   ENGINE_PUSH_SHA256: |
     cb14dc7abf426a470dd65c7dddbfe07829aae56945350c848b8c1b35907c15f3  bin/engine-push
+  # engine-llm, for the AI service of each customer.
+  ENGINE_LLM_VERSION: "0.10.0"
+  ENGINE_LLM_SHA256: |
+    2b6beb3bb83059adf09900d61eff822e68807b92203154b1a526906181173efb  features/features.json
+    3dce6a40c31a0a9ca7501c135326541e110d24e9652dd5450209ba3755ec25ba  features/libzutool_llm.so
   # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
   ORAS_VERSION: "1.4.0"
   ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
@@ -354,6 +359,11 @@ jobs:
           cd "$RUNNER_TEMP/engine-push"
           printf '%s' "$ENGINE_PUSH_SHA256" | sha256sum --strict -c -
           chmod 0755 bin/engine-push
+          mkdir "$RUNNER_TEMP/engine-llm"
+          oras pull --registry-config "$auth" --platform linux/amd64 -o "$RUNNER_TEMP/engine-llm" \
+            "registry.zucca.dev/engines/engine-llm:${ENGINE_LLM_VERSION}"
+          cd "$RUNNER_TEMP/engine-llm"
+          printf '%s' "$ENGINE_LLM_SHA256" | sha256sum --strict -c -
       - name: Forget the registry login
         if: always() && steps.creds.outputs.ok == 'true'
         run: rm -f "$RUNNER_TEMP/oras-auth.json"
@@ -425,8 +435,10 @@ jobs:
           ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
           ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
           ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
+          ENGINE_LLM_LIB_DIR: ${{ runner.temp }}/engine-llm/features
         run: |
           deno test --allow-all --no-check --unstable-kv --frozen tests/integration/engine-auth.test.ts \
+            tests/integration/ai-tenant-mongo.test.ts \
             tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts \
             tests/integration/realtime-e2e.test.ts tests/integration/admin-apps-devices.test.ts \
             tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts \

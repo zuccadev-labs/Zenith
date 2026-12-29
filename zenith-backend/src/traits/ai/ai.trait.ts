@@ -26,6 +26,14 @@ import {
   aiProvidersFromConfig,
   createAiProvider,
 } from "./providers.ts";
+import {
+  type AiConnectionInput,
+  type AiTenantConnections,
+  openLlmEngine,
+  TENANT_PROVIDER,
+  type TenantAi,
+  tenantAi,
+} from "./tenant-connections.ts";
 import { type AiRunResult, type RunnableTool, runToolLoop } from "./tool-loop.ts";
 
 /** Options of a chat. */
@@ -40,6 +48,8 @@ export interface AiChatOptions {
   signal?: AbortSignal;
   /** `false` for the server's own work: the call does not count against the limit of the request's user. */
   limited?: boolean;
+  /** With the provider `tenant`: whose AI service answers, when it is not the request's customer (the server's work). */
+  tenantId?: string;
 }
 
 /** Options of {@link AiApi.run}. */
@@ -52,14 +62,14 @@ export interface AiRunOptions<C = unknown> extends Omit<AiChatOptions, "tools"> 
 }
 
 /** Options of {@link AiApi.rag}. */
-export interface AiRagOptions extends Omit<AiChatOptions, "tools"> {
+export interface AiRagOptions extends Omit<AiChatOptions, "tools" | "tenantId"> {
   /** The `vectordb` collection (default `default`). */
   collection?: string;
   /** Passages to give the model (default 5). */
   topK?: number;
   /** Conditions on the passages' metadata, as in `vectordb`. */
   filter?: Record<string, unknown>;
-  /** Only this customer's passages (for the server). */
+  /** Only this customer's passages (for the server); with the provider `tenant`, also whose AI service answers. */
   tenantId?: string | null;
   /** Who asks: only the passages it may read. Without it, the server. */
   caller?: Caller;
@@ -72,8 +82,13 @@ export interface AiSource {
   metadata: Record<string, unknown>;
 }
 
-/** The `ai` capability. `provider` is a configured name; undefined or `default`, the default one. */
+/**
+ * The `ai` capability. `provider` is a configured name; undefined or `default`, the default one; `tenant`, the
+ * customer's own service (`aiConfig.tenantConnections`).
+ */
 export interface AiApi {
+  /** The customers' own AI services; undefined without `aiConfig.tenantConnections`. */
+  readonly tenants?: AiTenantConnections;
   /** The configured providers, without their keys. */
   listProviders(): Array<
     { name: string; kind: string; model?: string; embeddingModel?: string; default: boolean }
@@ -169,8 +184,15 @@ export const AITrait = createTraitDescriptor({
     let defaultName: string | null = null;
     let limits: AiLimits = {};
     const tools = new Map<string, RunnableTool<any>>();
+    let customers: TenantAi | undefined;
 
-    const providerOf = (name: string | undefined): AiProvider => {
+    const providerOf = async (
+      name: string | undefined,
+      tenantId?: string | null,
+    ): Promise<AiProvider> => {
+      if (customers && name === TENANT_PROVIDER) {
+        return await customers.provider(tenantId ?? zenithContext.getStore()?.tenantId);
+      }
       const wanted = !name || name === "default" ? defaultName : name;
       const p = wanted ? providers.get(wanted) : undefined;
       if (p) return p;
@@ -245,6 +267,9 @@ export const AITrait = createTraitDescriptor({
     };
 
     const api: AiApi = {
+      get tenants() {
+        return customers?.api;
+      },
       listProviders: () =>
         [...providers.values()].map(({ name, kind, model, embeddingModel }) => ({
           name,
@@ -255,14 +280,14 @@ export const AITrait = createTraitDescriptor({
         })),
 
       chat: async (provider, messages, options = {}) => {
-        const p = providerOf(provider);
+        const p = await providerOf(provider, options.tenantId);
         const request = requestOf(p, messages, options);
         if (options.limited !== false) await count();
         return await p.adapter.chat(request);
       },
 
       stream: async function* (provider, messages, options = {}) {
-        const p = providerOf(provider);
+        const p = await providerOf(provider, options.tenantId);
         const request = requestOf(p, messages, options);
         if (options.limited !== false) await count();
         yield* p.adapter.stream(request);
@@ -290,7 +315,7 @@ export const AITrait = createTraitDescriptor({
             501,
           );
         }
-        providerOf(provider); // before paying for an embedding
+        await providerOf(provider, tenantId); // before paying for an embedding
         const hits = await vectordb.search(collection, query, { topK, filter, tenantId, caller });
         const passages = hits.map((h, i) =>
           `<passage n="${i + 1}">\n${
@@ -306,7 +331,7 @@ export const AITrait = createTraitDescriptor({
               (passages.join("\n") || "(No passage was found.)"),
           },
           { role: "user", content: query },
-        ], chat);
+        ], { ...chat, tenantId: tenantId ?? undefined });
         return {
           ...reply,
           sources: hits.map(({ id, score, metadata }) => ({ id, score, metadata })),
@@ -318,7 +343,7 @@ export const AITrait = createTraitDescriptor({
           throw bad("embed: a list of texts.");
         }
         const p = options.provider
-          ? providerOf(options.provider)
+          ? await providerOf(options.provider)
           : [...providers.values()].find((x) => x.embeddingModel);
         const model = options.model ?? p?.embeddingModel;
         if (!p?.adapter.embed || !model) {
@@ -340,6 +365,7 @@ export const AITrait = createTraitDescriptor({
       },
 
       registerProvider: (name, type, config) => {
+        if (customers && name === TENANT_PROVIDER) throw reservedName();
         const compatible = type === "ollama" || type === "custom";
         const endpoint = config.endpoint?.replace(/\/+$/, "") ??
           (type === "ollama" ? "http://localhost:11434" : undefined);
@@ -368,8 +394,11 @@ export const AITrait = createTraitDescriptor({
       },
     };
 
+    const reservedName = () =>
+      new Error(`aiConfig: "${TENANT_PROVIDER}" is the name of the customers' own service.`);
+
     /** The boot: builds the providers (a missing key stops it) and lends their embeddings to `vectordb`. */
-    const ai_init = (config: Pick<ZenithConfig, "aiConfig">) => {
+    const ai_init = async (config: Pick<ZenithConfig, "aiConfig">) => {
       const ai: AiConfig | undefined = config.aiConfig;
       const built = aiProvidersFromConfig(ai);
       providers = new Map([...providers, ...built.providers]);
@@ -379,6 +408,11 @@ export const AITrait = createTraitDescriptor({
         if (v !== undefined && !(Number.isInteger(v) && v > 0)) {
           throw new Error(`aiConfig.limits.${k}: a positive integer.`);
         }
+      }
+      if (ai?.tenantConnections) {
+        if (providers.has(TENANT_PROVIDER)) throw reservedName();
+        const own = ai.tenantConnections === true ? {} : ai.tenantConnections;
+        customers = tenantAi(deps.traits["db"], await openLlmEngine(own.libDir), own);
       }
       const vectordb = deps.traits["vectordb"] as VectorDBApi | undefined;
       if (
@@ -456,7 +490,76 @@ export const AITrait = createTraitDescriptor({
       },
     };
 
+    const customersOf = (): AiTenantConnections => {
+      if (customers) return customers.api;
+      throw new ZenithError(
+        ZenithErrorCode.MISSING_PROVIDER,
+        "The customers' own AI services are off (aiConfig.tenantConnections).",
+        501,
+      );
+    };
+
     const ai_routes = [
+      {
+        method: "GET" as const,
+        path: "/ai/tenants/services",
+        readOnly: true,
+        access: "master" as const,
+        _openapi: { summary: "Lista los servicios de IA que puede elegir un cliente" },
+        handler: run(async () => jsonRes({ results: await customersOf().services() })),
+      },
+      {
+        method: "GET" as const,
+        path: "/ai/tenants/:tenantId/connection",
+        readOnly: true,
+        access: "master" as const,
+        _openapi: { summary: "Consulta el servicio de IA propio de un cliente, sin su clave" },
+        handler: run(async (_req, ctx) => {
+          const found = await customersOf().get(ctx.params.tenantId);
+          if (!found) throw ZenithErrors.notFound("AI connection", ctx.params.tenantId);
+          return jsonRes(found);
+        }),
+      },
+      {
+        method: "PUT" as const,
+        path: "/ai/tenants/:tenantId/connection",
+        access: "master" as const,
+        _openapi: {
+          summary: "Guarda el servicio de IA propio de un cliente",
+          description:
+            "La clave se guarda cifrada y no vuelve a salir. Sin `key` se conserva la guardada, si no cambian el servicio ni la dirección.",
+          requestBody: body({
+            service: { type: "string" },
+            model: { type: "string" },
+            key: { type: "string" },
+            baseURL: {
+              type: "string",
+              description: "Dirección pública https; `custom` la necesita",
+            },
+            limits: {
+              type: "object",
+              properties: {
+                rpm: { type: "integer" },
+                tpm: { type: "integer" },
+                rpd: { type: "integer" },
+              },
+            },
+          }, ["service", "model"]),
+        },
+        handler: run(async (req, ctx) => {
+          const input = await jsonObject(req) as unknown as AiConnectionInput;
+          return jsonRes(await customersOf().set(ctx.params.tenantId, input));
+        }),
+      },
+      {
+        method: "DELETE" as const,
+        path: "/ai/tenants/:tenantId/connection",
+        access: "master" as const,
+        _openapi: { summary: "Quita el servicio de IA propio de un cliente y su clave" },
+        handler: run(async (_req, ctx) =>
+          jsonRes({ removed: await customersOf().remove(ctx.params.tenantId) })
+        ),
+      },
       {
         method: "GET" as const,
         path: "/ai/providers",
@@ -535,7 +638,25 @@ export const AITrait = createTraitDescriptor({
       }, { description: "El turno, para la petición siguiente" }),
     };
     const always = { required: ["toolCalls", "stopReason", "usage", "message"] };
+    const connection = object({
+      tenantId: "string!",
+      service: "string!",
+      model: "string!",
+      baseURL: "string",
+      limits: object({ rpm: "integer", tpm: "integer", rpd: "integer" }),
+      hasKey: "boolean!",
+      updatedAt: "string",
+    });
     describeAnswers(ai_routes, {
+      "GET /ai/tenants/services": results(object({
+        id: "string!",
+        name: "string!",
+        models: listOf({ type: "string" }),
+        needsBaseURL: "boolean!",
+      })),
+      "GET /ai/tenants/:tenantId/connection": connection,
+      "PUT /ai/tenants/:tenantId/connection": connection,
+      "DELETE /ai/tenants/:tenantId/connection": object({ removed: "boolean!" }),
       "GET /ai/providers": results(object({
         name: "string!",
         kind: "string!",

@@ -149,7 +149,7 @@ export interface RateLimitService {
  */
 export interface AiService {
   /** Initializes the AI providers from the app configuration. */
-  ai_init: (config: ZenithConfig) => void;
+  ai_init: (config: ZenithConfig) => Promise<void>;
 }
 
 /**
