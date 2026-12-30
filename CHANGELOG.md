@@ -15,6 +15,11 @@
 - **Queries:** `explain` answers MongoDB's plan and `hint` chooses the index, on `GET /classes/<Class>`. Both are the master
   key's: without it `explain` is refused (119) and `hint` has no effect. `Zen.DB.find` takes `hint` too.
 
+### Changed
+
+- **A request without a session where the class asks for one** (`requiresAuthentication`) answers 101 (404), as Parse Server
+  does, instead of 119 (403).
+
 ## [0.16.0] — 2026-12-30
 
 ### Security

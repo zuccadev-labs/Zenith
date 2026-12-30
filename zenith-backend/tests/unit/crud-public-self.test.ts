@@ -101,7 +101,8 @@ Deno.test("anonymous reads: only objects whose ACL grants * read, never ones wit
   const signed = await call(user("u2"), "GET", "/classes/Post");
   assertEquals(signed.body.results.map((r: Doc) => r.objectId).sort(), ["noacl", "pub"]);
   // The CLP still decides: a class that requires authentication is closed to anonymous callers.
-  assertEquals((await call(anon, "GET", "/classes/Members")).status, 403);
+  const closed = await call(anon, "GET", "/classes/Members");
+  assertEquals([closed.status, closed.body.code], [404, 101], "Parse's answer without a session");
   assertEquals((await call(user("u2"), "GET", "/classes/Members")).status, 200);
   // Server classes stay master.
   assertEquals((await call(anon, "GET", "/classes/_User")).status, 403);
