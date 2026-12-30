@@ -8,6 +8,15 @@
 
 ## Unreleased
 
+## [0.17.0] — 2026-12-30
+
+### Before you upgrade
+
+- **Coming from 0.16.0 with the `authFunctions` piece:** upgrade soon, `getCurrentUser` refuses every session there.
+- **Roles you already have** (`admin`, `billing`) do not get the new permissions `accounts:manage` and `payments:refund` by
+  themselves: add them where you want them.
+- **An app with a limit of its own called `maxMembers`** in its plans: Zenith now enforces it.
+
 ### Added
 
 - **`POST /verifyPassword`** (`Parse.User.verifyPassword`): the user of a username and password, without a session. It counts in
@@ -48,6 +57,12 @@
 
 - **Sessions while engine-auth is away:** a session that has to be renewed and cannot be checked answers 503 ("try again") and
   not 209, which made apps sign their users out during a restart of engine-auth.
+- **PostgreSQL (FerretDB):** many first requests at the same moment were counted as a few in the rate limits, and people entering
+  a new media room at once could displace each other. MongoDB was not affected.
+- **PostgreSQL (FerretDB):** media rooms and presence in channels shared by several replicas failed there, and changing an object
+  to a value that a unique index already has answered an internal error instead of 137.
+- **`getCurrentUser` and `logoutUser` as functions** (piece `authFunctions`): since 0.16.0 the first refused every session and the
+  second ended none unless it was named in the body. `syncbin login` and engine-hub sign in through them.
 - **Accounts of a directory (LDAP) or made with engine-auth's CLI** get their e-mail in the `_User` profile when they first sign
   in with a password; it was left out unless they signed in with the e-mail itself.
 

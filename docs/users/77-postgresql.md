@@ -30,14 +30,16 @@ Esa imagen es de prueba. En producción, sigue la guía de instalación de Ferre
 
 Zenith pregunta al servidor qué sabe hacer y se adapta solo; no hay nada que configurar.
 
-| Función                                    | En PostgreSQL                                                                             |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| LiveQuery, canales y avisos entre réplicas | Cada réplica lee los cambios de las demás cada 250 ms, no al instante. En una sola, igual |
-| Series temporales                          | Se guardan sin comprimir. La retención funciona                                           |
-| Búsqueda de texto (`$text`)                | «café» y «cafe» son distintas, y la puntuación es otra. Sin `$caseSensitive` (error 102)  |
-| Cercanía (`$nearSphere`)                   | Igual                                                                                     |
-| Dos escrituras que se bloquean             | PostgreSQL deshace una y Zenith la repite                                                 |
-| Transacciones (`/batch`)                   | No hay: responden 108, como en un MongoDB sin réplicas                                    |
+| Función                                      | En PostgreSQL                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| LiveQuery, canales y avisos entre réplicas   | Cada réplica lee los cambios de las demás cada 250 ms, no al instante. En una sola, igual |
+| Series temporales                            | Se guardan sin comprimir. La retención funciona                                           |
+| Búsqueda de texto (`$text`)                  | «café» y «cafe» son distintas, y la puntuación es otra. Sin `$caseSensitive` (error 102)  |
+| Cercanía (`$nearSphere`)                     | Igual                                                                                     |
+| Dos escrituras que se bloquean               | PostgreSQL deshace una y Zenith la repite                                                 |
+| Orden por un campo dentro de una lista       | Puede no ser el de MongoDB con listas vacías o de varios elementos                        |
+| Permanencia en salas y canales, con réplicas | Usa el reloj de cada réplica, no el de la base: deben tener la hora sincronizada          |
+| Transacciones (`/batch`)                     | No hay: responden 108, como en un MongoDB sin réplicas                                    |
 
 ### Muchas altas con la misma clave única
 

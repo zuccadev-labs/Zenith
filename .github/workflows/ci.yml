@@ -328,9 +328,11 @@ jobs:
       - name: Integration tests
         env:
           ZENITH_TEST_MONGO: mongodb://zenith:ci@127.0.0.1:27999
+          ZENITH_TEST_MONGO_URI: mongodb://zenith:ci@127.0.0.1:27999
           PART: ${{ matrix.part }}
+        # The order of ScyllaDB is compared with MongoDB's own, which FerretDB does not follow inside lists.
         run: |
-          grep -lE ZENITH_TEST_MONGO tests/integration/*.test.ts | awk -v p="$PART" 'NR % 3 == p' |
+          grep -lE ZENITH_TEST_MONGO tests/integration/*.test.ts | grep -v scylla-order-parity | awk -v p="$PART" 'NR % 3 == p' |
             xargs deno test --allow-all --no-check --unstable-kv --frozen
       - name: What PostgreSQL said
         if: failure()
@@ -515,6 +517,7 @@ jobs:
             tests/integration/admin-customers-mongo.test.ts tests/integration/admin-engage-mongo.test.ts \
             tests/integration/admin-operate-mongo.test.ts tests/integration/admin-people-mongo.test.ts \
             tests/integration/admin-accounts-mongo.test.ts tests/integration/cms-panel-e2e.test.ts \
+            tests/integration/auth-functions-e2e.test.ts \
             tests/integration/media-sfu-livekit.test.ts \
             tests/integration/media-room-tenants-e2e.test.ts
           # Parse's own SDK, with a lock file of its own: its dependencies are not the engine's.

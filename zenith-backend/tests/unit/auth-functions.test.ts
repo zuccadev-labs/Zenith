@@ -4,7 +4,9 @@
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { AUTH_FUNCTIONS, AuthFunctionsTrait } from "../../src/traits/auth/auth-functions.trait.ts";
+import { zenithContext } from "../../src/core/context.ts";
 import { ZenithError } from "../../src/core/errors.ts";
+import { keepSessionToken } from "../../src/core/session-token.ts";
 
 function setup(
   reset?: (body: Record<string, unknown>, ip: string) => Promise<Record<string, never>>,
@@ -46,8 +48,15 @@ function setup(
     resolveUserRoles: (id: string) => Promise.resolve(id === "u1" ? ["superadmin"] : []),
   };
   (AuthFunctionsTrait as any).create({ traits: { cloud, "user-manager": users, authentication } });
-  const call = (name: string, params: unknown, headers: Record<string, string> = {}) =>
-    (async () => await fns.get(name)!.fn({ params, headers, ip: "203.0.113.7" }))();
+  /** `session`: the one the request's identity came from. */
+  const call = (name: string, params: unknown, session?: string) => {
+    const auth = { userId: "u1", roles: [] };
+    if (session) keepSessionToken(auth, session);
+    return zenithContext.run(
+      { auth } as any,
+      async () => await fns.get(name)!.fn({ params, headers: {}, ip: "203.0.113.7" }),
+    );
+  };
   return { fns, call, loggedOut };
 }
 
@@ -86,7 +95,7 @@ Deno.test("authFunctions: loginUser answers {sessionToken, user} with roles; wro
 
 Deno.test("authFunctions: getCurrentUser reads the session header; logoutUser is best effort; no flows, no reset", async () => {
   const { call, loggedOut } = setup();
-  const me = await call("getCurrentUser", {}, { "x-parse-session-token": "r:tok" }) as any;
+  const me = await call("getCurrentUser", {}, "r:tok") as any;
   assertEquals([me.user.objectId, me.user.active, me.user.sessionToken], ["u1", false, undefined]);
   // The same fields at the root, for clients that read them there (syncbin).
   assertEquals([me.objectId, me.username, me.roles], ["u1", "ana", ["superadmin"]]);

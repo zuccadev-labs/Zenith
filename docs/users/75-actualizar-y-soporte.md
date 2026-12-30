@@ -14,15 +14,15 @@ Zenith está por debajo de la 1.0, y eso cambia lo que significa cada cifra:
 
 | Sube              | Qué puede traer                                         |
 | ----------------- | ------------------------------------------------------- |
-| `0.16` → `0.17`   | Funciones nuevas y también cambios que rompen algo tuyo |
+| `0.17` → `0.18`   | Funciones nuevas y también cambios que rompen algo tuyo |
 | `0.9.0` → `0.9.1` | Arreglos. Aun así, lee su sección                       |
 
 Los cambios que te afectan están en `CHANGELOG.md`, en «Changed», «Removed», «Security» y, cuando hay que hacer algo antes, en
 «Before you upgrade» o «Upgrading». El motor (`@zuccadev-labs/zenith`), `zen`, el SDK y `create-zenith` llevan cada uno su
-número: el SDK 0.12 no es más viejo que el motor 0.16. Qué cuenta como contrato está en
+número: el SDK 0.12 no es más viejo que el motor 0.17. Qué cuenta como contrato está en
 [Contrato público](../package/01-contrato-publico.md).
 
-`^0.16.0` en tu `deno.json` admite `0.16.1`, pero no `0.17.0`: a una versión con cambios pasas cuando tú lo decides.
+`^0.17.0` en tu `deno.json` admite `0.17.1`, pero no `0.18.0`: a una versión con cambios pasas cuando tú lo decides.
 
 ## Qué versiones reciben arreglos
 
@@ -64,12 +64,12 @@ el CI comprueba que esta tabla las repite.
 
 ```bash title="Un proyecto zen"
 deno install -g -A -f --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
-# en deno.json: "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.16.0"
+# en deno.json: "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.17.0"
 zen compile --output miapp-server
 ```
 
 ```bash title="Con el chart"
-git checkout zenith-v0.16.0    # el chart y su versión de la imagen van juntos
+git checkout zenith-v0.17.0    # el chart y su versión de la imagen van juntos
 helm -n zenith upgrade zenith k8s/helm/zenith -f mis-valores.yaml --set image.digest=sha256:… --wait
 ```
 
@@ -93,7 +93,7 @@ helm -n zenith rollback zenith        # la revisión anterior
 
 Con un binario, vuelve a poner el anterior: guárdalo hasta estar seguro.
 
-- **Los datos no vuelven solos.** Las migraciones del motor no se deshacen. Las que hay hasta la 0.16 pasan fechas, puntos y
+- **Los datos no vuelven solos.** Las migraciones del motor no se deshacen. Las que hay hasta la 0.17 pasan fechas, puntos y
   polígonos al formato de MongoDB, y borran contraseñas que no se usaban. Una versión anterior a ese cambio puede no entender
   el formato nuevo.
 - **Una migración tuya** se deshace con `zen migrate rollback`, antes de volver al código anterior.

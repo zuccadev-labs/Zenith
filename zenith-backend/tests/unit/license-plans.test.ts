@@ -946,8 +946,9 @@ Deno.test("licenses: one per customer and app, and withdrawing it reaches the on
 });
 
 const DAY = 24 * 3600_000;
-const inDays = (n: number) =>
-  new Date(Math.floor(Date.now() / 1000) * 1000 + n * DAY).toISOString();
+/** From one instant, so the same day is the same date however slow the machine is. */
+const NOW = Math.floor(Date.now() / 1000) * 1000;
+const inDays = (n: number) => new Date(NOW + n * DAY).toISOString();
 
 Deno.test("grace: a license works some days past its end, says until when, and then stops", async () => {
   defineMemory();
