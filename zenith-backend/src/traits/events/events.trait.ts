@@ -6,6 +6,7 @@
  * Kafka is fed from the log, not from the bus: an event waits in `_Event` until the brokers have it, through restarts
  * and broker failures. At least once, so a consumer dedupes by the event's `id`.
  */
+import { asRequest } from "../../core/context.ts";
 import { describeAnswers, listOf, object } from "../../core/openapi-body.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -268,7 +269,9 @@ export const EventStreamingTrait = createTraitDescriptor({
         ]);
         await applyRetention();
         if (!config.kafka) return;
-        const { createKafkaAdapter } = await import("../../adapters/events/kafka.adapter.ts");
+        const { createKafkaAdapter } = await asRequest(() =>
+          import("../../adapters/events/kafka.adapter.ts")
+        );
         const { brokers, tls, sasl, clientId, consume, groupId } = config.kafka;
         kafka = createKafkaAdapter({ brokers, tls, sasl, clientId: clientId ?? appId });
         worker.start();

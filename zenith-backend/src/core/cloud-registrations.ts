@@ -4,8 +4,9 @@
  * What Cloud Code registers in a piece when it loads: the workers of the queue, the adapters of mail and calendar,
  * the agents and their tools, the actions of the automation rules, the workflows. In `zen dev` the engine is already composed at that point. In a compiled binary Cloud
  * Code is linked and runs before it, so each registration is kept and reaches the engine as soon as there is one.
- * As with `Zen.Cloud.define`, every app of the process gets them.
+ * As with `Zen.Cloud.define`, every app of the process gets them, unless one app's `cloud` registers them for itself.
  */
+import { registeringApp } from "./app-scope.ts";
 import { zenithContext } from "./context.ts";
 import type {
   CalendarAdapterDef,
@@ -24,8 +25,9 @@ const registrations = new Map<string, { piece: string; feature: string; register
 const pending = new Set<Promise<unknown>>();
 
 /**
- * Runs `register` on `piece` of the engine there is (`current`) and of every one composed later; the result is that of
- * the engine there is. `api` names the registration: the same one again replaces it.
+ * Runs `register` on `piece` of the engine there is (`current`) and, unless one app registers it for itself, of every
+ * one composed later; the result is that of the engine there is. `api` names the registration: the same one again
+ * replaces it.
  */
 export function registerInPiece(
   current: Engine | null,
@@ -46,6 +48,7 @@ export function registerInPiece(
       work.then(() => pending.delete(work), () => {});
     }
   }
+  if (registeringApp()) return result;
   registrations.delete(api);
   registrations.set(api, { piece, feature, register });
   return result;

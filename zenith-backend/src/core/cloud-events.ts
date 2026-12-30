@@ -31,6 +31,7 @@
  */
 import { ZenithError, type ZenithErrorCode } from "./errors.ts";
 import { type ZenithContext, zenithContext } from "./context.ts";
+import { AppMap, registeringApp } from "./app-scope.ts";
 import { MICRO_APPS } from "./micro-apps.ts";
 import type { ZenithAuthContext, ZenithPrincipal } from "./types.ts";
 import { TENANT_ID_PATTERN } from "../security/tenant-acl.ts";
@@ -149,7 +150,12 @@ export function createZenEvents(deps: {
   log?: (message: string, error?: unknown) => void;
 }): ZenEventsInternals {
   /** Each handler with the micro-app whose code registered it (the context of `on`), which it runs as. */
-  const handlers = new Map<string, Set<{ fn: ZenEventHandler; app?: string }>>();
+  const handlers = new AppMap<string, Set<{ fn: ZenEventHandler; app?: string }>>();
+  /** Who hears `name` in `appId`: the handlers of every app, then its own. */
+  const heardBy = (appId: string, name: string) => [
+    ...handlers.within(undefined, name) ?? [],
+    ...appId ? handlers.within(appId, name) ?? [] : [],
+  ];
   const inFlight = new Set<Promise<void>>();
   const log = deps.log ?? ((m: string, e?: unknown) => console.error(`[Zen.Events] ${m}`, e ?? ""));
 
@@ -176,7 +182,7 @@ export function createZenEvents(deps: {
 
   /** Runs every handler of `event` in `ctx`, each isolated; how many failed. */
   const runHandlers = async (event: ZenEvent, ctx: ZenithContext): Promise<number> => {
-    const list = [...(handlers.get(event.name) ?? [])];
+    const list = heardBy(ctx.appId, event.name);
     const results = await Promise.all(
       list.map((h) =>
         // A handler never continues the emitter's API-key chain (keyChain): it is the receiving app's own code.
@@ -282,8 +288,8 @@ export function createZenEvents(deps: {
     on(name, handler, options = {}) {
       checkName(name);
       if (typeof handler !== "function") throw new TypeError("Zen.Events.on(name, handler)");
-      let set = handlers.get(name);
-      if (!set) handlers.set(name, set = new Set());
+      const set = handlers.within(registeringApp(), name) ?? new Set();
+      handlers.set(name, set);
       if (set.size >= MAX_HANDLERS_PER_EVENT) {
         throw new Error(`Zen.Events.on: at most ${MAX_HANDLERS_PER_EVENT} handlers for ${name}.`);
       }
@@ -306,7 +312,7 @@ export function createZenEvents(deps: {
       const h = { fn: handler as ZenEventHandler, ...(app ? { app } : {}) };
       set.add(h);
       return () => {
-        handlers.get(name)?.delete(h);
+        set.delete(h);
       };
     },
 
@@ -352,7 +358,7 @@ export function createZenEvents(deps: {
         if (!t) throw refuse(101, "Tenant not found.");
         if (t.status === "suspended") throw refuse(119, "This tenant is suspended.");
       }
-      const appId = ctx?.appId ?? deps.defaultAppId() ?? "";
+      const appId = ctx?.appId || deps.defaultAppId() || "";
       const principal = safePrincipal(ctx?.principal);
       const event: ZenEvent = {
         id: crypto.randomUUID(),
@@ -398,7 +404,7 @@ export function createZenEvents(deps: {
         ...(principal ? { principal } : {}),
         eventDepth: depth,
       };
-      if (!handlers.get(name)?.size) return { id: event.id, durable: false };
+      if (!heardBy(appId, name).length) return { id: event.id, durable: false };
       // After the emitter's current work: `emit` never waits for, nor fails because of, a handler.
       const delivery = new Promise<void>((resolve) => {
         setTimeout(() => {
@@ -424,7 +430,7 @@ export function createZenEvents(deps: {
       if (e.tenantId !== undefined && !TENANT_ID_PATTERN.test(String(e.tenantId))) {
         throw new Error("Zen.Events: malformed durable event.");
       }
-      const count = handlers.get(e.name)?.size ?? 0;
+      const count = heardBy(e.appId, e.name).length;
       if (!count) return { handlers: 0 };
       const { auth: _stored, ...rest } = e;
       const now = await standing(e);

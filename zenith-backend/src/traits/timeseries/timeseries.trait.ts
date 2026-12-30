@@ -4,6 +4,7 @@
  * They live in a MongoDB time-series collection of the app's database, or in ScyllaDB when `timeseries.uri` names one
  * (store.ts). Nothing is kept in the process: every replica reads the same points.
  */
+import { asRequest } from "../../core/context.ts";
 import { describeAnswers, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { checkReadOnlyFields } from "../../security/read-only.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -146,10 +147,10 @@ export const TimeSeriesTrait = createTraitDescriptor({
           }
         }
         if (uri) {
-          const { scyllaTimeSeriesStore } = await import("./scylla-store.ts");
+          const { scyllaTimeSeriesStore } = await asRequest(() => import("./scylla-store.ts"));
           active = await scyllaTimeSeriesStore({ uri, retentionDays, replicationFactor });
         } else {
-          const { mongoTimeSeriesStore } = await import("./mongo-store.ts");
+          const { mongoTimeSeriesStore } = await asRequest(() => import("./mongo-store.ts"));
           active = await mongoTimeSeriesStore(deps.mongo, { retentionDays });
         }
       },

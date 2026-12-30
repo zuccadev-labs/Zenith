@@ -6,6 +6,8 @@
  * `/schemas` and the CRUD and LiveQuery know them, closed to everyone but the master key unless `options.clp` opens
  * them.
  */
+import { AppMap, currentApp, registeringApp } from "./app-scope.ts";
+import { zenithContext } from "./context.ts";
 import { ZenithErrors } from "./errors.ts";
 
 /** Definición de un campo de una clase registrada. */
@@ -33,17 +35,23 @@ export interface CloudSchemaOptions {
   [hint: string]: unknown;
 }
 
-const schemas = new Map<
-  string,
-  { fields: Record<string, CloudSchemaField>; options: CloudSchemaOptions }
->();
+interface DefinedClass {
+  fields: Record<string, CloudSchemaField>;
+  options: CloudSchemaOptions;
+}
+const schemas = new AppMap<string, DefinedClass>();
+
+/** A class as the running code's app has it. When the app is not known, any app's: its limits still apply. */
+const definedClass = (className: string): DefinedClass | undefined =>
+  schemas.get(className) ?? (currentApp() ? undefined : schemas.anyone(className));
 
 /**
  * Classes an engine trait owns (className → trait name), claimed with {@link claimTraitClass} when the schema
- * capability registers them (`defineTraitSchema`, traits/schema/schema.trait.ts). Process-wide, like the Cloud Code
- * registry above, so a class cannot be defined both by a trait and by Cloud Code or a plugin, whichever comes first.
+ * capability registers them (`defineTraitSchema`, traits/schema/schema.trait.ts). Each app has its own, since each has
+ * its own pieces: in one app a class cannot be defined both by a trait and by Cloud Code or a plugin, whichever comes
+ * first, and a class defined for every app cannot be a trait's in any.
  */
-const traitClasses = new Map<string, string>();
+const traitClasses = new AppMap<string, string>();
 
 /** Two owners for one class: a boot error, never a silent "last one wins". */
 export class SchemaConflictError extends Error {
@@ -72,12 +80,13 @@ export function claimTraitClass(trait: string, className: string): void {
         `composes "${trait}".`,
     );
   }
-  traitClasses.set(className, trait);
+  traitClasses.set(className, trait, zenithContext.getStore()?.appId);
 }
 
 /** The trait that owns `className`, if one does. */
 export function traitClassOwner(className: string): string | undefined {
-  return traitClasses.get(className);
+  return traitClasses.get(className) ??
+    (currentApp() ? undefined : traitClasses.anyone(className));
 }
 
 /**
@@ -89,7 +98,7 @@ export function defineSchema(
   fields: Record<string, CloudSchemaField>,
   options: CloudSchemaOptions = {},
 ): void {
-  const owner = traitClasses.get(className);
+  const owner = registeringApp() ? traitClasses.get(className) : traitClasses.anyone(className);
   if (owner) {
     throw new SchemaConflictError(
       `Zen.Cloud.defineSchema("${className}"): the class belongs to the trait "${owner}", which keeps its own ` +
@@ -106,17 +115,17 @@ export function defineSchema(
 }
 
 export function getSchema(className: string): Record<string, CloudSchemaField> | undefined {
-  return schemas.get(className)?.fields;
+  return definedClass(className)?.fields;
 }
 
 /** The options a class was defined with, if it was. */
 export function getSchemaOptions(className: string): CloudSchemaOptions | undefined {
-  return schemas.get(className)?.options;
+  return definedClass(className)?.options;
 }
 
 /** Whether `className` was declared tenant-scoped (`defineSchema(…, { tenantScoped: true })`). */
 export function isTenantScoped(className: string): boolean {
-  return schemas.get(className)?.options?.tenantScoped === true;
+  return definedClass(className)?.options?.tenantScoped === true;
 }
 
 /** Every class defined so far, by name. */
@@ -144,7 +153,7 @@ export function applyFields(
 
 /** Aplica los valores por defecto y exige los campos requeridos de una clase registrada. */
 export function applySchema(className: string, document: Record<string, any>): Record<string, any> {
-  const fields = schemas.get(className)?.fields;
+  const fields = definedClass(className)?.fields;
   return fields ? applyFields(className, fields, document) : document;
 }
 
@@ -153,7 +162,7 @@ export function applySchema(className: string, document: Record<string, any>): R
  * delete it with `{__op: "Delete"}`). The fields it does not touch are not checked.
  */
 export function checkSchemaUpdate(className: string, update: Record<string, any>): void {
-  const fields = schemas.get(className)?.fields;
+  const fields = definedClass(className)?.fields;
   if (!fields) return;
   for (const [name, field] of Object.entries(fields)) {
     if (!field.required || !(name in update)) continue;

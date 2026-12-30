@@ -7,6 +7,7 @@
  * skips it with a loud warning instead; production ignores that variable.
  */
 
+import { asRequest } from "../../core/context.ts";
 import { join } from "@std/path";
 import { parseManifest } from "./manifest.ts";
 import { loadMergedTrustStore } from "./trust-store.ts";
@@ -248,7 +249,7 @@ export async function loadPlugins(
     log(`[PluginLoader] Plugin directory '${opts.dir}' not found, skipping.`);
     return { loaded, skipped };
   }
-  const importer = opts.importer ?? ((url: string) => import(url));
+  const importer = opts.importer ?? ((url: string) => asRequest(() => import(url)));
   for (const p of checked) {
     if (p.error) {
       fail(p.name, p.error);

@@ -9,7 +9,8 @@
  * para el ciclo de vida de una request HTTP en Zenith.
  */
 
-import { asRequest } from "./context.ts";
+import { currentApp } from "./app-scope.ts";
+import { asRequest, zenithContext } from "./context.ts";
 import { keepSessionToken } from "./session-token.ts";
 import type { ZenithRequestContext } from "./types.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
@@ -615,12 +616,12 @@ export const CORS_EXPOSE_HEADERS = [
   "Zen-File-Url",
 ].join(", ");
 
-/** Origins answered with credentials (cookie sessions, `engineAuth.cookieSessions.origins`); none by default. */
-let credentialedOrigins: ReadonlySet<string> = new Set();
+/** Origins each app answers with credentials (cookie sessions, `engineAuth.cookieSessions.origins`). */
+const credentialedOrigins = new Map<string, ReadonlySet<string>>();
 
 /** Sets the origins CORS answers with credentials: their own origin instead of `*`, and `Vary: Origin`. */
 export function setCredentialedOrigins(origins: Iterable<string>): void {
-  credentialedOrigins = new Set(origins);
+  credentialedOrigins.set(currentApp() ?? "", new Set(origins));
 }
 
 /**
@@ -630,10 +631,15 @@ export function setCredentialedOrigins(origins: Iterable<string>): void {
  */
 export function corsHeadersFor(req: Request, allowedOrigin = "*"): Record<string, string> {
   const h = getCORSHeaders(allowedOrigin);
-  if (credentialedOrigins.size === 0) return h;
+  // Before an app is chosen (a preflight of a path with several), an origin of any of them.
+  const app = currentApp();
+  const lists = app
+    ? [credentialedOrigins.get(app) ?? credentialedOrigins.get("")]
+    : [...credentialedOrigins.values()];
+  if (!lists.some((list) => list?.size)) return h;
   h["Vary"] = "Origin";
   const origin = req.headers.get("origin");
-  if (origin && credentialedOrigins.has(origin)) {
+  if (origin && lists.some((list) => list?.has(origin))) {
     h["Access-Control-Allow-Origin"] = origin;
     h["Access-Control-Allow-Credentials"] = "true";
   }
@@ -968,9 +974,11 @@ export function createRequestHandler(
   optionsHeaders: (pathname: string) => Record<string, string> = () => ({}),
 ): (req: Request) => Promise<Response> {
   const emptyCtx: ZenithRequestContext = { appId: "" };
+  // The app being composed: its handler is built inside its boot (createZenithApp).
+  const appId = zenithContext.getStore()?.appId;
 
   return async (req: Request): Promise<Response> => {
-    const response = await asRequest(() => handle(req));
+    const response = await asRequest(() => handle(req), appId);
     if (response.status === 101) return response; // WebSocket: the upgrade response must not be rebuilt
     try {
       applySecurityHeaders(req, response.headers, security);

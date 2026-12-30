@@ -18,6 +18,7 @@
  * the objects that nested reads add (parse-operations.ts).
  * `GET /graphql` runs queries only; mutations go by POST. Without a session only a sign-in mutation runs.
  */
+import { asRequest } from "../../core/context.ts";
 import { describeAnswers, describeBodies, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError } from "../../core/errors.ts";
@@ -246,7 +247,7 @@ export const GraphQLTrait = createTraitDescriptor({
        * responsible for their own access checks (calling the CRUD with `ctx` keeps the /classes rules).
        */
       buildSchema: async (customTypeDefs?: string, customResolvers?: Record<string, unknown>) => {
-        const graphql = await import("graphql");
+        const graphql = await asRequest(() => import("graphql"));
         traitApi.schema = graphql.buildSchema(customTypeDefs || GENERIC_TYPE_DEFS);
         traitApi.rootValue = customTypeDefs ? (customResolvers ?? {}) : generic;
         traitApi.custom = !!customTypeDefs;
@@ -274,7 +275,7 @@ export const GraphQLTrait = createTraitDescriptor({
         } = {},
       ) => {
         if (!traitApi.schema) await traitApi.buildSchema();
-        const graphql = await import("graphql");
+        const graphql = await asRequest(() => import("graphql"));
         // Without a session what is not one sign-in mutation is refused before anything is said about it.
         const refuse = (message: string) => opts.signInOnly ? null : { errors: [{ message }] };
         if (typeof query !== "string" || !query.trim()) return refuse("query is required.");

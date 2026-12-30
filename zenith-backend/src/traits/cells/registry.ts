@@ -3,9 +3,11 @@
  *
  * The bridge between Cloud Code and the `cells` capability. Cloud Code (`cloud/main.ts`) declares its
  * cell classes with `Zen.Cells.define()` before or after the engine boots; every app's `cells`
- * capability picks them up. Queue consumers (`Zen.Cells.consume()`) work the same way. `Zen.Cells.namespace()`
- * resolves the app of the current request.
+ * capability picks them up, unless the class was declared for one app (core/app-scope.ts). Queue consumers
+ * (`Zen.Cells.consume()`) work the same way. `Zen.Cells.namespace()` resolves the app of the current request.
  */
+import { AppMap, registeringApp } from "../../core/app-scope.ts";
+import { zenithContext } from "../../core/context.ts";
 import type { CellClass, CellEnv, DurableObjectNamespace, DurableObjectStub } from "./types.ts";
 import type { CellClassOptions } from "./local.ts";
 import type { QueueConsumer } from "./queue.ts";
@@ -33,11 +35,21 @@ export interface CellsHandle {
   workflow(binding: string): Workflow;
 }
 
-const definitions = new Map<string, CellDefinition>();
-const listeners = new Set<(d: CellDefinition) => void>();
+/** Who is told of a declaration, with the app it was composed for (none in a composition without a server). */
+type Listeners<F> = Map<F, string | undefined>;
+/** The listeners a declaration of `name` by the running code reaches: its app's, or every app's without its own. */
+const reached = <F>(listeners: Listeners<F>, declared: AppMap<string, unknown>, name: string) => {
+  const owner = registeringApp();
+  return [...listeners].filter(([, app]) =>
+    owner ? !app || app === owner : !app || !declared.within(app, name)
+  ).map(([fn]) => fn);
+};
+
+const definitions = new AppMap<string, CellDefinition>();
+const listeners: Listeners<(d: CellDefinition) => void> = new Map();
 const apps = new Map<string, CellsHandle>();
 
-/** Declares a cell class for every app (and the ones that boot later). */
+/** Declares a cell class for the app that registers it, or for every app (and the ones that boot later). */
 export function defineCellClass(
   className: string,
   cls: CellClass,
@@ -45,7 +57,7 @@ export function defineCellClass(
 ): void {
   const d = { className, cls, options };
   definitions.set(className, d);
-  for (const l of listeners) l(d);
+  for (const l of reached(listeners, definitions, className)) l(d);
 }
 
 /** The classes declared so far. */
@@ -55,14 +67,14 @@ export function cellDefinitions(): CellDefinition[] {
 
 /** Calls `fn` for each class declared from now on; returns the unsubscribe function. */
 export function onCellDefinition(fn: (d: CellDefinition) => void): () => void {
-  listeners.add(fn);
+  listeners.set(fn, zenithContext.getStore()?.appId);
   return () => listeners.delete(fn);
 }
 
-const consumers = new Map<string, QueueConsumer>();
-const consumerListeners = new Set<(queue: string, consumer: QueueConsumer) => void>();
+const consumers = new AppMap<string, QueueConsumer>();
+const consumerListeners: Listeners<(queue: string, consumer: QueueConsumer) => void> = new Map();
 
-/** Declares the consumer of a queue for every app (and the ones that boot later); a later one replaces it. */
+/** Declares the consumer of a queue, for whom {@link defineCellClass} says; a later one replaces it. */
 export function declareQueueConsumer<Body = unknown>(
   queue: string,
   consumer: QueueConsumer<Body>,
@@ -71,7 +83,7 @@ export function declareQueueConsumer<Body = unknown>(
     throw new TypeError("Zen.Cells.consume(queue, consumer)");
   }
   consumers.set(queue, consumer as QueueConsumer);
-  for (const l of consumerListeners) l(queue, consumer as QueueConsumer);
+  for (const l of reached(consumerListeners, consumers, queue)) l(queue, consumer as QueueConsumer);
 }
 
 /** The queue consumers declared so far. */
@@ -83,7 +95,7 @@ export function queueConsumers(): Array<[string, QueueConsumer]> {
 export function onQueueConsumer(
   fn: (queue: string, consumer: QueueConsumer) => void,
 ): () => void {
-  consumerListeners.add(fn);
+  consumerListeners.set(fn, zenithContext.getStore()?.appId);
   return () => consumerListeners.delete(fn);
 }
 

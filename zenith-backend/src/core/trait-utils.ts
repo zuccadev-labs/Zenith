@@ -353,3 +353,9 @@ export function defineTraitClasses(
     );
   }
 }
+
+/** The mount prefix a trusted front sends (`X-Forwarded-Prefix`); only a plain path prefix is accepted. */
+export function mountPrefix(req: Request): string {
+  const prefix = req.headers.get("x-forwarded-prefix") ?? "";
+  return /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
+}

@@ -6,8 +6,8 @@
  * the request that reached them, across every `await`.
  *
  * The router never sets `masterKey`: as in Parse Server, a Cloud Code query does not inherit the caller's master key;
- * it asks for it with `useMasterKey`. Code outside a request (jobs, timers, boot) has no context and `Zen.DB` falls
- * back to the first registered app, anonymous.
+ * it asks for it with `useMasterKey`. An app also boots inside a context of its own (`job: "boot"`), which its timers
+ * and its Cloud Code's inherit. Code that runs outside any context gets the only app there is (core/app-scope.ts).
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CellErrorInfo } from "../traits/cells/portable.ts";
@@ -26,6 +26,8 @@ export interface ZenithContext {
   device?: Device;
   /** Set while a job runs (its name): not a request, so `Zen.Cloud.run` may name a customer. */
   job?: string;
+  /** Set while a server boots and while shared Cloud Code loads: what is registered then is every app's. */
+  everyApp?: boolean;
   /**
    * Set while an inbound route's tenantFrom runs, before there is a customer. It only restricts (no delivery claim
    * there), so inheriting it is harmless.
@@ -66,9 +68,14 @@ export interface CellDeadline {
 export const cellDeadline: AsyncLocalStorage<CellDeadline> = new AsyncLocalStorage();
 
 /**
- * Runs a request of the network with nobody's context. In Deno 2.9, an `import()` made inside an `AsyncLocalStorage`
- * leaves its context to the requests that arrive later: without this, one that loads an SDK from a cell would make
- * them all part of that cell's call.
+ * Runs a request of the network with nobody's context but its app, until the router opens the request's own. In Deno
+ * 2.9, an `import()` made inside an `AsyncLocalStorage` leaves its context to the requests that arrive later: without
+ * this, one that loads an SDK from a cell would make them all part of that cell's call. For the same reason, what is
+ * imported while an app boots is imported through here.
  */
-export const asRequest = <T>(fn: () => T): T =>
-  zenithContext.run(undefined as never, () => cellDeadline.run(undefined as never, fn));
+export const asRequest = <T>(fn: () => T, appId?: string): T =>
+  zenithContext.run(
+    // The engine's own work (gates, authentication), as the server: never a request of nobody.
+    (appId ? { appId, job: "request" } : undefined) as never,
+    () => cellDeadline.run(undefined as never, fn),
+  );
