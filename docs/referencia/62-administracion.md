@@ -172,7 +172,12 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Consumo por cliente y micro-app](#get-admin-usage)                                                             | `GET /admin/usage`                                            | Usuario |
 | [Consumo en CSV, para facturar](#get-admin-usage-csv)                                                           | `GET /admin/usage.csv`                                        | Usuario |
 | [Lista los usuarios, y con q los busca por su nombre o su email](#get-admin-users)                              | `GET /admin/users`                                            | Usuario |
+| [Crea la cuenta de otra persona y le manda el enlace para su contraseña](#post-admin-users)                     | `POST /admin/users`                                           | Usuario |
 | [Lee un usuario](#get-admin-users-objectid)                                                                     | `GET /admin/users/{objectId}`                                 | Usuario |
+| [Borra una cuenta y lo que Zenith guarda de ella](#delete-admin-users-objectid)                                 | `DELETE /admin/users/{objectId}`                              | Usuario |
+| [Si la cuenta está bloqueada, con qué se creó y si confirmó su correo](#get-admin-users-objectid-account)       | `GET /admin/users/{objectId}/account`                         | Usuario |
+| [Bloquea o desbloquea una cuenta](#put-admin-users-objectid-account)                                            | `PUT /admin/users/{objectId}/account`                         | Usuario |
+| [Manda otra vez el enlace para elegir la contraseña](#post-admin-users-objectid-invite)                         | `POST /admin/users/{objectId}/invite`                         | Usuario |
 | [Sesiones abiertas de un usuario](#get-admin-users-objectid-sessions)                                           | `GET /admin/users/{objectId}/sessions`                        | Usuario |
 | [Cierra una sesión de un usuario](#delete-admin-users-objectid-sessions-sid)                                    | `DELETE /admin/users/{objectId}/sessions/{sid}`               | Usuario |
 | [Cierra todas las sesiones de un usuario](#post-admin-users-objectid-sessions-revoke)                           | `POST /admin/users/{objectId}/sessions/revoke`                | Usuario |
@@ -4564,6 +4569,34 @@ curl "http://localhost:1409/admin/users" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Crea la cuenta de otra persona y le manda el enlace para su contraseña {#post-admin-users}
+
+`POST /admin/users`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso accounts:manage (RBAC); ejecuta POST /account/users.
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `email`    | `string` | Sí        |
+| `username` | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`, `invited`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/users" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>"}'
+```
+
 ## Lee un usuario {#get-admin-users-objectid}
 
 `GET /admin/users/{objectId}`
@@ -4585,6 +4618,116 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className/:objectId.
 
 ```bash
 curl "http://localhost:1409/admin/users/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra una cuenta y lo que Zenith guarda de ella {#delete-admin-users-objectid}
+
+`DELETE /admin/users/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso accounts:manage (RBAC); ejecuta DELETE /account/users/:objectId.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `deleted`, `user`, `sessions`, `installations`, `memberships`, `invitations`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/users/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Si la cuenta está bloqueada, con qué se creó y si confirmó su correo {#get-admin-users-objectid-account}
+
+`GET /admin/users/{objectId}/account`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso users:read (RBAC); ejecuta GET /account/users/:objectId.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/users/xWMyZ4YYGX/account" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Bloquea o desbloquea una cuenta {#put-admin-users-objectid-account}
+
+`PUT /admin/users/{objectId}/account`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso accounts:manage (RBAC); ejecuta PUT /account/users/:objectId.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo      | Requerido |
+| ---------- | --------- | --------- |
+| `disabled` | `boolean` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/users/xWMyZ4YYGX/account" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"disabled":true}'
+```
+
+## Manda otra vez el enlace para elegir la contraseña {#post-admin-users-objectid-invite}
+
+`POST /admin/users/{objectId}/invite`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso accounts:manage (RBAC); ejecuta POST /account/users/:objectId/invite.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/users/xWMyZ4YYGX/invite" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

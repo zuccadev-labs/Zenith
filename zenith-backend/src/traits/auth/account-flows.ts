@@ -23,6 +23,8 @@ import { type AccountApi, AccountApiError, type AccountView } from "./account-cl
 import { type AuthCrud, P, ParseError, USERNAME_REFUSALS, usernameRefusal } from "./engine-auth.ts";
 
 const USERS = "_User";
+/** How long the link of an account somebody else made lasts: what engine-auth takes at most. */
+const INVITE_MS = 7 * 86_400_000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Where the mailed links point: the app's pages, with `{token}` and `{email}` filled in (URL-encoded). */
@@ -143,14 +145,14 @@ export class AccountFlows {
     body: Record<string, unknown>,
     ip: string,
   ): Promise<Record<string, never>> {
-    const email = this.#email(body.email);
+    const email = emailOf(body.email);
     await this.#mailCode(email, ip, "reset");
     return {};
   }
 
   /** `POST /account/resetPassword {email, token, password}`: the code of the mailed link and the new password. */
   async resetPassword(body: Record<string, unknown>, ip: string): Promise<{ ok: true }> {
-    const email = this.#email(body.email);
+    const email = emailOf(body.email);
     const code = this.#code(body.token);
     const password = this.#password(body.password);
     await this.#redeemLimit(email, ip);
@@ -168,14 +170,14 @@ export class AccountFlows {
     body: Record<string, unknown>,
     ip: string,
   ): Promise<Record<string, never>> {
-    const email = this.#email(body.email);
+    const email = emailOf(body.email);
     await this.#mailCode(email, ip, "verify");
     return {};
   }
 
   /** `POST /account/verifyEmail {email, token}`. */
   async verifyEmail(body: Record<string, unknown>, ip: string): Promise<{ ok: true }> {
-    const email = this.#email(body.email);
+    const email = emailOf(body.email);
     const code = this.#code(body.token);
     await this.#redeemLimit(email, ip);
     const account = await this.#call(() =>
@@ -232,7 +234,7 @@ export class AccountFlows {
    */
   async changeEmail(userId: string, body: Record<string, unknown>, ip: string) {
     if (!await this.#changeByUser.take(userId)) throw limited();
-    const email = this.#email(body.email);
+    const email = emailOf(body.email);
     const current = this.#required(body.currentPassword, "currentPassword");
     // The current password proves it is the owner, not just someone holding a session.
     await this.#call(() => this.#o.api.checkPassword({ userId, password: current }));
@@ -268,6 +270,46 @@ export class AccountFlows {
     return { username: stored };
   }
 
+  /**
+   * Mails whoever got an account made for them the link to set their password: one use, for a week or until engine-auth
+   * deletes the account for not confirming its address (`verifyBy`), whichever comes first.
+   */
+  async invite(account: AccountView): Promise<void> {
+    const email = emailOf(account.email);
+    if (!await this.#mailByEmail.take(`invite:${email}`)) throw limited();
+    const code = toBase64Url(randomBytes(32));
+    const now = this.#o.now();
+    const until = Math.min(
+      now + INVITE_MS,
+      account.verifyBy ? Date.parse(account.verifyBy) || Infinity : Infinity,
+    );
+    const ttlS = Math.max(60, Math.floor((until - now) / 1000));
+    const { issued } = await this.#call(() =>
+      this.#o.api.codeIssue({ email, purpose: "reset", code, ttlS })
+    );
+    if (!issued) throw accountError(new AccountApiError("account_disabled", ""), this.#o.log);
+    const link = this.#link("reset", code, email);
+    const day = new Date(until).toISOString().slice(0, 16).replace("T", " ");
+    try {
+      await this.#o.mail.sendMail({
+        to: email,
+        subject: `${this.#o.appName}: tienes una cuenta`,
+        text:
+          `Te han creado una cuenta en ${this.#o.appName} con este correo.\n\nElige tu contraseña aquí: ${link}\n\n` +
+          `El enlace vale una vez, hasta el ${day} (UTC). Si no esperabas este mensaje, no hagas nada.`,
+      });
+    } catch (e) {
+      this.#o.log(`[account] invitation mail failed: ${(e as Error)?.message ?? e}`);
+      throw notSent();
+    }
+  }
+
+  #link(purpose: "reset" | "verify", code: string, email: string): string {
+    return (purpose === "reset" ? this.#o.links.resetPassword : this.#o.links.verifyEmail)
+      .replaceAll("{token}", encodeURIComponent(code))
+      .replaceAll("{email}", encodeURIComponent(email));
+  }
+
   // ── helpers ───────────────────────────────────────────────────────────────
 
   async #mailCode(email: string, ip: string, purpose: "reset" | "verify") {
@@ -281,13 +323,11 @@ export class AccountFlows {
     } catch (e) {
       // engine-auth's one-code-a-minute: answer as if sent (the previous mail is still valid), never reveal more.
       if (e instanceof AccountApiError && e.code === "rate_limited") return;
-      throw this.#parse(e);
+      throw accountError(e, this.#o.log);
     }
     if (!issued.issued) return; // no such account (or disabled): the same answer, no mail
     if (purpose === "verify" && issued.user?.emailVerified && issued.user.email === email) return;
-    const link = (purpose === "reset" ? this.#o.links.resetPassword : this.#o.links.verifyEmail)
-      .replaceAll("{token}", encodeURIComponent(code))
-      .replaceAll("{email}", encodeURIComponent(email));
+    const link = this.#link(purpose, code, email);
     const user = { username: issued.user?.username ?? email, email };
     try {
       if (purpose === "reset") {
@@ -298,12 +338,7 @@ export class AccountFlows {
     } catch (e) {
       // The code is stored but the mail failed: the caller can ask again after a minute. Never log the link.
       this.#o.log(`[account] ${purpose} mail failed: ${(e as Error)?.message ?? e}`);
-      throw new ParseError(
-        P.INTERNAL_SERVER_ERROR,
-        "The e-mail could not be sent; try again later.",
-        503,
-        "email_not_sent",
-      );
+      throw notSent();
     }
   }
 
@@ -343,74 +378,8 @@ export class AccountFlows {
     try {
       return await fn();
     } catch (e) {
-      throw this.#parse(e);
+      throw accountError(e, this.#o.log);
     }
-  }
-
-  /** engine-auth's refusal as a Parse error. */
-  #parse(e: unknown): ParseError {
-    if (e instanceof ParseError) return e;
-    if (!(e instanceof AccountApiError)) return e as ParseError;
-    if (USERNAME_REFUSALS.has(e.code) || e.code === "identifier_not_allowed") {
-      return usernameRefusal(e.code, e.message);
-    }
-    switch (e.code) {
-      case "bad_code":
-        return new ParseError(
-          P.VALIDATION_ERROR,
-          "The link is wrong or has expired; ask for a new one.",
-          400,
-          "link_invalid",
-        );
-      case "invalid_credentials":
-        return new ParseError(
-          P.OBJECT_NOT_FOUND,
-          "The current password is wrong.",
-          400,
-          "wrong_password",
-        );
-      case "email_taken":
-        return new ParseError(P.EMAIL_TAKEN, "Account already exists for this email address.");
-      case "username_taken":
-        return new ParseError(P.USERNAME_TAKEN, "Account already exists for this username.");
-      case "email_required":
-        return new ParseError(P.EMAIL_MISSING, e.message);
-      case "weak_password":
-        return new ParseError(P.VALIDATION_ERROR, e.message, 400, "weak_password");
-      case "bad_args":
-      case "invalid_request":
-        return new ParseError(P.VALIDATION_ERROR, e.message);
-      case "rate_limited":
-        return limited();
-      case "account_disabled":
-      case "unauthorized":
-        return new ParseError(
-          P.OBJECT_NOT_FOUND,
-          "This account is disabled or does not exist.",
-          400,
-          "account_disabled",
-        );
-      case "not_applicable":
-        return new ParseError(P.OPERATION_FORBIDDEN, e.message, 403, "not_applicable");
-      // An anonymous account (Zenith accepts none): what a bad session token gets.
-      case "anonymous_account":
-        return new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
-      case "unavailable":
-        this.#o.log(`[account] engine-auth account API unavailable: ${e.message}`);
-        return new ParseError(P.CONNECTION_FAILED, "Accounts are not available right now.", 503);
-      default:
-        this.#o.log(`[account] engine-auth refused (${e.code}): ${e.message}`);
-        return new ParseError(P.INTERNAL_SERVER_ERROR, "The account could not be changed.", 500);
-    }
-  }
-
-  #email(v: unknown): string {
-    const email = typeof v === "string" ? v.trim().toLowerCase() : "";
-    if (!email) throw new ParseError(P.EMAIL_MISSING, "you must provide an email");
-    if (email.length > 254 || !EMAIL.test(email)) {
-      throw new ParseError(P.INVALID_EMAIL_ADDRESS, "Invalid email address format.");
-    }
-    return email;
   }
 
   #code(v: unknown): string {
@@ -455,3 +424,80 @@ export class AccountFlows {
     return v;
   }
 }
+
+/** engine-auth's refusal as a Parse error. */
+export function accountError(e: unknown, log: (msg: string) => void): ParseError {
+  if (e instanceof ParseError) return e;
+  if (!(e instanceof AccountApiError)) return e as ParseError;
+  if (USERNAME_REFUSALS.has(e.code) || e.code === "identifier_not_allowed") {
+    return usernameRefusal(e.code, e.message);
+  }
+  switch (e.code) {
+    case "bad_code":
+      return new ParseError(
+        P.VALIDATION_ERROR,
+        "The link is wrong or has expired; ask for a new one.",
+        400,
+        "link_invalid",
+      );
+    case "invalid_credentials":
+      return new ParseError(
+        P.OBJECT_NOT_FOUND,
+        "The current password is wrong.",
+        400,
+        "wrong_password",
+      );
+    case "not_found":
+      return new ParseError(P.OBJECT_NOT_FOUND, "Account not found.", 404);
+    case "email_taken":
+      return new ParseError(P.EMAIL_TAKEN, "Account already exists for this email address.");
+    case "username_taken":
+      return new ParseError(P.USERNAME_TAKEN, "Account already exists for this username.");
+    case "email_required":
+      return new ParseError(P.EMAIL_MISSING, e.message);
+    case "weak_password":
+      return new ParseError(P.VALIDATION_ERROR, e.message, 400, "weak_password");
+    case "bad_args":
+    case "invalid_request":
+      return new ParseError(P.VALIDATION_ERROR, e.message);
+    case "rate_limited":
+      return limited();
+    case "account_disabled":
+    case "unauthorized":
+      return new ParseError(
+        P.OBJECT_NOT_FOUND,
+        "This account is disabled or does not exist.",
+        400,
+        "account_disabled",
+      );
+    case "not_applicable":
+      return new ParseError(P.OPERATION_FORBIDDEN, e.message, 403, "not_applicable");
+    // An anonymous account (Zenith accepts none): what a bad session token gets.
+    case "anonymous_account":
+      return new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    case "unavailable":
+      log(`[account] engine-auth account API unavailable: ${e.message}`);
+      return new ParseError(P.CONNECTION_FAILED, "Accounts are not available right now.", 503);
+    default:
+      log(`[account] engine-auth refused (${e.code}): ${e.message}`);
+      return new ParseError(P.INTERNAL_SERVER_ERROR, "The account could not be changed.", 500);
+  }
+}
+
+/** An address, trimmed and in lower case; throws the Parse error of a bad one. */
+export function emailOf(v: unknown): string {
+  const email = typeof v === "string" ? v.trim().toLowerCase() : "";
+  if (!email) throw new ParseError(P.EMAIL_MISSING, "you must provide an email");
+  if (email.length > 254 || !EMAIL.test(email)) {
+    throw new ParseError(P.INVALID_EMAIL_ADDRESS, "Invalid email address format.");
+  }
+  return email;
+}
+
+const notSent = () =>
+  new ParseError(
+    P.INTERNAL_SERVER_ERROR,
+    "The e-mail could not be sent; try again later.",
+    503,
+    "email_not_sent",
+  );

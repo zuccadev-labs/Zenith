@@ -99,7 +99,11 @@ registerPermissions([
   },
   { name: "usage:read", description: "Ver el consumo y descargar el CSV de facturación" },
   { name: "users:read", description: "Buscar y ver usuarios" },
-  { name: "users:manage", description: "Gestionar usuarios" },
+  { name: "users:manage", description: "Cerrar las sesiones de otra persona" },
+  {
+    name: "accounts:manage",
+    description: "Crear cuentas, bloquearlas y borrarlas",
+  },
   { name: "roles:read", description: "Ver roles, sus permisos y sus usuarios" },
   {
     name: "roles:manage",
@@ -125,6 +129,7 @@ export const BASE_ROLES: ReadonlyArray<
       "licenses:*",
       "usage:read",
       "users:*",
+      "accounts:manage",
       "devices:*",
       "apps:*",
       "cms:*",

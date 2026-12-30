@@ -164,7 +164,6 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 
 ## Lo que no hace todavía
 
-- Crear, bloquear o borrar cuentas.
 - Las tareas de Inicio son las de cada persona, no las de todo el equipo.
 
 ## Lo que no he comprobado

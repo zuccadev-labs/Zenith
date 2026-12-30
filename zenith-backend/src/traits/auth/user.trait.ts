@@ -23,6 +23,7 @@ import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 import { claimDelivery, type DeliveryDb } from "../../security/inbound-replay.ts";
 import type { RateLimitStore } from "../../security/rate-limit-store.ts";
 import { AccountFlows, type AccountFlowsOptions, type SharedLimits } from "./account-flows.ts";
+import { AccountAdmin, type AccountAdminOptions } from "./account-admin.ts";
 import { AccountSessions, type AccountSessionsOptions } from "./account-sessions.ts";
 import { AccountLookup, type AccountLookupOptions } from "./account-lookup.ts";
 import { forgetAccount, type ForgetDeps, PurgeSync, type PurgeSyncOptions } from "./purge-sync.ts";
@@ -95,6 +96,7 @@ export const UserManagementTrait = createTraitDescriptor({
     /** The device authorization flow (`engineAuth.deviceAuthorization`); off until configured. */
     let device: DeviceAuthorization | null = null;
     let sessions: AccountSessions | null = null;
+    let accountAdmin: AccountAdmin | null = null;
     let lookup: AccountLookup | null = null;
     /** Social sign-in and passkeys (`engineAuth.social`, `engineAuth.passkeys`); off until configured. */
     let identities: AccountIdentities | null = null;
@@ -275,6 +277,24 @@ export const UserManagementTrait = createTraitDescriptor({
           if (e instanceof ParseError) throw new ZenithError(e.code as never, e.message, e.status);
           throw e;
         }
+      },
+      /**
+       * Wires the administration of other people's accounts (account-admin.ts, after `configure`): `api` is
+       * engine-auth's account socket. Without it `/account/users…` answers 501.
+       */
+      configureAccountAdmin: (
+        opts: Pick<AccountAdminOptions, "api" | "revokeKeys"> & Omit<ForgetDeps, "endSessions">,
+      ) => {
+        const f = current();
+        const { crud, tenant, ...rest } = opts;
+        const endSessions = (id: string) => f.endUserSessions(id);
+        accountAdmin = new AccountAdmin({
+          ...rest,
+          flows: () => account,
+          createProfile: (id, seed) => f.createProfile(id, seed),
+          endSessions,
+          forget: (id) => forgetAccount({ endSessions, crud, tenant }, id),
+        });
       },
       /**
        * Wires the purge sync (after `configure`): polls engine-auth's `account/purged-since` (0.1.15+) and deletes
@@ -491,6 +511,7 @@ export const UserManagementTrait = createTraitDescriptor({
         () => lookup,
         () => identities,
         () => device,
+        () => accountAdmin,
       ).map((r) =>
         COOKIE_SIGN_IN_ROUTES.has(`${r.method} ${r.path}`)
           ? { ...r, handler: withCookieSignIn(r.handler, cookieDeps) }

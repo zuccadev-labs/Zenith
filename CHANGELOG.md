@@ -2,14 +2,7 @@
 
 > **Convention:** [Semantic Versioning 2.0.0](https://semver.org/). **Format:**
 > `## [version] — YYYY-MM-DD`, then `### Added`, `### Changed`, `### Fixed`,
-> `### Removed`, `### Deprecated`, `### Fixed
-
-- **Sessions while engine-auth is away:** a session that has to be renewed and cannot be checked answers 503 ("try again") and
-  not 209, which made apps sign their users out during a restart of engine-auth.
-- **Accounts of a directory (LDAP) or made with engine-auth's CLI** get their e-mail in the `_User` profile when they first sign
-  in with a password; it was left out unless they signed in with the e-mail itself.
-
-### Security`.
+> `### Removed`, `### Deprecated`, `### Security`.
 
 ---
 
@@ -21,6 +14,10 @@
   the same limits as `/login`, and the `captcha` piece protects it with `login`.
 - **Queries:** `explain` answers MongoDB's plan and `hint` chooses the index, on `GET /classes/<Class>`. Both are the master
   key's: without it `explain` is refused (119) and `hint` has no effect. `Zen.DB.find` takes `hint` too.
+- **Other people's accounts:** make one (its owner gets a mailed link to set the password), block it, open it again and delete it,
+  with `/account/users…` (master key) or `/admin/users…` and the new permission `accounts:manage`. The business dashboard has it
+  in People. Blocking also revokes the keys of the person's devices. An `admin` role made by an earlier version does not have the
+  permission: add it.
 - **Cloud Code:** `rateLimit` in the validator of a function, as in Parse Server: calls per address, user, session or for
   everybody. Past it, 155 (429). Until now it was said in the log and not applied.
 
@@ -29,6 +26,13 @@
 - **A request without a session where the class asks for one** (`requiresAuthentication`) answers 101 (404), as Parse Server
   does, instead of 119 (403).
 - **Cloud Code:** a function that ends in 155 (a limit, or the quota of a micro-app it calls) answers 429 instead of 400.
+
+### Fixed
+
+- **Sessions while engine-auth is away:** a session that has to be renewed and cannot be checked answers 503 ("try again") and
+  not 209, which made apps sign their users out during a restart of engine-auth.
+- **Accounts of a directory (LDAP) or made with engine-auth's CLI** get their e-mail in the `_User` profile when they first sign
+  in with a password; it was left out unless they signed in with the e-mail itself.
 
 ### Security
 

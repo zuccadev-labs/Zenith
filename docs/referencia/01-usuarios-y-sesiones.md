@@ -28,6 +28,11 @@ Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 | [Cierra las demás sesiones del usuario de la sesión](#post-account-sessions-revoke-others)    | `POST /account/sessions/revoke-others`            | Usuario |
 | [Proveedores de inicio de sesión vinculados a la cuenta](#get-account-socials)                | `GET /account/socials`                            | Usuario |
 | [Comprueba si un nombre de usuario es válido y está libre](#post-account-username-check)      | `POST /account/username/check`                    | Pública |
+| [Crea la cuenta de otra persona y le manda el enlace para su contraseña](#post-account-users) | `POST /account/users`                             | Master  |
+| [La cuenta de un usuario en engine-auth](#get-account-users-objectid)                         | `GET /account/users/{objectId}`                   | Master  |
+| [Bloquea o desbloquea una cuenta](#put-account-users-objectid)                                | `PUT /account/users/{objectId}`                   | Master  |
+| [Borra una cuenta](#delete-account-users-objectid)                                            | `DELETE /account/users/{objectId}`                | Master  |
+| [Manda otra vez el enlace para elegir la contraseña](#post-account-users-objectid-invite)     | `POST /account/users/{objectId}/invite`           | Master  |
 | [Sesiones abiertas de un usuario](#get-account-users-objectid-sessions)                       | `GET /account/users/{objectId}/sessions`          | Master  |
 | [Cierra una sesión de un usuario](#delete-account-users-objectid-sessions-sid)                | `DELETE /account/users/{objectId}/sessions/{sid}` | Master  |
 | [Cierra todas las sesiones de un usuario](#post-account-users-objectid-sessions-revoke)       | `POST /account/users/{objectId}/sessions/revoke`  | Master  |
@@ -408,6 +413,174 @@ curl -X POST "http://localhost:1409/account/username/check" \
   -H "Content-Type: application/json" \
   -d '{"username":"<username>"}'
 ```
+
+## Crea la cuenta de otra persona y le manda el enlace para su contraseña {#post-account-users}
+
+`POST /account/users`
+
+**Acceso:** master key.
+
+Crea la cuenta de otra persona y le manda el enlace para su contraseña (master)
+
+Con `{email}` y, opcional, `{username}`, aunque el registro esté cerrado. Nadie más ve la contraseña ni el enlace, que vale una vez y como mucho 7 días. Responde 201 con la cuenta e invited: false si el correo no pudo salir (se repite con /invite). Un correo con cuenta, 203; un nombre cogido, 202. Sin los correos de cuenta, 501.
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `email`    | `string` | Sí        |
+| `username` | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`, `invited`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/account/users" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>"}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## La cuenta de un usuario en engine-auth {#get-account-users-objectid}
+
+`GET /account/users/{objectId}`
+
+**Acceso:** master key.
+
+La cuenta de un usuario en engine-auth (master)
+
+Lo que su \_User no sabe: disabled (bloqueada), provider (con qué se creó) y verifyBy (hasta cuándo tiene para confirmar el correo). 404 (101) si no hay cuenta.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/account/users/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Bloquea o desbloquea una cuenta {#put-account-users-objectid}
+
+`PUT /account/users/{objectId}`
+
+**Acceso:** master key.
+
+Bloquea o desbloquea una cuenta (master)
+
+Con `{disabled}`. Bloqueada, no entra de ninguna forma, se cierran sus sesiones y se revocan las claves de sus dispositivos. Desbloquearla no abre ninguna sesión ni devuelve esas claves.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo      | Requerido |
+| ---------- | --------- | --------- |
+| `disabled` | `boolean` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/account/users/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"disabled":true}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Borra una cuenta {#delete-account-users-objectid}
+
+`DELETE /account/users/{objectId}`
+
+**Acceso:** master key.
+
+Borra una cuenta (master)
+
+La de engine-auth y lo que Zenith guarda de ella: su \_User (con sus triggers), sesiones, instalaciones, claves de dispositivo, membresías e invitaciones pendientes. Los demás objetos suyos se quedan. No se puede deshacer; si falla a medias, repetirla la termina.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `deleted`, `user`, `sessions`, `installations`, `memberships`, `invitations`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/account/users/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Manda otra vez el enlace para elegir la contraseña {#post-account-users-objectid-invite}
+
+`POST /account/users/{objectId}/invite`
+
+**Acceso:** master key.
+
+Manda otra vez el enlace para elegir la contraseña (master)
+
+Mientras no haya confirmado su correo; después, 409 (ya puede pedirla al entrar). Como mucho 3 por hora y dirección.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/account/users/xWMyZ4YYGX/invite" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
 
 ## Sesiones abiertas de un usuario {#get-account-users-objectid-sessions}
 

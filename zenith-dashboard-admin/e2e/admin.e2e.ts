@@ -1218,6 +1218,9 @@ describe("people and security", () => {
       ["PUT", "/admin/roles/superadmin", { permissions: [] }],
       ["POST", "/admin/roles/superadmin/users", { userId: andres }],
       ["DELETE", `/admin/roles/superadmin/users/${sofia}`],
+      ["PUT", `/admin/users/${sofia}/account`, { disabled: true }],
+      ["DELETE", `/admin/users/${sofia}`],
+      ["DELETE", `/admin/users/${andres}`],
     ];
     const team: [string, string, unknown?][] = [
       ["POST", "/admin/roles", { name: "mine", permissions: [] }],
@@ -1225,6 +1228,9 @@ describe("people and security", () => {
       ["DELETE", `/admin/roles/admin/users/${andres}`],
       ["DELETE", "/admin/roles/writer"],
       ["POST", `/admin/users/${andres}/sessions/revoke`],
+      ["POST", "/admin/users", { email: "more@example.test" }],
+      ["PUT", `/admin/users/${andres}/account`, { disabled: true }],
+      ["DELETE", `/admin/users/${andres}`],
     ];
     const reads: [string, string][] = [
       ["GET", "/admin/roles"],
@@ -1280,6 +1286,57 @@ describe("people and security", () => {
     await page.getByText("Your session has ended").waitFor();
     await theirs.context.close();
     page = own;
+  });
+
+  it("a person is added with an email, blocked, opened again and deleted by writing their name", async () => {
+    await open();
+    await enter("andres");
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    await page.getByRole("button", { name: "Add a person" }).click();
+    const add = () => dialog().getByRole("button", { name: "Add a person" }).click();
+    await dialog().locator("input[name=email]").fill("lucia");
+    await add();
+    await dialog().getByText("Write a whole address").waitFor();
+    expect(await dialog().locator("input[name=email]").evaluate((e) => e === document.activeElement)).toBe(true);
+    await dialog().locator("input[name=email]").fill("andres@example.test");
+    await add();
+    await dialog().getByText("Somebody already has an account with that email.").waitFor();
+    await dialog().locator("input[name=email]").fill("lucia@example.test");
+    await dialog().locator("input[name=username]").fill("lucia");
+    await shot("person-add-1440-light");
+    await add();
+    await told("Email sent to lucia@example.test");
+    await page.getByRole("heading", { level: 1, name: "lucia" }).waitFor();
+    await page.getByRole("button", { name: "Send the email again" }).click();
+    await told("One was just sent.");
+
+    await page.getByRole("button", { name: "Block the account" }).click();
+    await shot("person-block-1440-light");
+    await confirm("Block the account");
+    await page.getByText("Blocked", { exact: true }).waitFor();
+    await shot("person-blocked-1440-light");
+    await page.getByRole("button", { name: "Open the account again" }).click();
+    await page.getByText("Open", { exact: true }).waitFor();
+
+    await page.getByRole("button", { name: "Delete the account" }).click();
+    const erase = () => dialog().getByRole("button", { name: "Delete the account" }).click();
+    await dialog().locator("input[name=confirm]").fill("luci");
+    await erase();
+    await dialog().getByText("It is not the same.").waitFor();
+    await shot("person-delete-1440-light");
+    await dialog().locator("input[name=confirm]").fill("lucia");
+    await erase();
+    await told("lucia’s account is deleted");
+    await page.getByRole("heading", { level: 1, name: "People" }).waitFor();
+    await rowOf("lucia").waitFor({ state: "detached" });
+
+    // Neither one's own account nor that of whoever may do more is touched from here.
+    for (const name of ["andres", "sofia"]) {
+      await visit(`people/${await idOf(name)}`, name);
+      await page.getByRole("heading", { level: 2, name: "Account", exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "Block the account" }).count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Delete the account" }).count()).toBe(0);
+    }
   });
 
   it("the activity log says who did what, is filtered, and shows a line that was changed", async () => {

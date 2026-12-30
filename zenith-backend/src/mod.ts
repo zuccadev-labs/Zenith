@@ -1171,6 +1171,24 @@ async function bootZenithApp(
         }).start();
         console.log(`[ZenithBoot] engine-auth purge sync on (every ${every ?? 180} s)`);
       }
+      // Accounts made, blocked and deleted for somebody else (/account/users, and /admin/users with accounts:manage).
+      const am = userManager as unknown as { configureAccountAdmin?: (o: unknown) => void };
+      if (config.engineAuth.accountSocket && am.configureAccountAdmin) {
+        const tenant = engineCaps["tenant"] as any;
+        am.configureAccountAdmin({
+          api: new AccountSocketClient(config.engineAuth.accountSocket),
+          crud: engineCaps["crud"],
+          tenant,
+          revokeKeys: async (userId: string, reason: string) => {
+            const keys = tenant?.deviceKeys;
+            if (!keys) return 0;
+            const live = (await keys.listOwned(config.appId, userId))
+              .filter((k: { revokedAt?: unknown }) => !k.revokedAt);
+            for (const k of live) await keys.revokeOwned(config.appId, userId, k.id, reason);
+            return live.length;
+          },
+        });
+      }
       // Session handoff between webs: needs an engine-auth that mints sessions (account/session-issue).
       const hm = userManager as unknown as {
         configureHandoff?: (o: unknown) => void;

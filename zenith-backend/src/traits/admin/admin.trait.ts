@@ -9,6 +9,7 @@
  * - **Who.** A user session (API keys are refused: the routes are `user` without a scope) holding the permission
  *   each route needs (RBAC, security/permissions.ts): `tenants:read`/`tenants:manage`, `licenses:read`/
  *   `licenses:manage`, `plans:manage`, `usage:read`, `users:read`/`users:manage` (a user's engine-auth sessions),
+ *   `accounts:manage` (making, blocking and deleting accounts),
  *   `roles:read`/`roles:manage`. `superadmin` holds them all, and so does `admin.role` if it is set to another
  *   role. `plans:manage` (no base role but superadmin
  *   holds it) changes plans and is also what a license body that lifts a limit needs (`unlimited: true`, or a limit
@@ -16,7 +17,7 @@
  * - **From where.** `admin.allowedIps`, when set, limits the callers' addresses (the pipeline's client address, so
  *   behind `trustedProxies` the real client).
  * - **What.** Only the routes in {@link ADMIN_ROUTES} (customers, their members and their own AI service, licenses and
- *   the micro-app catalogue, usage, reading users and ending their sessions) and `/admin/roles`. Not schemas, API keys, hooks,
+ *   the micro-app catalogue, usage, the people's accounts and sessions) and `/admin/roles`. Not schemas, API keys, hooks,
  *   config, Cloud Code or shell.
  *   Each republished call runs the original route's handler with master rights, so the rules stay in one place.
  * - **Roles.** Base roles and custom ones, each a list of permissions. Nobody creates, edits or hands out a role
@@ -32,7 +33,8 @@
  * - **Towards the people.** Automations and workflows, push campaigns, the blog and the forum, and the workspaces
  *   (admin-engage.ts).
  * - **Operation.** The state of the server, its traffic, its jobs and its log (admin-operate.ts).
- * - **Sessions.** Whoever closes somebody's sessions holds at least the permissions that person does.
+ * - **Sessions and accounts.** Whoever closes somebody's sessions, blocks or deletes their account holds at least the
+ *   permissions that person does; and nobody blocks or deletes their own from here.
  * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome. With
  *   the compliance piece, the changes also stay in `_AuditLog`, signed, and `/admin/audit` (`audit:read`) reads them.
  *
@@ -267,6 +269,36 @@ export const ADMIN_ROUTES: Array<
     },
   },
   {
+    method: "POST",
+    path: "/admin/users",
+    summary: "Crea la cuenta de otra persona y le manda el enlace para su contraseña",
+    target: { capability: "user-routes", method: "POST", path: "/account/users" },
+  },
+  {
+    method: "DELETE",
+    path: "/admin/users/:objectId",
+    summary: "Borra una cuenta y lo que Zenith guarda de ella",
+    target: { capability: "user-routes", method: "DELETE", path: "/account/users/:objectId" },
+  },
+  {
+    method: "GET",
+    path: "/admin/users/:objectId/account",
+    summary: "Si la cuenta está bloqueada, con qué se creó y si confirmó su correo",
+    target: { capability: "user-routes", method: "GET", path: "/account/users/:objectId" },
+  },
+  {
+    method: "PUT",
+    path: "/admin/users/:objectId/account",
+    summary: "Bloquea o desbloquea una cuenta",
+    target: { capability: "user-routes", method: "PUT", path: "/account/users/:objectId" },
+  },
+  {
+    method: "POST",
+    path: "/admin/users/:objectId/invite",
+    summary: "Manda otra vez el enlace para elegir la contraseña",
+    target: { capability: "user-routes", method: "POST", path: "/account/users/:objectId/invite" },
+  },
+  {
     method: "GET",
     path: "/admin/users/:objectId/sessions",
     summary: "Sesiones abiertas de un usuario",
@@ -341,7 +373,8 @@ export function permissionOf(r: (typeof ADMIN_ROUTES)[number]): string {
     case "metering-routes":
       return "usage:read";
     case "user-routes":
-      return read ? "users:read" : "users:manage";
+      if (read) return "users:read";
+      return r.target.path.includes("/sessions") ? "users:manage" : "accounts:manage";
     default:
       return "users:read";
   }
@@ -486,8 +519,17 @@ export const AdminTrait = createTraitDescriptor({
         try {
           const { userId: who, held } = await check(ctx, permissionOf(r));
           userId = who;
-          // Closing the sessions of somebody who may do more would leave them out of the way.
-          if (r.target.capability === "user-routes" && r.method !== "GET") {
+          // Closing the sessions of somebody who may do more, or blocking them, would leave them out of the way.
+          if (
+            r.target.capability === "user-routes" && r.method !== "GET" && ctx?.params?.objectId
+          ) {
+            if (ctx.params.objectId === userId && permissionOf(r) === "accounts:manage") {
+              throw deny(
+                403,
+                ZenithErrorCode.OPERATION_FORBIDDEN,
+                "Nobody blocks or deletes their own account from here.",
+              );
+            }
             const g = await roleGraph(deps.traits["db"], everythingNames(role));
             const theirs = await rolesOf(deps.traits["db"], g, String(ctx?.params?.objectId));
             if (!covers(held, theirs.flatMap(g.permissionsOf))) {

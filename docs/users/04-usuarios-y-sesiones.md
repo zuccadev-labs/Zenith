@@ -692,6 +692,23 @@ actual), `DELETE /account/users/<objectId>/sessions/<sid>` y `POST /account/user
 cierra todas. Desde el panel, las mismas con `/admin/users/<objectId>/sessions…` y los permisos `users:read` y
 `users:manage` ([Administración](./20-micro-apps.md)).
 
+## Llevar las cuentas de otras personas
+
+Con la master key, o desde el [panel del negocio](./71-personas-y-permisos.md#crear-bloquear-o-borrar-una-cuenta) con el
+permiso `accounts:manage` (las rutas de la derecha):
+
+| Qué                                             | Con la master key                       | Con sesión y permiso                  |
+| ----------------------------------------------- | --------------------------------------- | ------------------------------------- |
+| Crear (`{email, username?}`) y mandar el enlace | `POST /account/users`                   | `POST /admin/users`                   |
+| Mandar el enlace otra vez                       | `POST /account/users/<objectId>/invite` | `POST /admin/users/<objectId>/invite` |
+| Ver si está bloqueada y si confirmó su correo   | `GET /account/users/<objectId>`         | `GET /admin/users/<objectId>/account` |
+| Bloquear o abrir (`{disabled: true}` o `false`) | `PUT /account/users/<objectId>`         | `PUT /admin/users/<objectId>/account` |
+| Borrar                                          | `DELETE /account/users/<objectId>`      | `DELETE /admin/users/<objectId>`      |
+
+Crear responde `invited: false` si la cuenta quedó hecha y el correo no salió. Bloquear cierra las sesiones y revoca las
+claves de dispositivo. Borrar quita la cuenta de engine-auth y lo que Zenith guarda de ella, con los triggers de `_User`; si
+falla a medias, repetirlo lo termina. Sin `engineAuth.accountSocket` responden 501, y crear también sin los correos de cuenta.
+
 ## Pasar la sesión a otra web
 
 Si tienes varias webs en orígenes distintos (`app.example.com` y `admin.example.net`) y el usuario ya inició sesión en

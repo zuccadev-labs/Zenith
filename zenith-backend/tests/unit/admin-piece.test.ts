@@ -171,10 +171,12 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
       assertEquals(r.method, "GET");
       assertEquals(r.target.params?.className, "_User");
     }
-    // From the user routes only a user's sessions, reading with users:read and ending with users:manage.
+    // From the user routes only other people's accounts and sessions: reading with users:read, ending sessions with
+    // users:manage, and the account itself with a permission of its own.
     if (r.target.capability === "user-routes") {
-      assert(r.target.path.startsWith("/account/users/:objectId/sessions"), r.target.path);
-      assertEquals(permissionOf(r), r.method === "GET" ? "users:read" : "users:manage");
+      assert(/^\/account\/users(\/:objectId|$)/.test(r.target.path), r.target.path);
+      const change = r.target.path.includes("/sessions") ? "users:manage" : "accounts:manage";
+      assertEquals(permissionOf(r), r.method === "GET" ? "users:read" : change);
     }
   }
 });
