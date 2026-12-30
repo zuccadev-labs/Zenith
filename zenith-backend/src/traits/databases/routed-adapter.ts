@@ -5,14 +5,15 @@
  *
  * A class and the join collections of its Relations (`_Join:<field>:<Class>`) live together: the MongoDB adapter
  * writes both. Whatever the CRUD resolves class by class (`include`, `$inQuery`, `$select`, `$relatedTo`) works
- * across databases; a pipeline that joins collections inside MongoDB does not, and is refused (102).
+ * across databases; a pipeline that joins collections inside MongoDB does not, and is refused (102). A transaction
+ * covers one server, so there is none here.
  */
 import type { DatabaseAdapter } from "../../core/types.ts";
 import type { MongoExtras } from "../../adapters/database/mongo.adapter.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 
 /** The adapter each database needs: the MongoDB one, whole. */
-export type RoutableAdapter = DatabaseAdapter & MongoExtras;
+export type RoutableAdapter = DatabaseAdapter & Omit<MongoExtras, "transaction">;
 
 /** An extra database with the classes that live in it. */
 export interface ClassDatabase {

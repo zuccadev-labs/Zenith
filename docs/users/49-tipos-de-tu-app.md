@@ -32,7 +32,7 @@ import type { Post } from "./zenith.types.js";
 
 const post: Post = new ZenithObject("Post");
 post.set("title", "Hola");
-post.set("author", ZenithObject.pointer("Author", authorId));
+post.set("author", author); // o ZenithObject.pointer("Author", authorId)
 await post.save();
 
 const posts = await new ZenithQuery<Post>("Post")
@@ -41,8 +41,8 @@ const posts = await new ZenithQuery<Post>("Post")
   .include("author")
   .find();
 
-const author = posts[0].get("author");
-if (author?.__type === "Object") console.log(author.name); // llegó entero, por el include
+const by = posts[0].get("author");
+if (by?.__type === "Object") console.log(by.name); // llegó entero, por el include
 ```
 
 Cada clase es un tipo con su nombre (`_User` incluida). Los campos sueltos están en `ZenithClasses["Post"]`.

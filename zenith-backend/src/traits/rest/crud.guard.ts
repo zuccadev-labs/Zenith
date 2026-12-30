@@ -459,6 +459,86 @@ export function fieldList(v: unknown): string[] {
 /** Paths one `include` may name. */
 export const MAX_INCLUDES = 20;
 
+/** The paths of `keys` and `excludeKeys`: fields, or fields of an included object (`author.name`). 105 otherwise. */
+export function keyList(v: unknown): string[] {
+  if (v === undefined || v === "") return [];
+  if (typeof v !== "string") {
+    throw fail(ZenithErrorCode.INVALID_QUERY, "Expected a comma-separated list of fields.");
+  }
+  const paths = v.split(",").map((s) => s.trim()).filter(Boolean);
+  for (const p of paths) {
+    if (!FIELD_PATH.test(p)) {
+      throw fail(ZenithErrorCode.INVALID_KEY_NAME, `Invalid key: ${JSON.stringify(p)}.`);
+    }
+  }
+  return paths;
+}
+
+/** The include paths that `keys` and `excludeKeys` ask for: `author.name` needs `author` (Parse does the same). */
+export const includesOf = (paths: string[]): string[] =>
+  paths.map((p) => p.split(".").slice(0, -1))
+    .filter((parts) => parts.length && parts.every((x) => FIELD_NAME.test(x)))
+    .map((parts) => parts.join("."));
+
+/** Fields every answer has, whatever `keys` and `excludeKeys` say. */
+const ALWAYS = ["objectId", "createdAt", "updatedAt"];
+const TYPED = [...ALWAYS, "__type", "className"];
+
+/** The part of `v` that `paths` (relative to it) keep, or leave out. A pointer and any other typed value stay whole. */
+function pathsOf(v: unknown, paths: string[], keep: boolean): unknown {
+  if (Array.isArray(v)) {
+    return v.map((x) => pathsOf(x, paths, keep)).filter((x) => x !== undefined);
+  }
+  if (!v || typeof v !== "object") return keep ? undefined : v;
+  const type = (v as Doc).__type;
+  if ((type && type !== "Object") || Object.getPrototypeOf(v) !== Object.prototype) return v;
+  return keep
+    ? selectKeys(v as Doc, paths, type ? TYPED : [])
+    : dropKeys(v as Doc, paths, type ? TYPED : []);
+}
+
+/** `paths` by their first field, with what is left of each (none: the whole field). */
+function byField(paths: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const p of paths) {
+    const dot = p.indexOf(".");
+    const [field, rest] = dot < 0 ? [p, ""] : [p.slice(0, dot), p.slice(dot + 1)];
+    if (!out.has(field)) out.set(field, []);
+    if (rest) out.get(field)!.push(rest);
+  }
+  return out;
+}
+
+/** Parse's `keys`: the fields named, `a.b` inside an included object or an Object field; all of them without any. */
+export function selectKeys(obj: Doc, paths: string[], always: string[] = ALWAYS): Doc {
+  if (!paths.length) return obj;
+  const wanted = byField(paths);
+  const out: Doc = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const rest = wanted.get(k);
+    if (always.includes(k)) out[k] = v;
+    else if (rest) {
+      const part = rest.length ? pathsOf(v, rest, true) : v;
+      if (part !== undefined) out[k] = part;
+    }
+  }
+  return out;
+}
+
+/** Parse's `excludeKeys`: everything but the fields named. */
+export function dropKeys(obj: Doc, paths: string[], always: string[] = [...ALWAYS, "ACL"]): Doc {
+  if (!paths.length) return obj;
+  const wanted = byField(paths);
+  const whole = new Set(paths);
+  const out: Doc = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const rest = wanted.get(k);
+    if (!rest || always.includes(k)) out[k] = v;
+    else if (!whole.has(k)) out[k] = pathsOf(v, rest, false);
+  }
+  return out;
+}
+
 /**
  * `include` as Parse sends it: comma-separated paths, dotted for pointers inside included objects (`post.author`).
  * A path brings its parents (`post.author` includes `post`, as in Parse). Sorted so parents come first.
@@ -756,6 +836,20 @@ function checkStored(v: unknown, depth: number): void {
 }
 
 /**
+ * A whole object where a pointer goes (`{__type: "Object", className, objectId, …}`, what `include` answers) as its
+ * pointer, at any depth: stored as it came, it would be a copy that nobody updates and no ACL protects.
+ */
+function withPointers(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withPointers);
+  if (!v || typeof v !== "object" || Object.getPrototypeOf(v) !== Object.prototype) return v;
+  const o = v as Doc;
+  if (o.__type === "Object" && typeof o.className === "string" && typeof o.objectId === "string") {
+    return { __type: "Pointer", className: o.className, objectId: o.objectId };
+  }
+  return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, withPointers(x)]));
+}
+
+/**
  * The fields of a client write, without the server's own (`objectId`, `createdAt`, `updatedAt`).
  * `ACL` is normalised (with `acl`: Cloud Code passes its own reading). Parse operations (`{__op: …}`) are kept for
  * `applyOps`.
@@ -775,7 +869,7 @@ export function clientFields(body: unknown, acl: (acl: unknown) => unknown = nor
       throw fail(ZenithErrorCode.INVALID_KEY_NAME, `Invalid field name: ${JSON.stringify(k)}.`);
     }
     checkStored(v, 0);
-    out[k] = v;
+    out[k] = withPointers(v);
   }
   return out;
 }

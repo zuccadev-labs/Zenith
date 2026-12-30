@@ -290,17 +290,33 @@ vuelve cerrado, con el primero repetido al final, como en Parse.
 Un **puntero** enlaza un objeto con otro. Por ejemplo, el dueño de una tarea:
 
 ```ts title="SDK"
-todo.set("owner", ZenithObject.pointer("_User", user.id!));
+todo.set("owner", user); // un objeto guardado se manda como su puntero
 await todo.save();
 ```
+
+Si solo tienes el id, usa `ZenithObject.pointer("_User", id)`. Un objeto sin guardar todavía no tiene puntero: `save()`
+falla con el código 104 y no manda nada.
 
 ```json title="JSON"
 { "owner": { "__type": "Pointer", "className": "_User", "objectId": "k8Jd2…" } }
 ```
 
 Al consultar, `include` cambia el puntero por el objeto al que apunta, si puedes leerlo
-([Consultas](./03-consultas.md#incluir-objetos-relacionados)). Un objeto que ya tienes en memoria da su puntero con
-`todo.toPointer()`.
+([Consultas](./03-consultas.md#incluir-objetos-relacionados)). Sin `include`, `getObject` da el objeto al que apunta el campo,
+listo para traerlo:
+
+```ts title="SDK"
+const owner = await todo.getObject("owner")?.fetch(); // undefined si el campo no es un puntero
+```
+
+Si mandas el objeto entero (`{"__type": "Object", "className": "_User", "objectId": "…", …}`, lo que devuelve `include`),
+Zenith guarda solo su puntero, también dentro de una lista.
+
+:::note[Diferente de Parse]
+Parse Server rechaza ese objeto entero con el código 111. Además, Parse anota el tipo de un campo la primera vez que lo
+guardas, y después rechaza un puntero a otra clase. Zenith solo comprueba los campos que declara el esquema: declara el
+`Pointer` con su `targetClass` si quieres que siempre apunte a la misma clase.
+:::
 
 ## Lotes
 
@@ -331,13 +347,37 @@ Responde una lista con un resultado por operación, en el mismo orden: `{"succes
   siguiente, como uno hecho fuera.
 - El registro (`POST /users`) y `/users/me` no entran en un lote: su operación responde el código 119 y las demás
   siguen.
-- Las operaciones se ejecutan una a una, sin transacción: si una falla, las anteriores ya están hechas y las
-  siguientes se intentan igual.
+- Las operaciones se ejecutan una a una: si una falla, las anteriores ya están hechas y las siguientes se intentan
+  igual. Para guardar todas o ninguna, pide una [transacción](#todas-o-ninguna).
 - Cada operación pasa por los mismos permisos que si llegara sola, y una API key necesita el scope de cada una.
 
 :::note[Diferente de Parse]
 Parse Server acepta el registro dentro de un lote. En Zenith el registro va a engine-auth con un límite de 10 por
 minuto y dirección, y un lote de 50 lo saltaría: mándalo en una petición propia.
+:::
+
+### Todas o ninguna
+
+Con `"transaction": true` junto a `requests`, el lote se guarda entero o no se guarda nada:
+
+```json
+{ "transaction": true, "requests": [{ "method": "POST", "path": "/classes/Order", "body": { "total": 20 } }] }
+```
+
+Si todo va bien, la respuesta es la lista de siempre. Si una operación falla, la respuesta es su error, y no queda nada
+escrito.
+
+- **Necesita MongoDB como replica set** (o un clúster fragmentado). Con un solo servidor, con otra base de datos, con la
+  pieza `fieldEncryption` o con clases repartidas en varias bases, responde 400 con el código 108 antes de escribir.
+- **`afterSave`, `afterDelete`, los eventos y LiveQuery** salen cuando ya está guardado. Si no se guarda, no salen.
+- **`beforeSave` y `beforeDelete` pueden correr más de una vez.** Si otra escritura cambia el mismo objeto a la vez, el lote
+  se repite. Lo que hagan fuera de la base de datos (un correo, un cobro) no se deshace: hazlo en `afterSave`.
+- Si el conflicto sigue tras varios intentos, responde 409 con el código 650: repite la petición.
+- Cambiar el `authData` de un usuario dentro de una transacción responde 119: las cuentas están en engine-auth.
+
+:::note[Diferente de Parse]
+Cuando una transacción falla, Parse Server responde 500 con «Internal server error.». Zenith responde el error de la
+operación que falló.
 :::
 
 ## Relacionado

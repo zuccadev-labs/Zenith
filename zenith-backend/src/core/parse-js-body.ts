@@ -13,6 +13,7 @@
  *   JSON object with a string `_ApplicationId` goes on unchanged (its body re-attached, since it was read).
  * - **Nothing opens.** The credentials become their headers and go through the same checks: the master key is
  *   still refused unless it comes from loopback without proxy headers, and the socket address carries over.
+ * - **`_context`**, the SDK's `context` option, becomes `X-Parse-Cloud-Context` (cloud/request-info.ts).
  * - **`GET`/`DELETE`.** The rest of the body becomes the query string, as Parse Server merges it (`where`, `limit`,
  *   `order`…); objects and arrays are written as JSON.
  * - **The body** is read up to the server's `maxBodyBytes` (413 past it), as the router would.
@@ -38,7 +39,7 @@ const CREDENTIALS: Record<string, string> = {
   _RevocableSession: "X-Parse-Revocable-Session",
 };
 /** Body fields the SDK sends that Zenith has no use for. */
-const DROPPED = new Set(["_method", "_context", "_MaintenanceKey"]);
+const DROPPED = new Set(["_method", "_MaintenanceKey"]);
 const METHODS = new Set(["GET", "POST", "PUT", "DELETE"]);
 
 /** The route of a file upload (POST /files/:filename). */
@@ -153,6 +154,18 @@ export async function fromParseJsBody(
   for (const [k, v] of Object.entries(body)) {
     if (Object.hasOwn(CREDENTIALS, k)) {
       if (typeof v === "string" && v) headers.set(CREDENTIALS[k], v);
+    } else if (k === "_context") {
+      // The SDK's `context` option, for Cloud Code: as its header, where only ASCII fits.
+      if (v) {
+        const text = typeof v === "string" ? v : JSON.stringify(v);
+        headers.set(
+          "X-Parse-Cloud-Context",
+          text.replace(
+            /[^\x20-\x7e]/g,
+            (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+          ),
+        );
+      }
     } else if (!DROPPED.has(k)) {
       rest[k] = v;
     }

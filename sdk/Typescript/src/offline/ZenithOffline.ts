@@ -969,7 +969,8 @@ function expand(row: Doc, include: string | undefined, rowsOf: (className: strin
     const found = rowsOf(p.className).find((r) => p.objectId ? r.objectId === p.objectId : r._localId === p._localId);
     return found ? { ...found, __type: "Object", className: p.className } : p;
   };
-  for (const path of include?.split(",") ?? []) {
+  const pointers = Object.keys(row).filter((k) => [row[k]].flat().some((v) => v?.__type === "Pointer"));
+  for (const path of include?.split(",").flatMap((p) => p === "*" ? pointers : p) ?? []) {
     const [field, ...rest] = path.split(".");
     const value = Array.isArray(out[field]) ? out[field].map(follow) : follow(out[field]);
     out[field] = rest.length && value?.__type === "Object" ? expand(value, rest.join("."), rowsOf) : value;

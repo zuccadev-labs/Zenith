@@ -591,6 +591,8 @@ export const CORS_ALLOW_HEADERS = [
   "Zen-Request-Id",
   "X-Parse-Request-Id",
   "Zen-If-Updated-At",
+  "Zen-Cloud-Context",
+  "X-Parse-Cloud-Context",
 ].join(", ");
 
 /** Response headers a browser on another origin may read (it sees only the CORS-safelisted ones otherwise). */

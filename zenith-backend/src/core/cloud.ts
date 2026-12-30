@@ -89,7 +89,7 @@ import type { RouteAccess, RouteScope } from "./route-collection.ts";
 import { type GateContext, type GateResult, outcomeOfCode } from "./gates.ts";
 import { functionScope, hasScope } from "../security/api-keys/scopes.ts";
 import type { ApiKeyScope } from "../security/api-keys/types.ts";
-import { functionAccess } from "../traits/cloud/validator.ts";
+import { asValidator, functionAccess } from "../traits/cloud/validator.ts";
 import type { ZenithContext } from "./context.ts";
 import { type ChannelRule, defineChannel } from "./channel-rules.ts";
 import type { ChannelHub } from "../traits/realtime/channels.ts";
@@ -147,7 +147,7 @@ export interface CloudFunctionRequest {
   readonly auth?: ZenithAuthContext;
   /** Whether the request used the master key. */
   readonly master: boolean;
-  /** The original HTTP request headers. */
+  /** The HTTP request headers, without the ones that carry credentials (session, keys, cookies). */
   readonly headers: Record<string, string>;
   /** The client's IP address. */
   readonly ip?: string;
@@ -155,6 +155,8 @@ export interface CloudFunctionRequest {
   readonly ipSource?: "socket" | "forwarded" | "relayed" | "unknown";
   /** The client's installation id. */
   readonly installationId?: string;
+  /** What the client sent as context (`X-Parse-Cloud-Context`, the SDKs' `context` option): data to check, as `params`. */
+  readonly context?: Record<string, unknown>;
   /** Who calls: a user, an API key (with its metadata) or a customer's OAuth token (ADR-022). */
   readonly principal?: ZenithPrincipal;
   /** The customer of the request (ADR-022), when the multiTenant piece is on. */
@@ -197,8 +199,14 @@ export interface CloudTriggerRequest<T = ZenithObject> {
    * can: check this before writing.
    */
   readonly readOnly?: boolean;
-  /** Contexto compartido entre beforeSave y afterSave */
+  /**
+   * Shared by the before and after triggers of one operation: what beforeSave puts here reaches afterSave. It starts
+   * with what the client sent as context (`X-Parse-Cloud-Context`, the SDKs' `context` option), so a client can set
+   * any key: do not take a permission from it.
+   */
   context: Record<string, unknown>;
+  /** The HTTP request headers, without credentials; absent when Cloud Code made the write. */
+  readonly headers?: Record<string, string>;
   /** The client's IP address. */
   readonly ip?: string;
   /** The client's installation id. */
@@ -230,8 +238,14 @@ export interface CloudBeforeFindRequest {
    * can: check this before writing.
    */
   readonly readOnly?: boolean;
-  /** Contexto compartido */
+  /** Shared with afterFind; it starts with what the client sent as context, so a client can set any key. */
   readonly context: Record<string, unknown>;
+  /** The client's IP address. */
+  readonly ip?: string;
+  /** The client's installation id. */
+  readonly installationId?: string;
+  /** The HTTP request headers, without credentials. */
+  readonly headers?: Record<string, string>;
   /** Logueo nativo (Parse Parity) */
   readonly log: {
     info: (msg: string, metadata?: any) => void;
@@ -473,6 +487,26 @@ export interface CloudMcpTool {
   annotations?: Record<string, boolean>;
 }
 
+/** The rules of one field in a {@link CloudValidator}. */
+export interface CloudFieldRule {
+  required?: boolean;
+  /** A type's name, or its constructor as in Parse: `String`, `Number`, `Boolean`, `Array`, `Object`, `Date`. */
+  type?: string | { readonly name: string };
+  default?: unknown;
+  /** When true, the field cannot change after the object is created (Parse parity). */
+  constant?: boolean;
+  /** The values it takes: a list, the only one, or a check that throws or answers false to refuse. */
+  // deno-lint-ignore no-explicit-any
+  options?: unknown[] | string | number | boolean | ((val: any) => unknown);
+  /** The message of the refusal. */
+  error?: string;
+}
+
+/** A validator as a function: it gets the request and refuses by throwing. */
+export type CloudValidatorFunction = (
+  request: CloudFunctionRequest & CloudTriggerRequest,
+) => unknown;
+
 /** Validation and access rules of a Cloud Function or trigger. */
 export interface CloudValidator {
   /** Rejects the call without a signed-in user. */
@@ -488,10 +522,21 @@ export interface CloudValidator {
   validateMasterKey?: boolean;
   /** The default: the master key skips the validator. Kept for older code; `validateMasterKey` overrides it. */
   skipWithMasterKey?: boolean;
-  /** The user must hold at least one of these roles. */
-  requireAnyUserRoles?: string[];
-  /** The user must hold every one of these roles. */
-  requireAllUserRoles?: string[];
+  /** The user must hold at least one of these roles; a function gives them on each call (with `requireUser`). */
+  requireAnyUserRoles?: string[] | (() => string[] | Promise<string[]>);
+  /** The user must hold every one of these roles; a function gives them on each call (with `requireUser`). */
+  requireAllUserRoles?: string[] | (() => string[] | Promise<string[]>);
+  /**
+   * Fields the caller's own `_User` must have: a list, or rules per field (`{ plan: { options: "pro" } }`). It does
+   * not open a function by itself: add `requireUser`.
+   */
+  requireUserKeys?: string[] | Record<string, CloudFieldRule>;
+  /**
+   * Your own check, after the others: it gets the request and refuses by throwing. The same as passing the function
+   * in place of the validator, which lets you open a function (`requireUser`) and check it with code. It runs with
+   * the master key too, as in Parse.
+   */
+  validate?: CloudValidatorFunction;
   /**
    * Publishes the function as an MCP tool (mcp piece, ADR-022). Only functions that declare it are tools; who may
    * call them is still the function's own access.
@@ -504,18 +549,9 @@ export interface CloudValidator {
    */
   redact?: string[];
   /**
-   * Per-field rules for the params (functions) or the object (triggers): required, type, default,
-   * constant, allowed options or a check, and the error message.
+   * The params (functions) or the object (triggers): the names that are required, or the rules of each one.
    */
-  fields?: Record<string, {
-    required?: boolean;
-    type?: string;
-    default?: unknown;
-    /** When true, the field cannot change after the object is created (Parse parity). */
-    constant?: boolean;
-    options?: unknown[] | ((val: any) => boolean | Promise<boolean>);
-    error?: string;
-  }>;
+  fields?: string[] | Record<string, CloudFieldRule | string>;
 }
 
 // ─── Trigger Categories ────────────────────────────────────────────────────────
@@ -752,7 +788,11 @@ export interface ZenCloudAPI {
   /** Declares a class schema (see cloud-schema.ts). */
   defineSchema: typeof defineSchema;
   getSchema: typeof getSchema;
-  define(name: string, handler: CloudFunctionHandler, validator?: CloudValidator): void;
+  define(
+    name: string,
+    handler: CloudFunctionHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
   run(
     name: string,
     params?: Record<string, unknown>,
@@ -763,32 +803,101 @@ export interface ZenCloudAPI {
   schedule(name: string, options: CloudScheduleOptions): void;
   /** A copy of `value` fit for a log: sensitive keys (built-in list plus `extra`) as `[redacted]`. */
   redact(value: unknown, extra?: readonly string[]): unknown;
-  beforeSave(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  afterSave(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  beforeDelete(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  afterDelete(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  beforeFind(className: string, handler: CloudBeforeFindHandler, validator?: CloudValidator): void;
-  afterFind(className: string, handler: CloudAfterFindHandler, validator?: CloudValidator): void;
-  beforeLogin(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  afterLogin(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  beforeLogout(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  afterLogout(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  beforePasswordResetRequest(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  beforeConnect(handler: CloudTriggerHandler, validator?: CloudValidator): void;
+  beforeSave(
+    className: string,
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  afterSave(
+    className: string,
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforeDelete(
+    className: string,
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  afterDelete(
+    className: string,
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforeFind(
+    className: string,
+    handler: CloudBeforeFindHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  afterFind(
+    className: string,
+    handler: CloudAfterFindHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforeLogin(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  afterLogin(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforeLogout(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  afterLogout(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforePasswordResetRequest(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforeConnect(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
   beforeSubscribe(
     className: string,
     handler: CloudTriggerHandler,
-    validator?: CloudValidator,
+    validator?: CloudValidator | CloudValidatorFunction,
   ): void;
-  afterLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  onLiveQueryEvent(handler: CloudLiveQueryEventHandler, validator?: CloudValidator): void;
-  beforePublish(handler: CloudMediaPublishHandler, validator?: CloudValidator): void;
-  beforeWatch(handler: CloudMediaWatchHandler, validator?: CloudValidator): void;
-  onStreamEvent(handler: CloudStreamEventHandler, validator?: CloudValidator): void;
-  beforeSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  afterSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  beforeDeleteFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  afterDeleteFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
+  afterLiveQueryEvent(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  onLiveQueryEvent(
+    handler: CloudLiveQueryEventHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforePublish(
+    handler: CloudMediaPublishHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforeWatch(
+    handler: CloudMediaWatchHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  onStreamEvent(
+    handler: CloudStreamEventHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforeSaveFile(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  afterSaveFile(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  beforeDeleteFile(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
+  afterDeleteFile(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void;
   httpRequest(options: CloudHttpRequestOptions): Promise<CloudHttpResponse>;
   sendEmail(
     data: { to: string; subject: string; text?: string; html?: string; from?: string },
@@ -1211,9 +1320,14 @@ export const ZenCloud: ZenCloudAPI = {
    * @param handler - Función que recibe el request y retorna el resultado
    * @param validator - Reglas opcionales de validación
    */
-  define(name: string, handler: CloudFunctionHandler, validator?: CloudValidator): void {
-    checkRedactList(name, validator?.redact);
-    _functions.set(name, { handler, validator });
+  define(
+    name: string,
+    handler: CloudFunctionHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    const rules = asValidator(name, validator);
+    checkRedactList(name, rules?.redact);
+    _functions.set(name, { handler, validator: rules });
   },
 
   /**
@@ -1451,32 +1565,60 @@ export const ZenCloud: ZenCloudAPI = {
    * Equivalente a `Parse.Cloud.beforeSave()`.
    * El handler puede mutar `request.object` antes de que se persista.
    */
-  beforeSave(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("beforeSave")!.set(className, { handler, validator });
+  beforeSave(
+    className: string,
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("beforeSave")!.set(className, {
+      handler,
+      validator: asValidator(`beforeSave ${className}`, validator),
+    });
   },
 
   /**
    * Trigger después de guardar un objeto.
    * Equivalente a `Parse.Cloud.afterSave()`.
    */
-  afterSave(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("afterSave")!.set(className, { handler, validator });
+  afterSave(
+    className: string,
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("afterSave")!.set(className, {
+      handler,
+      validator: asValidator(`afterSave ${className}`, validator),
+    });
   },
 
   /**
    * Trigger antes de eliminar un objeto.
    * Equivalente a `Parse.Cloud.beforeDelete()`.
    */
-  beforeDelete(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("beforeDelete")!.set(className, { handler, validator });
+  beforeDelete(
+    className: string,
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("beforeDelete")!.set(className, {
+      handler,
+      validator: asValidator(`beforeDelete ${className}`, validator),
+    });
   },
 
   /**
    * Trigger después de eliminar un objeto.
    * Equivalente a `Parse.Cloud.afterDelete()`.
    */
-  afterDelete(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("afterDelete")!.set(className, { handler, validator });
+  afterDelete(
+    className: string,
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("afterDelete")!.set(className, {
+      handler,
+      validator: asValidator(`afterDelete ${className}`, validator),
+    });
   },
 
   /**
@@ -1484,8 +1626,15 @@ export const ZenCloud: ZenCloudAPI = {
    * Permite mutar la query antes de que se ejecute.
    * Equivalente a `Parse.Cloud.beforeFind()`.
    */
-  beforeFind(className: string, handler: CloudBeforeFindHandler, validator?: CloudValidator): void {
-    _triggers.get("beforeFind")!.set(className, { handler: handler as any, validator });
+  beforeFind(
+    className: string,
+    handler: CloudBeforeFindHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("beforeFind")!.set(className, {
+      handler: handler as any,
+      validator: asValidator(`beforeFind ${className}`, validator),
+    });
   },
 
   /**
@@ -1493,49 +1642,86 @@ export const ZenCloud: ZenCloudAPI = {
    * Permite filtrar o transformar los resultados antes de enviarlos al cliente.
    * Equivalente a `Parse.Cloud.afterFind()`.
    */
-  afterFind(className: string, handler: CloudAfterFindHandler, validator?: CloudValidator): void {
-    _triggers.get("afterFind")!.set(className, { handler: handler as any, validator });
+  afterFind(
+    className: string,
+    handler: CloudAfterFindHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("afterFind")!.set(className, {
+      handler: handler as any,
+      validator: asValidator(`afterFind ${className}`, validator),
+    });
   },
 
   /**
    * Trigger antes del login de un usuario.
    * Equivalente a `Parse.Cloud.beforeLogin()`.
    */
-  beforeLogin(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("beforeLogin")!.set("_User", { handler, validator });
+  beforeLogin(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("beforeLogin")!.set("_User", {
+      handler,
+      validator: asValidator("beforeLogin", validator),
+    });
   },
 
   /**
    * Trigger después del login de un usuario.
    * Equivalente a `Parse.Cloud.afterLogin()`.
    */
-  afterLogin(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("afterLogin")!.set("_User", { handler, validator });
+  afterLogin(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("afterLogin")!.set("_User", {
+      handler,
+      validator: asValidator("afterLogin", validator),
+    });
   },
 
   /**
    * Trigger antes del logout de un usuario.
    * Equivalente a `Parse.Cloud.beforeLogout()`.
    */
-  beforeLogout(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("beforeLogout")!.set("_Session", { handler, validator });
+  beforeLogout(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("beforeLogout")!.set("_Session", {
+      handler,
+      validator: asValidator("beforeLogout", validator),
+    });
   },
 
   /**
    * Trigger después del logout de un usuario.
    * Equivalente a `Parse.Cloud.afterLogout()`.
    */
-  afterLogout(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("afterLogout")!.set("_Session", { handler, validator });
+  afterLogout(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("afterLogout")!.set("_Session", {
+      handler,
+      validator: asValidator("afterLogout", validator),
+    });
   },
 
   /**
    * Trigger antes de un request de reseteo de contraseña.
    * Equivalente a `Parse.Cloud.beforePasswordResetRequest()`.
    */
-  beforePasswordResetRequest(handler: CloudTriggerHandler, validator?: CloudValidator): void {
+  beforePasswordResetRequest(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
     warnNotWired("beforePasswordResetRequest");
-    _triggers.get("beforePasswordResetRequest")!.set("_User", { handler, validator });
+    _triggers.get("beforePasswordResetRequest")!.set("_User", {
+      handler,
+      validator: asValidator("beforePasswordResetRequest", validator),
+    });
   },
 
   /**
@@ -1543,9 +1729,15 @@ export const ZenCloud: ZenCloudAPI = {
    * Permite rechazar la conexión WebSocket inicial.
    * Equivalente a `Parse.Cloud.beforeConnect()`.
    */
-  beforeConnect(handler: CloudTriggerHandler, validator?: CloudValidator): void {
+  beforeConnect(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
     // "LiveQuery" as a pseudo-class name for connection events
-    _triggers.get("beforeConnect")!.set("LiveQuery", { handler, validator });
+    _triggers.get("beforeConnect")!.set("LiveQuery", {
+      handler,
+      validator: asValidator("beforeConnect", validator),
+    });
   },
 
   /**
@@ -1555,17 +1747,26 @@ export const ZenCloud: ZenCloudAPI = {
   beforeSubscribe(
     className: string,
     handler: CloudTriggerHandler,
-    validator?: CloudValidator,
+    validator?: CloudValidator | CloudValidatorFunction,
   ): void {
-    _triggers.get("beforeSubscribe")!.set(className, { handler, validator });
+    _triggers.get("beforeSubscribe")!.set(className, {
+      handler,
+      validator: asValidator(`beforeSubscribe ${className}`, validator),
+    });
   },
 
   /**
    * Trigger genérico que se dispara ante eventos de LiveQuery.
    * Equivalente a `Parse.Cloud.afterLiveQueryEvent()`.
    */
-  afterLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("afterLiveQueryEvent")!.set("LiveQuery", { handler, validator });
+  afterLiveQueryEvent(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("afterLiveQueryEvent")!.set("LiveQuery", {
+      handler,
+      validator: asValidator("afterLiveQueryEvent", validator),
+    });
   },
 
   /**
@@ -1574,10 +1775,13 @@ export const ZenCloud: ZenCloudAPI = {
    * `subscriptions` of this process. It only observes: what it returns or throws changes nothing. Before, it was an
    * alias of `afterLiveQueryEvent`; that one still sees each object event.
    */
-  onLiveQueryEvent(handler: CloudLiveQueryEventHandler, validator?: CloudValidator): void {
+  onLiveQueryEvent(
+    handler: CloudLiveQueryEventHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
     _triggers.get("onLiveQueryEvent")!.set("LiveQuery", {
       handler: handler as unknown as CloudTriggerHandler,
-      validator,
+      validator: asValidator("onLiveQueryEvent", validator),
     });
   },
 
@@ -1586,10 +1790,13 @@ export const ZenCloud: ZenCloudAPI = {
    * describes is the media that member publishes to that peer. Throwing refuses that signal; changing `request.sdp`
    * changes what the peer receives.
    */
-  beforePublish(handler: CloudMediaPublishHandler, validator?: CloudValidator): void {
+  beforePublish(
+    handler: CloudMediaPublishHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
     _triggers.get("beforePublish")!.set("MediaStream", {
       handler: handler as unknown as CloudTriggerHandler,
-      validator,
+      validator: asValidator("beforePublish", validator),
     });
   },
 
@@ -1597,10 +1804,13 @@ export const ZenCloud: ZenCloudAPI = {
    * Trigger antes de que un usuario observe un stream.
    * Útil para paywalls o restricción por geolocalización.
    */
-  beforeWatch(handler: CloudMediaWatchHandler, validator?: CloudValidator): void {
+  beforeWatch(
+    handler: CloudMediaWatchHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
     _triggers.get("beforeWatch")!.set("MediaStream", {
       handler: handler as unknown as CloudTriggerHandler,
-      validator,
+      validator: asValidator("beforeWatch", validator),
     });
   },
 
@@ -1608,10 +1818,13 @@ export const ZenCloud: ZenCloudAPI = {
    * Media room events (`join`, `leave`, `publish`), after they happen. It only observes: what it returns or throws
    * changes nothing.
    */
-  onStreamEvent(handler: CloudStreamEventHandler, validator?: CloudValidator): void {
+  onStreamEvent(
+    handler: CloudStreamEventHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
     _triggers.get("onStreamEvent")!.set("MediaStream", {
       handler: handler as unknown as CloudTriggerHandler,
-      validator,
+      validator: asValidator("onStreamEvent", validator),
     });
   },
 
@@ -1619,32 +1832,56 @@ export const ZenCloud: ZenCloudAPI = {
    * Trigger antes de guardar un archivo.
    * Equivalente a `Parse.Cloud.beforeSaveFile()`.
    */
-  beforeSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("beforeSaveFile")!.set("_File", { handler, validator });
+  beforeSaveFile(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("beforeSaveFile")!.set("_File", {
+      handler,
+      validator: asValidator("beforeSaveFile", validator),
+    });
   },
 
   /**
    * Trigger después de guardar un archivo.
    * Equivalente a `Parse.Cloud.afterSaveFile()`.
    */
-  afterSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("afterSaveFile")!.set("_File", { handler, validator });
+  afterSaveFile(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("afterSaveFile")!.set("_File", {
+      handler,
+      validator: asValidator("afterSaveFile", validator),
+    });
   },
 
   /**
    * Trigger antes de eliminar un archivo.
    * Equivalente a `Parse.Cloud.beforeDeleteFile()`.
    */
-  beforeDeleteFile(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("beforeDeleteFile")!.set("_File", { handler, validator });
+  beforeDeleteFile(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("beforeDeleteFile")!.set("_File", {
+      handler,
+      validator: asValidator("beforeDeleteFile", validator),
+    });
   },
 
   /**
    * Trigger después de eliminar un archivo.
    * Equivalente a `Parse.Cloud.afterDeleteFile()`.
    */
-  afterDeleteFile(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    _triggers.get("afterDeleteFile")!.set("_File", { handler, validator });
+  afterDeleteFile(
+    handler: CloudTriggerHandler,
+    validator?: CloudValidator | CloudValidatorFunction,
+  ): void {
+    _triggers.get("afterDeleteFile")!.set("_File", {
+      handler,
+      validator: asValidator("afterDeleteFile", validator),
+    });
   },
 
   /**

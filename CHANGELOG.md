@@ -14,6 +14,35 @@
   proof of a cookie session, the internal token with `ZENITH_INTERNAL_TOKEN_ONE_TIME`, the wrong passwords of an MQTT
   device, and the attempts of password reset, e-mail and username changes, passkeys, sessions, device codes and session
   handoff. The attempts need `rateLimit.store: "mongo"`, the default in production. One server is not affected.
+- **Cloud Code validators:** `fields: ["a"]`, `requireUserKeys` and a function as the validator were ignored without a word, so
+  a trigger that used them was not protected. They apply now. An empty role list on a trigger refuses, as in Parse. None
+  of them opens a function to users: that still takes `requireUser`, a role list or `public`.
+- **`request.headers` in Cloud functions** no longer carries credentials (session token, master key, API keys,
+  `Authorization`, cookies).
+
+### Added
+
+- **`/batch` with `transaction: true`** stores every operation or none, on a MongoDB replica set; it was ignored. `afterSave`,
+  events and LiveQuery wait until it is stored. Where it cannot run (one server, another database, `fieldEncryption`, class
+  databases) it answers 108 before writing.
+- **Queries:** `include=*`, `includeAll`, `excludeKeys`, and `keys` inside an included object (`keys=author.name`). CLP, ACL and
+  protected fields of each class apply as before.
+- **`request.context`** goes from `beforeSave` to `afterSave` and from `beforeDelete` to `afterDelete`, and starts with what the
+  client sends (`X-Parse-Cloud-Context`, `_context`). Triggers also get `ip`, `installationId` and `headers`, and functions
+  `installationId`.
+- **SDK for TypeScript:** `set("author", object)` sends a Pointer, `getObject("author")` gives the object of a Pointer to `fetch()`,
+  and queries have `includeAll()` and `exclude()`.
+
+### Changed
+
+- **Pointers:** a whole object (`{"__type": "Object", …}`) saved in a field is stored as its Pointer; it was stored whole.
+- **Validators:** `type` also takes a constructor (`String`, `Date`), `options` one value, and a check that returns nothing
+  accepts, as in Parse. A key Zenith does not know is said once in the log.
+
+### Removed
+
+- Unused social sign-in adapters that no entry point exported; the Apple one did not verify signatures. Sign-in
+  goes through engine-auth, as before.
 
 ### Changed
 

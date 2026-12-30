@@ -7,15 +7,24 @@
  * Semantics (Parse Server's `builtInTriggerValidator`):
  * - With the master key nothing is checked, unless `validateMasterKey: true` (`skipWithMasterKey` is the
  *   older name of the default and is accepted).
- * - `requireMaster`, `requireUser`, `requireAnyUserRoles`, `requireAllUserRoles`.
- * - `fields`: on a function, its params; on a trigger, the object. Each with `required`, `type`, `default`, `options`
- *   (a list or a predicate), `constant` (on an update the original value is kept, as Parse does) and `error`.
+ * - `requireMaster`, `requireUser`, `requireAnyUserRoles`, `requireAllUserRoles` (lists, or functions that give one)
+ *   and `requireUserKeys` (a list of fields of the caller's `_User`, or rules per field).
+ * - `fields`: on a function, its params; on a trigger, the object. A list of required names, or per name `required`,
+ *   `type` (a name or a constructor), `default`, `options` (a list, one value or a predicate), `constant` (the
+ *   original value is kept, as Parse does) and `error`.
+ * - A function as the validator gets the request and refuses by throwing; it runs with the master key too.
  * - A failure throws code 142 (VALIDATION_ERROR) with "Validation failed. …".
  *
  * Who may call a function at all (`functionAccess`) is Zenith's (ADR-013): without a validator that opens it, a
  * function is master-only.
  */
-import type { CloudValidator } from "../../core/cloud.ts";
+import type {
+  CloudFieldRule,
+  CloudFunctionRequest,
+  CloudTriggerRequest,
+  CloudValidator,
+  CloudValidatorFunction,
+} from "../../core/cloud.ts";
 import type { RouteAccess } from "../../core/route-collection.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 
@@ -41,14 +50,65 @@ export function triggerFailure(e: unknown): ZenithError {
   return new ZenithError(ZenithErrorCode.VALIDATION_ERROR, message, 400);
 }
 
+const KNOWN_KEYS = new Set([
+  "requireUser",
+  "requireMaster",
+  "public",
+  "validateMasterKey",
+  "skipWithMasterKey",
+  "requireAnyUserRoles",
+  "requireAllUserRoles",
+  "requireUserKeys",
+  "validate",
+  "mcp",
+  "redact",
+  "fields",
+]);
+const KNOWN_RULES = new Set(["required", "type", "default", "constant", "options", "error"]);
+const warned = new Set<string>();
+
+/**
+ * A validator as it was registered for `name`, in one shape: a function becomes `{ validate }`. What nothing here
+ * applies (a typo, Parse's `rateLimit`) is said once in the log. Parse Server throws; here an app that already runs
+ * with such a key would no longer start.
+ */
+export function asValidator(
+  name: string,
+  v?: CloudValidator | CloudValidatorFunction,
+): CloudValidator | undefined {
+  if (!v) return undefined;
+  if (typeof v === "function") return { validate: v };
+  const unknown = Object.keys(v).filter((k) => !KNOWN_KEYS.has(k));
+  for (const part of ["fields", "requireUserKeys"] as const) {
+    if (!v[part] || Array.isArray(v[part])) continue;
+    for (const [field, rule] of Object.entries(v[part])) {
+      if (!rule || typeof rule !== "object") continue;
+      for (const k of Object.keys(rule)) {
+        if (!KNOWN_RULES.has(k)) unknown.push(`${part}.${field}.${k}`);
+      }
+    }
+  }
+  for (const key of unknown) {
+    if (warned.has(`${name}:${key}`)) continue;
+    warned.add(`${name}:${key}`);
+    console.warn(
+      `[Cloud] The validator of ${name} has ${key}, which Zenith does not know: it is NOT applied.`,
+    );
+  }
+  return v;
+}
+
+const isList = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0;
+
 /**
  * Who may call a function: `master` by default (fail closed); `user` with `requireUser` or a role requirement;
  * `public` only when the validator says `public: true`. A validator with only `fields` keeps the function
- * master-only: opening it is a decision, not a side effect.
+ * master-only: opening it is a decision, not a side effect. So do `requireUserKeys`, roles given by a function and a
+ * validator that is a function: add `requireUser` (or `public`).
  */
 export function functionAccess(v?: CloudValidator): RouteAccess {
   if (!v || v.requireMaster) return "master";
-  if (v.requireUser || v.requireAnyUserRoles?.length || v.requireAllUserRoles?.length) {
+  if (v.requireUser || isList(v.requireAnyUserRoles) || isList(v.requireAllUserRoles)) {
     return "user";
   }
   return v.public ? "public" : "master";
@@ -59,71 +119,167 @@ export interface ValidatedCaller {
   master: boolean;
   user?: { objectId: string; roles?: readonly string[] };
   apiKey?: boolean;
+  /** The caller's `_User` as stored, for `requireUserKeys`. */
+  profile?: () => Promise<Record<string, unknown> | null>;
 }
 
 const typeOf = (v: unknown) => (Array.isArray(v) ? "array" : v === null ? "null" : typeof v);
 
-/**
- * Checks `caller` and `data` against `v`. `data` is changed in place: defaults are set and, with `original`
- * (an update), constant fields go back to their original value. Throws CloudValidationError.
- */
-export async function checkValidator(
-  v: CloudValidator | undefined,
-  caller: ValidatedCaller,
+/** An ISO 8601 date with its time: how the Zenith SDK sends a JavaScript `Date`. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const isDate = (v: unknown) =>
+  v instanceof Date || (v as { __type?: unknown })?.__type === "Date" ||
+  (typeof v === "string" && ISO_DATE.test(v) && !Number.isNaN(Date.parse(v)));
+
+/** A rule's `type`: Parse gives a constructor (`String`), Zenith also takes its name. */
+const typeName = (t: string | { name: string }) =>
+  (typeof t === "string" ? t : t.name).toLowerCase();
+
+/** `options`: one of the listed values, the only value, or a predicate that throws or answers false to refuse. */
+async function checkOptions(key: string, rule: CloudFieldRule, value: unknown): Promise<void> {
+  const { options } = rule;
+  if (typeof options !== "function") {
+    const list: unknown[] = Array.isArray(options) ? options : [options];
+    if (list.includes(value)) return;
+    throw new CloudValidationError(rule.error ?? `Invalid option for ${key}.`);
+  }
+  let ok: unknown;
+  try {
+    ok = await options(value);
+  } catch (e) {
+    throw new CloudValidationError(
+      rule.error ?? (e as Error)?.message ?? (e ? String(e) : `Invalid option for ${key}.`),
+    );
+  }
+  // As Parse: a predicate that returns nothing accepts.
+  if (!ok && ok !== undefined && ok !== null) {
+    throw new CloudValidationError(rule.error ?? `Invalid option for ${key}.`);
+  }
+}
+
+const missing = (key: string, error?: string) =>
+  new CloudValidationError(error ?? `Please specify data for ${key}.`);
+
+/** The `fields` of a validator on `data`. `original`: on a trigger, the stored object, or `null` for a new one. */
+async function checkFields(
+  fields: NonNullable<CloudValidator["fields"]>,
   data: Record<string, unknown>,
-  original?: Record<string, unknown>,
+  original?: Record<string, unknown> | null,
 ): Promise<void> {
-  if (!v) return;
-  if (caller.master && !v.validateMasterKey) return;
-  if (v.requireMaster && !caller.master) {
-    throw new CloudValidationError("Master key is required to complete this request.");
+  if (Array.isArray(fields)) {
+    for (const key of fields) if ((data[key] ?? null) === null) throw missing(key);
+    return;
   }
-  const roles = new Set((caller.user?.roles ?? []).map(String));
-  if (
-    (v.requireUser || v.requireAnyUserRoles?.length || v.requireAllUserRoles?.length) &&
-    !caller.user
-  ) {
-    // An API key stands for a service, not a user: it passes `requireUser` (Zenith; Parse has no API keys) but
-    // never a role requirement.
+  for (const [key, opt] of Object.entries(fields)) {
+    if (typeof opt === "string") {
+      if ((data[opt] ?? null) === null) throw missing(opt);
+      continue;
+    }
+    if (!opt || typeof opt !== "object") continue;
+    if (opt.constant && original) {
+      if (!Object.hasOwn(original, key)) delete data[key];
+      else if (data[key] !== original[key]) data[key] = original[key];
+    }
     if (
-      !(caller.apiKey && v.requireUser && !v.requireAnyUserRoles?.length &&
-        !v.requireAllUserRoles?.length)
+      opt.default !== undefined &&
+      ((data[key] ?? null) === null || (opt.constant && original === null))
     ) {
-      throw new CloudValidationError("Please login to continue.");
-    }
-  }
-  if (v.requireAnyUserRoles?.length && !v.requireAnyUserRoles.some((r) => roles.has(r))) {
-    throw new CloudValidationError("User does not match the required roles.");
-  }
-  if (v.requireAllUserRoles?.length && !v.requireAllUserRoles.every((r) => roles.has(r))) {
-    throw new CloudValidationError("User does not match all the required roles.");
-  }
-  for (const [key, opt] of Object.entries(v.fields ?? {})) {
-    if (opt.constant && original && key in original && data[key] !== original[key]) {
-      data[key] = original[key];
-    }
-    if (data[key] === undefined && opt.default !== undefined) {
       data[key] = typeof opt.default === "function"
         ? (opt.default as () => unknown)()
         : opt.default;
     }
     const value = data[key];
     if (value === undefined || value === null) {
-      if (opt.required) {
-        throw new CloudValidationError(opt.error ?? `Please specify data for ${key}.`);
-      }
+      if (opt.required) throw missing(key, opt.error);
       continue;
     }
-    if (opt.type && typeOf(value) !== opt.type.toLowerCase()) {
-      throw new CloudValidationError(
-        opt.error ?? `Invalid type for ${key}. Expected: ${opt.type.toLowerCase()}`,
-      );
+    if (opt.type) {
+      const type = typeName(opt.type);
+      if (type === "date" ? !isDate(value) : typeOf(value) !== type) {
+        throw new CloudValidationError(opt.error ?? `Invalid type for ${key}. Expected: ${type}`);
+      }
     }
-    if (opt.options !== undefined) {
-      const ok = typeof opt.options === "function"
-        ? await opt.options(value)
-        : (opt.options as unknown[]).includes(value);
-      if (!ok) throw new CloudValidationError(opt.error ?? `Invalid option for ${key}.`);
+    if (opt.options !== undefined) await checkOptions(key, opt, value);
+  }
+}
+
+/** `requireUserKeys`: what the caller's own `_User` has to hold. */
+async function checkUserKeys(
+  keys: NonNullable<CloudValidator["requireUserKeys"]>,
+  caller: ValidatedCaller,
+): Promise<void> {
+  const profile = caller.user && await caller.profile?.();
+  if (!profile) throw new CloudValidationError("Please login to continue.");
+  if (Array.isArray(keys)) {
+    for (const key of keys) {
+      if ((profile[key] ?? null) === null) {
+        throw new CloudValidationError(`Please set data for ${key} on your account.`);
+      }
+    }
+    return;
+  }
+  for (const [key, rule] of Object.entries(keys)) {
+    // A user without the field does not have one of the options.
+    if (rule?.options !== undefined) await checkOptions(key, rule, profile[key]);
+  }
+  await checkFields(keys, { ...profile });
+}
+
+/**
+ * Checks `caller` and `data` against `v`. `data` is changed in place: defaults are set and, on a trigger (`original`:
+ * the stored object, `null` for a new one), constant fields go back to their original value. `request` is what a
+ * function validator gets. Throws CloudValidationError.
+ */
+export async function checkValidator(
+  v: CloudValidator | undefined,
+  caller: ValidatedCaller,
+  data: Record<string, unknown>,
+  original?: Record<string, unknown> | null,
+  request?: unknown,
+): Promise<void> {
+  if (!v) return;
+  if (!caller.master || v.validateMasterKey) await checkRules(v, caller, data, original);
+  if (!v.validate) return;
+  try {
+    await v.validate(request as CloudFunctionRequest & CloudTriggerRequest);
+  } catch (e) {
+    throw triggerFailure(e ?? "Validation failed.");
+  }
+}
+
+async function checkRules(
+  v: CloudValidator,
+  caller: ValidatedCaller,
+  data: Record<string, unknown>,
+  original?: Record<string, unknown> | null,
+): Promise<void> {
+  if (v.requireMaster && !caller.master) {
+    throw new CloudValidationError("Master key is required to complete this request.");
+  }
+  if (
+    (v.requireUser || v.requireAnyUserRoles || v.requireAllUserRoles || v.requireUserKeys) &&
+    !caller.user
+  ) {
+    // An API key stands for a service, not a user: it passes `requireUser` (Zenith; Parse has no API keys) but
+    // never a requirement on the roles or the profile of a user.
+    if (
+      !(caller.apiKey && v.requireUser && !v.requireAnyUserRoles && !v.requireAllUserRoles &&
+        !v.requireUserKeys)
+    ) {
+      throw new CloudValidationError("Please login to continue.");
     }
   }
+  const roles = new Set((caller.user?.roles ?? []).map(String));
+  const listed = async (r: CloudValidator["requireAnyUserRoles"]) =>
+    typeof r === "function" ? await r() : r;
+  const any = await listed(v.requireAnyUserRoles);
+  if (v.requireAnyUserRoles && !any?.some((r) => roles.has(r))) {
+    throw new CloudValidationError("User does not match the required roles.");
+  }
+  const all = await listed(v.requireAllUserRoles);
+  if (v.requireAllUserRoles && !all?.every((r) => roles.has(r))) {
+    throw new CloudValidationError("User does not match all the required roles.");
+  }
+  if (v.requireUserKeys) await checkUserKeys(v.requireUserKeys, caller);
+  if (v.fields) await checkFields(v.fields, data, original);
 }

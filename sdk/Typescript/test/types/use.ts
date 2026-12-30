@@ -21,6 +21,7 @@ if (by?.__type === "Object") is<typeof by.name, string | undefined>(true);
 
 post.set("title", "x").set({ views: 2, tags: ["a"] }).increment("views").unset("draft");
 post.set("author", ZenithObject.pointer("Author", "a"));
+post.set("author", author);
 post.set("readers", { __op: "AddRelation", objects: [{ __type: "Pointer", className: "_User", objectId: "u" }] });
 post.set("ACL", { "*": { read: true } });
 await post.save();
@@ -44,7 +45,7 @@ const query = new ZenithQuery<Post>("Post")
   .equalTo("title", "x").equalTo("author", author).equalTo("tags", "a").equalTo("meta.color", "red")
   .greaterThan("createdAt", new Date()).containedIn("views", [1, 2]).exists("cover")
   .matchesQuery("author", new ZenithQuery<Author>("Author").startsWith("name", "A"))
-  .descending("createdAt").include(["author"]).select("title").limit(10);
+  .descending("createdAt").include(["author"]).select("title").exclude("meta.color").limit(10);
 const found = await query.find();
 is<typeof found, Post[]>(true);
 is<Awaited<ReturnType<typeof query.first>>, Post | undefined>(true);

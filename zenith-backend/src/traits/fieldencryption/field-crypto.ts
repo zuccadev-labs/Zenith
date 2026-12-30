@@ -1090,6 +1090,8 @@ export class FieldCrypto {
 
     const wrapped: CrudAdapter = {
       ...inner,
+      // A tenant's data key made in a transaction that is undone would stay in memory and seal rows nobody can open.
+      transaction: undefined,
       find: async (c: string, q: Doc = {}) => {
         if (hidden(c)) return [];
         const pol = await this.policy(c);

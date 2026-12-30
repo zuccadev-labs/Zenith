@@ -315,6 +315,7 @@ export { Zen } from "./core/cloud.ts";
 // What `Zen.Cloud.httpRequest` throws: branch on `code`, not on the message.
 export { CLOUD_HTTP_ERROR_CODES, CloudHttpError } from "./core/cloud.ts";
 export type {
+  CloudFieldRule,
   CloudFunctionHandler,
   CloudFunctionRequest,
   CloudFunctionResponse,
@@ -327,6 +328,7 @@ export type {
   CloudMediaWatchRequest,
   CloudStreamEventRequest,
   CloudValidator,
+  CloudValidatorFunction,
   ZenCloudRequest,
   ZenEffectiveLicense,
 } from "./core/cloud.ts";
