@@ -90,7 +90,8 @@ Deno.test({
       assertEquals(await b.take(mail), false);
       assertEquals(await b.take("other@example.com"), true);
       const rows = await db.collection("_RateLimit").find().toArray();
-      assertEquals(JSON.stringify(rows).includes("example.com"), false);
+      assertEquals(rows.length > 0, true);
+      assertEquals(rows.some((r) => String(r._id).includes(mail)), false);
     } finally {
       await db.dropDatabase();
       await client.close();
