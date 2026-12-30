@@ -43,13 +43,10 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
   0.1.1, sin él responde 422 «missing field `email`», y con `""`, 400 «Enter a valid e-mail address.»).
 - **Usuarios anónimos** de Parse (por diseño). El `authData` de proveedores y las llaves de acceso funcionan con
   engine-auth 0.2.3 ([Usuarios y sesiones](../users/04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
-- **Entrar con un enlace o un código por correo, o con un código por SMS.** Los códigos de engine-auth (hasta la 0.6.6)
+- **Entrar con un enlace o un código por correo, o con un código por SMS.** Los códigos de engine-auth (hasta la 0.6.8)
   solo valen para verificar el correo y para restablecer la contraseña, y ninguno abre una sesión; las cuentas no
   tienen teléfono. No lo compongo en Zenith con lo que hay (`account/code-redeem` y `account/session-issue`): esa
   sesión se saltaría el segundo factor de la cuenta y diría que vino de otra web.
-- **Bajas en un directorio LDAP.** engine-auth 0.6.6 solo pregunta al directorio al entrar: a quien se bloquea allí le sigue
-  valiendo la sesión abierta, con sus grupos. Falta que lo pregunte también al renovar. Mientras, está avisado en
-  [LDAP](../users/78-ldap.md).
 - **`loginAs`.** En Parse, la master key abre una sesión en nombre de un usuario. engine-auth puede emitirla
   (`account/session-issue` sin `parentSid`), pero queda como un traspaso (`amr: handoff`): nadie sabría después que fue otra persona.
   Falta una operación propia que la marque como suplantación y registre quién la pidió y por qué.

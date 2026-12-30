@@ -27,6 +27,8 @@
   and the app reads until when in `request.license.graceUntil`; `subscriptionId` makes its end follow what a Stripe
   subscription has paid. In the business dashboard, `Zen.Licenses.set` and `zen licenses` (`--grace`, `--subscription`). An app
   that already declares a limit called `maxMembers` gets it enforced by Zenith.
+- **Company directories (LDAP):** with engine-auth 0.6.8, who is locked out of the directory loses the sessions they have open,
+  and who leaves a group, its role. Nothing changes in Zenith's configuration.
 - **Documentation:** how to bring a server back after losing it, tried on a real copy, and the threat model.
 - **Files:** each customer of `multiTenant` may keep its files in a bucket of its own (`files.tenantStorage`, over syncbin's
   engine-storage): `Zen.Files.tenants`, `/zen/files/tenants/:tenantId/bucket` (master key), `/admin/tenants/:tenantId/bucket` and

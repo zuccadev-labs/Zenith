@@ -30,7 +30,7 @@ En `providers` de su configuración. Este ejemplo es para 389 Directory Server s
     "directory": {
       "usersDn": "ou=people,dc=example,dc=com",
       "groupsDn": "ou=groups,dc=example,dc=com",
-      "userFilter": "(&(objectClass=inetOrgPerson)(uid={login}))",
+      "userFilter": "(&(objectClass=inetOrgPerson)(uid={login})(!(nsAccountLock=TRUE)))",
       "idAttr": "nsUniqueId",
       "emailAttr": "mail",
       "nameAttr": "cn",
@@ -42,7 +42,7 @@ En `providers` de su configuración. Este ejemplo es para 389 Directory Server s
 ```
 
 - **`preset`**: `freeIpa`, `activeDirectory`, `openLdap` o `custom` rellenan `directory`; lo que escribas ahí manda. Una
-  clave mal escrita dentro de `directory` se ignora sin aviso.
+  clave mal escrita dentro de `directory` impide entrar (antes de engine-auth 0.6.8 se ignoraba sin aviso).
 - **`idAttr`** es lo que identifica a cada persona aunque cambie de nombre. Tiene que ser único y no cambiar nunca.
 - **`groupsAttr`**: los grupos salen de `memberOf`. En 389 Directory Server hay que activar su plugin MemberOf y rellenar a
   los usuarios que ya existen; sin eso, la gente entra pero sin grupos.
@@ -54,7 +54,6 @@ En `providers` de su configuración. Este ejemplo es para 389 Directory Server s
 engineAuth: {
   // lo de siempre: issuer, clientId, audience, sessionKey
   provider: "empresa", // el id de arriba
-  sessionLength: 8 * 60 * 60, // una jornada: mira el aviso de abajo
 },
 ```
 
@@ -67,15 +66,27 @@ Un grupo del directorio cumple `role:<nombre>` en un ACL, un CLP o un validador 
 { "create": { "role:editores": true } }
 ```
 
-:::caution[Dar de baja a alguien no cierra su sesión]
+## Cuando alguien se va o cambia de grupo
 
-engine-auth pregunta al directorio al entrar, y no otra vez. Si bloqueas una cuenta en el directorio, esa persona ya no puede
-volver a entrar, pero la sesión que tenía abierta sigue, con los grupos que tenía, hasta que caduca. Hasta que engine-auth lo
-resuelva:
+engine-auth (desde la 0.6.8) vuelve a preguntar al directorio al renovar cada sesión, como mucho una vez cada `revalidateMinutes`:
 
-- Pon un `sessionLength` corto. Sin él, una sesión dura 90 días.
-- Al dar de baja a alguien, cierra también sus sesiones con la master key: `POST /account/users/<objectId>/sessions/revoke` (pide `accountSocket`;
+| Qué pasa en el directorio       | Qué pasa en tu app                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| La cuenta se bloquea o se borra | Terminan todas sus sesiones (209)                                                                    |
+| La persona sale de un grupo     | Pierde el rol. Si se queda sin ninguno y luego vuelve a uno, no lo recupera hasta que entra otra vez |
+| El directorio no contesta       | Todo sigue igual `offlineGraceHours`. Después, 503: la app reintenta y la sesión no se pierde        |
+
+- **`revalidateMinutes`** (15; de 0 a 1440) y **`offlineGraceHours`** (24; de 0 a 720) van en el proveedor, junto a `url`.
+- **El bloqueo solo se ve si `userFilter` lo mira.** En 389 Directory Server es `(!(nsAccountLock=TRUE))`, como en el ejemplo;
+  `freeIpa` y `activeDirectory` ya lo traen. La cuenta de servicio tiene que poder leer ese atributo: si no, no entra nadie.
+- **Lo que tarda en notarse** es `revalidateMinutes` más lo que le quede al token de acceso (`accessTtlS` de engine-auth). Para cortar
+  ya, cierra sus sesiones con la master key: `POST /account/users/<objectId>/sessions/revoke` (pide `accountSocket`;
   [Usuarios y sesiones](./04-usuarios-y-sesiones.md#ver-y-cerrar-las-propias-sesiones)).
+
+:::caution[Con engine-auth anterior a la 0.6.8]
+
+Solo pregunta al entrar: bloquear a alguien no cierra la sesión que tenía abierta. Actualiza, o pon un `sessionLength` corto y
+cierra sus sesiones a mano. Antes de actualizar revisa `directory`: desde la 0.6.8 una clave mal escrita impide entrar.
 
 :::
 
@@ -91,7 +102,7 @@ engine-auth, que no están en el directorio: si solo deben entrar empleados, ci�
 
 ## Lo que no he comprobado
 
-- Lo probado es engine-auth 0.6.6 con un 389 Directory Server real, en cada cambio de Zenith
+- Lo probado es engine-auth 0.6.8 con un 389 Directory Server real, en cada cambio de Zenith
   (`tests/integration/ldap-directory.test.ts`). Faltan FreeIPA, OpenLDAP y Active Directory.
 - `startTls`, los grupos dentro de otros grupos y el segundo factor con cuentas del directorio.
 

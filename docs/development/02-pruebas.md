@@ -84,7 +84,7 @@ docker exec zenith-it-mongors mongosh --quiet --eval 'rs.initiate({_id:"rs0",mem
 # engine-auth y sus bibliotecas: la versión firmada de registry.zucca.dev, instalada en un directorio temporal (la
 # misma que usa el CI, ENGINE_AUTH_VERSION en .github/workflows/ci.yml):
 #   SYNCBIN_HOME=$TMPDIR/sb SYNCBIN_ENGINES_DIR=$TMPDIR/engines syncbin engine install engine-auth \
-#     --from registry.zucca.dev/engines/engine-auth:0.6.6 --require-signature
+#     --from registry.zucca.dev/engines/engine-auth:0.6.8 --require-signature
 #   (con ~/.syncbin/trusted-keys copiado en $SYNCBIN_HOME; luego
 #   ENGINE_AUTH_BIN=$TMPDIR/engines/engine-auth/bin/engine-auth ZUTOOL_LIB_DIR=$TMPDIR/engines/engine-auth/features)
 # Las pruebas de las sesiones (0.1.13), de los nombres de usuario (0.1.14), del modo de gracia (0.1.16), de las

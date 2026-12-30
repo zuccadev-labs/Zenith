@@ -1417,7 +1417,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 - El segundo factor con un proveedor LDAP en `mfa.providers`: las pruebas de punta a punta usan cuentas `local` de
-  engine-auth (0.6.6 en el CI).
+  engine-auth (0.6.8 en el CI).
 - La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
   roles se cubren en las unitarias.
 

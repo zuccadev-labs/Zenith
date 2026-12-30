@@ -43,7 +43,7 @@ probado.
 | Deno                                                                                       | 2.9.8 (la imagen, 2.9.10) | 2.4, sin probar                                                  |
 | MongoDB, en _replica set_                                                                  | 9.0.8                     | —                                                                |
 | `@zuccadev-labs/zenith-client`                                                             | La del mismo commit       | Usa la última ([versiones](../package/README.md))                |
-| engine-auth (cuentas)                                                                      | 0.6.6                     | Depende de lo que uses ([Usuarios](./04-usuarios-y-sesiones.md)) |
+| engine-auth (cuentas)                                                                      | 0.6.8                     | Depende de lo que uses ([Usuarios](./04-usuarios-y-sesiones.md)) |
 | engine-vault ([campos cifrados](./22-cifrado-de-campos.md))                                | 0.10.1                    | 0.3.0; con comprobación al arrancar, 0.3.2                       |
 | engine-push ([avisos](./32-push.md), [SMS](./52-sms.md))                                   | 0.1.10                    | 0.1.9 para SMS                                                   |
 | engine-llm ([IA de cada cliente](./41-modelos-de-ia.md))                                   | 0.10.3                    | 0.10.0                                                           |
