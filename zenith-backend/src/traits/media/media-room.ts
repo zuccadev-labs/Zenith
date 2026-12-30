@@ -299,8 +299,11 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     return true;
   };
 
+  /** In the order they entered: `view` is in the order the news arrived, which differs between replicas. */
   const live = (room: Room | undefined) =>
-    room ? [...room.view.values()].filter((e) => e.goneAt === undefined) : [];
+    room
+      ? [...room.view.values()].filter((e) => e.goneAt === undefined).sort((x, y) => x.seq - y.seq)
+      : [];
   const forgetIfEmpty = (roomId: string, room: Room) => {
     if (room.local.size === 0 && room.pending.size === 0 && rooms.get(roomId) === room) {
       rooms.delete(roomId);
