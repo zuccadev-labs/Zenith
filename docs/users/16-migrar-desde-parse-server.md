@@ -301,8 +301,10 @@ de usuario, sin contraseña y sin avisos.
 9. **Compara los códigos de error** que tu app trata a mano con [Errores](./18-errores.md#diferencias-con-parse-server).
 
 :::caution
-`zen parse import` está probado con una base que imita la de Parse Server, no con una escrita por un Parse Server de
-verdad. Servir con Zenith una base de Parse Server sin pasarla por `zen parse import` no está probado.
+`zen parse import` lo probé el 2026-12-25 con una base escrita por Parse Server 9.11.0 (1201 objetos con todos los tipos,
+relaciones, roles, permisos y cuentas): los objetos salen iguales salvo la dirección de los archivos, y cada usuario entra
+con su contraseña. No lo he probado con la base de una app en producción. Servir con Zenith una base de
+Parse Server sin pasarla por `zen parse import` no está probado.
 :::
 
 ## Lo que no he comprobado

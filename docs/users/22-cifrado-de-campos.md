@@ -11,8 +11,8 @@ de siempre: el formato de cable no cambia. Quien lea la base de datos, una copia
 valor cifrado.
 
 Zenith no hace criptografía propia para esto. El cifrado, las claves y los índices ciegos son funciones nativas del
-engine-vault de syncbin (`vault_keywrap` 0.3.0 a 0.4.0 y `vault` 1.3.0 o 1.3.1; recomiendo engine-vault 0.3.2), que
-Zenith carga por FFI. Cada tenant tiene una
+engine-vault de syncbin (`vault_keywrap` 0.3.0 o posterior y `vault` 1.3.0 o posterior; recomiendo engine-vault
+0.10.1, la que prueba el CI), que Zenith carga por FFI. Cada tenant tiene una
 clave de cifrado de claves (KEK) que guarda el keyring de syncbin; Zenith solo le dice dónde está el keyring y nunca
 ve ni pasa una clave maestra.
 
@@ -390,8 +390,8 @@ ese directorio no debe ir en las copias generales ([El keyring](#el-keyring)).
 
 ## Lo que no he comprobado
 
-- Las funciones reales están probadas solo en linux/amd64 (engine-vault 0.3.0, 0.3.1 y 0.3.2: `vault_keywrap` 0.3.0,
-  0.3.1 y 0.4.0, `vault` 1.3.0 y 1.3.1 y `keyring_hashicorp` 0.1.0, 0.1.1 y 0.1.2, firmadas, de registry.zucca.dev),
+- Las funciones reales están probadas solo en linux/amd64 (en el CI, engine-vault 0.10.1: `vault_keywrap` 0.6.0,
+  `vault` 1.3.2 y `keyring_hashicorp` 0.2.0; antes, la 0.3.0, la 0.3.1 y la 0.3.2, todas de registry.zucca.dev),
   con MongoDB y los keyrings `local` y `hashicorp`:
   sellar y leer, igualdad por índice ciego, rotar y recifrar, reenvolver, destruir y restaurar sin la lápida
   (`tests/integration/field-encryption-engine-vault.test.ts`). En linux/arm64, no.

@@ -17,8 +17,7 @@
   "graphTooltip": 1,
   "id": null,
   "links": [
-    { "title": "Runbooks", "url": "https://docs.zenith.io/runbooks/", "type": "link" },
-    { "title": "Status page", "url": "https://status.zenith.io", "type": "link" }
+    { "title": "Runbooks", "url": "https://zuccadev-labs.github.io/Zenith/docs/users/alertas", "type": "link" }
   ],
   "liveNow": false,
   "panels": [

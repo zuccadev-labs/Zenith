@@ -494,7 +494,7 @@ function titleOf(summary: string): string {
 // ── Markdown ─────────────────────────────────────────────────────────────────
 
 /** Text outside code spans, escaped for Markdown (HTML, emphasis). */
-function text(s: string): string {
+export function text(s: string): string {
   return s.split(/(`[^`]*`)/).map((part, i) =>
     i % 2
       ? part
@@ -541,7 +541,7 @@ function table(head: string[], rows: string[][]): string[] {
   ];
 }
 
-const code = (s: string): string => s.includes("`") ? `\`\` ${s} \`\`` : `\`${s}\``;
+export const code = (s: string): string => s.includes("`") ? `\`\` ${s} \`\`` : `\`${s}\``;
 
 /** Type of a schema, short: `string`, `string[]`, `"a" \| "b"`, `string (date-time)`. */
 function typeOf(schema: OpenApiDoc | undefined): string {

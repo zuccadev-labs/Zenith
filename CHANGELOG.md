@@ -44,6 +44,34 @@
 - Unused social sign-in adapters that no entry point exported; the Apple one did not verify signatures. Sign-in
   goes through engine-auth, as before.
 
+### Changed
+
+- **Helm chart: several replicas need shared files.** Uploaded files lived in each pod's `emptyDir`: a file sent to one replica
+  was missing in the others and lost with its pod. The chart no longer renders with more than one replica unless `env` has
+  `ZENITH_FILES_S3_BUCKET`, `persistence.existingClaim` names a volume or `persistence.shared` is `true`. The default is now
+  one replica with autoscaling off (it was two, with autoscaling), and `helm install` warns while the files are not kept.
+  **Before you upgrade** a release that ran on the default values, set one of those and your `replicaCount` or `autoscaling`.
+
+### Added
+
+- **Runbook:** each Prometheus alert links to its section of a new page: what it means, where to look and what to do.
+- **Configuration reference**, generated from `ZenithConfig`: each key with its type, and the ones that nothing reads.
+- **Upgrades and support:** a page on what versions mean, how to upgrade and go back, and what the CI tests against.
+
+### Fixed
+
+- **Helm chart, NetworkPolicy:** the services of the cluster that `env` names by URL (engine-auth, an OpenTelemetry collector,
+  Redis…) are now reachable, only on their port and namespace; so are the databases in `networkPolicy.egress.redis.hosts`, the
+  other replicas by gRPC, and Vault with `vault.enabled`.
+- **Helm chart, `values-prod.yaml`:** it sent metrics to an `http` address, which stops the boot in production, and named
+  `LOKI_PUSH_URL`, which nothing reads. Prometheus already scrapes the pods; both are now commented examples with `https`.
+- The alerts and the Grafana dashboard linked to a site that does not exist.
+
+### Removed
+
+- `tools/dr-drill`, a disaster recovery script for servers that do not exist. `zen backup` and `zen restore` are the way to
+  rehearse one.
+
 ## [0.15.0] — 2026-12-29
 
 ### Added

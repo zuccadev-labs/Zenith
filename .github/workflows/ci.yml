@@ -865,6 +865,20 @@ jobs:
               > "$RUNNER_TEMP/chart/$v.rules.yaml"
             test -s "$RUNNER_TEMP/chart/$v.rules.yaml"
           done
+          # Several replicas with a /data each would lose uploaded files: the chart must refuse, and accept a shared place.
+          for many in "--set replicaCount=2" "--set autoscaling.enabled=true"; do
+            # shellcheck disable=SC2086
+            if helm template zenith zenith $many > /dev/null 2>&1; then echo "::error::rendered with $many and no shared files"; exit 1; fi
+            # shellcheck disable=SC2086
+            helm template zenith zenith $many --set persistence.shared=true > /dev/null
+          done
+          # The egress follows the URLs of `env`: another namespace, this one, and nothing for a public host.
+          helm template zenith zenith -n zenith -s templates/networkpolicy.yaml \
+            --set 'env[0].name=A,env[0].value=http://collector.monitoring.svc.cluster.local:4317/x' \
+            --set 'env[1].name=B,env[1].value=http://engine-auth:8470' \
+            --set 'env[2].name=C,env[2].value=https://auth.example.com:8443' |
+            yq -o=json -I=0 '[.spec.egress[] | select(.to[0].namespaceSelector.matchLabels) | [.to[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"], .ports[0].port]]' |
+            tee /dev/stderr | grep -qxF '[["monitoring",4317],["zenith",8470]]'
       # The schemas come from GitHub, which refuses some downloads now and then: each run starts with those of the last one.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
