@@ -8,6 +8,15 @@
 
 ## Unreleased
 
+## [0.17.0] — 2026-12-30
+
+### Before you upgrade
+
+- **Coming from 0.16.0 with the `authFunctions` piece:** upgrade soon, `getCurrentUser` refuses every session there.
+- **Roles you already have** (`admin`, `billing`) do not get the new permissions `accounts:manage` and `payments:refund` by
+  themselves: add them where you want them.
+- **An app with a limit of its own called `maxMembers`** in its plans: Zenith now enforces it.
+
 ### Added
 
 - **`POST /verifyPassword`** (`Parse.User.verifyPassword`): the user of a username and password, without a session. It counts in
