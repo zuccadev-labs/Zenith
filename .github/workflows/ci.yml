@@ -515,6 +515,7 @@ jobs:
             tests/integration/admin-customers-mongo.test.ts tests/integration/admin-engage-mongo.test.ts \
             tests/integration/admin-operate-mongo.test.ts tests/integration/admin-people-mongo.test.ts \
             tests/integration/admin-accounts-mongo.test.ts tests/integration/cms-panel-e2e.test.ts \
+            tests/integration/auth-functions-e2e.test.ts \
             tests/integration/media-sfu-livekit.test.ts \
             tests/integration/media-room-tenants-e2e.test.ts
           # Parse's own SDK, with a lock file of its own: its dependencies are not the engine's.

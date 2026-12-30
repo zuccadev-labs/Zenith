@@ -48,6 +48,8 @@
 
 - **Sessions while engine-auth is away:** a session that has to be renewed and cannot be checked answers 503 ("try again") and
   not 209, which made apps sign their users out during a restart of engine-auth.
+- **`getCurrentUser` and `logoutUser` as functions** (piece `authFunctions`): since 0.16.0 the first refused every session and the
+  second ended none unless it was named in the body. `syncbin login` and engine-hub sign in through them.
 - **Accounts of a directory (LDAP) or made with engine-auth's CLI** get their e-mail in the `_User` profile when they first sign
   in with a password; it was left out unless they signed in with the e-mail itself.
 

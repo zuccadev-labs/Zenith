@@ -20,7 +20,9 @@
  * credentials, 209 invalid session).
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { zenithContext } from "../../core/context.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { sessionTokenOf } from "../../core/session-token.ts";
 import { limitAddress } from "./engine-auth.ts";
 
 /** The functions this piece defines. */
@@ -61,8 +63,8 @@ export const AuthFunctionsTrait = createTraitDescriptor({
         roles: roles.map(String),
       };
     };
-    const sessionOf = (req: any): string =>
-      text(req?.headers?.["x-parse-session-token"]) || text(req?.headers?.["zen-session-token"]);
+    // Not from `request.headers`: Cloud Code gets them without credentials.
+    const sessionOf = () => sessionTokenOf(zenithContext.getStore()?.auth) ?? "";
 
     const cloud = caps["cloud"];
     cloud.define("loginUser", async (req: any) => {
@@ -74,8 +76,8 @@ export const AuthFunctionsTrait = createTraitDescriptor({
       return { sessionToken, user: await shape(profile) };
     }, { public: true });
 
-    cloud.define("getCurrentUser", async (req: any) => {
-      const token = sessionOf(req);
+    cloud.define("getCurrentUser", async () => {
+      const token = sessionOf();
       if (!token) {
         throw new ZenithError(ZenithErrorCode.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
       }
@@ -85,7 +87,7 @@ export const AuthFunctionsTrait = createTraitDescriptor({
     }, { requireUser: true });
 
     cloud.define("logoutUser", async (req: any) => {
-      const token = text(req?.params?.sessionToken) || sessionOf(req);
+      const token = text(req?.params?.sessionToken) || sessionOf();
       if (token) await Promise.resolve(users().logOut(token)).catch(() => {});
       return { ok: true };
     }, { public: true });
