@@ -21,6 +21,7 @@
 
 - **A request without a session where the class asks for one** (`requiresAuthentication`) answers 101 (404), as Parse Server
   does, instead of 119 (403).
+- **Cloud Code:** a function that ends in 155 (a limit, or the quota of a micro-app it calls) answers 429 instead of 400.
 
 ### Security
 

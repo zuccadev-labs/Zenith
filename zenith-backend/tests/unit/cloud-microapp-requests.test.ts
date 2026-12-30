@@ -1240,7 +1240,7 @@ Deno.test("Zen.Cloud.run: metering counts calls into another micro-app once as f
     );
     const runsBefore = targetRuns;
     const over = await call({});
-    assertEquals([over.status, over.body.code], [400, 155]);
+    assertEquals([over.status, over.body.code], [429, 155]);
     assertEquals(targetRuns, runsBefore, "the target does not run over the quota");
     e.traits.metering.setQuotaPolicy(null);
 
