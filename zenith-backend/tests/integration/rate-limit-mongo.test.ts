@@ -30,11 +30,13 @@ Deno.test({
       assertEquals(await a.peek("api:203.0.113.7", 60_000, now), 2);
 
       // 50 at once from both replicas, starting a fresh key (concurrent upserts of one window).
-      const counts = await Promise.all(
-        Array.from({ length: 50 }, (_, i) => (i % 2 ? a : b).hit("key:K1", 60_000, now)),
-      );
-      assertEquals(Math.max(...counts), 50);
-      assertEquals(new Set(counts).size, 50);
+      // Several rounds: an upsert loses counts on FerretDB in most of them, not in all.
+      for (let round = 1; round <= 10; round++) {
+        const counts = await Promise.all(
+          Array.from({ length: 50 }, (_, i) => (i % 2 ? a : b).hit(`key:K${round}`, 60_000, now)),
+        );
+        assertEquals(counts.sort((x, y) => x - y), Array.from({ length: 50 }, (_, i) => i + 1));
+      }
 
       const ttl = (await db.collection("_RateLimit").indexes()).find((i) => i.key?.expiresAt === 1);
       assertEquals(ttl?.expireAfterSeconds, 0);

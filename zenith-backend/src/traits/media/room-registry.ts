@@ -12,6 +12,7 @@
  * `seq` orders the entries to a room. It decides who is told about whom, and whether a late message is stale.
  */
 import type { Collection, Db, Document } from "mongodb";
+import { databaseNow } from "../../adapters/database/mongo-support.ts";
 import { type LiveQueryFanout, mongoFanout } from "../realtime/fanout.ts";
 
 export interface RoomEntry {
@@ -105,11 +106,18 @@ export function mongoRoomRegistry(db: Db, opts: MongoRoomRegistryOptions = {}): 
     log: opts.log,
   });
   const rooms: Collection<RoomDoc> = db.collection<RoomDoc>("_MediaRoom");
-  const lease = { $add: ["$$NOW", leaseMs] };
+  const now = databaseNow(db);
   const members = { $ifNull: ["$members", []] };
   const where = (input: unknown, cond: unknown) => ({ $filter: { input, as: "m", cond } });
-  const alive = { $gt: ["$$m.exp", "$$NOW"] };
-  const expired = { $lte: ["$$m.exp", "$$NOW"] };
+  const times = async () => {
+    const at = await now();
+    return {
+      at,
+      lease: { $add: [at, leaseMs] },
+      alive: { $gt: ["$$m.exp", at] },
+      expired: { $lte: ["$$m.exp", at] },
+    };
+  };
 
   const entry = ({ participantId, conn, username, seq }: RoomEntry): RoomEntry => ({
     participantId,
@@ -127,6 +135,7 @@ export function mongoRoomRegistry(db: Db, opts: MongoRoomRegistryOptions = {}): 
     kind: "mongo",
     renewEveryMs: Math.floor(leaseMs / 3),
     async join(room, who, max) {
+      const { at, lease, alive, expired } = await times();
       // `$literal`: the name is the user's text, and in a pipeline "$x" would be read as a field.
       const mine = {
         $mergeObjects: [{ $literal: entry({ ...who, seq: 0 }) }, { seq: "$seq", exp: lease }],
@@ -138,7 +147,7 @@ export function mongoRoomRegistry(db: Db, opts: MongoRoomRegistryOptions = {}): 
             seq: { $add: [{ $ifNull: ["$seq", 0] }, 1] },
             gone: where(members, { $and: [notMe, expired] }),
             members: where(members, { $and: [notMe, alive] }),
-            touched: "$$NOW",
+            touched: at,
           },
         },
         {
@@ -152,12 +161,18 @@ export function mongoRoomRegistry(db: Db, opts: MongoRoomRegistryOptions = {}): 
         },
       ];
       const run = () =>
-        rooms.findOneAndUpdate({ _id: room }, pipeline, { upsert: true, returnDocument: "after" });
-      const doc = await run().catch((e) => {
-        // Two first members at once: the second one finds the room made.
-        if ((e as { code?: number }).code === DUPLICATE_KEY) return run();
-        throw e;
-      });
+        rooms.findOneAndUpdate({ _id: room }, pipeline, { returnDocument: "after" });
+      let doc = await run();
+      // Not an upsert: on FerretDB (PostgreSQL), two first members at once would overwrite each other. Again when the
+      // room is gone by then: its last member left in between.
+      for (let i = 0; !doc && i < 5; i++) {
+        await rooms.insertOne({ _id: room, seq: 0, members: [], touched: new Date() }).catch(
+          (e) => {
+            if ((e as { code?: number }).code !== DUPLICATE_KEY) throw e;
+          },
+        );
+        doc = await run();
+      }
       return doc?.members.some((m) => m.conn === who.conn) ? state(doc) : null;
     },
     async leave(room, conn) {
@@ -172,6 +187,7 @@ export function mongoRoomRegistry(db: Db, opts: MongoRoomRegistryOptions = {}): 
       return doc !== null;
     },
     async renew(room, conns) {
+      const { at, lease, alive, expired } = await times();
       const doc = await rooms.findOneAndUpdate({ _id: room }, [
         {
           $set: {
@@ -188,7 +204,7 @@ export function mongoRoomRegistry(db: Db, opts: MongoRoomRegistryOptions = {}): 
                 },
               },
             },
-            touched: "$$NOW",
+            touched: at,
           },
         },
         { $set: { gone: where("$members", expired), members: where("$members", alive) } },

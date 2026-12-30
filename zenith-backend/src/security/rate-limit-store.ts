@@ -104,22 +104,20 @@ export function mongoRateLimitStore(
       const inc = () =>
         col.findOneAndUpdate(
           { _id },
-          {
-            $inc: { n: 1 },
-            $setOnInsert: { k: key, expiresAt: new Date(start + windowMs + 60_000) },
-          },
-          { upsert: true, returnDocument: "after" },
+          { $inc: { n: 1 } },
+          { returnDocument: "after" },
         );
-      let doc: Bucket | null;
+      const doc = await inc();
+      if (doc) return doc.n;
+      // Not an upsert: on FerretDB (PostgreSQL), upserts of a new key at the same time overwrite each other's count.
       try {
-        doc = await inc();
+        await col.insertOne({ _id, n: 1, k: key, expiresAt: new Date(start + windowMs + 60_000) });
+        return 1;
       } catch (e) {
-        // Two replicas inserting the same window at once: one upsert loses with a duplicate key; the
-        // document exists now, so the retry increments it.
+        // Another one opened the window first.
         if ((e as { code?: number })?.code !== 11000) throw e;
-        doc = await inc();
+        return (await inc())?.n ?? 1;
       }
-      return doc?.n ?? 1;
     },
     async peek(key, windowMs, now = Date.now()) {
       const doc = await col.findOne({ _id: idOf(key, windowMs, windowStart(now, windowMs)) });

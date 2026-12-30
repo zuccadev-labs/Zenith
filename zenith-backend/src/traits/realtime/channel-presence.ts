@@ -5,6 +5,7 @@
  * its members expire and the others announce that they left.
  */
 import type { Collection, Db } from "mongodb";
+import { databaseNow } from "../../adapters/database/mongo-support.ts";
 
 export interface ChannelMember {
   readonly clientId: string;
@@ -43,8 +44,8 @@ export function mongoPresence(
   const r = opts.replicaId ?? crypto.randomUUID();
   const col: Collection<PresenceDoc> = db.collection<PresenceDoc>("_ChannelPresence");
   const id = (key: string, clientId: string) => `${clientId}|${key}`;
-  // The database's clock, the same for every replica.
-  const exp = { $add: ["$$NOW", opts.leaseMs] };
+  const now = databaseNow(db);
+  const lease = async () => ({ $add: [await now(), opts.leaseMs] });
   let indexes: Promise<unknown> | undefined;
   const ready = () =>
     indexes ??= Promise.all([
@@ -61,7 +62,7 @@ export function mongoPresence(
       const m = { $literal: JSON.stringify(member) };
       await col.updateOne(
         { _id: id(key, member.clientId) },
-        [{ $set: { key: { $literal: key }, r, m, exp } }],
+        [{ $set: { key: { $literal: key }, r, m, exp: await lease() } }],
         { upsert: true },
       );
     },
@@ -70,12 +71,12 @@ export function mongoPresence(
     },
     async list(keys) {
       const out = new Map<string, ChannelMember[]>(keys.map((k) => [k, []]));
-      const docs = col.find({ key: { $in: keys }, $expr: { $gt: ["$exp", "$$NOW"] } });
+      const docs = col.find({ key: { $in: keys }, $expr: { $gt: ["$exp", await now()] } });
       for await (const d of docs) out.get(d.key)!.push(JSON.parse(d.m));
       return out;
     },
     async renew(count) {
-      const { matchedCount } = await col.updateMany({ r }, [{ $set: { exp } }]);
+      const { matchedCount } = await col.updateMany({ r }, [{ $set: { exp: await lease() } }]);
       return matchedCount >= count;
     },
     async clear() {
