@@ -213,6 +213,8 @@ curl -X PUT "http://localhost:1409/classes/_Installation/<objectId>" \
 | `keys`        | consulta | `string` | No        |
 | `excludeKeys` | consulta | `string` | No        |
 | `count`       | consulta | `string` | No        |
+| `hint`        | consulta | `string` | No        |
+| `explain`     | consulta | `string` | No        |
 
 **Respuestas**
 

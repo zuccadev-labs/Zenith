@@ -14,7 +14,7 @@
  * - it was not used before. The providers refuse a second use; the piece also claims each accepted answer in the
  *   database, shared by the replicas, so a provider's delay cannot let the same answer through twice.
  *
- * Protecting `login` or `password_reset` also protects `loginUser` or `requestPasswordReset`, the functions of the
+ * Protecting `login` also protects `POST /verifyPassword`. Protecting `login` or `password_reset` also protects `loginUser` or `requestPasswordReset`, the functions of the
  * `authFunctions` piece that do the same. Only master access skips the check. API keys and
  * MCP clients do not: a protected function stays protected on every way in. Without an answer from the provider, `onUnavailable` decides: `refuse` (default, 503) or `allow` (logged).
  */
@@ -194,7 +194,11 @@ export const CaptchaTrait: AnyTraitDescriptor = createTraitDescriptor({
     /** The action this request's answer must carry, or undefined when the project does not protect it. */
     const actionOf = (s: Settings, g: GateContext): string | undefined => {
       const name = g.functionName;
-      if (name === undefined) return s.routes.get(`${g.route.method} ${g.route.path}`);
+      if (name === undefined) {
+        const route = `${g.route.method} ${g.route.path}`;
+        // It tells whether a password is right, as a sign-in does.
+        return s.routes.get(route === "POST /verifyPassword" ? ROUTES.login : route);
+      }
       if (s.functions.has(name)) return captchaActionOf(name);
       const same = Object.hasOwn(SAME_AS, name) ? SAME_AS[name] : undefined;
       return same && deps.traits["auth-functions"] && s.routes.has(ROUTES[same]) ? same : undefined;

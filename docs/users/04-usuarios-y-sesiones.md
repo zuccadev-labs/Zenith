@@ -215,6 +215,21 @@ del navegador. Los SDK de Parse ya usan `POST`.
 
 :::
 
+### Comprobar una contraseña sin abrir sesión
+
+`POST /verifyPassword` (en el SDK de Parse, `Parse.User.verifyPassword`) dice si una contraseña es la buena: responde
+el usuario, sin `sessionToken`. Sirve para volver a pedirla antes de algo delicado.
+
+```bash title="curl"
+curl -X POST http://localhost:1409/verifyPassword \
+  -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" \
+  -d '{"username":"alice","password":"a-long-passphrase"}'
+```
+
+Una contraseña errónea responde lo mismo que `/login` y gasta los mismos intentos, y con la pieza `captcha` queda protegida
+junto a `login`. Los triggers de login no corren. Una cuenta con segundo factor responde 401 (código 210), como en
+`/login`: la contraseña es buena, pero no basta. `GET /verifyPassword` responde 405.
+
 ## Usar la sesión
 
 El SDK guarda la sesión y la manda en cada petición. Con curl, añade `X-Parse-Session-Token: r:…` (o

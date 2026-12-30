@@ -783,6 +783,7 @@ const AUTH_PATHS: ReadonlySet<string> = new Set([
   "/login/mfa/webauthn/options",
   "/login/passkey",
   "/login/passkey/options",
+  "/verifyPassword",
 ]);
 
 /** The path of the public files the `cdn` piece serves (traits/cdn/cdn.trait.ts). */

@@ -141,13 +141,20 @@ Deno.test("parse-js-body: the GET and DELETE that Parse's Android and Apple SDKs
     "DELETE",
   );
 
-  // A password never goes into an address.
-  const login = await fromParseJsBody(
-    native("/login", { username: "ana", password: "secret", _method: "GET" }),
-    1024,
-  );
-  assertEquals([login.method, new URL(login.url).search], ["POST", ""]);
-  assertEquals(await login.json(), { username: "ana", password: "secret" });
+  // A password never goes into an address, whichever SDK sends it.
+  const secret = { username: "ana", password: "secret" };
+  for (const path of ["/login", "/verifyPassword"]) {
+    for (
+      const sent of [
+        native(path, { ...secret, _method: "GET" }),
+        sdk(path, { ...secret, _method: "GET", _ApplicationId: "app" }),
+      ]
+    ) {
+      const got = await fromParseJsBody(sent, 1024);
+      assertEquals([got.method, new URL(got.url).search], ["POST", ""], path);
+      assertEquals(await got.json(), secret);
+    }
+  }
 
   // A write goes on as it came, and so does a body too large to be a query, or without its size.
   const text = `{ "title": "a \\"_method\\" b" }`;

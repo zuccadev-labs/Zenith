@@ -8,6 +8,13 @@
 
 ## Unreleased
 
+### Added
+
+- **`POST /verifyPassword`** (`Parse.User.verifyPassword`): the user of a username and password, without a session. It counts in
+  the same limits as `/login`, and the `captcha` piece protects it with `login`.
+- **Queries:** `explain` answers MongoDB's plan and `hint` chooses the index, on `GET /classes/<Class>`. Both are the master
+  key's: without it `explain` is refused (119) and `hint` has no effect. `Zen.DB.find` takes `hint` too.
+
 ## [0.16.0] — 2026-12-30
 
 ### Security

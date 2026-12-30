@@ -61,6 +61,9 @@ function carryOver(from: Request, to: Request): Request {
   return to;
 }
 
+/** Parse's SDKs send these as a `GET` in a `POST`. They stay a `POST`: a password belongs in no address. */
+const WITH_PASSWORD: ReadonlySet<string> = new Set(["/login", "/verifyPassword"]);
+
 /** The fields of a `GET` or `DELETE` body as its query string: objects and arrays as JSON. */
 function intoQuery(url: URL, fields: Record<string, unknown>): void {
   for (const [k, v] of Object.entries(fields)) {
@@ -71,8 +74,7 @@ function intoQuery(url: URL, fields: Record<string, unknown>): void {
 
 /**
  * The `GET` or `DELETE` behind a `POST` of Parse's Android or Apple SDK (`{"where": …, "_method": "GET"}`); any other
- * request goes on as it came. Only a body of a declared size within the router's limit is read. `/login` stays a
- * `POST`: its password belongs in no address.
+ * request goes on as it came. Only a body of a declared size within the router's limit is read.
  */
 async function fromMethodOverride(req: Request, maxBodyBytes: number): Promise<Request> {
   const size = Number(req.headers.get("content-length") ?? NaN);
@@ -94,7 +96,7 @@ async function fromMethodOverride(req: Request, maxBodyBytes: number): Promise<R
   const url = new URL(req.url);
   const headers = new Headers(req.headers);
   headers.delete("content-length");
-  if (url.pathname === "/login") {
+  if (WITH_PASSWORD.has(url.pathname)) {
     return again(url, { method: "POST", headers, body: JSON.stringify(fields) });
   }
   intoQuery(url, fields);
@@ -146,7 +148,7 @@ export async function fromParseJsBody(
   if (!isObject(body) || typeof body._ApplicationId !== "string") return unchanged();
 
   const override = typeof body._method === "string" ? body._method.toUpperCase() : "POST";
-  const method = METHODS.has(override) ? override : "POST";
+  const method = METHODS.has(override) && !WITH_PASSWORD.has(url.pathname) ? override : "POST";
   const headers = new Headers(h);
   headers.set("content-type", "application/json");
   headers.delete("content-length");

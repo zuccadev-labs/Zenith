@@ -617,6 +617,8 @@ export interface ZenithQuery {
   readonly keys?: string[];
   /** Whether to also return the total number of matches. */
   readonly count?: boolean;
+  /** The index to use: its name, or its fields (MongoDB). */
+  readonly hint?: string | Record<string, 1 | -1>;
 }
 
 /** A stored object: system fields plus the class's own fields. */

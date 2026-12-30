@@ -43,7 +43,9 @@ import {
   type Caller,
   checkPipeline,
   clientClassName,
+  clientExplain,
   clientFields,
+  clientHint,
   clientOrder,
   clientPaging,
   clientWhere,
@@ -1403,6 +1405,11 @@ export const RestCrudTrait = createTraitDescriptor({
         }
         checkProtectedQuery(className, clp, caller, where, order);
         const { limit, skip } = clientPaging(query.limit, query.skip);
+        // The master key's: through an index that leaves objects out, a client would learn which lack a hidden field.
+        const hint = caller.master ? clientHint(query.hint) : undefined;
+        const explain = clientExplain(query.explain);
+        // The plan shows the whole filter, with what the server adds to it, and how much there is behind.
+        if (explain && !caller.master) throw forbidden("explain needs the master key.");
         const asked = String(query.keys ?? query.fields ?? "").split(",").map((k) => k.trim());
         const textScore = asked.includes("$score");
         const q = shape({
@@ -1414,10 +1421,18 @@ export const RestCrudTrait = createTraitDescriptor({
 
         const resolved = await resolveSubqueries(className, where, caller);
         const filter = readFilter(className, resolved, caller, def, "find");
+        if (explain) {
+          if (!db.supports?.("explain")) {
+            throw ZenithErrors.invalidRequest("explain needs MongoDB.");
+          }
+          const plan = { where: filter, limit, skip, order, hint };
+          return { results: await db.explain(className, plan, explain) };
+        }
         let results: Doc[] = limit === 0 ? [] : await db.find(className, filter, {
           limit,
           skip,
           order,
+          ...(hint ? { hint } : {}),
           ...(textScore ? { textScore } : {}),
         });
         // Defence in depth: the filter already asked the database for all of it.
@@ -2005,6 +2020,8 @@ export const RestCrudTrait = createTraitDescriptor({
               "keys",
               "excludeKeys",
               "count",
+              "hint",
+              "explain",
             ].map((name) => ({ name, in: "query", schema: { type: "string" } })),
           ],
         },

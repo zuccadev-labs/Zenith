@@ -62,6 +62,8 @@ export interface Crud {
   ): Promise<void>;
   distinct?(collection: string, field: string, where?: Where): Promise<unknown[]>;
   aggregate?(collection: string, pipeline: Doc[]): Promise<Doc[]>;
+  /** How the database runs `find` with this query, instead of what it finds. */
+  explain?(collection: string, query: Doc, verbosity: string): Promise<Doc>;
   /** Runs `fn` so that all of its writes are stored or none (MongoDB with a replica set). */
   transaction?<T>(fn: () => Promise<T>): Promise<T>;
   normalizeStoredValues?(): Promise<{ collections: number }>;
@@ -117,7 +119,13 @@ export function createDb(crud: () => Crud) {
     find: (
       cls: string,
       where: Where = {},
-      opts: { limit?: number; skip?: number; order?: string; textScore?: boolean } = {},
+      opts: {
+        limit?: number;
+        skip?: number;
+        order?: string;
+        textScore?: boolean;
+        hint?: string | Record<string, 1 | -1>;
+      } = {},
     ) => c().find(cls, { where, ...opts }),
     findOne: (cls: string, where: Where) => c().findOne(cls, { where }),
     read: (cls: string, objectId: string) =>
@@ -229,6 +237,11 @@ export function createDb(crud: () => Crud) {
       const x = c();
       if (!x.distinct) throw unsupported("distinct");
       return x.distinct(cls, field, where);
+    },
+    explain: (cls: string, query: Doc, verbosity: string) => {
+      const x = c();
+      if (!x.explain) throw unsupported("explain");
+      return x.explain(cls, query, verbosity);
     },
     aggregate: (cls: string, pipeline: Doc[]) => {
       const x = c();

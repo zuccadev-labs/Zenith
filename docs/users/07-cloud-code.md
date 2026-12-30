@@ -1113,8 +1113,9 @@ devuelven el mismo número, así que sirve para numerar (facturas, turnos).
 `find`, `findOne` y `count` toman una consulta de Parse: el filtro va en
 `where`, y a su lado solo las opciones `order`, `limit`, `skip`, `keys`,
 `excludeKeys`, `include`, `count`, `readPreference`, `includeReadPreference`,
-`subqueryReadPreference`, `hint` y `explain`. Cualquier otra clave responde con
-un error 102 que la nombra:
+`subqueryReadPreference`, `hint` y `explain`. `readPreference` y las suyas, y `explain`, se aceptan y no hacen nada
+aquí; `explain` va con [`GET /classes`](./03-consultas.md#ver-por-qué-una-consulta-va-lenta). Cualquier otra clave
+responde con un error 102 que la nombra:
 
 ```ts
 await Zen.DB.find("_License", { where: { tenantId, app } }); // bien

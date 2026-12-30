@@ -57,6 +57,7 @@ Deno.test("openapi: every route that writes describes its body, or says it reads
 /** The routes that have no body to describe when they work, each with its reason. */
 const NO_ANSWER: Record<string, string> = {
   "GET /login": "always 405: a password does not travel in a URL",
+  "GET /verifyPassword": "always 405, as GET /login",
   "GET /mcp": "always 405: this MCP server opens no stream of its own",
   "GET /t/:tenantId/mcp": "always 405, as /mcp",
   "GET /livequery": "101: from there on it is a WebSocket",

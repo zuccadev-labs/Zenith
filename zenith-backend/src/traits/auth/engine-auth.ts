@@ -874,9 +874,8 @@ export class EngineAuthFacade {
     };
   }
 
-  /** Parse `POST /login` (`username` or `email`, and `password`). */
-  async logIn(body: Record<string, unknown>, ip: string, installationId?: string) {
-    refuseAnonymousAuthData(body);
+  /** The credentials of a `/login` body, checked by engine-auth: its limits against guessing count here too. */
+  async #passwordLogin(body: Record<string, unknown>, ip: string) {
     const login = typeof body.username === "string" && body.username
       ? body.username
       : typeof body.email === "string"
@@ -894,12 +893,35 @@ export class EngineAuthFacade {
       provider: this.#cfg.provider,
       audience: [this.#cfg.audience],
     }, ip);
-    return await this.#completeLogin(
-      tokens,
-      login.includes("@") ? { email: login.toLowerCase(), username: login } : { username: login },
-      ip,
-      installationId,
-    );
+    const seed = login.includes("@")
+      ? { email: login.toLowerCase(), username: login }
+      : { username: login };
+    return { tokens, seed };
+  }
+
+  /**
+   * Parse `POST /verifyPassword`: the user of a username (or e-mail) and password, without a session. It is a sign-in
+   * for engine-auth, whose session ends here, so guessing is no easier than at `/login`. No login trigger runs. An
+   * account with a second factor answers as `/login` does.
+   */
+  async verifyPassword(body: Record<string, unknown>, ip: string) {
+    const { tokens, seed } = await this.#passwordLogin(body, ip);
+    try {
+      const id = this.#verifyOrThrow(tokens.access_token);
+      return this.#public(await this.#ensureProfile(id.sub, seed));
+    } finally {
+      await this.#form("/oauth/revoke", {
+        token: tokens.refresh_token,
+        token_type_hint: "refresh_token",
+      }).catch((e) => this.#log(`revocation after verifyPassword failed: ${(e as Error).message}`));
+    }
+  }
+
+  /** Parse `POST /login` (`username` or `email`, and `password`). */
+  async logIn(body: Record<string, unknown>, ip: string, installationId?: string) {
+    refuseAnonymousAuthData(body);
+    const { tokens, seed } = await this.#passwordLogin(body, ip);
+    return await this.#completeLogin(tokens, seed, ip, installationId);
   }
 
   /**
@@ -2591,6 +2613,24 @@ export function userRoutes(
     {
       access: "public" as const,
       method: "POST" as const,
+      path: "/verifyPassword",
+      _openapi: {
+        summary: "Comprueba una contraseña sin abrir sesión",
+        description:
+          "Con username o email y password. Responde el usuario, sin sessionToken. Una contraseña errónea responde como POST /login y cuenta en los mismos límites; una cuenta con segundo factor responde 401 (210).",
+        tags: ["User Management"],
+      },
+      handler: async (req: Request, ctx: Ctx) => {
+        try {
+          return json(await facade().verifyPassword(await readJson(req), ip(ctx)));
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
       path: "/login/mfa",
       _openapi: {
         summary: "Completa un inicio de sesión con segundo factor",
@@ -2669,23 +2709,23 @@ export function userRoutes(
         );
       }),
     },
-    {
+    ...["/login", "/verifyPassword"].map((path) => ({
       // Credentials in a URL end up in access logs and browser history (OWASP). Parse SDKs use POST.
       access: "public" as const,
       method: "GET" as const,
-      path: "/login",
+      path,
       readOnly: false,
       _openapi: {
         summary: "Rechazado",
-        description: "Las credenciales van con POST /login.",
+        description: `Las credenciales van con POST ${path}.`,
         tags: ["User Management"],
       },
       handler: async () =>
         json({
           code: P.OTHER_CAUSE,
-          error: "Use POST /login: credentials are never accepted in the URL.",
+          error: `Use POST ${path}: credentials are never accepted in the URL.`,
         }, 405),
-    },
+    })),
     {
       access: "public" as const,
       method: "POST" as const,
@@ -3316,6 +3356,7 @@ export function userRoutes(
       authData: "object Por proveedor: { google: { id_token } }",
     }),
     "POST /login": object({ username: "string", email: "string", password: "string!" }),
+    "POST /verifyPassword": object({ username: "string", email: "string", password: "string!" }),
     "POST /login/mfa": object({
       mfaToken: "string!",
       code: "string",
@@ -3422,6 +3463,8 @@ export function userRoutes(
     "GET /login": { 405: refused },
     "POST /users": { 201: signedIn, 200: signedIn },
     "POST /login": signedIn,
+    "GET /verifyPassword": { 405: refused },
+    "POST /verifyPassword": free("El usuario, con los campos de su perfil", user),
     "POST /login/mfa": signedIn,
     "POST /login/mfa/webauthn/options": ceremony,
     "POST /login/passkey/options": ceremony,

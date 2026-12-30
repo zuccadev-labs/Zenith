@@ -280,6 +280,21 @@ Deno.test({
         "no credentials in URLs",
       );
 
+      // Parse's verifyPassword: who it is, without a session here nor in engine-auth.
+      const before = (await t.sessions()).length;
+      const verify = (body: unknown) => z.call("POST", "/verifyPassword", { body });
+      const right = await verify({ username: "leo", password: PASSWORD });
+      assertEquals([right.status, right.body.objectId, right.body.sessionToken], [
+        200,
+        su.body.objectId,
+        undefined,
+      ], JSON.stringify(right.body));
+      const wrong = await verify({ username: "leo", password: "no es esta" });
+      assertEquals([wrong.status, wrong.body], [bad.status, bad.body], "as /login answers");
+      assertEquals((await verify({ username: "leo" })).body.code, 201);
+      assertEquals((await z.call("GET", "/verifyPassword?username=leo&password=x")).status, 405);
+      assertEquals((await t.sessions()).length, before);
+
       const me = await z.call("GET", "/users/me", { token: li.body.sessionToken });
       assertEquals([me.status, me.body.objectId, me.body.sessionToken], [
         200,
