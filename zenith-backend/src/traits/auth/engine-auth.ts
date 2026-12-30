@@ -886,16 +886,19 @@ export class EngineAuthFacade {
     if (!password) throw new ParseError(P.PASSWORD_MISSING, "A password is required.");
     // An account with a second factor: engine-auth answers `mfa_required` and #call turns it into a 401 (code 210)
     // with the `mfaToken` for `POST /login/mfa`. No session exists yet and no trigger runs.
-    const tokens = await this.#engine<Tokens>("/api/login", {
+    const tokens = await this.#engine<Tokens & { id_token?: string }>("/api/login", {
       clientId: this.#cfg.clientId,
       login,
       password,
       provider: this.#cfg.provider,
       audience: [this.#cfg.audience],
     }, ip);
-    const seed = login.includes("@")
-      ? { email: login.toLowerCase(), username: login }
-      : { username: login };
+    // An account Zenith did not sign up (a directory's, the CLI's) may have no profile yet: its e-mail is engine-auth's.
+    const seed = {
+      username: login,
+      ...(login.includes("@") ? { email: login.toLowerCase() } : {}),
+      ...(await this.#vouchedEmail(tokens)),
+    };
     return { tokens, seed };
   }
 
@@ -915,6 +918,20 @@ export class EngineAuthFacade {
         token_type_hint: "refresh_token",
       }).catch((e) => this.#log(`revocation after verifyPassword failed: ${(e as Error).message}`));
     }
+  }
+
+  /**
+   * The e-mail engine-auth vouches for, from its own ID token once its signature, issuer and audience (this client) are
+   * verified, and only for the subject of the access token: the seed of a profile seen for the first time.
+   */
+  async #vouchedEmail(
+    t: { access_token: string; id_token?: string },
+  ): Promise<{ email?: string; emailVerified?: boolean }> {
+    if (typeof t.id_token !== "string") return {};
+    const c = await this.#verifiedIdClaims(t.id_token, t.access_token);
+    return typeof c.email === "string" && c.email
+      ? { email: c.email.toLowerCase(), emailVerified: c.email_verified === true }
+      : {};
   }
 
   /** Parse `POST /login` (`username` or `email`, and `password`). */
@@ -984,13 +1001,8 @@ export class EngineAuthFacade {
       { clientId: this.#cfg.clientId, audience: [this.#cfg.audience], provider, ...proof },
       ip,
     );
-    // The e-mail engine-auth vouches for, from its own ID token once its signature, issuer and audience (this client)
-    // are verified, and only for the subject of the access token: the seed of a profile seen for the first time.
-    const c = typeof t.id_token === "string"
-      ? await this.#verifiedIdClaims(t.id_token, t.access_token)
-      : {};
-    const email = typeof c.email === "string" && c.email ? c.email.toLowerCase() : "";
-    const seed = email ? { email, username: email, emailVerified: c.email_verified === true } : {};
+    const vouched = await this.#vouchedEmail(t);
+    const seed = vouched.email ? { ...vouched, username: vouched.email } : {};
     const user = await this.#completeLogin(t, seed, ip, installationId, {
       authProvider: provider,
       check,

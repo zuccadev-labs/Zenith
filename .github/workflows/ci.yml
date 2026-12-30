@@ -511,6 +511,11 @@ jobs:
           # Parse's own SDK, with a lock file of its own: its dependencies are not the engine's.
           deno test --allow-all --no-check --unstable-kv --frozen --lock=tests/integration/parse-js-sdk.lock \
             tests/integration/parse-js-sdk.test.ts
+          # A company's directory: 389 Directory Server over TLS.
+          mkdir "$RUNNER_TEMP/ldap"
+          bash tests/integration/ldap-start.sh "$RUNNER_TEMP/ldap" > "$RUNNER_TEMP/ldap.env"
+          env $(cat "$RUNNER_TEMP/ldap.env") deno test --allow-all --no-check --unstable-kv --frozen \
+            tests/integration/ldap-directory.test.ts
       # The same tests as Zenith's own mail and calendar adapters (integration job), against the same real servers.
       - name: Mail and calendar through engine-mail and engine-calendar
         if: steps.creds.outputs.ok == 'true'

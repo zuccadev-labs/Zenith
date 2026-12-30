@@ -26,7 +26,7 @@ export default {
     clientId: "zenith-miapp",
     audience: "https://api.example.com", // los tokens tienen que traerlo en `aud`
     sessionKey: Deno.env.get("ZENITH_SESSION_KEY")!, // 32 bytes aleatorios en base64, igual en todas las instancias
-    // provider: "local" (por defecto) o el id de un proveedor LDAP de engine-auth
+    // provider: "local" (por defecto) o el id de un proveedor LDAP de engine-auth (guía: 78-ldap.md)
     // sessionLength: en segundos; por defecto 90 días, el máximo de engine-auth
   },
 };
@@ -1378,7 +1378,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   engine-auth falso.
 - `auth_core` y la fachada `auth`, contra engine-auth 0.2.0 real solo en x86_64 Linux: el verificador con las dos
   bibliotecas y solo con la fachada (el CI, con engine-auth 0.3.1, ya solo prueba `auth_core`), y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
-  unitaria; contra un LDAP real no lo he probado, y `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
+  unitaria; `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
 
 - Las sesiones (`/account/sessions…`), contra engine-auth 0.1.13 real solo con cuentas `local`, una instancia de
   Zenith y la base en memoria o en MongoDB: listar, cerrar una, cerrar las demás y las rutas de la master key. Que un

@@ -47,6 +47,9 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
   solo valen para verificar el correo y para restablecer la contraseña, y ninguno abre una sesión; las cuentas no
   tienen teléfono. No lo compongo en Zenith con lo que hay (`account/code-redeem` y `account/session-issue`): esa
   sesión se saltaría el segundo factor de la cuenta y diría que vino de otra web.
+- **Bajas en un directorio LDAP.** engine-auth 0.6.6 solo pregunta al directorio al entrar: a quien se bloquea allí le sigue
+  valiendo la sesión abierta, con sus grupos. Falta que lo pregunte también al renovar. Mientras, está avisado en
+  [LDAP](../users/78-ldap.md).
 - **`loginAs`.** En Parse, la master key abre una sesión en nombre de un usuario. `account/session-issue` solo la emite a
   partir de otra sesión viva de esa misma persona. Falta que engine-auth la emita sin ella y deje escrito en la sesión y en su
   registro quién la pidió.
