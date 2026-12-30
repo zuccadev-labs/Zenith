@@ -1744,7 +1744,8 @@ async function bootZenithApp(
 export interface ZenithMount {
   /** Where it answers: `/prod`, or `/` for the root. Several apps may share one: the application id chooses. */
   path: string;
-  config: ZenithConfig;
+  /** As for `createZenithApp`. `port` can be left out: the server that listens has it. */
+  config: Omit<ZenithConfig, "port"> & { port?: number };
   /** Cloud Code of this app alone. What `config.cloudCodePath` loads is every app's. */
   cloud?: ZenithCloud;
 }
@@ -1793,6 +1794,7 @@ async function bootMounts(mounts: readonly ZenithMount[]) {
     for (const [i, { config, cloud }] of mounts.entries()) {
       const { engine, handler } = await createZenithApp({
         ...config,
+        port: config.port ?? DEFAULT_PORT,
         serverURL: config.serverURL ||
           `http://localhost:${config.port ?? DEFAULT_PORT}${paths[i]}`,
       }, { cloud });

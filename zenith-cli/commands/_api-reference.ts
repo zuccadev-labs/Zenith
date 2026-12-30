@@ -906,7 +906,7 @@ function readme(spec: OpenApiDoc, cfg: ReferenceConfig, appId: string, pages: Pa
     "",
     "## Cómo se llama",
     "",
-    `Base URL: \`${cfg.serverURL}\`. Con \`zen dev\` las rutas cuelgan de la raíz; en un arranque con varias apps, del \`mountPath\` de cada una.`,
+    `Base URL: \`${cfg.serverURL}\`. Con \`zen dev\` las rutas cuelgan de la raíz; en un arranque con varias apps, de la ruta de cada una.`,
     "",
     ...table(["Cabecera", "Cuándo"], [
       [

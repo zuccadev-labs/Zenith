@@ -31,6 +31,7 @@ Las diferencias con Parse, una por una, están en [Migrar desde Parse Server](./
 | Ejecutar código en el servidor                                   | [Cloud Code](./07-cloud-code.md)                                                    |
 | Ver los cambios en tiempo real                                   | [LiveQuery](./08-livequery.md)                                                      |
 | Llevarlo a producción                                            | [Producción](./13-produccion.md)                                                    |
+| Servir varias apps en un puerto, cada una con su base de datos   | [Varias apps en un servidor](./76-varias-apps.md)                                   |
 | Pasar una app de Parse Server a Zenith                           | [Migrar desde Parse Server](./16-migrar-desde-parse-server.md)                      |
 | [Panel de desarrollo](./42-panel-de-desarrollo.md)               | ¿Cómo veo y cambio mis datos desde el navegador?                                    |
 | [Panel del negocio](./60-panel-del-negocio.md)                   | ¿Cómo doy a mi equipo un panel para llevar el negocio?                              |
@@ -89,6 +90,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Claves de dispositivo](./23-claves-de-dispositivo.md)         | ¿Cómo da acceso una persona a su CLI, su portátil o su móvil?        |
 | [Roles y segmentos](./24-roles-y-segmentos.md)                 | ¿Cómo sabe una app qué roles y segmentos tiene su usuario?           |
 | [Varias bases de datos](./25-varias-bases-de-datos.md)         | ¿Cómo guardo unas clases en otra base de datos?                      |
+| [Varias apps en un servidor](./76-varias-apps.md)              | ¿Cómo sirvo varias apps desde un solo servidor?                      |
 | [CMS](./26-cms.md)                                             | ¿Cómo publico contenido con borradores, versiones e idiomas?         |
 | [Imágenes](./47-imagenes.md)                                   | ¿Cómo sirvo imágenes a su tamaño?                                    |
 | [CDN](./27-cdn.md)                                             | ¿Cómo pongo mi CDN delante de los archivos?                          |

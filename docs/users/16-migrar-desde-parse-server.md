@@ -15,12 +15,13 @@ página reúne las diferencias para que sepas qué revisar antes de cambiar de s
 
 ## Lo que funciona igual
 
-| Qué              | Rutas                                                                                                                                                                  |
+| Qué              | Rutas o dónde                                                                                                                                                          |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Objetos          | `/classes/<Clase>`, `/classes/<Clase>/<objectId>`, `/batch`, `/aggregate`                                                                                              |
 | Usuarios         | `POST /users`, `POST /login`, `POST /logout`, `/users/me`, `/sessions/me`                                                                                              |
 | Esquemas         | `/schemas`, `/schemas/<Clase>`                                                                                                                                         |
 | Cloud Code       | `/functions/<nombre>`, `/jobs/<nombre>`, triggers de objetos, archivos y login                                                                                         |
+| Varias apps      | Varias en un proceso, cada una en su ruta con su base y su Cloud Code: `serveZenith` en lugar de `app.use` ([Varias apps](./76-varias-apps.md))                        |
 | Cloud Code Hooks | `/hooks/functions`, `/hooks/triggers`                                                                                                                                  |
 | Archivos         | `/files/<nombre>`                                                                                                                                                      |
 | Instalaciones    | `/installations`                                                                                                                                                       |

@@ -792,7 +792,8 @@ Zen.API.defineRoute({
   comprobar una firma. `req.json()` y `req.text()` siguen funcionando. Un cuerpo
   mayor que `maxBodyBytes` recibe 413 (código 116) sin llegar al `handler`.
 - Tus rutas se montan después de las del motor: si coinciden, gana la del motor.
-- Valen para todas las apps del proceso y se leen al arrancar: una ruta definida
+- Valen para todas las apps del proceso, salvo las que define el `cloud` de una
+  ([Varias apps](./76-varias-apps.md)), y se leen al arrancar: una ruta definida
   más tarde no se sirve hasta reiniciar. Definir otra vez el mismo método y ruta
   sustituye a la anterior.
 - Salen en `/openapi.json` con la etiqueta `Custom`.
