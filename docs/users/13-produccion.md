@@ -136,7 +136,8 @@ Con una sola réplica quedan los segundos que tarda en arrancar: haz que tu prox
 
 Programa las copias de tu MongoDB, las de la base de engine-auth y las del bucket o la carpeta de archivos: son las que vuelven
 a un instante concreto. Para mudar una app o guardar una copia que se abra en otro servidor está `zen backup`
-([Copias y restauración](./48-copias-y-restauracion.md)).
+([Copias y restauración](./48-copias-y-restauracion.md)). Qué copiar exactamente, cómo levantarlo todo en otra máquina y qué se
+pierde sin cada clave está en [Recuperación ante desastres](./79-recuperacion-ante-desastres.md): ensáyalo antes de abrir.
 
 ## Varias réplicas
 

@@ -37,6 +37,7 @@ laboratorio.
 | [Acceso por pieza](./11-acceso-por-pieza.md)         | ¿Qué abre cada pieza del motor a los usuarios?            |
 | [Defensas del motor](./12-defensas-del-motor.md)     | ¿Cómo se defiende el motor de una petición hostil?        |
 | [Cifrado de campos](./13-cifrado-de-campos.md)       | ¿Cómo cifra Zenith los campos sensibles por dentro?       |
+| [Modelo de amenazas](./14-modelo-de-amenazas.md)     | ¿De qué se defiende Zenith y de qué no?                   |
 
 ## Documentación
 
