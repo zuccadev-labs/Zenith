@@ -155,7 +155,7 @@ import {
 import { forgetApp } from "./core/app-scope.ts";
 import { zenithContext } from "./core/context.ts";
 import { loadCloud, type ZenithCloud } from "./core/cloud-loader.ts";
-export type { ZenithCloud } from "./core/cloud-loader.ts";
+export type { ZenithCloud, ZenithCloudFunction } from "./core/cloud-loader.ts";
 import { EVENT_JOB_TYPE } from "./core/cloud-events.ts";
 import {
   codecFanout,
