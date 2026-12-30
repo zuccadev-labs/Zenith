@@ -13,16 +13,17 @@ Suscripciones. Un cliente es una empresa o un equipo que usa tu app, con su gent
 
 La pieza `admin` y la de cada pantalla. La que esté apagada no sale en el menú.
 
-| Pantalla      | Pieza         | Para verla      | Para cambiarla    |
-| ------------- | ------------- | --------------- | ----------------- |
-| Clientes      | `multiTenant` | `tenants:read`  | `tenants:manage`  |
-| Licencias     | `licenses`    | `licenses:read` | `licenses:manage` |
-| Planes        | `licenses`    | `licenses:read` | `plans:manage`    |
-| Consumo       | `metering`    | `usage:read`    | No se cambia      |
-| Suscripciones | `saas`        | `licenses:read` | `licenses:manage` |
+| Pantalla      | Pieza         | Para verla      | Para cambiarla                                            |
+| ------------- | ------------- | --------------- | --------------------------------------------------------- |
+| Clientes      | `multiTenant` | `tenants:read`  | `tenants:manage`                                          |
+| Licencias     | `licenses`    | `licenses:read` | `licenses:manage`                                         |
+| Planes        | `licenses`    | `licenses:read` | `plans:manage`                                            |
+| Consumo       | `metering`    | `usage:read`    | No se cambia                                              |
+| Suscripciones | `saas`        | `licenses:read` | `licenses:manage`; `payments:refund` para devolver dinero |
 
 `superadmin` lo tiene todo; `admin`, todo salvo los planes; `billing` da licencias y suscripciones, y ve a los clientes
-sin cambiarlos; `viewer` solo mira. Quien administra **un cliente** no entra aquí: su rol vale dentro de su empresa.
+sin cambiarlos; `viewer` solo mira. Zenith no cambia los roles que ya existen: si tus roles `admin` y `billing` son de una
+versión anterior, un `superadmin` tiene que añadirles `payments:refund`. Quien administra **un cliente** no entra aquí: su rol vale dentro de su empresa.
 
 ## Dar de alta un cliente
 
@@ -90,8 +91,12 @@ una persona**, no de un cliente, y no cambia sus licencias por sí sola.
   tarjeta que tenga allí; si no tiene ninguna, Stripe lo rechaza salvo que empiece con días gratis.
   Si dos personas del equipo lo hacen a la vez, solo entra una; la otra recibe un aviso. Antes de cobrar, Zenith mira
   también en Stripe si esa persona ya la tiene.
+- **Cambiar el precio**: cambia al momento. La diferencia por los días que quedan se cobra entonces o, si el precio nuevo es
+  menor, se queda para pagar sus próximas facturas. Si la tarjeta falla, no cambia nada.
 - **Cancelar**: sigue hasta el final de lo pagado y no se renueva. No devuelve dinero.
-- **Facturas**: las 24 últimas de esa persona, con el enlace a la de Stripe.
+- **Facturas**: las 24 últimas de esa persona, con el enlace a la de Stripe y lo que se devolvió de cada una.
+- **Devolver dinero**, desde una factura pagada: todo o una parte, a la tarjeta con la que pagó. La suscripción sigue. Si
+  otra persona del equipo ha devuelto algo mientras tanto, no se devuelve nada y te avisa.
 
 Si el servidor se apaga a mitad de una suscripción nueva, esa persona no se puede suscribir durante cinco minutos como
 mucho. Al volver a intentarlo, Zenith encuentra la que Stripe hubiera creado y no cobra otra vez. Si se apagó justo al
@@ -107,12 +112,14 @@ Sin la clave, la pantalla lo dice y solo enseña lo que ya había. La lista se p
 
 - Enviar el correo de una invitación.
 - Las claves de acceso (API keys) de un cliente: las crea su administrador en tu app.
-- Cambiar una suscripción de precio, devolver dinero o crear precios: se hace en Stripe.
+- Crear precios, o cambiar una suscripción que tiene varios: se hace en Stripe.
+- Enseñar cuánto se va a cobrar antes de cambiar de precio.
 - Paginar el consumo en el servidor: baja una línea por cliente del mes entero.
 
 ## Lo que no he comprobado
 
-- Stripe de verdad: se ha probado con el cliente real de Zenith contra un Stripe de prueba propio.
+- Dinero real: el cambio de precio y la devolución se han probado contra Stripe en su modo de prueba, y las pantallas,
+  contra un Stripe simulado.
 - El consumo de un mes con miles de clientes en el navegador.
 - Borrar un cliente con millones de registros: la petición espera hasta que acaba.
 

@@ -690,7 +690,7 @@ tenga scope `*`, y cada llamada queda en el log con `event.dataset: zenith.admin
 configuración siguen siendo solo de la master key.
 
 Cada ruta pide un permiso ([Roles y permisos](./05-seguridad.md#roles-y-permisos)): `tenants:read` o
-`tenants:manage`, `licenses:read` o `licenses:manage`, `plans:manage`, `usage:read`, `users:read` (y `users:manage`
+`tenants:manage`, `licenses:read` o `licenses:manage`, `payments:refund` (devolver dinero), `plans:manage`, `usage:read`, `users:read` (y `users:manage`
 para cerrar sesiones), `accounts:manage` (crear, bloquear y borrar cuentas), `roles:read` o `roles:manage`, `audit:read`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`, `crm:…`, `erp:…`, `employees:…`, `automation:…`, `push:…`, `community:…`, `workspaces:…`, `system:…` y `logs:read`. Desde
 `/admin/roles` se crean roles propios y se dan a los usuarios, solo con permisos que uno tiene. `superadmin` nunca: lo
 da la master key.

@@ -1,7 +1,10 @@
+// deno-lint-ignore-file no-explicit-any
 /** Stripe, as much of it as the panel asks for. `waitMs` is what it takes to answer. */
 export function stripe(waitMs = 0) {
   const calls: string[] = [];
-  const subs = new Map<string, Record<string, unknown>>();
+  const subs = new Map<string, Record<string, any>>();
+  /** What was given back of the only invoice there is. */
+  let refunded = 0;
   const end = Math.floor(Date.now() / 1000) + 86_400 * 30;
   const price = (id: string, name: string, extra = {}) => ({
     id,
@@ -16,6 +19,7 @@ export function stripe(waitMs = 0) {
       return [200, {
         data: [
           price("price_team", "Team"),
+          price("price_pro", "Pro", { unit_amount: 5900 }),
           price("price_old", "Old", { product: { active: false } }),
         ],
       }];
@@ -29,6 +33,7 @@ export function stripe(waitMs = 0) {
           currency: "eur",
           amount_due: 2900,
           amount_paid: 2900,
+          post_payment_credit_notes_amount: refunded,
           created: end - 86_400 * 30,
           hosted_invoice_url: "https://invoice.example.test/in_1",
         }],
@@ -46,11 +51,25 @@ export function stripe(waitMs = 0) {
         id,
         status: "active",
         customer: form.get("customer"),
-        items: { data: [{ price: { id: "price_team" }, current_period_end: end }] },
+        items: { data: [{ id: `si_${id}`, price: { id: "price_team" }, current_period_end: end }] },
       });
       return [200, subs.get(id)];
     }
+    if (path === "/v1/credit_notes") {
+      refunded += Number(form.get("refund_amount"));
+      return [200, { id: `cn_${refunded}` }];
+    }
     const sub = subs.get(path.split("/").at(-1)!);
+    const to = form.get("items[0][price]");
+    if (sub && to) {
+      if (to === "price_declined") {
+        return [402, { error: { type: "card_error", message: "Your card was declined." } }];
+      }
+      const { items: { data: [item] } } = sub;
+      // As Stripe does: without the id of the item, the price is one more.
+      if (form.get("items[0][id]") !== item.id) sub.items.data.push({ ...item, price: { id: to } });
+      else item.price.id = to;
+    }
     return sub ? [200, sub] : [404, { error: { message: "No such subscription." } }];
   };
   const fetch = async (url: string | URL | Request, init: RequestInit = {}) => {

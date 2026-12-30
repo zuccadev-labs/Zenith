@@ -160,6 +160,85 @@ Deno.test({
         assert(invoice.hostedInvoiceUrl?.startsWith("https://invoice.stripe.com/"));
       });
 
+      await t.step(
+        "a change of price keeps one price and its quantity, or nothing changes",
+        async () => {
+          const dearer = await price({ unit_amount: 1900, recurring: { interval: "month" } });
+          const yearly = await price({ unit_amount: 9900, recurring: { interval: "year" } });
+          const sue = await customer("sue", "pm_card_visa");
+          const { subscriptionId: id } = await billing.createSubscription(sue, monthly);
+          const itemsOf = async () =>
+            (await stripe.client.subscriptions.retrieve(id)).items.data
+              .map((i: any) => [i.price.id, i.quantity]);
+          const [item] = (await stripe.client.subscriptions.retrieve(id)).items.data;
+          await stripe.client.subscriptions.update(id, { items: [{ id: item.id, quantity: 3 }] });
+          assertEquals((await billing.team.changePrice(id, dearer)).status, "active");
+          assertEquals(await itemsOf(), [[dearer, 3]]);
+          assertEquals(await billing.hasActiveSubscription("sue", { priceIds: [dearer] }), true);
+          assertEquals(await billing.hasActiveSubscription("sue", { priceIds: [monthly] }), false);
+
+          // The difference of three, 10 euros each, is paid now and not in the next invoice.
+          const [last] = await billing.listInvoices(sue);
+          assertEquals([last.status, last.amountPaid > 2900], ["paid", true]);
+
+          // With a card that says no, everything stays as it was.
+          const bad = await request(
+            "POST",
+            "/v1/payment_methods/pm_card_chargeCustomerFail/attach",
+            {
+              customer: sue,
+            },
+          );
+          await request("POST", `/v1/customers/${sue}`, {
+            invoice_settings: { default_payment_method: bad.id },
+          });
+          const refused = await assertRejects(
+            () => billing.team.changePrice(id, yearly),
+            StripeError,
+          );
+          assertEquals(refused.httpStatus, 402);
+          assertEquals(await itemsOf(), [[dearer, 3]]);
+          assertEquals(await billing.hasActiveSubscription("sue", { priceIds: [dearer] }), true);
+          const pending = await request("GET", "/v1/invoiceitems", {
+            customer: sue,
+            pending: true,
+          });
+          assertEquals(pending.data.length, 0, "nor is the change left to be charged");
+
+          // Down again: what is left is theirs, and no money moves.
+          const paid = async () =>
+            (await billing.listInvoices(sue)).reduce((n: number, i: any) => n + i.amountPaid, 0);
+          const before = await paid();
+          assertEquals((await billing.team.changePrice(id, monthly)).status, "active");
+          assertEquals(await paid(), before);
+          assert((await stripe.client.customers.retrieve(sue)).balance < 0, "kept as credit");
+        },
+      );
+
+      await t.step("an invoice is given back in parts, never more than was paid", async () => {
+        const [invoice] = await billing.listInvoices(ann);
+        const back = (amount: number, refunded: number) =>
+          billing.team.refund(subscriptionId, invoice.id, amount, refunded);
+        assertEquals((await back(400, 0)).amountRefunded, 400);
+        // The same click again: what it saw is no longer so.
+        await assertRejects(() => back(400, 0), Error, "given back meanwhile");
+        await assertRejects(() => back(501, 400), Error, "more than what is left");
+        assertEquals((await back(500, 400)).amountRefunded, 900);
+        const [now] = await billing.listInvoices(ann);
+        assertEquals([now.status, now.amountPaid, now.amountRefunded], ["paid", 900, 900]);
+        const { data } = await request("GET", "/v1/refunds", { limit: 10 });
+        const mine = data.filter((r: any) => [400, 500].includes(r.amount)).slice(0, 2);
+        assertEquals(mine.map((r: any) => [r.amount, r.status]), [[500, "succeeded"], [
+          400,
+          "succeeded",
+        ]]);
+        assertEquals(
+          await billing.hasActiveSubscription("ann"),
+          true,
+          "they keep the subscription",
+        );
+      });
+
       await t.step("a trial starts in trialing and entitles too", async () => {
         const kim = await customer("kim");
         const sub = await billing.createSubscription(kim, monthly, { trialDays: 7 });

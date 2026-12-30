@@ -224,6 +224,7 @@ Deno.test({
       const prices = (await call("GET", "/admin/billing/prices", { token })).body.results;
       assertEquals(prices.map((p: any) => [p.id, p.name, p.amount, p.currency]), [
         ["price_team", "Team", 2900, "EUR"],
+        ["price_pro", "Pro", 5900, "EUR"],
       ]);
 
       // Who may.
@@ -263,6 +264,44 @@ Deno.test({
       const bills = await call("GET", `${base}/${id}/invoices`, { token });
       assertEquals(bills.body.results.map((i: any) => [i.status, i.amountPaid]), [["paid", 2900]]);
       assertEquals((await call("GET", `${base}/sub_other/invoices`, { token })).status, 404);
+
+      // Another price: one instead of the other, and with a card that says no, the one there was.
+      const toPrice = (priceId: unknown, as = token, sub = id) =>
+        call("POST", `${base}/${sub}/price`, { token: as, body: { priceId } });
+      assertEquals((await toPrice("price_pro", vera.token)).status, 403);
+      assertEquals((await toPrice(7)).status, 400);
+      assertEquals((await toPrice("price_pro", token, "sub_other")).status, 404);
+      assertEquals((await toPrice("price_team")).status, 409);
+      const now = async () => (await call("GET", base, { token })).body.results[0].priceIds;
+      assertEquals((await toPrice("price_declined")).status, 402);
+      assertEquals(await now(), ["price_team"]);
+      const moved = await toPrice("price_pro");
+      assertEquals([moved.status, moved.body.status], [200, "active"], moved.text);
+      assertEquals(await now(), ["price_pro"]);
+
+      // Money back: with its own permission, once however many clicks, and never more than was paid.
+      const back = (body: unknown, as = token, invoice = "in_1") =>
+        call("POST", `${base}/${id}/invoices/${invoice}/refund`, { token: as, body });
+      const closer = await lab.signup("closer");
+      await lab.role("sellers", ["licenses:*"], closer.id);
+      for (const who of [vera, closer]) {
+        assertEquals((await back({ amount: 900, refunded: 0 }, who.token)).status, 403);
+      }
+      for (
+        const body of [{}, { amount: 900 }, { amount: 0, refunded: 0 }, {
+          amount: 1.5,
+          refunded: 0,
+        }, {
+          amount: 2901,
+          refunded: 0,
+        }]
+      ) assertEquals((await back(body)).status, 400, JSON.stringify(body));
+      assertEquals((await back({ amount: 1, refunded: 0 }, token, "in_other")).status, 404);
+      const clicks = await Promise.all([1, 2, 3].map(() => back({ amount: 900, refunded: 0 })));
+      assertEquals(clicks.map((r) => r.status).sort(), [200, 409, 409]);
+      assertEquals(double.calls.filter((c) => c.startsWith("POST /v1/credit_notes")).length, 1);
+      assertEquals((await back({ amount: 2001, refunded: 900 })).status, 400);
+      assertEquals((await back({ amount: 2000, refunded: 900 })).body.amountRefunded, 2900);
 
       assertEquals(
         (await call("POST", `${base}/${id}/cancel`, { token: vera.token })).status,

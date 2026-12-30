@@ -329,7 +329,7 @@ administración (`/admin/roles`) eligiendo permisos.
 | `admin`      | Todo salvo gestionar superadministradores                                         |
 | `developer`  | `apps:read`, `apps:publish`: publica en el [catálogo](./21-catalogo-y-equipos.md) |
 | `support`    | `tenants:read`, `users:read`, `devices:read`, `devices:manage`                    |
-| `billing`    | `licenses:*`, `usage:read`, `tenants:read`                                        |
+| `billing`    | `licenses:*`, `payments:refund`, `usage:read`, `tenants:read`                     |
 | `viewer`     | `*:read`: solo lectura                                                            |
 
 - **Patrones.** `*` es todo, `apps:*` todos los de `apps` y `*:read` todas las lecturas.

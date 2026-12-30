@@ -42,6 +42,7 @@ export const allowsAtom = atom((get) => {
     users: can(has, "users:read"),
     licences: can(has, "licenses:manage"),
     readLicences: can(has, "licenses:read") && on("licenses"),
+    refunds: can(has, "payments:refund"),
     plans: can(has, "plans:manage"),
     usage: can(has, "usage:read") && on("metering"),
     readAi: can(has, "tenants:read") && on("ai"),
@@ -275,6 +276,9 @@ export interface Bill {
   status: string | null;
   currency: string;
   amountDue: number;
+  amountPaid: number;
+  /** An older Zenith does not say it, and does not give money back either. */
+  amountRefunded?: number;
   created: number;
   hostedInvoiceUrl: string | null;
 }
@@ -290,7 +294,10 @@ export const pricesAtom = resourceAtom<Price[]>((get, signal) =>
     : undefined, ownerOf);
 
 /** A sum in the smallest unit of its currency, as payment providers write it: not every currency has two decimals. */
-export function minorMoney(amount: number, currency: string, locale: string): string {
-  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-  return format.format(amount / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-}
+/** How many decimals a currency has: the yen has none. */
+const decimalsOf = (currency: string): number =>
+  new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+export const toMinor = (amount: number, currency: string): number => Math.round(amount * 10 ** decimalsOf(currency));
+export const fromMinor = (amount: number, currency: string): number => amount / 10 ** decimalsOf(currency);
+export const minorMoney = (amount: number, currency: string, locale: string): string =>
+  new Intl.NumberFormat(locale, { style: "currency", currency }).format(fromMinor(amount, currency));

@@ -1040,7 +1040,7 @@ describe("customers and money", () => {
     await dialog().getByRole("button", { name: "Subscribe" }).click();
     await dialog().getByText("Fill in this field.").waitFor();
     await pick("Person", "carla");
-    expect(await dialog().locator("select[name=price]").innerText()).toBe("Team, €29.00 a month");
+    expect(await dialog().locator("select[name=price]").innerText()).toBe("Team, €29.00 a month\nPro, €59.00 a month");
     await shot("subscription-form-1440");
     await dialog().getByRole("button", { name: "Subscribe" }).click();
     const row = rowOf("carla");
@@ -1053,7 +1053,30 @@ describe("customers and money", () => {
     await dialog().getByRole("button", { name: "Go back" }).click();
     await act("Actions for carla", "Bills");
     await dialog().getByText("€29.00").waitFor();
+    // Money back, in two parts: the form starts with all that is left.
+    await dialog().getByRole("button", { name: "Give money back" }).click();
+    const amount = () => dialog().locator("input[inputmode=decimal], input[name=amount]").first();
+    expect(await amount().inputValue()).toBe("29.00");
+    await amount().fill("30");
+    await dialog().getByRole("button", { name: "Give it back" }).click();
+    await dialog().getByText("Write more than zero, and €29.00 at most.").waitFor();
+    await amount().fill("9.50");
+    await shot("refund-1440-light");
+    await dialog().getByRole("button", { name: "Give it back" }).click();
+    await page.getByText("€9.50 given back to carla").waitFor();
+    await dialog().getByText(/€9\.50 given back$/).waitFor();
+    await shot("bills-1440-light");
+    await dialog().getByRole("button", { name: "Give money back" }).click();
+    expect(await amount().inputValue()).toBe("19.50");
+    await dialog().getByRole("button", { name: "Give it back" }).click();
+    await dialog().getByText(/€29\.00 given back$/).waitFor();
+    expect(await dialog().getByRole("button", { name: "Give money back" }).count()).toBe(0);
     await page.keyboard.press("Escape");
+    await act("Actions for carla", "Change the price");
+    await shot("price-1440-light");
+    await dialog().getByRole("button", { name: "Change the price" }).click();
+    await page.getByText("carla now pays Pro, €59.00 a month").waitFor();
+    await row.getByText("Pro, €59.00 a month").waitFor();
     await act("Actions for carla", "Cancel the subscription");
     await confirm("Cancel the subscription");
     await row.getByText(/^Ends/).waitFor();
@@ -1073,6 +1096,8 @@ describe("customers and money", () => {
       ["POST", "/admin/licenses", { tenantId: "globex", app: "store", plan: "team" }],
       ["GET", "/admin/billing/people?q=a"],
       ["POST", "/admin/billing/subscriptions", { userId: "x", priceId: "price_team" }],
+      ["POST", "/admin/billing/subscriptions/sub_1/price", { priceId: "price_pro" }],
+      ["POST", "/admin/billing/subscriptions/sub_1/invoices/in_1/refund", { amount: 1, refunded: 0 }],
     ];
     const plan: [string, string, unknown?] = ["PUT", "/admin/plans/store/solo", { limits: { requestsPerDay: null } }];
     const reads = ["/admin/tenants", "/admin/tenants/globex", "/admin/tenants/globex/members", "/admin/licenses", "/admin/usage", "/admin/usage.csv", "/admin/billing/subscriptions"];

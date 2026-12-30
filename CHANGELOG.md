@@ -18,6 +18,11 @@
   with `/account/users…` (master key) or `/admin/users…` and the new permission `accounts:manage`. The business dashboard has it
   in People. Blocking also revokes the keys of the person's devices. An `admin` role made by an earlier version does not have the
   permission: add it.
+- **Subscriptions:** move one to another price (`POST /admin/billing/subscriptions/:subscriptionId/price`; the difference is
+  charged now or kept as credit, and nothing changes if the card says no) and give back part or all of a paid bill
+  (`…/invoices/:invoiceId/refund`), with the new permission `payments:refund`. Both are in the business dashboard. `admin` and
+  `billing` roles made by an earlier version do not have the permission: add it. A payments adapter offers them with the
+  optional `changePrice` and `refundInvoice`.
 - **Cloud Code:** `rateLimit` in the validator of a function, as in Parse Server: calls per address, user, session or for
   everybody. Past it, 155 (429). Until now it was said in the log and not applied.
 

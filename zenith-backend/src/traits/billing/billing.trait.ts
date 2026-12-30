@@ -121,6 +121,32 @@ export const BillingTrait = createTraitDescriptor({
       }
       return adapter;
     };
+    /** The mirror of a subscription of this app. */
+    const known = async (subscriptionId: string) => {
+      const seen = await db.findOne(SUBSCRIPTIONS, { subscriptionId });
+      if (seen) return seen;
+      throw new ZenithError(ZenithErrorCode.OBJECT_NOT_FOUND, "Subscription not found.", 404);
+    };
+    const unsupported = () =>
+      new ZenithError(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        "This payments provider does not do it from here.",
+        501,
+      );
+    const conflict = (msg: string) => new ZenithError(ZenithErrorCode.DUPLICATE_VALUE, msg, 409);
+    /** Runs what moves money one at a time for `key`, on any replica. */
+    const inTurn = async <T>(kind: string, key: string, busy: string, run: () => Promise<T>) => {
+      const turn = await claimDelivery(db, kind, key, { ttlSeconds: SUBSCRIBE_TURN_SECONDS });
+      if (!turn) throw conflict(busy);
+      try {
+        return await run();
+      } finally {
+        // Not released, it lapses by itself: what was done, or why not, matters more.
+        await turn.release().catch((e) =>
+          console.warn(`[billing] a turn was not released: ${(e as Error).message}`)
+        );
+      }
+    };
     const need = (): BillingAdapter => {
       if (!adapter) throw new Error("billing not initialized");
       return adapter;
@@ -294,21 +320,13 @@ export const BillingTrait = createTraitDescriptor({
           if (!user) {
             throw new ZenithError(ZenithErrorCode.OBJECT_NOT_FOUND, "User not found.", 404);
           }
-          const turn = await claimDelivery(db, "billing.subscribe", userId, {
-            ttlSeconds: SUBSCRIBE_TURN_SECONDS,
-          });
-          if (!turn) {
-            throw new ZenithError(
-              ZenithErrorCode.DUPLICATE_VALUE,
-              "This person is being subscribed right now. Look at the list in a moment.",
-              409,
-            );
-          }
-          try {
-            const known = await db.findOne("_BillingCustomer", { userId });
+          const busy =
+            "This person's subscriptions are being changed right now. Look at the list in a moment.";
+          return await inTurn("billing.subscribe", userId, busy, async () => {
+            const customer = await db.findOne("_BillingCustomer", { userId });
             // One the provider made and we never wrote down: the process died, or its answer was lost.
-            if (known && adapter?.listSubscriptions) {
-              for (const sub of await adapter.listSubscriptions(known.stripeCustomerId)) {
+            if (customer && adapter?.listSubscriptions) {
+              for (const sub of await adapter.listSubscriptions(customer.stripeCustomerId)) {
                 const rec = subscriptionRecord(sub);
                 if (rec) await saveSubscription(rec, 0);
               }
@@ -317,39 +335,93 @@ export const BillingTrait = createTraitDescriptor({
             if (
               now.some((s) => !FINAL_STATUSES.includes(s.status) && s.priceIds?.includes(priceId))
             ) {
-              throw new ZenithError(
-                ZenithErrorCode.DUPLICATE_VALUE,
-                "This person already has a subscription to that price.",
-                409,
-              );
+              throw conflict("This person already has a subscription to that price.");
             }
-            const customerId = known?.stripeCustomerId ??
+            const customerId = customer?.stripeCustomerId ??
               (await traitApi.createCustomer(userId, user.email, user.username)).customerId;
             return await traitApi.createSubscription(customerId, priceId, { trialDays });
-          } finally {
-            // Not released, it lapses by itself: what was done, or why not, matters more.
-            await turn.release().catch((e) =>
-              console.warn(`[billing] a turn was not released: ${(e as Error).message}`)
-            );
-          }
+          });
+        },
+        /** Moves a subscription of this app to another price, which nobody pays twice. */
+        changePrice: async (subscriptionId: string, priceId: string) => {
+          const a = ready();
+          const seen = await known(subscriptionId);
+          if (!a.changePrice) throw unsupported();
+          const busy =
+            "This person's subscriptions are being changed right now. Look at the list in a moment.";
+          return await inTurn(
+            "billing.subscribe",
+            seen.userId ?? subscriptionId,
+            busy,
+            async () => {
+              const theirs: any[] = seen.userId
+                ? await db.find(SUBSCRIPTIONS, { userId: seen.userId }, { limit: 1000 })
+                : [await known(subscriptionId)];
+              const now = theirs.find((s) => s.subscriptionId === subscriptionId);
+              if (!now || FINAL_STATUSES.includes(now.status)) {
+                throw conflict("This subscription is over.");
+              }
+              if (
+                theirs.some((s) =>
+                  !FINAL_STATUSES.includes(s.status) && s.priceIds?.includes(priceId)
+                )
+              ) {
+                throw conflict("This person already has a subscription to that price.");
+              }
+              const { status, currentPeriodEnd } = await a.changePrice!(subscriptionId, priceId);
+              const end = currentPeriodEnd?.toISOString() ?? null;
+              await db.upsert(SUBSCRIPTIONS, { subscriptionId }, {
+                priceIds: [priceId],
+                status,
+                currentPeriodEnd: end,
+              });
+              return { subscriptionId, status, currentPeriodEnd: end };
+            },
+          );
+        },
+        /**
+         * Gives back part or all of one of the invoices {@link invoices} lists. `refunded` is what the person saw as
+         * given back already: if it is no longer so (a second click, another of the team), nothing is given back.
+         */
+        refund: async (
+          subscriptionId: string,
+          invoiceId: string,
+          amount: number,
+          refunded: number,
+        ) => {
+          const a = ready();
+          const seen = await known(subscriptionId);
+          if (!a.refundInvoice) throw unsupported();
+          const busy = "This invoice is being refunded right now. Look at it in a moment.";
+          return await inTurn("billing.refund", invoiceId, busy, async () => {
+            const invoice = (await a.listInvoices(seen.customerId, { limit: 24 }))
+              .find((i) => i.id === invoiceId);
+            if (!invoice) {
+              throw new ZenithError(ZenithErrorCode.OBJECT_NOT_FOUND, "Invoice not found.", 404);
+            }
+            const before = invoice.amountRefunded ?? 0;
+            if (before !== refunded) {
+              throw conflict(
+                "Something of this invoice was given back meanwhile. Look at it again.",
+              );
+            }
+            if (amount > invoice.amountPaid - before) {
+              throw new ZenithError(
+                ZenithErrorCode.VALIDATION_ERROR,
+                "amount: more than what is left of what was paid.",
+                400,
+              );
+            }
+            const { refundId } = await a.refundInvoice!(invoiceId, amount);
+            return { invoiceId, refundId, amount, amountRefunded: before + amount };
+          });
         },
         /** Ends a subscription of this app, when the period already paid is over. */
         cancel: async (subscriptionId: string) => {
           const a = ready();
-          const seen = await db.findOne(SUBSCRIPTIONS, { subscriptionId });
-          if (!seen) {
-            throw new ZenithError(
-              ZenithErrorCode.OBJECT_NOT_FOUND,
-              "Subscription not found.",
-              404,
-            );
-          }
+          const seen = await known(subscriptionId);
           if (!a.cancelSubscription) {
-            throw new ZenithError(
-              ZenithErrorCode.OPERATION_FORBIDDEN,
-              "This payments provider does not cancel from here.",
-              501,
-            );
+            throw unsupported();
           }
           const { status, currentPeriodEnd } = await a.cancelSubscription(subscriptionId);
           await db.update(SUBSCRIPTIONS, seen.objectId, { cancelAtPeriodEnd: true });
@@ -362,14 +434,7 @@ export const BillingTrait = createTraitDescriptor({
         /** The last invoices of whoever has the subscription. */
         invoices: async (subscriptionId: string) => {
           const a = ready();
-          const seen = await db.findOne(SUBSCRIPTIONS, { subscriptionId });
-          if (!seen) {
-            throw new ZenithError(
-              ZenithErrorCode.OBJECT_NOT_FOUND,
-              "Subscription not found.",
-              404,
-            );
-          }
+          const seen = await known(subscriptionId);
           return await a.listInvoices(seen.customerId, { limit: 24 });
         },
       },

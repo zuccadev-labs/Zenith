@@ -247,7 +247,12 @@ Deno.test("admin RBAC: base roles, custom roles, no escalation, superadmin only 
       "/admin/me",
     );
     assertEquals([me.status, me.body.username, me.body.roles], [200, "dev7", ["billing"]]);
-    assertEquals(me.body.permissions.sort(), ["licenses:*", "tenants:read", "usage:read"]);
+    assertEquals(me.body.permissions.sort(), [
+      "licenses:*",
+      "payments:refund",
+      "tenants:read",
+      "usage:read",
+    ]);
     assertEquals((await call(as("superadmin"), "GET", "/admin/me")).body.permissions, ["*"]);
     assertEquals((await call({ appId: "a" } as never, "GET", "/admin/me")).status, 401);
     // The six base roles exist, with the catalogue of permissions for the dashboard.

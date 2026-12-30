@@ -109,6 +109,8 @@ const ROUTES: Record<string, string[]> = {
     "/admin/licenses",
     "/admin/billing/subscriptions",
     `${SUBSCRIPTION}/cancel`,
+    `${SUBSCRIPTION}/invoices/*/refund`,
+    `${SUBSCRIPTION}/price`,
     "/admin/automations",
     "/admin/workflows/*/run",
     "/admin/workflows/*/runs/*/retry",

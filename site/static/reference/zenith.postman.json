@@ -2607,6 +2607,94 @@
           "response": []
         },
         {
+          "name": "Devuelve dinero de una factura pagada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/billing/subscriptions/:subscriptionId/invoices/:invoiceId/refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "billing",
+                "subscriptions",
+                ":subscriptionId",
+                "invoices",
+                ":invoiceId",
+                "refund"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Pasa una suscripción a otro precio",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/billing/subscriptions/:subscriptionId/price",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "billing",
+                "subscriptions",
+                ":subscriptionId",
+                "price"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Lista las categorías del foro",
           "request": {
             "method": "GET",

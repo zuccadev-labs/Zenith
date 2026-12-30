@@ -93,6 +93,10 @@ registerPermissions([
     description: "Dar, cambiar, suspender y revocar licencias; suscribir y cancelar",
   },
   {
+    name: "payments:refund",
+    description: "Devolver dinero de las facturas pagadas",
+  },
+  {
     name: "plans:manage",
     description:
       "Cambiar los límites de los planes y dar licencias ilimitadas (o con límites en null). Por defecto, solo superadmin.",
@@ -130,6 +134,7 @@ export const BASE_ROLES: ReadonlyArray<
       "usage:read",
       "users:*",
       "accounts:manage",
+      "payments:refund",
       "devices:*",
       "apps:*",
       "cms:*",
@@ -161,7 +166,7 @@ export const BASE_ROLES: ReadonlyArray<
   {
     name: "billing",
     description: "Licencias y consumo.",
-    permissions: ["licenses:*", "usage:read", "tenants:read"],
+    permissions: ["licenses:*", "payments:refund", "usage:read", "tenants:read"],
   },
   { name: "viewer", description: "Solo lectura.", permissions: ["*:read"] },
 ];
