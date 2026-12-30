@@ -39,6 +39,20 @@ Zenith pregunta al servidor qué sabe hacer y se adapta solo; no hay nada que co
 | Dos escrituras que se bloquean             | PostgreSQL deshace una y Zenith la repite                                                 |
 | Transacciones (`/batch`)                   | No hay: responden 108, como en un MongoDB sin réplicas                                    |
 
+### Muchas altas con la misma clave única
+
+Si varias altas con el mismo valor en un índice único llegan a la vez, PostgreSQL las hace esperarse entre sí. Entra una, y a
+las demás las suelta poco a poco: con 50 a la vez medimos 39 segundos, con las conexiones ocupadas. Zenith lo evita dentro de
+cada proceso, porque envía una detrás de otra las que llevan la misma clave. Quedan las que coinciden entre réplicas, o las que
+escribe otro programa. Para que esas esperen menos, baja en PostgreSQL `deadlock_timeout`, que es de 1 segundo:
+
+```sql
+ALTER SYSTEM SET deadlock_timeout = '100ms';
+SELECT pg_reload_conf();
+```
+
+Con ese valor, los 39 segundos bajaron a entre 2 y 8.
+
 ## Qué hemos comprobado
 
 Las pruebas de integración de Zenith corren también sobre FerretDB en cada cambio. No hemos medido su rendimiento ni

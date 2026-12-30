@@ -145,6 +145,35 @@ export function createMongoAdapter(
     });
     return run;
   };
+  /** The fields of each unique index made through this adapter, by collection. */
+  const uniques = new Map<string, string[][]>();
+  const turns = new Map<string, Promise<unknown>>();
+  /**
+   * Inserts with the same value in a unique index go one after another, the rest at once. MongoDB answers the second one
+   * right away; PostgreSQL makes them wait for each other, and fifty at once held every connection for 40 seconds.
+   */
+  const inTurn = <T>(
+    collection: string,
+    doc: Record<string, unknown>,
+    fn: () => Promise<T>,
+  ): Promise<T> => {
+    const keys = (uniques.get(collection) ?? []).flatMap((fields) => {
+      const values = fields.map((f) =>
+        // deno-lint-ignore no-explicit-any
+        f.split(".").reduce((v: any, k) => v?.[k], doc)
+      );
+      return values.some((v) => v !== undefined)
+        ? [JSON.stringify([collection, fields, values])]
+        : [];
+    });
+    if (!keys.length || inTransaction()) return fn();
+    const mine = Promise.all(keys.map((k) => turns.get(k))).then(fn);
+    const done = mine.then(() => {}, () => {}).then(() => {
+      for (const k of keys) if (turns.get(k) === done) turns.delete(k);
+    });
+    for (const k of keys) turns.set(k, done);
+    return mine;
+  };
   const indexLimit = () => inTransaction() ? { maxTimeMS: TRANSACTION_INDEX_MS } : {};
   let replicated: Promise<boolean> | undefined;
   const isReplicated = () =>
@@ -428,8 +457,10 @@ export function createMongoAdapter(
       const { objectId, ...rest } = data as ZenithObject & { objectId?: string };
       const stored = toStoredDoc(rest);
       const doc = objectId ? { _id: toId(objectId), ...stored } : stored;
-      const result = await op((s) =>
-        db.collection(collection).insertOne(doc as Record<string, unknown>, s)
+      const result = await inTurn(
+        collection,
+        doc,
+        () => op((s) => db.collection(collection).insertOne(doc as Record<string, unknown>, s)),
       );
       return { ...data, objectId: result.insertedId.toString() };
     },
@@ -559,10 +590,18 @@ export function createMongoAdapter(
       await op((s) => db.collection(collection).deleteOne({ _id: toId(objectId) as ObjectId }, s));
     },
 
-    createIndex: async (collection, spec, options = {}) =>
-      await retryDeadlock(() =>
+    createIndex: async (collection, spec, options = {}) => {
+      if (options.unique) {
+        const fields = Object.keys(spec);
+        const known = uniques.get(collection) ?? [];
+        if (!known.some((k) => k.join() === fields.join())) {
+          uniques.set(collection, [...known, fields]);
+        }
+      }
+      return await retryDeadlock(() =>
         db.collection(collection).createIndex(spec, { ...options, ...indexLimit() })
-      ),
+      );
+    },
 
     dropIndex: async (collection, name) => {
       await db.collection(collection).dropIndex(name);
