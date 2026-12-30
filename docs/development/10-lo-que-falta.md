@@ -29,6 +29,10 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. Le faltan `$or`, `$ne`,
   `$exists` y los campos con punto, que usan las ACL y los roles, y las piezas que crean índices únicos.
 
+- **PostgreSQL:** funciona a través de FerretDB desde la 0.16.0 y el CI lo prueba en cada cambio, pero sin transacciones
+  (código 108) y con las diferencias que cuenta [PostgreSQL](../users/77-postgresql.md). No he medido su rendimiento, ni he
+  pasado a él los datos de una app que ya use MongoDB.
+
 ## Lo que espera a engine-auth
 
 engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:

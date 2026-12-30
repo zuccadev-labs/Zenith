@@ -107,15 +107,23 @@ export class EngineAuth {
       stderr: "piped",
     }).spawn();
     child.stderr.pipeTo(log.writable).catch(() => {});
+    let ended = "it is still running";
+    child.status.then((s) => ended = `it ended with code ${s.code}, signal ${s.signal}`);
+    let last: unknown = "no answer yet";
     const t = Date.now();
     for (;;) {
       try {
-        const up = (await fetch(`${url}/healthz`)).ok;
+        const up = (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(2000) })).ok;
         if (up && (!socket || (await Deno.stat(socket).then(() => true, () => false)))) break;
-      } catch { /* not yet */ }
+        last = up ? "it answers, but its socket is missing" : "/healthz says no";
+      } catch (e) {
+        last = e;
+      }
       if (Date.now() - t > 20_000) {
         throw new Error(
-          `engine-auth did not start: ${await Deno.readTextFile(`${dir}/engine.log`)}`,
+          `engine-auth did not start: ${ended}; ${last}; its log: ${await Deno.readTextFile(
+            `${dir}/engine.log`,
+          )}`,
         );
       }
       await new Promise((r) => setTimeout(r, 100));
