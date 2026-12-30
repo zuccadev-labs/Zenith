@@ -27,14 +27,18 @@ export async function makesCollections(
   }
 }
 
-/** PostgreSQL ends one of two writes that wait for each other, and undoes it: that one runs again. MongoDB never says so. */
-export async function retryDeadlock<T>(fn: () => Promise<T>, tries = 5): Promise<T> {
+/**
+ * PostgreSQL ends one of two writes that wait for each other, and undoes it: that one runs again. MongoDB never says so.
+ * By time and not by count: the other one always goes on, and while a new collection gets its indexes there are many.
+ */
+export async function retryDeadlock<T>(fn: () => Promise<T>, forMs = 20_000): Promise<T> {
+  const end = Date.now() + forMs;
   for (let i = 1;; i++) {
     try {
       return await fn();
     } catch (e) {
-      if (i >= tries || !/deadlock detected/i.test(String((e as Error)?.message))) throw e;
-      await new Promise((r) => setTimeout(r, i * 20 + Math.random() * 50));
+      if (Date.now() >= end || !/deadlock detected/i.test(String((e as Error)?.message))) throw e;
+      await new Promise((r) => setTimeout(r, Math.min(i, 10) * (20 + Math.random() * 50)));
     }
   }
 }
