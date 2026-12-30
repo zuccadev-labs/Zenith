@@ -31,7 +31,8 @@ async function withReplicas(n: number, fn: (replicas: any[], database: any) => P
   );
   try {
     const replicas = clients.map((client) => {
-      const db: any = createDb(() => createMongoAdapter(client.db(name)) as never);
+      const adapter = createMongoAdapter(client.db(name));
+      const db: any = createDb(() => adapter as never);
       const after: Record<string, any> = {}, before: Record<string, any> = {};
       const cloud = {
         define() {},

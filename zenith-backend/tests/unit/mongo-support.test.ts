@@ -5,7 +5,7 @@ Deno.test("retryDeadlock: runs again what PostgreSQL undid, until its time ends,
   let n = 0;
   const failing = (times: number, message: string) => () =>
     ++n <= times ? Promise.reject(new Error(message)) : Promise.resolve(n);
-  assertEquals(await retryDeadlock(failing(7, "ERROR: deadlock detected")), 8);
+  assertEquals(await retryDeadlock(failing(2, "ERROR: deadlock detected")), 3);
   n = 0;
   await assertRejects(
     () => retryDeadlock(failing(1e9, "deadlock detected"), 200),

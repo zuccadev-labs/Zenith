@@ -232,7 +232,8 @@ Deno.test({
     const client = await new MongoClient(MONGO!).connect();
     const mdb = client.db(`zenith_db_${Deno.pid}`);
     try {
-      const db = createDb(() => createMongoAdapter(mdb) as any);
+      const adapter = createMongoAdapter(mdb);
+      const db = createDb(() => adapter as any);
       const a = await db.create("Foo", { x: 1 });
       assert(a.objectId && a.createdAt);
       await db.create("Bar", { y: 2 });

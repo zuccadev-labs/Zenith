@@ -84,7 +84,8 @@ async function mongo(): Promise<[any, () => Promise<void>]> {
     .connect();
   const name = `vec_${crypto.randomUUID().slice(0, 8)}`;
   // deno-lint-ignore no-explicit-any
-  const db = createDb(() => createMongoAdapter(client.db(name) as any) as any);
+  const adapter = createMongoAdapter(client.db(name) as any);
+  const db = createDb(() => adapter as any);
   return [db, async () => {
     await client.db(name).dropDatabase();
     await client.close();

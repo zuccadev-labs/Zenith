@@ -21,7 +21,8 @@ Deno.test({
     const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
     const database = client.db(`erp${Date.now()}`);
     try {
-      const db = createDb(() => createMongoAdapter(database) as never);
+      const adapter = createMongoAdapter(database);
+      const db = createDb(() => adapter as never);
       // deno-lint-ignore no-explicit-any
       const fns: Record<string, (r: any) => Promise<unknown>> = {};
       const cloud = {
