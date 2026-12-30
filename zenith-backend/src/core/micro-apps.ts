@@ -5,6 +5,7 @@
  * after the engine boots, so the registry lives here and the licenses piece reads it live. Without that piece a
  * declaration has no effect: nothing is gated.
  */
+import { AppMap } from "./app-scope.ts";
 import type { KeyPolicy } from "../traits/tenant/tenant.trait.ts";
 
 /**
@@ -172,7 +173,7 @@ const APP_CLASS = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 export const LIMIT_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /** Every declared micro-app, by id. */
-export const MICRO_APPS = new Map<string, MicroApp>();
+export const MICRO_APPS: Map<string, MicroApp> = new AppMap<string, MicroApp>();
 
 /** `Zen.Apps`: declares the micro-apps this server sells. */
 export const ZenApps: {

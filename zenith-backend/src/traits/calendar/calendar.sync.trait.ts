@@ -15,6 +15,7 @@
  *   - iCal feed público por Contact/Deal
  *   - Detección de conflictos
  */
+import { AppMap } from "../../core/app-scope.ts";
 import {
   content,
   describeAnswers,
@@ -199,7 +200,7 @@ export interface CalendarSlot {
 }
 
 /** Registry of the calendar adapters of the app, keyed by provider. They win over the ones of the engine. */
-const CALENDAR_ADAPTERS = new Map<string, CalendarAdapterDef>();
+const CALENDAR_ADAPTERS = new AppMap<string, CalendarAdapterDef>();
 /** The adapters the engine brings. */
 const CALDAV = caldavAdapter();
 const BUILT_IN = ["caldav", "google"];

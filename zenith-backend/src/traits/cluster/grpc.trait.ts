@@ -1,6 +1,7 @@
 /**
  * gRPC server with mTLS and SPKI pinning (ADR-002): the app's routes for other nodes and clients (federation.ts).
  */
+import { asRequest } from "../../core/context.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { Buffer } from "node:buffer";
 import { productionMode } from "../../core/pipeline.ts";
@@ -59,7 +60,7 @@ export const gRPCTrait = createTraitDescriptor({
       mtlsConfig: null as unknown,
 
       startServer: async (port: number, services: Record<string, unknown> = {}) => {
-        const grpcModule = await import("@grpc/grpc-js");
+        const grpcModule = await asRequest(() => import("@grpc/grpc-js"));
         const server = new grpcModule.Server();
 
         for (const [, svc] of Object.entries(services)) {
@@ -132,8 +133,10 @@ export const gRPCTrait = createTraitDescriptor({
         }
         const address = `${options.hostname ?? (secure ? "0.0.0.0" : "127.0.0.1")}:${port}`;
         const start = async (): Promise<SharedServer> => {
-          const grpc = await import("@grpc/grpc-js");
-          const { federationDefinition, federationService } = await import("./federation.ts");
+          const grpc = await asRequest(() => import("@grpc/grpc-js"));
+          const { federationDefinition, federationService } = await asRequest(() =>
+            import("./federation.ts")
+          );
           const apps = new Map<string, AppHandler | null>();
           const server = new grpc.Server();
           server.addService(federationDefinition, federationService(apps));
@@ -210,8 +213,10 @@ export const gRPCTrait = createTraitDescriptor({
         request: unknown,
         metadata: Record<string, string> = {},
       ) => {
-        const grpcModule = await import("@grpc/grpc-js");
-        const { FEDERATION, federationDefinition } = await import("./federation.ts");
+        const grpcModule = await asRequest(() => import("@grpc/grpc-js"));
+        const { FEDERATION, federationDefinition } = await asRequest(() =>
+          import("./federation.ts")
+        );
         const method = serviceName === FEDERATION ? federationDefinition[methodName] : undefined;
         const md = new grpcModule.Metadata();
         for (const [k, v] of Object.entries(metadata)) md.set(k, v);

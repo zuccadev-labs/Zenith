@@ -96,7 +96,8 @@ import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
 import { type ServerSettings, serverSettings } from "./traits/parse-config/server-info.ts";
-import { shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
+import { drainAndStop, shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
+import { checkMounts, createMountHandler, type MountedApp, mountPath } from "./core/mount.ts";
 import {
   createOpenSearchAdapter,
   createOpenSearchClient,
@@ -116,13 +117,7 @@ import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
 import { appKeysOf, loadOrCreateAppKeys } from "./security/app-keys.ts";
 import { internalTokenPolicy } from "./security/internal-token.ts";
-import {
-  corsHeadersFor,
-  DEFAULT_CACHE_CONTROL,
-  proxyBootWarnings,
-  requestLogEnabled,
-  setCredentialedOrigins,
-} from "./core/pipeline.ts";
+import { proxyBootWarnings, setCredentialedOrigins } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.ts";
 import { mongoPresence } from "./traits/realtime/channel-presence.ts";
@@ -151,11 +146,16 @@ import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import {
   _cloudCodeRegistry,
   loadedEngineCopies,
+  removeApp,
+  setEngine,
   ZenAppRegistry,
   zenEventsEngine,
-  ZENITH_ENGINE,
   ZenShell,
 } from "./core/cloud.ts";
+import { forgetApp } from "./core/app-scope.ts";
+import { zenithContext } from "./core/context.ts";
+import { loadCloud, type ZenithCloud } from "./core/cloud-loader.ts";
+export type { ZenithCloud, ZenithCloudFunction } from "./core/cloud-loader.ts";
 import { EVENT_JOB_TYPE } from "./core/cloud-events.ts";
 import {
   codecFanout,
@@ -729,12 +729,27 @@ export type ZenithHandler = (
  * runs the engine migrations and builds the schema.
  *
  * @param config The app's configuration (app id, keys, database, features…).
+ * @param options `cloud`: Cloud Code of this app alone, when the process has several ({@link serveZenith}).
  * @returns The composed engine and its HTTP handler (`null` when no trait provides one); serve it
  *   with `Deno.serve`.
  * @throws {Error} When the configuration is invalid or a required service cannot be reached.
  */
 export async function createZenithApp(
   config: ZenithConfig,
+  options: { cloud?: ZenithCloud } = {},
+): Promise<{ engine: EngineAPI; handler: ZenithHandler | null }> {
+  forgetApp(config.appId);
+  // Every timer and listener that starts here keeps this context: that is how the work of an app outside its requests
+  // finds the app's data and its Cloud Code.
+  return await zenithContext.run(
+    { appId: config.appId, job: "boot", everyApp: true },
+    () => bootZenithApp(config, options.cloud),
+  );
+}
+
+async function bootZenithApp(
+  config: ZenithConfig,
+  cloud?: ZenithCloud,
 ): Promise<{ engine: EngineAPI; handler: ZenithHandler | null }> {
   console.log(`🚀 Bootstrapping Zenith Engine for App: ${config.appId}...`);
   assertSingleEngineCopy();
@@ -1628,7 +1643,7 @@ export async function createZenithApp(
     }
 
     // Before Cloud Code loads: a module that reaches the engine at import time (Zen.Stores…) finds it.
-    (ZENITH_ENGINE as { current: EngineAPI | null }).current = engine;
+    setEngine(config.appId, engine);
 
     // Cloud Code loads (and its defineSchema options, such as tenantScoped, take effect) before this function returns
     // the handler, and the server listens only once every app is composed: no request ever reaches a class whose
@@ -1655,6 +1670,12 @@ export async function createZenithApp(
           `[ZenithBoot] 🔒 Production Mode: Dynamic import skipped. Relying on statically linked manifest by CLI.`,
         );
       }
+    }
+
+    if (cloud) {
+      await loadCloud(cloud, config.appId);
+      await settleRegistrations();
+      assertSingleEngineCopy();
     }
 
     // With the Cloud Code loaded: the names of `captcha.functions` that are no function's, those of `/hooks` included.
@@ -1714,8 +1735,157 @@ export async function createZenithApp(
   } catch (error) {
     console.error(`❌ Failed to compose Zenith Engine for ${config.appId}:`, error);
     await databaseLayer?.closeConnections();
+    removeApp(config.appId);
     throw error;
   }
+}
+
+/** One app of {@link serveZenith}: its configuration, the path it answers under and its own Cloud Code. */
+export interface ZenithMount {
+  /** Where it answers: `/prod`, or `/` for the root. Several apps may share one: the application id chooses. */
+  path: string;
+  /** As for `createZenithApp`. `port` can be left out: the server that listens has it. */
+  config: Omit<ZenithConfig, "port"> & { port?: number };
+  /** Cloud Code of this app alone. What `config.cloudCodePath` loads is every app's. */
+  cloud?: ZenithCloud;
+}
+
+/** Apps running behind one handler. */
+export interface MountedZenith {
+  /**
+   * Answers for every app, `/health` and `/ready`. It expects the path as the client sent it, with the mount. Give it
+   * the client's address as `Deno.serve` does: without it nobody counts as localhost and the master key is refused.
+   */
+  handler: ZenithHandler;
+  /** The engines, in the order given. */
+  engines: readonly EngineAPI[];
+  /** Ends the background work of every app. */
+  stop(): Promise<void>;
+}
+
+/**
+ * Boots several apps to put them inside a server of yours (`Deno.serve`, Hono, Express), each under its path, like
+ * `app.use("/prod", server.app)` in Parse Server. To let Zenith listen, use {@link serveZenith}.
+ *
+ * @example
+ * ```ts
+ * const zenith = await mountZenith([{ path: "/prod", config: prod }, { path: "/dev", config: dev }]);
+ * Deno.serve((req, info) =>
+ *   new URL(req.url).pathname === "/" ? new Response("home") : zenith.handler(req, info)
+ * );
+ * ```
+ */
+export async function mountZenith(mounts: readonly ZenithMount[]): Promise<MountedZenith> {
+  const running = await bootMounts(mounts);
+  return { handler: running.handler, engines: running.engines, stop: () => running.stop() };
+}
+
+/** Composes every app, or none: one that fails stops the ones already up. */
+async function bootMounts(mounts: readonly ZenithMount[]) {
+  const paths = mounts.map((m) => mountPath(m.path));
+  checkMounts(mounts);
+  const engines: EngineAPI[] = [];
+  const apps: MountedApp[] = [];
+  const stop = async (server?: Deno.HttpServer) => {
+    await drainAndStop(server, engines as unknown as Record<string, unknown>[]);
+    for (const { appId } of apps) removeApp(appId);
+  };
+  try {
+    for (const [i, { config, cloud }] of mounts.entries()) {
+      const { engine, handler } = await createZenithApp({
+        ...config,
+        port: config.port ?? DEFAULT_PORT,
+        serverURL: config.serverURL ||
+          `http://localhost:${config.port ?? DEFAULT_PORT}${paths[i]}`,
+      }, { cloud });
+      engines.push(engine);
+      const observability = engine["observability"] as { ready?: MountedApp["ready"] } | undefined;
+      apps.push({ path: paths[i], appId: config.appId, handler, ready: observability?.ready });
+      console.log(
+        handler
+          ? `🔗 Mounted App ID '${config.appId}' at ${paths[i] || "/"}`
+          : `⚙️  Node ${config.appId} started without HTTP routing (Topology: ${
+            config.topology?.join(",")
+          })`,
+      );
+    }
+  } catch (e) {
+    await stop();
+    throw e;
+  }
+  return { engines, apps, handler: createMountHandler(apps) as ZenithHandler, stop };
+}
+
+/**
+ * Serves several apps from one process and one port, each with its database, keys and Cloud Code. SIGTERM and SIGINT
+ * finish the requests in progress and stop every app. `ZENITH_METRICS_PORT` opens the metrics listener.
+ *
+ * @param mounts The apps. Two with one application id stop the boot; two on one database are warned of.
+ * @param options `port`: by default, the first app's, or 1409. `hostname`: by default, every interface.
+ * @returns The apps running, and `server` unless none of them has HTTP routes. `stop()` also closes the server.
+ *
+ * @example
+ * ```ts
+ * await serveZenith([
+ *   { path: "/prod", config: prod, cloud: "./cloud/main.ts" },
+ *   { path: "/dev", config: dev, cloud: "./cloud/main.ts" },
+ * ], { port: 1337 });
+ * ```
+ */
+export async function serveZenith(
+  mounts: readonly ZenithMount[],
+  options: { port?: number; hostname?: string } = {},
+): Promise<MountedZenith & { server?: Deno.HttpServer }> {
+  const port = options.port ?? mounts[0]?.config.port ?? DEFAULT_PORT;
+  const running = await bootMounts(
+    mounts.map((m) => ({ ...m, config: { ...m.config, port } })),
+  );
+  const { engines, apps, handler } = running;
+
+  let server: Deno.HttpServer | undefined;
+  const unlisten = shutdownOnSignal(
+    () => server,
+    engines as unknown as Record<string, unknown>[],
+  );
+
+  // Prometheus scrape listener (observability/metrics-server.ts): its own port, metrics only, every app.
+  const metricsPort = Number(Deno.env.get("ZENITH_METRICS_PORT") ?? 0);
+  const sources = engines.flatMap((engine, i) => {
+    const registry = engine["metric-registry"] as { toPrometheus?: () => string } | undefined;
+    return registry?.toPrometheus
+      ? [{ labels: { app: apps[i].appId }, text: () => registry.toPrometheus!() }]
+      : [];
+  });
+  const metrics = metricsPort > 0 && sources.length > 0
+    ? serveMetrics({
+      port: metricsPort,
+      hostname: Deno.env.get("ZENITH_METRICS_HOST") ?? undefined,
+      sources: () => sources,
+    })
+    : undefined;
+
+  const stop = async () => {
+    unlisten();
+    await metrics?.shutdown();
+    await running.stop(server);
+  };
+  if (apps.some((a) => a.handler)) {
+    try {
+      server = Deno.serve(
+        { port, ...(options.hostname ? { hostname: options.hostname } : {}) },
+        handler,
+      );
+    } catch (e) {
+      await stop();
+      throw e;
+    }
+    console.log(
+      `🌐 Zenith Master Server listening on http://localhost:${(server.addr as Deno.NetAddr).port}`,
+    );
+  } else {
+    console.log(`🚀 Zenith Cluster Node running in purely specialized topology (No HTTP Server).`);
+  }
+  return { handler, engines, stop, ...(server ? { server } : {}) };
 }
 
 if (import.meta.main) {
@@ -1727,176 +1897,10 @@ if (import.meta.main) {
   if (RuntimeMode.isProduction) {
     console.log("[Zenith] 🔒 Production mode — fail-closed security enforced.");
   }
-
-  const mountedApps = new Map<
-    string,
-    Map<string, {
-      httpHandler: (req: Request) => Promise<Response>;
-    }>
-  >();
-
-  const metricsSources: Array<{ labels: Record<string, string>; text: () => string }> = [];
-  const engines: EngineAPI[] = [];
-  const readiness: Array<{ appId: string; ready: () => Promise<{ status?: string }> }> = [];
-  for (const appDef of apps) {
-    const { engine, handler } = await createZenithApp(appDef.config);
-    engines.push(engine);
-    const observability = engine["observability"] as
-      | { ready?: () => Promise<{ status?: string }> }
-      | undefined;
-    if (observability?.ready) {
-      readiness.push({ appId: appDef.config.appId, ready: observability.ready });
-    }
-    const registry = engine["metric-registry"] as { toPrometheus?: () => string } | undefined;
-    if (registry?.toPrometheus) {
-      metricsSources.push({
-        labels: { app: appDef.config.appId },
-        text: () => registry.toPrometheus!(),
-      });
-    }
-    if (handler) {
-      if (!mountedApps.has(appDef.mountPath)) {
-        mountedApps.set(appDef.mountPath, new Map());
-      }
-
-      // WebSockets (/livequery, /media/:roomId) go through the same handler: their routes upgrade the request.
-      mountedApps.get(appDef.mountPath)!.set(appDef.config.appId, { httpHandler: handler });
-      console.log(`🔗 Mounted App ID '${appDef.config.appId}' at ${appDef.mountPath}`);
-    } else {
-      console.log(
-        `⚙️  Node ${appDef.config.appId} started without HTTP routing (Topology: ${
-          appDef.config.topology?.join(",")
-        })`,
-      );
-    }
-  }
-
-  // SIGTERM/SIGINT: finish the requests in progress, stop every app's background work (queue, webhooks, the last
-  // flush to Loki and remote_write), then exit.
-  let server: Deno.HttpServer | undefined;
-  shutdownOnSignal(() => server, engines as unknown as Record<string, unknown>[]);
-
-  // Prometheus scrape listener (observability/metrics-server.ts): its own port, metrics only, every app.
-  const metricsPort = Number(Deno.env.get("ZENITH_METRICS_PORT") ?? 0);
-  if (metricsPort > 0 && metricsSources.length > 0) {
-    serveMetrics({
-      port: metricsPort,
-      hostname: Deno.env.get("ZENITH_METRICS_HOST") ?? undefined,
-      sources: () => metricsSources,
-    });
-  }
-
-  if (mountedApps.size > 0) {
-    const port = apps.length > 0 ? apps[0].config.port : DEFAULT_PORT;
-
-    const logRequests = requestLogEnabled();
-    server = Deno.serve({ port }, async (req: Request, info: Deno.ServeHandlerInfo) => {
-      const url = new URL(req.url);
-      // Process health for Kubernetes probes and load balancers: no Application ID, no mount path. The server only
-      // listens once every app is composed, so answering means it is up. Before, /health outside a mount was 404
-      // and the chart's probes never passed.
-      if ((url.pathname === "/health" || url.pathname === "/healthz") && req.method === "GET") {
-        return Response.json({ status: "ok", apps: apps.length }, {
-          headers: { "Cache-Control": DEFAULT_CACHE_CONTROL },
-        });
-      }
-      // Readiness for the Kubernetes readinessProbe: every app's database (and external cache)
-      // answers. 503 with each app's checks when one does not, so the pod leaves the Service.
-      if ((url.pathname === "/ready" || url.pathname === "/readyz") && req.method === "GET") {
-        const reports = await Promise.all(
-          readiness.map(async (r) => [r.appId, await r.ready()] as const),
-        );
-        const ready = reports.every(([, rep]) => rep.status === "ready");
-        return Response.json({
-          status: ready ? "ready" : "unavailable",
-          apps: Object.fromEntries(reports),
-        }, {
-          status: ready ? 200 : 503,
-          headers: { "Cache-Control": DEFAULT_CACHE_CONTROL },
-        });
-      }
-      const appIdHeader = req.headers.get("Zen-Application-Id") ??
-        req.headers.get("X-Parse-Application-Id") ?? url.searchParams.get("appId");
-
-      if (logRequests && req.method !== "OPTIONS") {
-        console.log(`[request] ${req.method} ${url.pathname} - appId: ${appIdHeader}`);
-      }
-
-      for (const [mountPath, appHandlers] of mountedApps.entries()) {
-        if (url.pathname.startsWith(mountPath)) {
-          if (req.method === "OPTIONS") {
-            return new Response(null, {
-              status: 204,
-              headers: corsHeadersFor(req),
-            });
-          }
-
-          let appEntry: typeof appHandlers extends Map<string, infer V> ? V : never = null as never;
-          if (appIdHeader && appHandlers.has(appIdHeader)) {
-            appEntry = appHandlers.get(appIdHeader)!;
-          } else if (appHandlers.size === 1) {
-            appEntry = Array.from(appHandlers.values())[0];
-          }
-
-          if (appEntry) {
-            const newPathname = url.pathname.slice(mountPath.length) || "/";
-            const newUrl = new URL(newPathname + url.search, url.origin);
-            // The app sees paths without its mount: X-Forwarded-Prefix tells it (absolute URLs it
-            // returns, such as signed file URLs). Set here, overwriting any value from the client.
-            const forwardedHeaders = new Headers(req.headers);
-            forwardedHeaders.set("x-forwarded-prefix", mountPath);
-            const newReq = new Request(
-              newUrl.href,
-              {
-                method: req.method,
-                headers: forwardedHeaders,
-                body: req.body,
-                duplex: "half",
-              } as RequestInit & { duplex: "half" },
-            );
-            // The pipeline reads the client address from here (master key only from localhost,
-            // rate limits per client). Without it every request looked local.
-            (newReq as unknown as { __socketAddr: Deno.NetAddr }).__socketAddr = info
-              .remoteAddr as Deno.NetAddr;
-            // A WebSocket route upgrades the request the server received, not this rewritten copy (core/ws.ts).
-            if ((req.headers.get("upgrade") ?? "").toLowerCase() === "websocket") {
-              (newReq as unknown as { __upgradeSource: Request }).__upgradeSource = req;
-            }
-            return await appEntry.httpHandler(newReq);
-          } else {
-            return new Response(
-              JSON.stringify({
-                code: 212,
-                error: "Invalid or missing Application ID for this mount path.",
-              }),
-              {
-                status: 403,
-                headers: {
-                  "Content-Type": "application/json",
-                  "Cache-Control": DEFAULT_CACHE_CONTROL,
-                  ...corsHeadersFor(req),
-                },
-              },
-            );
-          }
-        }
-      }
-
-      return new Response(
-        JSON.stringify({ code: 101, error: "No Zenith App mounted at this path." }),
-        {
-          status: 404,
-          headers: {
-            "Content-Type": "application/json",
-            "Cache-Control": DEFAULT_CACHE_CONTROL,
-            "Access-Control-Allow-Origin": "*",
-          },
-        },
-      );
-    });
-
-    console.log(`🌐 Zenith Master Server listening on http://localhost:${port}`);
-  } else {
-    console.log(`🚀 Zenith Cluster Node running in purely specialized topology (No HTTP Server).`);
-  }
+  await serveZenith(
+    apps.map((a: { mountPath: string; config: ZenithConfig }) => ({
+      path: a.mountPath,
+      config: a.config,
+    })),
+  );
 }

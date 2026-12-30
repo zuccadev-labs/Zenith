@@ -422,8 +422,9 @@ export default {
 direcciones de loopback, y cualquier otra URL detiene el arranque.
 
 Los consumidores de cola se registran desde Cloud Code con `Zen.Cells.consume("EMAILS", async (batch, env) => { … })`.
-Como `Zen.Cells.define`, vale para todas las apps del servidor, también las que arrancan después, y uno posterior
-para la misma cola sustituye al anterior. Corre sobre la cola de trabajos de cada app: una app sin la pieza `queue`
+Como `Zen.Cells.define`, vale para todas las apps del servidor, también las que arrancan después, salvo que lo registre el
+`cloud` de una app ([Varias apps](./76-varias-apps.md)): entonces es solo suyo. Uno posterior para la misma cola sustituye al
+anterior. Corre sobre la cola de trabajos de cada app: una app sin la pieza `queue`
 avisa en el log y deja los mensajes en la cola. Los traits y el `engine` que devuelve `createZenithApp` tienen
 además `consume()` en la capacidad `cells`, solo para esa app. Los mensajes sin `ack` (porque el consumidor lanza o
 llama a `retry()`) vuelven a la cola de trabajos con su espera.

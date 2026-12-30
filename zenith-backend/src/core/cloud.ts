@@ -127,10 +127,8 @@ import {
   type PermissionInfo,
 } from "../security/permissions.ts";
 
-/**
- * Registro de Apps para Cross-Tenant Queries en la misma RAM.
- */
-export const ZenAppRegistry = new Map<string, any>();
+export { ZenAppRegistry } from "./app-scope.ts";
+import { AppMap, appToUse, forgetApp, registeringApp, ZenAppRegistry } from "./app-scope.ts";
 
 // ─── Tipos del Cloud Code ──────────────────────────────────────────────────────
 
@@ -581,10 +579,11 @@ type TriggerCategory =
   | "afterDeleteFile";
 
 // ─── Store Global de Cloud Code ────────────────────────────────────────────────
+// Shared by the apps of the process, except what one registers for itself (core/app-scope.ts).
 
 /** Registro de Cloud Functions */
 const _functions: Map<string, { handler: CloudFunctionHandler; validator?: CloudValidator }> =
-  new Map();
+  new AppMap();
 
 /** Registro de Triggers (por categoría y className) */
 const _triggers: Map<
@@ -599,10 +598,10 @@ const _triggers: Map<
 > = new Map();
 
 /** Registro de Background Jobs */
-const _jobs: Map<string, CloudJobHandler> = new Map();
+const _jobs: Map<string, CloudJobHandler> = new AppMap();
 
 /** Schedules of jobs (`Zen.Cloud.schedule`), by name. */
-const _schedules: Map<string, CloudSchedule> = new Map();
+const _schedules: Map<string, CloudSchedule> = new AppMap();
 
 /**
  * `request.log` of a function: object arguments go out with the sensitive keys redacted, and text arguments without
@@ -629,7 +628,7 @@ export interface CloudJobOptions {
 }
 
 /** Options of each job, by name. */
-const _jobOptions: Map<string, CloudJobOptions> = new Map();
+const _jobOptions: Map<string, CloudJobOptions> = new AppMap();
 
 /** How deep `Zen.Cloud.run` may nest (a function calling a function calling…), so a loop ends with an error. */
 export const MAX_RUN_DEPTH = 8;
@@ -737,7 +736,7 @@ for (
     "afterDeleteFile",
   ] as const
 ) {
-  _triggers.set(cat, new Map());
+  _triggers.set(cat, new AppMap());
 }
 
 // ─── API Pública: Zenith.Cloud ──────────────────────────────────────────────────
@@ -1500,12 +1499,12 @@ export const ZenCloud: ZenCloudAPI = {
       ...(license ? { license } : {}),
       log: functionLog(name, redact, callParams),
     };
-    const appId = ctx?.appId ?? Array.from(ZenAppRegistry.keys())[0] ?? "";
+    const appId = appToUse("Zen.Cloud.run") ?? "";
     // Only the known fields pass to the nested call: nothing else in the caller's context is inherited.
     const execute = () =>
       zenithContext.run(
         {
-          appId: ctx?.appId ?? appId,
+          appId,
           ...(ctx?.auth ? { auth: ctx.auth } : {}),
           ...(ctx?.masterKey ? { masterKey: ctx.masterKey } : {}),
           ...(ctx?.job ? { job: ctx.job } : {}),
@@ -2115,8 +2114,7 @@ interface CloudCrud {
  * registered without it (a test double) writes straight to the adapter, as Zen.DB did until 0.3.15.
  */
 function crudOf(options?: { targetAppId?: string }): CloudCrud | null {
-  const appId = options?.targetAppId ?? zenithContext.getStore()?.appId;
-  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  const app = ZenAppRegistry.get(options?.targetAppId ?? appToUse("Zen.DB") ?? "");
   return typeof app?.crud?.cloudCreate === "function" ? app.crud : null;
 }
 
@@ -2186,8 +2184,7 @@ function zenNoTriggers(options?: ZenDBWriteOptions): void {
 function liveQueryOf(
   options?: { targetAppId?: string },
 ): { publish?: (op: string, cls: string, obj: unknown, orig?: unknown) => Promise<void> } | null {
-  const appId = options?.targetAppId ?? zenithContext.getStore()?.appId;
-  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  const app = ZenAppRegistry.get(options?.targetAppId ?? appToUse("Zen.DB") ?? "");
   return typeof app?.liveQuery?.publish === "function" ? app.liveQuery : null;
 }
 
@@ -2408,22 +2405,18 @@ export const ZenDB: ZenDBAPI = {
   /**
    * Obtiene el adaptador de base de datos para el appId activo.
    * Resuelve automáticamente según el contexto multi-tenant (AsyncLocalStorage).
-   * Si no hay app activa, toma la primera app registrada (fallback seguro).
+   * Fuera de una petición es la única app del proceso; si hay varias, lanza.
    *
    * @returns DatabaseAdapter — adaptador de base de datos (MongoDB, ScyllaDB, etc.)
    * @throws Error si no hay apps registradas en el registry
    */
   // deno-lint-ignore no-explicit-any
   getAdapter: (): any => {
-    const ctx = zenithContext.getStore();
-    if (!ctx || !ctx.appId) {
-      const firstApp = Array.from(ZenAppRegistry.values())[0];
-      if (!firstApp) throw new Error("Zen.DB is not initialized yet. No apps found in Registry.");
-      return firstApp.db;
-    }
-    const app = ZenAppRegistry.get(ctx.appId);
+    const appId = appToUse("Zen.DB");
+    if (!appId) throw new Error("Zen.DB is not initialized yet. No apps found in Registry.");
+    const app = ZenAppRegistry.get(appId);
     if (!app || !app.db) {
-      throw new Error(`Zen.DB Error: No DB adapter found for appId '${ctx.appId}'`);
+      throw new Error(`Zen.DB Error: No DB adapter found for appId '${appId}'`);
     }
     return app.db;
   },
@@ -2910,6 +2903,29 @@ export const ZenDB: ZenDBAPI = {
   },
 };
 
+// A call with `targetAppId` runs as that app's: its triggers, schemas and roles, never the calling app's. `at` is where
+// each method takes its options.
+for (
+  const [method, at] of [
+    ...[["find", 2], ["findOne", 2], ["count", 2], ["insert", 2], ["update", 3], ["updateIf", 4]],
+    ...[["increment", 4], ["delete", 2]],
+  ] as const
+) {
+  // deno-lint-ignore no-explicit-any
+  const calls = ZenDB as any;
+  const run = calls[method];
+  // deno-lint-ignore no-explicit-any
+  calls[method] = async (...args: any[]) => {
+    const target = args[at]?.targetAppId;
+    const store = zenithContext.getStore();
+    if (!target || target === store?.appId) return await run(...args);
+    return await zenithContext.run(
+      { ...(store ?? { job: "Zen.App" }), appId: target, microApp: undefined },
+      () => run(...args),
+    );
+  };
+}
+
 // ─── Customers' keys (Zen.Keys) ─────────────────────────────
 
 /** A customer key as `Zen.Keys` lists it: never the hash nor the secret. */
@@ -2957,7 +2973,7 @@ const keysPiece = (): { keys: TenantKeysPiece; appId: string } => {
         : "Zen.Keys: the engine has not started yet.",
     );
   }
-  const appId = zenithContext.getStore()?.appId ?? Array.from(ZenAppRegistry.keys())[0];
+  const appId = appToUse("Zen.Keys");
   if (!appId) throw new Error("Zen.Keys: no app to work on.");
   return { keys, appId };
 };
@@ -3081,7 +3097,7 @@ export const ZenTenants: {
  */
 export const zenEventsEngine: ZenEventsInternals = createZenEvents({
   engine: () => ZENITH_ENGINE.current as never,
-  defaultAppId: () => Array.from(ZenAppRegistry.keys())[0],
+  defaultAppId: () => appToUse("Zen.Events"),
 });
 
 /**
@@ -3138,7 +3154,7 @@ const enginePiece = <T>(api: string, name: string, feature: string): T => {
 };
 
 const zenWorkers = createZenWorkers({
-  current: () => ZENITH_ENGINE.current,
+  current: () => registeringEngine(),
   piece: enginePiece,
 });
 
@@ -3432,7 +3448,7 @@ export const ZenMetering: {
       "metering",
       "metering",
     );
-    const appId = zenithContext.getStore()?.appId ?? Array.from(ZenAppRegistry.keys())[0];
+    const appId = appToUse("Zen.Metering");
     if (!appId) throw new Error("Zen.Metering: no app to work on.");
     return await m.usage(appId, month, opts.tenantId) as ZenUsage;
   },
@@ -3505,8 +3521,7 @@ export interface ZenChannelsAPI {
 }
 
 const channelHub = (options: { targetAppId?: string }): ChannelHub => {
-  const appId = options.targetAppId ?? zenithContext.getStore()?.appId;
-  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  const app = ZenAppRegistry.get(options.targetAppId ?? appToUse("Zen.Channels") ?? "");
   if (!app?.channels) {
     throw new Error("Zen.Channels: the realtime piece is off, or the engine has not started yet.");
   }
@@ -3740,7 +3755,7 @@ export const ZenAgents: {
 } = {
   registerAgent: (agent) =>
     void registerInPiece(
-      ZENITH_ENGINE.current,
+      registeringEngine(),
       `Zen.Agents.registerAgent("${agent?.id}")`,
       "adkAgents",
       "agents",
@@ -3748,7 +3763,7 @@ export const ZenAgents: {
     ),
   registerTool: (tool) =>
     void registerInPiece(
-      ZENITH_ENGINE.current,
+      registeringEngine(),
       `Zen.Agents.registerTool("${tool?.name}")`,
       "adkAgents",
       "agents",
@@ -3759,7 +3774,7 @@ export const ZenAgents: {
     const master = useMasterKey === true;
     // The run's own context, so that Zen.DB in a tool has the same access. `job` and `masterKey` would be the server.
     const { job, masterKey: _key, ...request } = store ??
-      { appId: Array.from(ZenAppRegistry.keys())[0] ?? "" };
+      { appId: appToUse("Zen.Agents") ?? "" };
     return await zenithContext.run(master ? { ...request, masterKey: true } : request, async () => {
       const { user, tenantId } = await zenWriter();
       // A job is the project's own work: nobody can start more of them.
@@ -4002,7 +4017,19 @@ const _customRoutes: CustomRouteConfig[] = [];
  * One table for the process, like `Zen.Cloud.define`: every app of the server serves them, after the engine's own
  * routes, so they cannot shadow one. They are read when the handler is built: a route defined later is not served.
  */
-export const customRouteTable: Array<{
+export const customRouteTable: CustomRoute[] = [];
+
+/** The routes one app defined for itself, by method and path: it serves these instead of the shared one. */
+const _ownRoutes = new AppMap<string, { route: CustomRoute; config: CustomRouteConfig }>();
+const routeKey = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+
+/** The routes the running code's app serves: its own, and the shared ones it does not replace. */
+export const customRoutes = (): CustomRoute[] => [
+  ...customRouteTable.filter((r) => !_ownRoutes.has(routeKey(r))),
+  ...[..._ownRoutes.values()].map((own) => own.route),
+];
+
+interface CustomRoute {
   method: string;
   path: string;
   access: RouteAccess;
@@ -4013,7 +4040,7 @@ export const customRouteTable: Array<{
   // deno-lint-ignore no-explicit-any
   handler: (req: Request, ctx: any) => Promise<Response>;
   _openapi: Record<string, unknown>;
-}> = [];
+}
 
 const ROUTE_METHODS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH"]);
 const refused = (status: number, code: number, error: string) =>
@@ -4127,7 +4154,12 @@ export const ZenAPI = {
       _openapi: { tags: ["Custom"], summary: `${method} ${config.path}`, ...config._openapi },
     };
     const at = customRouteTable.findIndex((r) => r.method === method && r.path === config.path);
-    if (at >= 0) {
+    if (registeringApp()) {
+      _ownRoutes.set(routeKey(route), {
+        route,
+        config: { ...config, method: method as CustomRouteConfig["method"] },
+      });
+    } else if (at >= 0) {
       customRouteTable[at] = route;
       _customRoutes[at] = { ...config, method: method as CustomRouteConfig["method"] };
     } else {
@@ -4140,7 +4172,11 @@ export const ZenAPI = {
       })`,
     );
   },
-  getRoutes: (): CustomRouteConfig[] => _customRoutes,
+  /** The routes of the running code's app: its own and the shared ones. */
+  getRoutes: (): CustomRouteConfig[] => [
+    ..._customRoutes.filter((r) => !_ownRoutes.has(routeKey(r))),
+    ...[..._ownRoutes.values()].map((own) => own.config),
+  ],
 };
 
 // ─── Plugins Export Namespace ───────────────────────────────────────────────────
@@ -4266,7 +4302,40 @@ export interface ZenAppHandle {
   };
 }
 
-export const ZENITH_ENGINE: { current: Record<string, unknown> | null } = { current: null };
+type Engine = Record<string, unknown>;
+let lastEngine: Engine | null = null;
+const engines = new Map<string, Engine>();
+
+/** `current`: the engine of the running code's app. Assigning it sets the one for code of no booted app. */
+export const ZENITH_ENGINE: { current: Engine | null } = {
+  get current() {
+    if (!engines.size) return lastEngine;
+    // Inside an app that is still composing there is none yet, never another app's.
+    const app = zenithContext.getStore()?.appId || (engines.size > 1 ? appToUse("Zen") : undefined);
+    return app ? engines.get(app) ?? null : lastEngine;
+  },
+  set current(engine) {
+    lastEngine = engine;
+  },
+};
+
+/** Whose pieces Cloud Code registers in: its app's; for shared code, the ones of the app that is loading it. */
+const registeringEngine = (): Engine | null =>
+  registeringApp() ? ZENITH_ENGINE.current : lastEngine;
+
+/** Makes `engine` what `Zen` reaches in `appId`'s code (createZenithApp). */
+export function setEngine(appId: string, engine: Engine): void {
+  engines.set(appId, engine);
+  lastEngine = engine;
+}
+
+/** Forgets a stopped app: its data, its engine and what it registered for itself. */
+export function removeApp(appId: string): void {
+  if (lastEngine === engines.get(appId)) lastEngine = null;
+  engines.delete(appId);
+  ZenAppRegistry.delete(appId);
+  forgetApp(appId);
+}
 
 /**
  * Every copy of this module loaded in the process. Two copies (two engine versions, or two import maps that resolve
@@ -4359,8 +4428,8 @@ export const ZenAuth: {
 /** `Zen.Stores`: the external stores of micro-apps (ADR-022), by the name `zen.config.ts` gives them. */
 export const ZenStores: { get(name: string): SurrealStore } = {
   /**
-   * The store, or, before the engine is composed (Cloud Code imported first, as in a compiled binary), a handle that
-   * finds it on its first query. With the engine composed and the piece off, it throws.
+   * The store, or, before the engine is composed (Cloud Code imported first, as in a compiled binary) and in code that
+   * several apps share, a handle that finds it on its first query. With the engine composed and the piece off, it throws.
    */
   get(name: string): SurrealStore {
     const resolve = (): SurrealStore => {
@@ -4375,7 +4444,10 @@ export const ZenStores: { get(name: string): SurrealStore } = {
       }
       return stores.get(name);
     };
-    if (ZENITH_ENGINE.current) return resolve();
+    // A shared module does not know yet which of several apps will ask.
+    if ((engines.size < 2 || zenithContext.getStore()?.appId) && ZENITH_ENGINE.current) {
+      return resolve();
+    }
     return {
       kind: "surrealdb",
       get namespace() {

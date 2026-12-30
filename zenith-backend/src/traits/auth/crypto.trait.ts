@@ -2,6 +2,7 @@
 /**
  * Argon2id password hashing, HMAC-SHA256 signing, AES-256-GCM symmetric encryption (Fortune 500-grade).
  */
+import { asRequest } from "../../core/context.ts";
 import { describeAnswers, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { randomBytes, randomHex, sha256Hex, toHex } from "../../core/crypto.ts";
@@ -27,12 +28,12 @@ export const CryptoTrait = createTraitDescriptor({
     const traitApi: any = {
       hash: {
         argon2id: async (password: string, salt?: Uint8Array): Promise<string> => {
-          const argon2 = await import("@node-rs/argon2");
+          const argon2 = await asRequest(() => import("@node-rs/argon2"));
           const result = await argon2.hash(password, { algorithm: 2 });
           return result;
         },
         verifyArgon2id: async (hash: string, password: string): Promise<boolean> => {
-          const argon2 = await import("@node-rs/argon2");
+          const argon2 = await asRequest(() => import("@node-rs/argon2"));
           return await argon2.verify(hash, password);
         },
         sha256: (input: string | Uint8Array): Promise<string> => sha256Hex(input),

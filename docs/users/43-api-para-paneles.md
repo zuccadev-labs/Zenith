@@ -282,7 +282,7 @@ van en inglés, como los mensajes de error.
 
 - `access` es quién puede llamar a la función: `public`, `user` o `master`. `roles` y `params` salen de su validador, y
   `app` dice de qué micro-app es. Las funciones publicadas para agentes llevan `mcp: true`.
-- Varias apps en un mismo servidor comparten Cloud Code, así que todas ven la misma lista.
+- Con [varias apps en un servidor](./76-varias-apps.md), cada una ve lo suyo y lo que comparten todas.
 - `source.reason` es `disabled` si no lo has encendido, `compiled` si el servidor es un binario de `zen compile`, que no
   lleva el código, o `not-found` si la carpeta no está en esa máquina.
 

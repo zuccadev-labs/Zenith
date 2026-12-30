@@ -17,6 +17,7 @@
  *   4. Crea o actualiza MessageThreads y Messages
  *   5. Emite eventos para Webhooks y Notificaciones
  */
+import { AppMap } from "../../core/app-scope.ts";
 import {
   describeAnswers,
   describeBodies,
@@ -220,7 +221,7 @@ export interface EmailMessage {
 }
 
 /** Registry of the email adapters of the app, keyed by provider. They win over the ones of the engine. */
-const EMAIL_ADAPTERS = new Map<string, EmailAdapterDef>();
+const EMAIL_ADAPTERS = new AppMap<string, EmailAdapterDef>();
 /** The adapters the engine brings. */
 const BUILT_IN = imapSmtpAdapter();
 /** `gmail` and `outlook` too, for a channel that says where it is (connected, or with an app password). */

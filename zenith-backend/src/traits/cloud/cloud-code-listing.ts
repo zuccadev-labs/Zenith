@@ -9,7 +9,7 @@
  */
 import { describeAnswers, listOf, object, oneOf, results } from "../../core/openapi-body.ts";
 import { fromFileUrl, join, relative } from "@std/path";
-import { _cloudCodeRegistry, type CloudValidator, customRouteTable } from "../../core/cloud.ts";
+import { _cloudCodeRegistry, type CloudValidator, customRoutes } from "../../core/cloud.ts";
 import { appOfFunction } from "../../core/micro-apps.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { functionAccess } from "./validator.ts";
@@ -117,7 +117,7 @@ function describe(name: string, v: CloudValidator | undefined) {
   };
 }
 
-/** What is registered. Cloud Code is one registry per process: every app of the server shares it. */
+/** What the running request's app has: what it registered for itself and what every app shares. */
 export function cloudCodeListing() {
   const r = _cloudCodeRegistry;
   const byName = <T extends { name: string }>(rows: T[]) =>
@@ -137,7 +137,7 @@ export function cloudCodeListing() {
         ...(app ? { app } : {}),
       })),
     ),
-    routes: customRouteTable.map(({ method, path, access }) => ({ method, path, access })),
+    routes: customRoutes().map(({ method, path, access }) => ({ method, path, access })),
   };
 }
 

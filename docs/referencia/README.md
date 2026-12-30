@@ -13,7 +13,7 @@ Documenta 690 rutas con todas las piezas: 358 se montan con las piezas por defec
 
 ## Cómo se llama
 
-Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; en un arranque con varias apps, del `mountPath` de cada una.
+Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; en un arranque con varias apps, de la ruta de cada una.
 
 | Cabecera                                                  | Cuándo                                                               |
 | --------------------------------------------------------- | -------------------------------------------------------------------- |

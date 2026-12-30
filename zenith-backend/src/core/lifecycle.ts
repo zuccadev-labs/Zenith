@@ -125,12 +125,12 @@ export async function drainAndStop(
 
 /**
  * On SIGTERM or SIGINT, {@link drainAndStop} and exit with 0. Without it a restart cuts the requests and jobs in
- * progress. A second signal does not wait.
+ * progress. A second signal does not wait. The function it returns stops listening for them.
  */
 export function shutdownOnSignal(
   server: () => Drainable | undefined,
   engines: readonly Record<string, unknown>[],
-): void {
+): () => void {
   let stopping = false;
   const stop = async (signal: string) => {
     if (stopping) Deno.exit(1);
@@ -139,11 +139,15 @@ export function shutdownOnSignal(
     await drainAndStop(server(), engines);
     Deno.exit(0);
   };
+  const added: Array<() => void> = [];
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    const listener = () => void stop(signal);
     try {
-      Deno.addSignalListener(signal, () => void stop(signal));
+      Deno.addSignalListener(signal, listener);
+      added.push(() => Deno.removeSignalListener(signal, listener));
     } catch {
       // Not every platform has every signal (Windows has no SIGTERM listener).
     }
   }
+  return () => added.splice(0).forEach((remove) => remove());
 }

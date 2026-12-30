@@ -28,6 +28,13 @@
 
 ### Added
 
+- **Several apps in one process** (`serveZenith`, `mountZenith`): `serveZenith([{ path: "/prod", config, cloud }, …])` serves
+  each app under its path, with its database, keys and Cloud Code, as two `ParseServer` on one Express app. `mountZenith`
+  gives the same as a handler, to put inside `Deno.serve`, Hono or Express. `/prod` does not catch `/production` and the
+  longest path wins. Two apps with one `appId` stop the boot; two on one database are warned of.
+- **Cloud Code of one app** (`cloud` there and in `createZenithApp(config, { cloud })`): a function, or a module that exports
+  one. What it registers (functions, triggers, jobs, schedules, routes, schemas, cells, micro-apps…) belongs to that app;
+  what is registered outside stays shared by all.
 - **Traces** (`OTLP_URL`, `OTLP_HEADERS`, `OTEL_SERVICE_NAME`): one span per request to an OpenTelemetry collector, over
   OTLP/HTTP in JSON, in the caller's trace (W3C `traceparent`), which also goes out with `Zen.Cloud.httpRequest` and the
   engine's own calls to outside URLs. By route, never by URL. Off by default.
@@ -47,6 +54,9 @@
 
 ### Changed
 
+- **Several apps in one process:** `Zen.DB` and the rest of `Zen`, used outside every app, throw and ask for `Zen.App(id)`;
+  they worked on the first app, or on the last one. `Zen.App(id)` and `targetAppId` run the triggers and permissions of that
+  app. A server with one app is not affected.
 - **Pointers:** a whole object (`{"__type": "Object", …}`) saved in a field is stored as its Pointer; it was stored whole.
 - **Validators:** `type` also takes a constructor (`String`, `Date`), `options` one value, and a check that returns nothing
   accepts, as in Parse. A key Zenith does not know is said once in the log.
@@ -58,6 +68,9 @@
 
 ### Fixed
 
+- **Several apps in one process:** `Zen.Queue`, `Zen.Config` and other parts of `Zen` reached the app that booted last, from
+  whichever one they were called, and credentialed CORS origins were the same for all. Each app has its own.
+- **MCP under a path:** the OAuth metadata and the `WWW-Authenticate` of a customer's `/mcp` left out where the app is mounted.
 - **Billing:** two simultaneous deliveries of one Stripe event ran its handlers twice. One runs them and the other gets
   409, so Stripe asks again; a handler that fails still lets it retry.
 - **Migrations:** two replicas starting together could apply the same one twice. One at a time runs them, under a lease in

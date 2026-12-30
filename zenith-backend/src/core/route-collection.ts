@@ -70,7 +70,9 @@ export function collectTraitRoutes(
 ): Array<{ provider: string; route: TraitRoute }> {
   const out: Array<{ provider: string; route: TraitRoute }> = [];
   const last: Array<{ provider: string; route: TraitRoute }> = [];
-  for (const [key, value] of Object.entries(traits)) {
+  for (const [key, given] of Object.entries(traits)) {
+    // Cloud Code's are a function: they depend on the app, and are defined after the engine is composed.
+    const value = key === CUSTOM_ROUTES_CAPABILITY && typeof given === "function" ? given() : given;
     if (!isRoutesKey(key) || !Array.isArray(value)) continue;
     const into = key === CUSTOM_ROUTES_CAPABILITY ? last : out;
     for (const route of value) if (isRoute(route)) into.push({ provider: key, route });

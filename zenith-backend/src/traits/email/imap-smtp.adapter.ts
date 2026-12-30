@@ -13,6 +13,7 @@
  *   response of the server under a limit. A message it cannot read is filed as such instead of stopping the mailbox.
  * - **Errors** say what failed without repeating the server's words or the credentials.
  */
+import { asRequest } from "../../core/context.ts";
 import { createHash } from "node:crypto";
 import type { FetchMessageObject, ImapFlow, MessageStructureObject } from "imapflow";
 import { ZenithError, ZenithErrors } from "../../core/errors.ts";
@@ -179,7 +180,7 @@ async function firstAddress<T>(target: Target, connect: (address: string) => Pro
 async function openImap(channel: EmailChannel, limits: MailLimits, signal: AbortSignal) {
   const target = targetOf(channel, "imap");
   const auth = loginOf(channel, "imap");
-  const { ImapFlow } = await import("imapflow");
+  const { ImapFlow } = await asRequest(() => import("imapflow"));
   /** Why the connection broke: what was running then only learns that there is no connection. */
   let broken: unknown;
   const connect = async (address: string): Promise<ImapFlow> => {
@@ -464,7 +465,7 @@ async function send(
   const auth = loginOf(channel, "smtp");
   const domain = channel.email.split("@")[1];
   const messageId = `<${crypto.randomUUID()}@${domain}>`;
-  const { createTransport } = await import("nodemailer");
+  const { createTransport } = await asRequest(() => import("nodemailer"));
   const deliver = async (address: string) => {
     const transport = createTransport({
       host: address,

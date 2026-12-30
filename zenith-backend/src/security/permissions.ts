@@ -13,6 +13,8 @@
  *   themselves ({@link covers}).
  */
 
+import { AppMap } from "../core/app-scope.ts";
+
 /** The role that holds every permission; only the master key grants it. */
 export const SUPERADMIN = "superadmin";
 
@@ -24,15 +26,15 @@ export interface PermissionInfo {
   readonly description: string;
 }
 
-const catalogue = new Map<string, PermissionInfo>();
+const catalogue = new AppMap<string, PermissionInfo>();
 
-/** Pieces declare the permissions they check, for the dashboard and for validating roles. */
+/** Pieces declare the permissions they check, for the dashboard and for validating roles. Every app's. */
 export function registerPermissions(list: readonly PermissionInfo[]): void {
-  for (const p of list) catalogue.set(p.name, p);
+  for (const p of list) catalogue.set(p.name, p, "");
 }
 
 /** Names cloud code declared ({@link declarePermissions}); every other entry of the catalogue comes from a piece. */
-const declaredByCode = new Set<string>();
+const declaredByCode = new AppMap<string, true>();
 /** A concrete permission cloud code may declare: `area:action`, no pattern. */
 const CODE_PERMISSION = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/;
 
@@ -67,7 +69,7 @@ export function declarePermissions(list: readonly PermissionInfo[]): void {
   }
   for (const p of clean) {
     catalogue.set(p.name, p);
-    declaredByCode.add(p.name);
+    declaredByCode.set(p.name, true);
   }
 }
 

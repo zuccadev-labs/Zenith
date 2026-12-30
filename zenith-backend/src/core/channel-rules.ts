@@ -4,6 +4,7 @@
  * Who may use each realtime channel (`Zen.Channels.define`). A channel without a rule does not exist for clients: a
  * join is refused. The channels themselves live in traits/realtime/channels.ts.
  */
+import { AppMap } from "./app-scope.ts";
 
 /** What a rule function receives. */
 export interface ChannelRequest {
@@ -47,7 +48,7 @@ export interface ChannelRule {
 export const CHANNEL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_:./@-]{0,127}$/;
 const PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_:./@-]{0,127}\*?$/;
 
-const rules = new Map<string, ChannelRule>();
+const rules = new AppMap<string, ChannelRule>();
 
 const isAccess = (a: unknown) =>
   a === "user" || a === false || typeof a === "function" ||

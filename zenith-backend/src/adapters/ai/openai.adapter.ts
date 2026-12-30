@@ -2,6 +2,7 @@
  * OpenAI, and any server with its Chat Completions API (Ollama, vLLM, LM Studio…), with the official SDK. They differ
  * in one name: OpenAI's own API takes `max_completion_tokens`, the others the older `max_tokens`.
  */
+import { asRequest } from "../../core/context.ts";
 import type OpenAI from "openai";
 import {
   type AiAdapter,
@@ -84,7 +85,7 @@ function replyOf(r: {
 export function createOpenAIAdapter(config: AiAdapterConfig & { compatible: boolean }): AiAdapter {
   let loaded: Promise<{ client: OpenAI; sdk: typeof OpenAI }> | null = null;
   const load = () =>
-    loaded ??= import("openai").then(({ default: sdk }) => ({
+    loaded ??= asRequest(() => import("openai")).then(({ default: sdk }) => ({
       sdk,
       client: new sdk({
         apiKey: config.apiKey ?? "none",

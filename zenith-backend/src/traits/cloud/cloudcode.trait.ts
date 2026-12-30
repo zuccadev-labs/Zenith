@@ -1,6 +1,7 @@
 /**
  * Parse Server-compatible Cloud Code: define/register functions, before/after triggers on collections, custom REST routes with security policies (Parse Server master key replacement via API keys).
  */
+import { asRequest } from "../../core/context.ts";
 import { describeAnswers, describeBodies, free, object } from "../../core/openapi-body.ts";
 import { audit as apiKeyAudit } from "../../security/api-keys/audit.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -21,11 +22,10 @@ import type {
 import {
   _cloudCodeRegistry,
   type CustomRouteConfig,
-  customRouteTable,
+  customRoutes,
   functionLog,
   invokeCloudFunction,
   ZenAPI,
-  ZenAppRegistry,
   zenithContext,
   ZenLicenseRequired,
   ZenReauthRequired,
@@ -50,6 +50,7 @@ import {
   jobStatusRetentionDays,
   purgeJobStatus,
 } from "./job-status-retention.ts";
+import { appToUse } from "../../core/app-scope.ts";
 import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { denied } from "../../core/router.ts";
 import { functionScope } from "../../security/api-keys/scopes.ts";
@@ -361,7 +362,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         const store = zenithContext.getStore();
         return await zenithContext.run(
           {
-            ...(store ?? { appId: Array.from(ZenAppRegistry.keys())[0] ?? "" }),
+            ...(store ?? { appId: appToUse("cloud.run") ?? "" }),
             keyChain: { scopes: keyScopes.map(String) },
           },
           () => invokeCloudFunction(fn, request, name),
@@ -721,21 +722,13 @@ export const CloudCodeTrait = createTraitDescriptor({
         try {
           const resolved = await Deno.realPath(path);
           console.log(`[CloudCode] Loading cloud code from: ${resolved}`);
-          await import(toFileUrl(resolved).href);
+          // In nobody's context: every app shares what it registers (core/app-scope.ts).
+          await asRequest(() => import(toFileUrl(resolved).href));
           const loaded = _cloudCodeRegistry.listFunctions();
           if (loaded.length > 0) {
             console.log(
               `[CloudCode] ✅ ${loaded.length} function(s) registered via global registry`,
             );
-            for (const fn of loaded) {
-              const entry = _cloudCodeRegistry.getFunction(fn);
-              if (entry && !registeredFunctions.has(fn)) {
-                registeredFunctions.set(fn, {
-                  fn: entry.handler as CloudFunctionHandler,
-                  validator: entry.validator,
-                });
-              }
-            }
           }
         } catch (err) {
           if (err instanceof Deno.errors.NotFound) {
@@ -935,8 +928,8 @@ export const CloudCodeTrait = createTraitDescriptor({
 
     return {
       "cloudcode-routes": cloudcode_routes,
-      // Zen.API.defineRoute and express: one table for the process, mounted after every engine route.
-      [CUSTOM_ROUTES_CAPABILITY]: customRouteTable,
+      // Zen.API.defineRoute and express, mounted after every engine route. Read when asked: Cloud Code loads later.
+      [CUSTOM_ROUTES_CAPABILITY]: customRoutes,
       "cloud": traitApi,
       "triggers": {
         runBeforeSave: traitApi.runBeforeSave,

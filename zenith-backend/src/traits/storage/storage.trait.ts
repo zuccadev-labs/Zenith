@@ -9,7 +9,7 @@ import { aclAllows, type Caller, normalizeAcl } from "../rest/crud.guard.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
-import { wireJson } from "../../core/trait-utils.ts";
+import { mountPrefix, wireJson } from "../../core/trait-utils.ts";
 import type { FileImages } from "../images/images.trait.ts";
 import { createResumableUploads, UPLOAD_CLASS, UPLOADS_PATH } from "./resumable.ts";
 import { ensureIndexes } from "../../core/gates.ts";
@@ -120,12 +120,6 @@ export function publicServerUrl(raw: unknown): string | undefined {
     );
   }
   return u.href.replace(/\/+$/, "");
-}
-
-/** The mount prefix a trusted front sends (`X-Forwarded-Prefix`); only a plain path prefix is accepted. */
-function mountPrefix(req: Request): string {
-  const prefix = req.headers.get("x-forwarded-prefix") ?? "";
-  return /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
 }
 
 type Doc = Record<string, any>;

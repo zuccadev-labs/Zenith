@@ -15,6 +15,7 @@
  * - **Client:** the same certificate as client identity, the CA as the only trust root, and the
  *   server's SPKI checked against the pins during the handshake (`checkServerIdentity`).
  */
+import { asRequest } from "../../core/context.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { Buffer } from "node:buffer";
 import { checkServerIdentity, createSecureContext, type PeerCertificate } from "node:tls";
@@ -290,9 +291,9 @@ export const MTlsTrait = createTraitDescriptor({
       load: async (options) => (material = await loadMTlsMaterial(options)),
       config: () => material?.config ?? null,
       createServerCredentials: async () =>
-        mtlsServerCredentials(await import("@grpc/grpc-js"), loaded()),
+        mtlsServerCredentials(await asRequest(() => import("@grpc/grpc-js")), loaded()),
       createClientCredentials: async () =>
-        mtlsClientCredentials(await import("@grpc/grpc-js"), loaded()),
+        mtlsClientCredentials(await asRequest(() => import("@grpc/grpc-js")), loaded()),
     };
     return { mtls: api };
   },

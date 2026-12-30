@@ -47,7 +47,7 @@ import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
 import { apiKeyRecord } from "../../security/api-keys/routes.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { MICRO_APPS, type MicroApp, ownerRoles } from "../../core/micro-apps.ts";
-import { errRes } from "../../core/trait-utils.ts";
+import { errRes, mountPrefix } from "../../core/trait-utils.ts";
 
 export const TENANT_CLASS = "_Tenant";
 export const MEMBER_CLASS = "_TenantMember";
@@ -252,9 +252,10 @@ const bearerOf = (req: Request): string | undefined => {
   return h?.startsWith("Bearer ") ? h.slice(7).trim() || undefined : undefined;
 };
 
-/** The resource URL of a customer's path, from `publicServerURL` when set (behind a proxy), else the request. */
+/** The resource URL of a customer's path, from `publicServerURL` when set (behind a proxy), else the request's origin and mount. */
 export function resourceUrl(req: Request, path: string, publicServerURL?: string): string {
-  const base = (publicServerURL || new URL(req.url).origin).replace(/\/+$/, "");
+  const base = (publicServerURL || `${new URL(req.url).origin}${mountPrefix(req)}`)
+    .replace(/\/+$/, "");
   return base + path;
 }
 
