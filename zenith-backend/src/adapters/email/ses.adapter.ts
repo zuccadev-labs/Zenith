@@ -6,6 +6,7 @@
  * `AWS_SECRET_ACCESS_KEY` in the environment, or the instance role): never from the config file. Give the IAM user
  * only `ses:SendEmail` on the domain identity, with `ses:FromAddress` fixed to the sender.
  */
+import { asRequest } from "../../core/context.ts";
 import type { EmailAdapter, EmailOptions } from "./types.ts";
 
 export interface SesAdapterOptions {
@@ -61,7 +62,9 @@ export function createSesAdapter(options: SesAdapterOptions): EmailAdapter {
   let send = options.send;
   const sendOne = async (m: SesMessage) => {
     if (!send) {
-      const { SESv2Client, SendEmailCommand } = await import("@aws-sdk/client-sesv2");
+      const { SESv2Client, SendEmailCommand } = await asRequest(() =>
+        import("@aws-sdk/client-sesv2")
+      );
       const client = new SESv2Client({ region: options.region });
       send = async (msg) => {
         await client.send(

@@ -3,6 +3,7 @@
  * the results of one turn's tools go back in one message, and each turn is replayed as it came (its thinking blocks
  * are signed). `temperature` is never sent: this version of the API refuses it. There are no embeddings.
  */
+import { asRequest } from "../../core/context.ts";
 import type Anthropic from "@anthropic-ai/sdk";
 import {
   type AiAdapter,
@@ -96,7 +97,7 @@ export function createAnthropicAdapter(config: AiAdapterConfig): AiAdapter {
   let loaded: Promise<{ client: Anthropic; sdk: typeof Anthropic }> | null = null;
   // The SDK is loaded on the first request: a project without Claude does not pay for it.
   const load = () =>
-    loaded ??= import("@anthropic-ai/sdk").then(({ default: sdk }) => ({
+    loaded ??= asRequest(() => import("@anthropic-ai/sdk")).then(({ default: sdk }) => ({
       sdk,
       client: new sdk({
         apiKey: config.apiKey,
