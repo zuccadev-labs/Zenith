@@ -7,7 +7,7 @@ import { dateOf, type When } from "../format";
 import { texts } from "../i18n";
 import { zenithAtom } from "../state";
 import { useTask } from "../ui/use-task";
-import { allowsAtom, LICENCES, type Licence, type MicroApp, nameOfApp } from "./data";
+import { allowsAtom, LICENCES, type Licence, type LicencesPage, type MicroApp, nameOfApp } from "./data";
 import { useLimits } from "./Limits";
 import { CustomerPicker } from "./show";
 import { customerTexts } from "./texts";
@@ -62,10 +62,8 @@ export function LicenceForm({ apps, licence, customer, onClose, onDone }: {
       await zenith.call(`${LICENCES}/${encodeURIComponent(licence.objectId)}`, { method: "PUT", body });
       toast({ title: t("saved"), intent: "success" });
     } else {
-      const { count } = await zenith.call<{ count: number }>(LICENCES, {
-        query: { tenantId: who.id, app: appId, status: "active", limit: 0, count: 1 },
-      });
-      if (count) throw new Error(t("has", { app: nameOfApp(apps, appId) }));
+      const { results } = await zenith.call<LicencesPage>(LICENCES, { query: { tenantId: who.id, app: appId } });
+      if (results.some((l) => l.status !== "revoked")) throw new Error(t("has", { app: nameOfApp(apps, appId) }));
       await zenith.call(LICENCES, { method: "POST", body: { tenantId: who.id, app: appId, ...body } });
       toast({ title: t("given", { name: who.name }), intent: "success" });
     }

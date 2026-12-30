@@ -56,6 +56,8 @@ export interface ClaimOptions {
 /** A won claim. `release()` gives the delivery back, so the sender's retry can do the work after a failure. */
 export interface DeliveryClaim {
   release(): Promise<void>;
+  /** Keeps it `ttlSeconds` more from now. False when it is no longer ours. */
+  renew(ttlSeconds: number): Promise<boolean>;
 }
 
 const canIndex = (db: DeliveryDb) =>
@@ -136,6 +138,10 @@ export async function claimDelivery(
         await db.deleteIf(INBOUND_DELIVERY_CLASS, id, { claim });
       } else await db.delete(INBOUND_DELIVERY_CLASS, { objectId: id, claim });
     },
+    renew: async (seconds) =>
+      !!await db.updateIf?.(INBOUND_DELIVERY_CLASS, id, { claim }, {
+        expiresAt: dateOf(Date.now() + seconds * 1000),
+      }),
   };
   /** Takes over an expired claim, atomically: only the replica whose condition still holds wins. */
   const takeOver = async (row: Row): Promise<DeliveryClaim | null> => {
@@ -193,6 +199,40 @@ export async function onceDelivery<T>(
       console.warn(`[inbound] a failed delivery's claim was not released: ${(r as Error).message}`);
     });
     throw e;
+  }
+}
+
+/**
+ * Runs `fn` while no other replica runs one with the same `scope` and `id`: `{ ran: false }` when one does. The claim is
+ * renewed as long as `fn` runs and released when it ends, so the turn of a process that died is free after
+ * `ttlSeconds`. `lost()` says whether the claim is no longer ours (the database did not answer in all that time).
+ */
+export async function whileClaimed<T>(
+  db: DeliveryDb,
+  scope: string,
+  id: string,
+  ttlSeconds: number,
+  fn: (lost: () => boolean) => T | Promise<T>,
+): Promise<{ ran: true; result: T } | { ran: false }> {
+  const claim = await claimDelivery(db, scope, id, { ttlSeconds });
+  if (!claim) return { ran: false };
+  let until = Date.now() + ttlSeconds * 1000;
+  let taken = false;
+  const timer = setInterval(() => {
+    const at = Date.now();
+    claim.renew(ttlSeconds).then((ours) => {
+      if (ours) until = at + ttlSeconds * 1000;
+      else taken = true;
+    }).catch((e) => console.warn(`[claim] ${scope}: not renewed: ${(e as Error).message}`));
+  }, ttlSeconds * 1000 / 3);
+  try {
+    return { ran: true, result: await fn(() => taken || Date.now() > until) };
+  } finally {
+    clearInterval(timer);
+    // Not released, it lapses by itself: how `fn` ended matters more.
+    await claim.release().catch((e) =>
+      console.warn(`[claim] ${scope}: not released: ${(e as Error).message}`)
+    );
   }
 }
 

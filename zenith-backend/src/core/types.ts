@@ -233,11 +233,6 @@ export interface ZenithConfig {
 
   /** Log folder (Parse parity). Reserved; the engine does not read it yet. */
   readonly logsFolder?: string;
-  /** OpenTelemetry exporter: collector `endpoint` and optional `serviceName`. */
-  readonly openTelemetry?: {
-    readonly endpoint: string;
-    readonly serviceName?: string;
-  };
 
   /**
    * Sensitive fields (features.fieldEncryption): where syncbin's engine-vault features are loaded from and how long

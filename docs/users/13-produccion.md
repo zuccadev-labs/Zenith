@@ -271,17 +271,34 @@ Si el servidor de caché no responde al arrancar, en producción el arranque se 
 caché se queda en memoria. Ya arrancado, un fallo de lectura cuenta como fallo de caché y uno de escritura se salta,
 con un aviso. `/ready` lo comprueba.
 
-### Métricas y logs
+### Métricas, logs y trazas
 
 | Variable                                                                                                                                 | Para qué                                                                                            | Sin ella                                       |
 | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | `ZENITH_METRICS_PORT`, `ZENITH_METRICS_HOST`                                                                                             | Un listener aparte para `/metrics`                                                                  | Sin listener                                   |
 | `PROMETHEUS_REMOTE_WRITE_URL`, `PROMETHEUS_BEARER_TOKEN`, `PROMETHEUS_BASIC_AUTH`, `PROMETHEUS_TENANT_ID`, `PROMETHEUS_PUSH_INTERVAL_MS` | Empuja las métricas de cada app a un receptor de remote_write                                       | No se empujan                                  |
 | `LOKI_URL`, `LOKI_BEARER_TOKEN`, `LOKI_BASIC_AUTH`, `LOKI_TENANT_ID`                                                                     | Manda el log estructurado a Loki                                                                    | Solo la salida estándar y `zen logs`           |
+| `OTLP_URL`, `OTLP_HEADERS`, `OTEL_SERVICE_NAME`                                                                                          | Manda la traza de cada petición a un colector de OpenTelemetry                                      | Sin trazas                                     |
 | `ZENITH_REQUEST_LOG`                                                                                                                     | `on`/`off`: una línea por petición (método, ruta y Application ID, nunca la query ni las cabeceras) | Encendida en desarrollo, apagada en producción |
 
-En producción, Prometheus y Loki solo aceptan URLs `https`: con una `http`, el servidor no arranca. Más detalle en
-[Métricas](../development/04-metricas.md). Qué hacer cuando salta cada alerta está en [Alertas](./74-alertas.md).
+En producción, Prometheus, Loki y el colector solo aceptan URLs `https`: con una `http`, el servidor no arranca. Más
+detalle en [Métricas](../development/04-metricas.md). Qué hacer cuando salta cada alerta está en
+[Alertas](./74-alertas.md).
+
+Con `OTLP_URL=https://otel.example:4318`, cada petición manda un _span_ por OTLP/HTTP en JSON a `/v1/traces` (o a la
+ruta que pongas). `OTLP_HEADERS` lleva las credenciales del colector, como `authorization=Bearer%20<token>`.
+
+- **Lleva** el método, la plantilla de la ruta (`/classes/:className/:objectId`), el estado, la duración y la app.
+  Nunca la URL, una cabecera, un id ni quién la hizo.
+- **Sigue la traza de quien llama** si manda la cabecera `traceparent` del W3C, y no guarda la petición si quien llama
+  dice que no la guarda. La cabecera sigue en lo que la petición llama con `Zen.Cloud.httpRequest` y en los
+  hooks de `/hooks`; con `fetch` a secas, no.
+- **Nunca frena una petición.** Los spans esperan en memoria, 2048 como mucho, y salen cada 5 segundos. Los que el
+  colector no acepta se pierden, con un aviso en el log.
+- No hay spans de cada consulta a la base ni de cada trigger.
+
+Las trazas del propio Deno (`OTEL_DENO`) también funcionan, pero escriben la URL entera de cada petición, con los
+tokens que lleve, y un binario de `zen compile` solo las manda si se compiló con esa variable.
 
 ### mTLS entre nodos (`grpc`)
 

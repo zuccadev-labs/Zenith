@@ -14,6 +14,12 @@
   proof of a cookie session, the internal token with `ZENITH_INTERNAL_TOKEN_ONE_TIME`, the wrong passwords of an MQTT
   device, and the attempts of password reset, e-mail and username changes, passkeys, sessions, device codes and session
   handoff. The attempts need `rateLimit.store: "mongo"`, the default in production. One server is not affected.
+- **Licenses: one per customer and app.** `POST /licenses` created a second one, and revoking it left the first in force,
+  so the customer kept the access. Now a second one is refused with 409 (code 137) while the customer has one that is not
+  revoked, `zen licenses grant` included. A database that already holds several starts as before and nobody loses access:
+  revoking or suspending any of them, by route, `/admin` or `Zen.Licenses.set`, does it to all of them.
+- **Compliance:** `encryptPII` returned a field that must be encrypted in clear when there was neither the
+  `fieldEncryption` piece nor Vault, and always when its value was `0`, `false` or empty. Now it throws, or encrypts it.
 - **Cloud Code validators:** `fields: ["a"]`, `requireUserKeys` and a function as the validator were ignored without a word, so
   a trigger that used them was not protected. They apply now. An empty role list on a trigger refuses, as in Parse. None
   of them opens a function to users: that still takes `requireUser`, a role list or `public`.
@@ -22,6 +28,9 @@
 
 ### Added
 
+- **Traces** (`OTLP_URL`, `OTLP_HEADERS`, `OTEL_SERVICE_NAME`): one span per request to an OpenTelemetry collector, over
+  OTLP/HTTP in JSON, in the caller's trace (W3C `traceparent`), which also goes out with `Zen.Cloud.httpRequest` and the
+  engine's own calls to outside URLs. By route, never by URL. Off by default.
 - **`/batch` with `transaction: true`** stores every operation or none, on a MongoDB replica set; it was ignored. `afterSave`,
   events and LiveQuery wait until it is stored. Where it cannot run (one server, another database, `fieldEncryption`, class
   databases) it answers 108 before writing.
@@ -32,34 +41,30 @@
   `installationId`.
 - **SDK for TypeScript:** `set("author", object)` sends a Pointer, `getObject("author")` gives the object of a Pointer to `fetch()`,
   and queries have `includeAll()` and `exclude()`.
+- **Runbook:** each Prometheus alert links to its section of a new page: what it means, where to look and what to do.
+- **Configuration reference**, generated from `ZenithConfig`: each key with its type, and the ones that nothing reads.
+- **Upgrades and support:** a page on what versions mean, how to upgrade and go back, and what the CI tests against.
 
 ### Changed
 
 - **Pointers:** a whole object (`{"__type": "Object", …}`) saved in a field is stored as its Pointer; it was stored whole.
 - **Validators:** `type` also takes a constructor (`String`, `Date`), `options` one value, and a check that returns nothing
   accepts, as in Parse. A key Zenith does not know is said once in the log.
-
-### Removed
-
-- Unused social sign-in adapters that no entry point exported; the Apple one did not verify signatures. Sign-in
-  goes through engine-auth, as before.
-
-### Changed
-
 - **Helm chart: several replicas need shared files.** Uploaded files lived in each pod's `emptyDir`: a file sent to one replica
   was missing in the others and lost with its pod. The chart no longer renders with more than one replica unless `env` has
   `ZENITH_FILES_S3_BUCKET`, `persistence.existingClaim` names a volume or `persistence.shared` is `true`. The default is now
   one replica with autoscaling off (it was two, with autoscaling), and `helm install` warns while the files are not kept.
   **Before you upgrade** a release that ran on the default values, set one of those and your `replicaCount` or `autoscaling`.
 
-### Added
-
-- **Runbook:** each Prometheus alert links to its section of a new page: what it means, where to look and what to do.
-- **Configuration reference**, generated from `ZenithConfig`: each key with its type, and the ones that nothing reads.
-- **Upgrades and support:** a page on what versions mean, how to upgrade and go back, and what the CI tests against.
-
 ### Fixed
 
+- **Billing:** two simultaneous deliveries of one Stripe event ran its handlers twice. One runs them and the other gets
+  409, so Stripe asks again; a handler that fails still lets it retry.
+- **Migrations:** two replicas starting together could apply the same one twice. One at a time runs them, under a lease in
+  the database that is renewed while it works; the others wait. `POST /zen/migrations/run` and `…/rollback` answer 409
+  while any replica runs them, not only this one.
+- **Jobs:** a run cut by a restart stayed `running` for ever in `_JobStatus`. A run now renews `leaseUntil` while it works,
+  and one that stopped renewing it is marked `failed`. Those left by an earlier version stay as they are.
 - **Helm chart, NetworkPolicy:** the services of the cluster that `env` names by URL (engine-auth, an OpenTelemetry collector,
   Redis…) are now reachable, only on their port and namespace; so are the databases in `networkPolicy.egress.redis.hosts`, the
   other replicas by gRPC, and Vault with `vault.enabled`.
@@ -69,6 +74,11 @@
 
 ### Removed
 
+- **The tracer that did nothing:** `observability` said it exported OpenTelemetry traces, and its functions were empty.
+  Gone are the `openTelemetry` option, which nothing read, the `tracer` capability, `observability.otel` and
+  `telemetry.withSpan`.
+- Unused social sign-in adapters that no entry point exported; the Apple one did not verify signatures. Sign-in
+  goes through engine-auth, as before.
 - `tools/dr-drill`, a disaster recovery script for servers that do not exist. `zen backup` and `zen restore` are the way to
   rehearse one.
 

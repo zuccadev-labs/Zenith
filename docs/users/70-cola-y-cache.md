@@ -133,8 +133,8 @@ las firmas al leer: lo hacen `compliance.verifyAudit(entrada)` y `GET /admin/aud
   elige con `cacheURI`.
 - **Leer la auditoría:** la ven quienes tienen la master key, en `GET /compliance/audit`. Una función que la leyera la
   abriría a quien pueda llamarla.
-- **`registerPII`, `maskPII` y `encryptPII`:** marcan campos solo en ese proceso, y nada los aplica por su cuenta. Para datos
-  personales, declara el campo sensible y se [cifra](./22-cifrado-de-campos.md) en cada escritura.
+- **`registerPII`, `maskPII` y `encryptPII`:** marcan campos solo en ese proceso, y nada los aplica por su cuenta.
+  `encryptPII` lanza un error si no hay con qué cifrar (ni `fieldEncryption` ni Vault). Para datos personales, declara el campo sensible y se [cifra](./22-cifrado-de-campos.md) en cada escritura.
 
 ## Lo que no he comprobado
 

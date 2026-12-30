@@ -17,6 +17,7 @@
  * eliminarlo, las entregas deben salir por un proxy de salida que filtre destinos (por ejemplo
  * smokescreen) en una red aislada, como recomienda Standard Webhooks.
  */
+import { currentTraceparent } from "../observability/otlp-traces.ts";
 import {
   ipAllowed,
   isMetadataAddress,
@@ -336,7 +337,11 @@ export async function safeFetch(
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   // The DNS lookups of the check count against the same deadline as the request.
   const url = await checkOutboundUrl(raw, policy, signal);
-  return await fetch(url, { ...init, redirect: "manual", signal });
+  const traceparent = currentTraceparent();
+  if (!traceparent) return await fetch(url, { ...init, redirect: "manual", signal });
+  const headers = new Headers(init.headers);
+  if (!headers.has("traceparent")) headers.set("traceparent", traceparent);
+  return await fetch(url, { ...init, headers, redirect: "manual", signal });
 }
 
 // ─── Requests with redirects and a bounded response ─────────────────────────

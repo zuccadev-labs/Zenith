@@ -5,7 +5,12 @@
  * 30 days by default. A pass runs a minute after boot and then every hour on each instance; the deletes are by id,
  * so two instances deleting at once only find fewer rows. Indexes `{ startedAt: 1 }` (the purge) and
  * `{ jobName: 1, startedAt: -1 }` (a job's latest runs) are created at boot.
+ *
+ * A run says it is alive: while its job works, its process renews the record's `leaseUntil`. When that date passes, the
+ * process died (a restart, a crash) and any instance marks the run `failed`. A run without `leaseUntil`, from a version
+ * before this, is left as it is: nothing tells whether it is still running.
  */
+import { SCHEDULE_LEASE_MS } from "./scheduler.ts";
 
 export const JOB_STATUS_CLASS = "_JobStatus";
 export const DEFAULT_JOB_STATUS_RETENTION_DAYS = 30;
@@ -20,6 +25,7 @@ const MAX_PER_PASS = 20_000;
 export const JOB_STATUS_INDEXES: Array<[string, Record<string, 1 | -1>]> = [
   [JOB_STATUS_CLASS, { startedAt: 1 }],
   [JOB_STATUS_CLASS, { jobName: 1, startedAt: -1 }],
+  [JOB_STATUS_CLASS, { status: 1, leaseUntil: 1 }],
 ];
 
 /**
@@ -82,4 +88,42 @@ export async function purgeJobStatus(
     if (rows.length < PAGE) break;
   }
   return deleted;
+}
+
+/** Until when a run counts as alive without a renewal: the lease of a schedule. */
+export const jobLease = (now = Date.now()): string =>
+  new Date(now + SCHEDULE_LEASE_MS).toISOString();
+
+/** Marks `failed` the runs whose process stopped renewing them; how many. */
+export async function failDeadRuns(
+  db: Pick<JobStatusDb, "find"> & {
+    updateIf(
+      cls: string,
+      id: string,
+      conditions: Record<string, unknown>,
+      data: Record<string, unknown>,
+    ): Promise<unknown>;
+  },
+  now = Date.now(),
+): Promise<number> {
+  const at = new Date(now).toISOString();
+  const rows: Array<{ objectId?: unknown; leaseUntil?: unknown }> = await db.find(
+    JOB_STATUS_CLASS,
+    { status: "running", leaseUntil: { $lt: at } },
+    { limit: PAGE },
+  );
+  let failed = 0;
+  for (const r of rows) {
+    // Only if nobody renewed or ended it since it was read.
+    const won = await db.updateIf(JOB_STATUS_CLASS, String(r.objectId), {
+      status: "running",
+      leaseUntil: r.leaseUntil,
+    }, {
+      status: "failed",
+      message: "The server that ran this job stopped before it ended.",
+      finishedAt: at,
+    });
+    if (won) failed++;
+  }
+  return failed;
 }

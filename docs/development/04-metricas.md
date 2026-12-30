@@ -57,6 +57,10 @@ con las etiquetas `job=zenith`, `app`, `level` y, si la hay, `service`. Autentic
   y sus etiquetas. La ruta por defecto es `/api/v1/push` (Mimir y Cortex); para Prometheus pon la URL entera,
   `PROMETHEUS_REMOTE_WRITE_URL=https://prometheus.example/api/v1/write`. Loki recibe JSON en `/loki/api/v1/push`.
 
+- Con `OTLP_URL`, cada petición manda un span a un colector de OpenTelemetry (`src/observability/otlp-traces.ts`),
+  con las mismas reglas de salida ([Producción](../users/13-produccion.md#métricas-logs-y-trazas)). Lo probé contra un
+  receptor simulado, no contra un colector real.
+
 ## Catálogo
 
 | Métrica                                                                           | Tipo                                           | Etiquetas                                                          | Dónde                                                                                                                                                |

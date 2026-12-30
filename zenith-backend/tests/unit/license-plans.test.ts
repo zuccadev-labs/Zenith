@@ -561,6 +561,7 @@ Deno.test("review: limits are finite numbers when they cap; other keys only if t
       feature_offlineSync: 1,
     }]
   ) {
+    e.db.rows._License = []; // one per customer and app
     assertEquals((await logged(() => post(limits))).value.status, 201, JSON.stringify(limits));
   }
 });
@@ -881,4 +882,60 @@ Deno.test("a feature flag is never a lift, null included; the rule is exported f
     })
   );
   assertEquals(r.value.status, 201);
+});
+
+Deno.test("licenses: one per customer and app, and withdrawing it reaches the ones a database already had", async () => {
+  defineMemory();
+  const e = await engine();
+  await e.call("POST", "/tenants", { ...MASTER, body: { tenantId: "acme", name: "Acme" } });
+  const call = (method: string, path: string, body: unknown): Promise<Response> =>
+    e.call(method, path, { ...MASTER, body }).catch((x: ZenithError) => x.toResponse());
+  const grant = async (plan = "starter") => {
+    const res = await call("POST", "/licenses", { tenantId: "acme", app: "memory", plan });
+    return { status: res.status, body: await res.json() };
+  };
+  const change = async (id: string, body: unknown) =>
+    (await call("PUT", `/licenses/${id}`, body)).status;
+  const statuses = () => e.db.rows._License.map((l) => l.status);
+  const inForce = async () => (await e.traits.licenses.current("acme", "memory"))?.objectId;
+
+  const both = await Promise.all([grant(), grant()]);
+  assertEquals(both.map((r) => r.status).sort(), [201, 409]);
+  const first = both.find((r) => r.status === 201)!.body.objectId;
+  const refused = await grant("pro");
+  assertEquals([refused.status, refused.body.code], [409, 137]);
+  assertStringIncludes(refused.body.error, first);
+
+  // Two from before: both keep working as they did, until one is withdrawn.
+  const second = (await e.db.create("_License", {
+    tenantId: "acme",
+    app: "memory",
+    plan: "pro",
+    status: "active",
+  })).objectId;
+  await e.db.create("_License", {
+    tenantId: "other",
+    app: "memory",
+    plan: "pro",
+    status: "active",
+  });
+  e.traits.licenses.invalidate();
+  assertEquals(await inForce(), first);
+  assertEquals(await change(second, { status: "suspended" }), 200);
+  assertEquals(statuses(), ["suspended", "suspended", "active"]);
+  assertEquals(await inForce(), undefined);
+  assertEquals(await change(second, { status: "active" }), 200);
+  assertEquals(await inForce(), second);
+  assertEquals(await change(second, { status: "revoked" }), 200);
+  assertEquals(statuses(), ["revoked", "revoked", "active"]);
+
+  // One of the revoked comes back, and then the other cannot.
+  assertEquals(await change(first, { status: "active" }), 200);
+  assertEquals(await change(second, { status: "active" }), 409);
+  // Zen.Licenses.set follows the same rule.
+  await e.db.update("_License", second, { status: "active" });
+  await e.traits.licenses.set("acme", "memory", { status: "revoked" }, BY);
+  assertEquals(statuses(), ["revoked", "revoked", "active"]);
+  // A customer who left may come back with a new one.
+  assertEquals((await grant()).status, 201);
 });

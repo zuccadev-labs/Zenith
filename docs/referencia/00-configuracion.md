@@ -8,10 +8,10 @@ generado: tools/docs-coverage.ts
 
 # Configuración
 
-Las 71 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
+Las 70 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
 Un tipo con nombre, como `SmsConfig`, lo explica la guía de su pieza. Las variables de entorno están en [Producción](../users/13-produccion.md#variables-de-entorno).
 
-**14 claves no hacen nada:** el motor las admite y no las lee. `javascriptKey`, `restApiKey`, `clientKey`, `enableAnonymousUsers`, `zeroTrustMode`, `jwtExpirationSeconds`, `rsaKeySize`, `sessionMaxAge`, `logsFolder`, `openTelemetry`, `mediaLiveQuery`, `clusterSecret`, `webhookKey`, `zmqPort`.
+**13 claves no hacen nada:** el motor las admite y no las lee. `javascriptKey`, `restApiKey`, `clientKey`, `enableAnonymousUsers`, `zeroTrustMode`, `jwtExpirationSeconds`, `rsaKeySize`, `sessionMaxAge`, `logsFolder`, `mediaLiveQuery`, `clusterSecret`, `webhookKey`, `zmqPort`.
 
 ## appId
 
@@ -258,15 +258,6 @@ Cells (ADR-019): provider (`local` by default, `workerd` experimental), director
 `string`, opcional. **Nadie la lee.**
 
 Log folder (Parse parity). Reserved; the engine does not read it yet.
-
-## openTelemetry
-
-objeto, opcional. **Nadie la lee.**
-
-OpenTelemetry exporter: collector `endpoint` and optional `serviceName`.
-
-- `openTelemetry.endpoint` (`string`, obligatoria)
-- `openTelemetry.serviceName` (`string`)
 
 ## fieldEncryption
 

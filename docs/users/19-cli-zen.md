@@ -180,8 +180,11 @@ reiniciar `zen dev`. Después:
 | `migrate rollback [--steps N]` | `POST /zen/migrations/rollback` | Revierte las N últimas aplicadas (1 por defecto, hasta 100) con su `down`                      |
 
 Lo aplicado queda en la clase `_Migration`. Un intento fallido también deja su registro, con `status: "failed"`,
-pero no cuenta como aplicado: el siguiente `run` lo vuelve a intentar. Un `run` o un `rollback` mientras otro está en
-marcha en el mismo proceso responde 409. En un proyecto `zen` las migraciones no se aplican solas al arrancar: lo
+pero no cuenta como aplicado: el siguiente `run` lo vuelve a intentar. No hay una transacción alrededor de cada
+migración: escríbela para que se pueda repetir, porque una que se corta a medias empieza otra vez desde el principio.
+Un `run` o un `rollback` mientras otro está en marcha, en cualquier réplica, responde 409. Las migraciones del propio
+motor se aplican al arrancar: si varias réplicas arrancan a la vez, una las aplica y las demás esperan a que acabe; si
+muere a medias, otra sigue al cabo de un minuto. En un proyecto `zen` las migraciones no se aplican solas al arrancar: lo
 decides tú con `zen migrate run`. La imagen del servidor multi-app (la que se configura con
 `apps.config.ts`) sí aplica al arrancar las que tiene registradas: la del esquema inicial y las de las piezas
 (`crm_001_owner_acl`, `erp_001_order_class`…).

@@ -1,8 +1,22 @@
 /**
- * Schema migration runner with up/down support, transaction wrapping, and tracking of applied migrations per Zenith app instance.
+ * Schema migration runner with up/down support and tracking of applied migrations per app.
+ *
+ * One replica at a time runs them: whoever starts takes a lease in the database, renews it while it works, and the
+ * others wait for it and then find the migrations applied. The lease of a process that died runs out by itself. There
+ * is no transaction around a migration: one that was cut half way runs again from its start.
  */
 import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { ZenithErrorCode } from "../../core/errors.ts";
+import { whileClaimed } from "../../security/inbound-replay.ts";
+
+/** How long the turn to run migrations lasts if its process dies; renewed while they run. */
+const TURN_SECONDS = 60;
+/** How often a replica that waits for another's migrations looks again. */
+const WAIT_MS = 500;
+
+/** Another process is running migrations, and the caller did not want to wait. */
+class MigrationsBusyError extends Error {}
 
 /** A schema migration the migrations piece runs once per app and tracks. */
 export interface ZenithMigration {
@@ -30,10 +44,29 @@ export const MigrationTrait = createTraitDescriptor({
   state: ["registeredMigrations", "appliedMigrations"],
   runtimes: ["deno"],
   summary:
-    "Schema migration runner with up/down support, transaction wrapping, and tracking of applied migrations per Zenith app instance.",
+    "Schema migration runner with up/down support, one replica at a time, and tracking of applied migrations per app.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
     const schema = deps.traits["schema"];
+
+    /** Runs `fn` when no other replica runs migrations, waiting for it unless `wait` is false. */
+    const exclusive = async <T>(
+      fn: (stillOurs: () => void) => Promise<T>,
+      wait = true,
+    ): Promise<T> => {
+      for (let round = 0;; round++) {
+        const turn = await whileClaimed(db, "migrations", "run", TURN_SECONDS, (lost) =>
+          fn(() => {
+            if (lost()) {
+              throw new Error("the turn to run migrations was lost: the database did not answer");
+            }
+          }));
+        if (turn.ran) return turn.result;
+        if (!wait) throw new MigrationsBusyError("A migration run is already in progress.");
+        if (round === 0) console.log("[Migration] Waiting for another process to finish its run");
+        await new Promise((r) => setTimeout(r, WAIT_MS));
+      }
+    };
 
     const traitApi: any = {
       registeredMigrations: new Map<string, ZenithMigration>(),
@@ -118,33 +151,42 @@ export const MigrationTrait = createTraitDescriptor({
         }
       },
 
-      migrate: async () => {
+      /** Applies what is pending. `wait: false` throws when another process is running migrations. */
+      migrate: async (options: { wait?: boolean } = {}) => {
         await traitApi.loadApplied();
-        const pending = traitApi.getPending();
-        pending.sort((a: ZenithMigration, b: ZenithMigration) => a.name.localeCompare(b.name));
-        const results: any[] = [];
-        for (const mig of pending) {
-          results.push(await traitApi.runUp(mig.name));
-        }
-        return { applied: results.length, results };
+        if (!traitApi.getPending().length) return { applied: 0, results: [] };
+        return await exclusive(async (stillOurs) => {
+          // Another replica may have applied them while this one waited.
+          await traitApi.loadApplied();
+          const pending = traitApi.getPending();
+          pending.sort((a: ZenithMigration, b: ZenithMigration) => a.name.localeCompare(b.name));
+          const results: any[] = [];
+          for (const mig of pending) {
+            stillOurs();
+            results.push(await traitApi.runUp(mig.name));
+          }
+          return { applied: results.length, results };
+        }, options.wait);
       },
 
-      rollback: async (steps: number = 1) => {
-        await traitApi.loadApplied();
-        const allMigs = Array.from(traitApi.registeredMigrations.entries()) as Array<
-          [string, ZenithMigration]
-        >;
-        const applied: ZenithMigration[] = allMigs.filter(([name, _m]) =>
-          traitApi.appliedMigrations.has(name)
-        ).map(([_n, m]) => m);
-        applied.sort((a: ZenithMigration, b: ZenithMigration) => b.name.localeCompare(a.name));
-        const toRevert: ZenithMigration[] = applied.slice(0, steps);
-        const results: any[] = [];
-        for (const mig of toRevert) {
-          results.push(await traitApi.runDown(mig.name));
-        }
-        return { reverted: results.length, results };
-      },
+      rollback: (steps: number = 1, options: { wait?: boolean } = {}) =>
+        exclusive(async (stillOurs) => {
+          await traitApi.loadApplied();
+          const allMigs = Array.from(traitApi.registeredMigrations.entries()) as Array<
+            [string, ZenithMigration]
+          >;
+          const applied: ZenithMigration[] = allMigs.filter(([name, _m]) =>
+            traitApi.appliedMigrations.has(name)
+          ).map(([_n, m]) => m);
+          applied.sort((a: ZenithMigration, b: ZenithMigration) => b.name.localeCompare(a.name));
+          const toRevert: ZenithMigration[] = applied.slice(0, steps);
+          const results: any[] = [];
+          for (const mig of toRevert) {
+            stillOurs();
+            results.push(await traitApi.runDown(mig.name));
+          }
+          return { reverted: results.length, results };
+        }, options.wait),
 
       status: async () => {
         await traitApi.loadApplied();
@@ -157,24 +199,16 @@ export const MigrationTrait = createTraitDescriptor({
     };
 
     // `zen migrate status|run|rollback`. Master only (no `access`): a migration changes the schema.
-    // Only one run at a time per process: a second request while one is running gets 409.
-    let running = false;
-    const exclusive = async (fn: () => Promise<Response>): Promise<Response> => {
-      if (running) {
-        return Response.json({ code: 137, error: "A migration run is already in progress." }, {
-          status: 409,
-        });
-      }
-      running = true;
+    // Only one run at a time, in any replica: a second request while one is running gets 409.
+    const answered = async (fn: () => Promise<Response>): Promise<Response> => {
       try {
         return await fn();
       } catch (e) {
+        const busy = e instanceof MigrationsBusyError;
         return Response.json({
-          code: 1,
+          code: busy ? ZenithErrorCode.DUPLICATE_VALUE : 1,
           error: e instanceof Error ? e.message : String(e),
-        }, { status: 500 });
-      } finally {
-        running = false;
+        }, { status: busy ? 409 : 500 });
       }
     };
     const statusBody = async () => {
@@ -211,8 +245,8 @@ export const MigrationTrait = createTraitDescriptor({
           description: "Por orden de nombre.",
         },
         handler: () =>
-          exclusive(async () => {
-            const r = await traitApi.migrate();
+          answered(async () => {
+            const r = await traitApi.migrate({ wait: false });
             return Response.json({
               applied: r.results.filter((x: any) => x.applied).length,
               migrations: r.results.map((x: any) => ({
@@ -232,7 +266,7 @@ export const MigrationTrait = createTraitDescriptor({
           description: "Cuerpo: { steps }, 1 por defecto.",
         },
         handler: (req: Request) =>
-          exclusive(async () => {
+          answered(async () => {
             let steps = 1;
             const text = await req.text();
             if (text.trim()) {
@@ -249,7 +283,7 @@ export const MigrationTrait = createTraitDescriptor({
                 status: 400,
               });
             }
-            const r = await traitApi.rollback(steps);
+            const r = await traitApi.rollback(steps, { wait: false });
             return Response.json({
               reverted: r.results.filter((x: any) => x.reverted).length,
               migrations: r.results.map((x: any) => ({
