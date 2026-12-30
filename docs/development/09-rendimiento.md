@@ -5,18 +5,29 @@ tipo: guia
 
 # ¿Qué se ha medido del rendimiento?
 
-Un proceso de Zenith atiende unas **590 peticiones por segundo** en el equipo de la prueba, sin errores. A 400 por
-segundo responde en 3 ms (mediana) y 11 ms (percentil 95). Por encima del tope no falla: responde más despacio.
+Un proceso de Zenith atiende unas **800 peticiones por segundo** en el equipo de la prueba, sin errores. A 400 por
+segundo, el 95 % responde en 5 ms o menos. Por encima del tope no falla: responde más despacio.
 
-| Peticiones por segundo pedidas | Mediana | Percentil 95 | Errores |
-| ------------------------------ | ------- | ------------ | ------- |
-| 100                            | 3 ms    | 10 ms        | 0       |
-| 400                            | 3 ms    | 11 ms        | 0       |
-| 800 (por encima del tope)      | 33 ms   | 2,3 s        | 0       |
+| Peticiones por segundo pedidas | Percentil 95 | Errores |
+| ------------------------------ | ------------ | ------- |
+| 200                            | 2,9 ms       | 0       |
+| 400                            | 5 ms         | 0       |
+| 600                            | 19 ms        | 0       |
+| 800                            | 87 ms        | 0       |
+| 1000 (por encima del tope)     | 330 ms       | 0       |
 
-Medido el 2026-12-24 con la 0.8.0 y las piezas por defecto, un proceso de Deno y MongoDB en el mismo equipo (8
-núcleos, 22 GB), con una carga media de 7 a 10 por otros trabajos. La mezcla es de un 40 % de lecturas de un objeto, un 30 % de consultas, un 20 % de altas y un 10 % de cambios.
+A 1000 por segundo, k6 dejó 84 peticiones sin lanzar porque las anteriores no habían vuelto.
 
+Medido el 2026-12-30 con el código de la 0.16.0 y las piezas por defecto, un proceso de Deno y MongoDB en el mismo equipo (8
+núcleos, 22 GB), con pocos datos y un índice en el campo que se consulta. La mezcla es de un 40 % de lecturas de un objeto, un 30 % de consultas, un 20 % de altas y un 10 % de cambios.
+
+:::tip
+
+Declara los [índices de tus clases](../users/07-cloud-code.md). Sin el suyo, una consulta lee la clase entera, y el tope baja según crecen los datos.
+
+:::
+
+La 0.8.0 dio unas 590 el 2026-12-24, sin ese índice y con el equipo ocupado en otros trabajos: las dos medidas no se comparan.
 La 0.5.1 dio unas 540, con el equipo más ocupado (carga media de 14), así que parte de la mejora puede ser del equipo.
 Con la 0.5.0 el tope eran unas 310: el 40 % de la CPU se iba en buscar la ruta de cada petición entre todas las
 montadas. La 0.5.1 las busca con un índice.

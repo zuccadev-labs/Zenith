@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.16.0] — 2026-12-30
+
 ### Security
 
 - **Several replicas:** what works once, or a few times, is now counted for all of them and not in each one's memory: the
@@ -74,6 +76,8 @@
 
 ### Fixed
 
+- **Media rooms with several replicas:** `participants` in `joined` could come in the order the news reached that replica.
+  Now it is always the order in which they entered.
 - **`webhookKey`** in the configuration is now sent to the external Cloud Code hooks, as in Parse Server. It was ignored.
 - **Several apps in one process:** `Zen.Queue`, `Zen.Config` and other parts of `Zen` reached the app that booted last, from
   whichever one they were called, and credentialed CORS origins were the same for all. Each app has its own.
