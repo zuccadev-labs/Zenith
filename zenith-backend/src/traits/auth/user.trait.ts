@@ -20,7 +20,9 @@ import {
   type DeviceKeyIssuer,
 } from "./device-authorization.ts";
 import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
-import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
+import { claimDelivery, type DeliveryDb } from "../../security/inbound-replay.ts";
+import type { RateLimitStore } from "../../security/rate-limit-store.ts";
+import { AccountFlows, type AccountFlowsOptions, type SharedLimits } from "./account-flows.ts";
 import { AccountSessions, type AccountSessionsOptions } from "./account-sessions.ts";
 import { AccountLookup, type AccountLookupOptions } from "./account-lookup.ts";
 import { forgetAccount, type ForgetDeps, PurgeSync, type PurgeSyncOptions } from "./purge-sync.ts";
@@ -63,7 +65,7 @@ const includes = (header: string | null, what: string) =>
  * @barrits-summary ZenithUserManagement
  * @barrits-provides user-routes, user-manager, authentication, session-scope-gate, mfa-policy-gate
  * @barrits-consumes database-crud
- * @barrits-tags uses:segmentation
+ * @barrits-tags uses:segmentation, uses:ratelimit, uses:db
  * @barrits-state engineAuth
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -79,7 +81,7 @@ export const UserManagementTrait = createTraitDescriptor({
   ],
   consumes: ["database-crud"],
   // Optional: the segments `GET /users/me/roles` lists (segmentation piece); without it, `segments` is empty.
-  tags: ["uses:segmentation"],
+  tags: ["uses:segmentation", "uses:ratelimit", "uses:db"],
   state: ["engineAuth"],
   runtimes: ["deno"],
   summary:
@@ -133,6 +135,9 @@ export const UserManagementTrait = createTraitDescriptor({
       return identities;
     };
 
+    /** Where the account routes count their attempts: with MongoDB, one count for every replica. */
+    const limits: SharedLimits = () => (caps["ratelimit"] as { store?: RateLimitStore })?.store;
+
     const manager = {
       /** Wires engine-auth. Throws on a bad configuration so the server never starts half-secure. */
       configure: (cfg: EngineAuthConfig, opts: FacadeOptions = {}) => {
@@ -161,6 +166,7 @@ export const UserManagementTrait = createTraitDescriptor({
       configureAccount: (opts: Omit<AccountFlowsOptions, "db" | "endSessions">) => {
         const f = current();
         account = new AccountFlows({
+          limits,
           ...opts,
           db: caps["database-crud"] as AuthCrud,
           endSessions: async (userId, keepToken) => {
@@ -175,6 +181,7 @@ export const UserManagementTrait = createTraitDescriptor({
        */
       configureHandoff: (opts: Omit<HandoffOptions, "db" | "sessions">) => {
         handoff = new SessionHandoff({
+          limits,
           ...opts,
           db: caps["database-crud"] as AuthCrud,
           sessions: current(),
@@ -194,6 +201,7 @@ export const UserManagementTrait = createTraitDescriptor({
       ) => {
         const { config, ...rest } = opts;
         device = new DeviceAuthorization({
+          limits,
           ...rest,
           settings: deviceAuthorizationSettings(config),
           db: caps["database-crud"] as AuthCrud,
@@ -208,6 +216,7 @@ export const UserManagementTrait = createTraitDescriptor({
       configureSessions: (opts: Omit<AccountSessionsOptions, "db" | "dropSessions">) => {
         const f = current();
         sessions = new AccountSessions({
+          limits,
           ...opts,
           db: caps["database-crud"] as AuthCrud,
           dropSessions: (userId, sids) => f.dropSessionsBySid(userId, sids),
@@ -219,7 +228,7 @@ export const UserManagementTrait = createTraitDescriptor({
        * (`usernameRequired`, `usernameSuggestion`) to engine-auth's account socket (0.1.14+), after `configure`.
        */
       configureAccountLookup: (opts: AccountLookupOptions) => {
-        const next = new AccountLookup(opts);
+        const next = new AccountLookup({ limits, ...opts });
         current().setAccountHint((userId) => next.accountHint(userId));
         lookup = next;
       },
@@ -231,6 +240,7 @@ export const UserManagementTrait = createTraitDescriptor({
       configureIdentities: (opts: AccountIdentitiesOptions) => {
         current();
         identities = new AccountIdentities({
+          limits,
           ...opts,
           // The account e-mails (configureAccount), when on: a notice after a provider or a passkey is added.
           notify: opts.notify ??
@@ -360,6 +370,8 @@ export const UserManagementTrait = createTraitDescriptor({
       facade: current,
       signer: () => cookieSigner,
       options: () => cookieOptions,
+      claimProof: async (jti, ttlSeconds) =>
+        !!await claimDelivery(caps["db"] as DeliveryDb, "session.proof", jti, { ttlSeconds }),
     };
     /**
      * The `_Role` names `userId` holds (inherited ones included, as the pipeline resolves them) and the segments that

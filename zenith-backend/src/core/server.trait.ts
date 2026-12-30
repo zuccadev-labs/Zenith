@@ -22,6 +22,7 @@ import { PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
 import { type RateLimitStore, requestsPerMinute } from "../security/rate-limit-store.ts";
 import { bootstrapApiKey } from "../security/api-keys/bootstrap.ts";
 import { InternalTokenReplayCache, signInternalToken } from "../security/internal-token.ts";
+import { claimDelivery, type DeliveryDb } from "../security/inbound-replay.ts";
 
 /** The app's `readOnlyMasterKey`, if any. One equal to the master key would silently not be read-only: it throws. */
 function checkedReadOnlyKey(config: ZenithConfig): string | undefined {
@@ -175,16 +176,21 @@ export const ServerTrait = createTraitDescriptor({
         );
         const authenticate = resolveAuthentication(caps["authentication"]);
 
+        const oneTimeTokens = ["on", "true", "1"].includes(
+          (Deno.env.get("ZENITH_INTERNAL_TOKEN_ONE_TIME") ?? "").toLowerCase(),
+        );
         // 3. Definir el Pipeline Funcional (con API key auth + master key fallback)
         const pipeline = [
           extractContext({
             configMasterKey: config.masterKey as string,
             readOnlyMasterKey: checkedReadOnlyKey(config),
             publicKeyStr: _publicKey ? [_publicKey, ..._previousKeys] : "",
-            internalTokenReplay: ["on", "true", "1"].includes(
-                (Deno.env.get("ZENITH_INTERNAL_TOKEN_ONE_TIME") ?? "").toLowerCase(),
-              )
-              ? new InternalTokenReplayCache()
+            internalTokenReplay: oneTimeTokens ? new InternalTokenReplayCache() : undefined,
+            claimInternalToken: oneTimeTokens
+              ? async (jti, ttlSeconds) =>
+                !!await claimDelivery(caps["db"] as DeliveryDb, "internal.token", jti, {
+                  ttlSeconds,
+                })
               : undefined,
             trustedProxies: (config as any).trustedProxies ?? [],
             apiKeyManager,

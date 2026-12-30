@@ -110,7 +110,7 @@ export function internalTokenKeyId(pem: string): string {
 /**
  * The `jti` of every accepted token until it expires, in this process: with it, a token works once. Bounded: when
  * it holds {@link InternalTokenReplayCache.max} live tokens, new ones are refused (`replayed`) until some expire,
- * rather than forgetting one that could then be replayed. With several replicas each keeps its own.
+ * rather than forgetting one that could then be replayed. The pipeline asks the database next, for the other replicas.
  */
 export class InternalTokenReplayCache {
   readonly #seen = new Map<string, number>();

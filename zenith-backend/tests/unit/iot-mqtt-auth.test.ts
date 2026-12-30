@@ -6,7 +6,6 @@ import { IoTTrait } from "../../src/traits/iot/iot.trait.ts";
 import {
   checkMqttSecret,
   deviceMayAccess,
-  FailureLimiter,
   MQTT_SECRET_HEADER,
   newDeviceToken,
   verifyDeviceToken,
@@ -65,16 +64,6 @@ Deno.test("topic ACL: a device only reaches its own topics, never wildcards", ()
   assertFalse(deviceMayAccess("dev.1", "publish", "zenith/telemetry/a/devx1"));
   assertFalse(deviceMayAccess("+", "publish", "zenith/telemetry/a/+"));
   assertFalse(deviceMayAccess("dev-1", "all", "zenith/telemetry/a/dev-1"));
-});
-
-Deno.test("failure limiter: blocks after max failures in the window, then forgets", () => {
-  const limiter = new FailureLimiter(3, 1_000);
-  for (let i = 0; i < 3; i++) limiter.fail("d", 0);
-  assert(limiter.blocked("d", 500));
-  assertFalse(limiter.blocked("d", 1_500));
-  limiter.fail("e", 0);
-  limiter.reset("e");
-  assertFalse(limiter.blocked("e", 1));
 });
 
 Deno.test("shared secret: wrong or missing header is 401; unset secret is 503 in production", async () => {

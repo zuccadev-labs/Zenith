@@ -41,7 +41,7 @@ import {
   toBase64Url,
 } from "../../core/crypto.ts";
 import { MICRO_APPS } from "../../core/micro-apps.ts";
-import { Limiter } from "./account-flows.ts";
+import { Limiter, type SharedLimits } from "./account-flows.ts";
 import { type AuthCrud, P, ParseError } from "./engine-auth.ts";
 
 /**
@@ -120,6 +120,8 @@ export interface HandoffOptions {
   /** Codes a user may ask for per minute. Default 10. */
   readonly issuePerUserPerMinute?: number;
   readonly now?: () => number;
+  /** Where the attempts of every replica count (account-flows.ts). */
+  readonly limits?: SharedLimits;
   readonly log?: (msg: string) => void;
   /** Zenith's audit line for each handoff (engine-auth logs `sign-in kind=handoff` but keeps no audit table). */
   readonly audit?: (msg: string) => void;
@@ -176,8 +178,20 @@ export class SessionHandoff {
       log: o.log ?? console.warn,
       audit: o.audit ?? console.info,
     };
-    this.#redeemByIp = new Limiter(o.redeemPerIpPerMinute ?? 10, 60_000, now);
-    this.#issueByUser = new Limiter(o.issuePerUserPerMinute ?? 10, 60_000, now);
+    this.#redeemByIp = new Limiter(
+      "handoff-ip",
+      o.redeemPerIpPerMinute ?? 10,
+      60_000,
+      now,
+      o.limits,
+    );
+    this.#issueByUser = new Limiter(
+      "handoff-user",
+      o.issuePerUserPerMinute ?? 10,
+      60_000,
+      now,
+      o.limits,
+    );
   }
 
   /**
@@ -219,7 +233,7 @@ export class SessionHandoff {
         "reauth_required",
       );
     }
-    if (!this.#issueByUser.take(me.userId)) throw limited();
+    if (!await this.#issueByUser.take(me.userId)) throw limited();
     await this.#sweep();
     const code = toBase64Url(randomBytes(32));
     await this.#o.db.insert(HANDOFFS, {
@@ -245,7 +259,7 @@ export class SessionHandoff {
     ip: string,
     installationId?: string,
   ): Promise<Record<string, unknown>> {
-    if (!this.#redeemByIp.take(ip)) throw limited();
+    if (!await this.#redeemByIp.take(ip)) throw limited();
     const code = typeof body.code === "string" ? body.code : "";
     const verifier = typeof body.codeVerifier === "string" ? body.codeVerifier : "";
     if (!CODE.test(code) || !VERIFIER.test(verifier)) throw refused();

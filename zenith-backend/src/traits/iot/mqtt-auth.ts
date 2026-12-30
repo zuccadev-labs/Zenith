@@ -64,50 +64,8 @@ export function deviceMayAccess(deviceId: string, action: string, topic: string)
   return false;
 }
 
-/**
- * Failed authentications per device in a sliding window. Past `max` failures within `windowMs` the device is
- * denied without checking its token, which stops guessing through the broker. Per replica, in memory, and
- * bounded: when full, the oldest entry is dropped.
- */
-export class FailureLimiter {
-  private readonly failures = new Map<string, number[]>();
-
-  constructor(
-    private readonly max = 10,
-    private readonly windowMs = 60_000,
-    private readonly maxKeys = 10_000,
-  ) {}
-
-  /** Whether `key` has used up its failures. */
-  blocked(key: string, now = Date.now()): boolean {
-    const recent = this.recent(key, now);
-    return recent.length >= this.max;
-  }
-
-  /** Records a failure of `key`. */
-  fail(key: string, now = Date.now()): void {
-    const recent = this.recent(key, now);
-    recent.push(now);
-    this.failures.delete(key);
-    this.failures.set(key, recent);
-    if (this.failures.size > this.maxKeys) {
-      const oldest = this.failures.keys().next().value;
-      if (oldest !== undefined) this.failures.delete(oldest);
-    }
-  }
-
-  /** Forgets the failures of `key` (after a success). */
-  reset(key: string): void {
-    this.failures.delete(key);
-  }
-
-  private recent(key: string, now: number): number[] {
-    const list = (this.failures.get(key) ?? []).filter((t) => now - t < this.windowMs);
-    if (list.length) this.failures.set(key, list);
-    else this.failures.delete(key);
-    return list;
-  }
-}
+/** Failed authentications of a device per minute, over every replica: past them it is denied without checking. */
+export const MAX_MQTT_FAILURES = 10;
 
 /** The fields EMQX sends, from a JSON or form-encoded body. */
 export async function readMqttRequest(req: Request): Promise<Record<string, string>> {

@@ -66,6 +66,8 @@ export interface CookieSessionDeps {
   signer: () => SessionSigner | null;
   options: () => CookieSessionsOptions | null;
   replay?: ProofReplay;
+  /** Records a proof id for every replica; false when one of them already took it. */
+  claimProof?: (jti: string, ttlSeconds: number) => Promise<boolean>;
   now?: () => number;
 }
 
@@ -213,6 +215,13 @@ export function cookieSessionRoutes(deps: CookieSessionDeps) {
               throw signerFailure(e);
             }
             if (!valid) throw invalid();
+            const first = await deps.claimProof?.(proof.jti, replay.ttlMs / 1000).catch((e) => {
+              console.warn(
+                `[session] the proof could not be recorded: ${(e as Error)?.message ?? e}`,
+              );
+              throw new ParseError(P.INTERNAL_SERVER_ERROR, "Try again in a moment.", 503);
+            });
+            if (first === false) throw invalid();
           }, opts.accessSeconds);
         } catch (e) {
           const err = e instanceof ParseError ? e : invalid();

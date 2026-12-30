@@ -125,20 +125,14 @@ apunta el chart de Helm por defecto: `appVersion` de `Chart.yaml` es la versión
 coinciden. La etiqueta de GHCR se puede sobrescribir, así que el trabajo no vuelve a subir una versión que ya existe.
 El mismo workflow publica los paquetes de JSR y npm ([Publicar Zenith](../package/README.md)).
 
-El paquete de GHCR nace privado. La primera vez que se publique hay que hacerlo público en la configuración del
-paquete en GitHub; después, `values-prod.yaml` no necesita `imagePullSecrets`. Se verifica así:
+El paquete de GHCR es público: `values-prod.yaml` no necesita `imagePullSecrets`. Se verifica así:
 
 ```bash
 cosign verify ghcr.io/zuccadev-labs/zenith-backend@sha256:… \
-  --certificate-identity-regexp '^https://github.com/zuccadev-labs/Zenith/.github/workflows/release.yml@refs/tags/zenith-v' \
+  --certificate-identity-regexp '^https://github.com/zuccadev-labs/Zenith/.github/workflows/release.yml@refs/heads/main' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 gh attestation verify oci://ghcr.io/zuccadev-labs/zenith-backend@sha256:… -R zuccadev-labs/Zenith
 ```
-
-### Lo que no he comprobado
-
-- `release.yml` no se ha ejecutado todavía: no hay ninguna etiqueta `zenith-v<versión>`. La subida a GHCR, la firma
-  y la atestación se comprobarán con la primera.
 
 ## La imagen por dentro
 

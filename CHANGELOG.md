@@ -8,6 +8,13 @@
 
 ## Unreleased
 
+### Security
+
+- **Several replicas:** what works once, or a few times, is now counted for all of them and not in each one's memory: the
+  proof of a cookie session, the internal token with `ZENITH_INTERNAL_TOKEN_ONE_TIME`, the wrong passwords of an MQTT
+  device, and the attempts of password reset, e-mail and username changes, passkeys, sessions, device codes and session
+  handoff. The attempts need `rateLimit.store: "mongo"`, the default in production. One server is not affected.
+
 ## [0.15.0] — 2026-12-29
 
 ### Added

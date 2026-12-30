@@ -19,8 +19,8 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
 
 - **Correo y calendario:** `emailSync` y `calendarSync` traen IMAP, SMTP y CalDAV. Gmail, Outlook y Google Calendar se
   conectan con el permiso de la persona ([cómo](../users/68-correo-y-calendario.md#conectar-con-google-o-microsoft)). El
-  calendario de Microsoft y el feed `ical` los pone la app con `registerAdapter`. Nada de esto se ha probado contra un
-  servicio comercial.
+  calendario de Microsoft y el feed `ical` los pone la app con `registerAdapter`. Con una
+  cuenta real solo se ha probado Google (2026-12-29); falta Microsoft.
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
@@ -39,7 +39,7 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
   0.1.1, sin él responde 422 «missing field `email`», y con `""`, 400 «Enter a valid e-mail address.»).
 - **Usuarios anónimos** de Parse (por diseño). El `authData` de proveedores y las llaves de acceso funcionan con
   engine-auth 0.2.3 ([Usuarios y sesiones](../users/04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
-- **Entrar con un enlace o un código por correo, o con un código por SMS.** Los códigos de engine-auth (hasta la 0.6.1)
+- **Entrar con un enlace o un código por correo, o con un código por SMS.** Los códigos de engine-auth (hasta la 0.6.6)
   solo valen para verificar el correo y para restablecer la contraseña, y ninguno abre una sesión; las cuentas no
   tienen teléfono. No lo compongo en Zenith con lo que hay (`account/code-redeem` y `account/session-issue`): esa
   sesión se saltaría el segundo factor de la cuenta y diría que vino de otra web.
@@ -65,7 +65,7 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
   después de esa migración. El módulo de DigitalOcean (`modules/zenith-do`, entorno `envs/do-test`) también pasa
   `validate`, y el 2026-12-24 lo apliqué y lo destruí en una cuenta real.
 - **IoT:** la autenticación de EMQX por HTTP está probada con EMQX 6.3 y clientes mosquitto, no con un ESP32 en el
-  laboratorio. El límite de fallos por dispositivo cuenta en la memoria de cada réplica.
+  laboratorio.
 - **Micro-apps ([ADR-022](../investigations/adr/22-micro-apps-on-one-zenith.md)):**
   - SurrealDB (`externalStores`), TEI (`vectordb`) y MongoDB de verdad: la memoria de `agent-memory-engine` pasó
     sus 12 pruebas de punta a punta contra un Zenith local el 2026-12-04;

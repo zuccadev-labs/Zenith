@@ -20,7 +20,12 @@ import {
   presentsApiKey,
 } from "../security/api-keys/middleware.ts";
 import { timingSafeEqualString } from "./crypto.ts";
-import { type InternalTokenReplayCache, verifyInternalToken } from "../security/internal-token.ts";
+import {
+  INTERNAL_TOKEN_CLOCK_SKEW_SEC,
+  type InternalTokenReplayCache,
+  type InternalTokenResult,
+  verifyInternalToken,
+} from "../security/internal-token.ts";
 import { audit } from "../security/api-keys/audit.ts";
 import {
   auditInternalGrantUsed,
@@ -68,6 +73,8 @@ export interface ExtractContextOpts {
   publicKeyStr?: string | readonly string[];
   /** With it, each Zen-Internal-Token works once (`jti`, security/internal-token.ts). */
   internalTokenReplay?: InternalTokenReplayCache;
+  /** Records an accepted `jti` for every replica; false when one of them already took it. */
+  claimInternalToken?: (jti: string, ttlSeconds: number) => Promise<boolean>;
   trustedProxies?: string[];
   /** Manager de API keys. Si no se provee, se cae directamente a master key. */
   apiKeyManager?: ApiKeyManager;
@@ -338,12 +345,21 @@ export function extractContext(
     // accepted.
     const internalToken = headers.get("Zen-Internal-Token");
     if (internalToken) {
-      const result = publicKeyStr && publicKeyStr.length
-        ? verifyInternalToken(internalToken, publicKeyStr, {
-          appId: expectedAppId,
-          replay: opts.internalTokenReplay,
-        })
-        : { ok: false as const, reason: "disabled" as const };
+      let result: InternalTokenResult | { ok: false; reason: "disabled" } =
+        publicKeyStr && publicKeyStr.length
+          ? verifyInternalToken(internalToken, publicKeyStr, {
+            appId: expectedAppId,
+            replay: opts.internalTokenReplay,
+          })
+          : { ok: false as const, reason: "disabled" as const };
+      if (result.ok && opts.claimInternalToken) {
+        const { jti, exp } = result.claims;
+        const left = exp - Math.floor(Date.now() / 1000) + INTERNAL_TOKEN_CLOCK_SKEW_SEC + 1;
+        // Without the database it throws: a token that may have been used is not accepted.
+        if (!await opts.claimInternalToken(jti!, Math.max(1, left))) {
+          result = { ok: false, reason: "replayed" };
+        }
+      }
       auditInternalToken(result, resolvedClientIp, doAudit);
       opts.onInternalToken?.(result.ok ? "accepted" : "rejected");
       if (!result.ok) {

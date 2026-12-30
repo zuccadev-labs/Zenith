@@ -152,8 +152,6 @@ sin `169.254.0.0/16`, loopback ni CGNAT.
   declarada y dejó pasar las declaradas. No he probado una por una las reglas de entrada.
 - Un adaptador de correo que no usa `channel.resolvedHosts` y resuelve el nombre otra vez sigue expuesto a DNS
   rebinding entre la comprobación y la conexión.
-- La caché de `jti` es de cada proceso: con varias réplicas, un token de un solo uso podría usarse una vez en cada
-  una.
 
 ## Relacionado
 

@@ -24,7 +24,7 @@ import { audit } from "../../security/api-keys/audit.ts";
 import { DEVICE_KEY_MAX_DAYS } from "../../security/api-keys/manager.ts";
 import type { ApiKeyRecord } from "../../security/api-keys/types.ts";
 import type { DeviceKeyDraft } from "../tenant/tenant.trait.ts";
-import { Limiter } from "./account-flows.ts";
+import { Limiter, type SharedLimits } from "./account-flows.ts";
 import { type AuthCrud, P, ParseError } from "./engine-auth.ts";
 
 /** `engineAuth.deviceAuthorization`. */
@@ -161,6 +161,8 @@ export interface DeviceAuthorizationOptions {
    */
   readonly failedLookupsPerMinute?: number;
   readonly now?: () => number;
+  /** Where the attempts of every replica count (account-flows.ts). */
+  readonly limits?: SharedLimits;
   readonly log?: (msg: string) => void;
 }
 
@@ -296,10 +298,34 @@ export class DeviceAuthorization {
   constructor(o: DeviceAuthorizationOptions) {
     const now = o.now ?? (() => Date.now());
     this.#o = { ...o, now, log: o.log ?? console.warn };
-    this.#codeByIp = new Limiter(o.codesPerIpPerMinute ?? 10, 60_000, now);
-    this.#pollByIp = new Limiter(o.pollsPerIpPerMinute ?? 120, 60_000, now);
-    this.#byUser = new Limiter(o.lookupsPerUserPerMinute ?? 20, 60_000, now);
-    this.#failedLookups = new Limiter(o.failedLookupsPerMinute ?? 100, 60_000, now);
+    this.#codeByIp = new Limiter(
+      "device-code-ip",
+      o.codesPerIpPerMinute ?? 10,
+      60_000,
+      now,
+      o.limits,
+    );
+    this.#pollByIp = new Limiter(
+      "device-poll-ip",
+      o.pollsPerIpPerMinute ?? 120,
+      60_000,
+      now,
+      o.limits,
+    );
+    this.#byUser = new Limiter(
+      "device-user",
+      o.lookupsPerUserPerMinute ?? 20,
+      60_000,
+      now,
+      o.limits,
+    );
+    this.#failedLookups = new Limiter(
+      "device-unknown",
+      o.failedLookupsPerMinute ?? 100,
+      60_000,
+      now,
+      o.limits,
+    );
   }
 
   get settings(): DeviceAuthorizationSettings {
@@ -330,7 +356,7 @@ export class DeviceAuthorization {
     ip: string,
     appId: string,
   ): Promise<Record<string, unknown>> {
-    if (!this.#codeByIp.take(ip)) throw limited();
+    if (!await this.#codeByIp.take(ip)) throw limited();
     const app = body.app;
     if (typeof app !== "string" || !this.#offered(app)) {
       throw invalid("app: a micro-app this server offers to devices.");
@@ -381,7 +407,7 @@ export class DeviceAuthorization {
     ip: string,
     appId: string,
   ): Promise<Record<string, unknown>> {
-    if (!this.#pollByIp.take(ip)) throw limited();
+    if (!await this.#pollByIp.take(ip)) throw limited();
     if (body.grant_type !== undefined && body.grant_type !== DEVICE_CODE_GRANT) {
       throw grantError("unsupported_grant_type", `grant_type must be ${DEVICE_CODE_GRANT}.`);
     }
@@ -462,19 +488,19 @@ export class DeviceAuthorization {
    * failed lookups; once it is reached, every lookup answers 429 for the rest of the minute.
    */
   async #pending(rawCode: unknown): Promise<RequestDoc> {
-    if (this.#failedLookups.full("*")) throw limited();
-    const miss = () => {
-      if (!this.#failedLookups.take("*")) {
+    if (await this.#failedLookups.full("*")) throw limited();
+    const miss = async () => {
+      if (!await this.#failedLookups.take("*")) {
         this.#o.log("[device] too many unknown user codes this minute; lookups paused");
       }
       return unknownCode();
     };
     const code = normalizeUserCode(rawCode);
-    if (!code) throw miss();
+    if (!code) throw await miss();
     const doc = (await this.#o.db.findOne(REQUESTS, {
       where: { userCodeHash: await sha256Hex(code), status: "pending" },
     })) as RequestDoc | null;
-    if (!doc || doc.expiresAt <= this.#o.now()) throw miss();
+    if (!doc || doc.expiresAt <= this.#o.now()) throw await miss();
     return doc;
   }
 
@@ -485,7 +511,7 @@ export class DeviceAuthorization {
    */
   async verify(token: string, userCode: unknown): Promise<Record<string, unknown>> {
     const me = await this.#o.sessions.sessionUser(token);
-    if (!this.#byUser.take(me.userId)) throw limited();
+    if (!await this.#byUser.take(me.userId)) throw limited();
     const doc = await this.#pending(userCode);
     return {
       app: doc.app,
@@ -510,7 +536,7 @@ export class DeviceAuthorization {
   ): Promise<Record<string, unknown>> {
     // Like adding a way into the account: a stolen session must not be able to approve a device of its own.
     const me = await this.#o.sessions.sessionUser(token, { recent: true });
-    if (!this.#byUser.take(me.userId)) throw limited();
+    if (!await this.#byUser.take(me.userId)) throw limited();
     const doc = await this.#pending(body.user_code);
     const tenantId = body.tenantId;
     if (typeof tenantId !== "string" || !TENANT_ID.test(tenantId)) {
@@ -565,7 +591,7 @@ export class DeviceAuthorization {
     clientIp?: string,
   ): Promise<Record<string, unknown>> {
     const me = await this.#o.sessions.sessionUser(token);
-    if (!this.#byUser.take(me.userId)) throw limited();
+    if (!await this.#byUser.take(me.userId)) throw limited();
     const doc = await this.#pending(body.user_code);
     const won = await this.#o.db.updateIf?.(REQUESTS, doc.objectId, { status: "pending" }, {
       status: "denied",

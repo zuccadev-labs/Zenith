@@ -382,9 +382,8 @@ probada en Chrome, Firefox y WebKit (el motor de Safari, en Linux) con un Zenith
 
 :::note
 
-Los `jti` usados se recuerdan en la memoria del proceso. Con varias réplicas detrás de un balanceador, una prueba
-robada podría valer una vez en cada réplica durante su minuto de vida. Aun así necesita la cookie, que solo viaja
-a este dominio, y la cookie rota en cada renovación.
+Los `jti` usados se guardan en la base de datos, así que una prueba vale una sola vez aunque haya varias réplicas. Si la
+base de datos no responde, la renovación contesta 503 y la sesión sigue: reintenta con una prueba nueva.
 
 :::
 
