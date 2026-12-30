@@ -6,6 +6,7 @@
  * - `WORKERD_BIN`: the workerd executable of `WORKERD_VERSION`. Without it the workerd half is skipped.
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
+import { encodeBase64Url } from "@std/encoding/base64url";
 import { MongoClient } from "mongodb";
 import { createZenithApp, Zen } from "../../src/mod.ts";
 import { defineSchema } from "../../src/core/cloud-schema.ts";
@@ -764,6 +765,19 @@ both("WebSockets from Zen.Cells: text, bytes, the caller, a refusal and the end"
 });
 
 const IDENTITY_MS = 3000;
+const SESSION_KEY = "k".repeat(32);
+
+/** A refresh token as the engine keeps it: one it cannot open would end the session. */
+async function sealed(tokenHash: string): Promise<string> {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const key = await crypto.subtle.importKey("raw", bytes(SESSION_KEY), "AES-GCM", false, [
+    "encrypt",
+  ]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const box = { name: "AES-GCM", iv, additionalData: bytes(tokenHash) };
+  const ct = new Uint8Array(await crypto.subtle.encrypt(box, key, bytes("refresh")));
+  return `v1.${encodeBase64Url(new Uint8Array([...iv, ...ct]))}`;
+}
 both(
   "a WebSocket keeps its identity while its session stands, and is closed when it does not",
   async (w) => {
@@ -790,12 +804,20 @@ both(
     const open = async (name: string, session: Any = {}, tenant = "acme") => {
       const token = `r:${name.charCodeAt(0).toString(16).padStart(64, "0")}`;
       const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+      const tokenHash = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join(
+        "",
+      );
       await w.db.collection("_User").insertOne({ _id: name, username: name } as Any);
       await row("_TenantMember", { tenantId: tenant, userId: name, role: "member" });
       await row("_Session", {
         ...{ sub: name, user: user(name), groups: [], scope: "", clientId: "zenith" },
-        tokenHash: [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join(""),
-        ...{ refresh: "x", accessExp: Math.floor(later / 1000), leaseUntil: 0, expiresAt: later },
+        tokenHash,
+        ...{
+          refresh: await sealed(tokenHash),
+          accessExp: Math.floor(later / 1000),
+          leaseUntil: 0,
+          expiresAt: later,
+        },
         ...session,
       });
       const r = await w.http("/functions/open", {
@@ -894,7 +916,7 @@ both(
     features: { multiTenant: true },
     engineAuth: {
       ...{ url: "http://127.0.0.1:9", issuer: "http://127.0.0.1:9", audience: "https://z.test" },
-      ...{ clientId: "zenith", sessionKey: btoa("k".repeat(32)) },
+      ...{ clientId: "zenith", sessionKey: btoa(SESSION_KEY) },
     },
     cells: { identityMs: IDENTITY_MS },
   },

@@ -108,7 +108,8 @@ El 2026-12-30 hice el recorrido entero en una máquina: copié en marcha MongoDB
 y los archivos, y restauré. Con 300.000 filas de unos 450 bytes y 166 índices, `mongorestore` tardó 5,8 s y la app volvió a servir a
 los 7,5 s. La persona entró con su contraseña, su sesión anterior seguía abierta, la URL firmada antes del desastre abrió su
 archivo y la credencial de una organización se descifró. Después quité `FILE_SIGNING_KEY`, `ZENITH_CHANNEL_SECRETS_KEY` y
-`vault.key`, y pasó lo que dice la tabla. Las demás filas salen del código.
+`vault.key`, y pasó lo que dice la tabla. Aparte, borré la base de una API
+key y dejó de valer; al restaurarla volvió a valer. Las demás filas salen del código.
 
 No he ensayado un `mongodump --oplog` de un _replica set_, cientos de GB, engine-auth en PostgreSQL, el keyring en Vault, FerretDB, las
-celdas, las API keys restauradas ni el cambio de DNS.
+celdas ni el cambio de DNS.
