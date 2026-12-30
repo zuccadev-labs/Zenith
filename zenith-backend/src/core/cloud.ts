@@ -505,6 +505,23 @@ export type CloudValidatorFunction = (
   request: CloudFunctionRequest & CloudTriggerRequest,
 ) => unknown;
 
+/** How many calls a function takes from one caller, as Parse's `rateLimit` of a validator. */
+export interface CloudRateLimit {
+  /** Calls let through in each window. */
+  requestCount: number;
+  /** The length of the window, in milliseconds. */
+  requestTimeWindow: number;
+  /** The message past the limit. */
+  errorResponseMessage?: string;
+  /** Count the master key too. By default it has no limit. */
+  includeMasterKey?: boolean;
+  /**
+   * Who shares a count: an address (`ip`, the default), a `user`, a `session`, or everybody (`global`). Without a
+   * session, `user` and `session` count by address.
+   */
+  zone?: "ip" | "user" | "session" | "global";
+}
+
 /** Validation and access rules of a Cloud Function or trigger. */
 export interface CloudValidator {
   /** Rejects the call without a signed-in user. */
@@ -535,6 +552,11 @@ export interface CloudValidator {
    * the master key too, as in Parse.
    */
   validate?: CloudValidatorFunction;
+  /**
+   * Functions only: how many calls are taken from each caller; past it, 155 (429). Calls from Cloud Code
+   * (`Zen.Cloud.run`) do not count.
+   */
+  rateLimit?: CloudRateLimit;
   /**
    * Publishes the function as an MCP tool (mcp piece, ADR-022). Only functions that declare it are tools; who may
    * call them is still the function's own access.
@@ -1324,7 +1346,7 @@ export const ZenCloud: ZenCloudAPI = {
     handler: CloudFunctionHandler,
     validator?: CloudValidator | CloudValidatorFunction,
   ): void {
-    const rules = asValidator(name, validator);
+    const rules = asValidator(name, validator, "function");
     checkRedactList(name, rules?.redact);
     _functions.set(name, { handler, validator: rules });
   },

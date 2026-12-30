@@ -286,8 +286,34 @@ sigue siendo solo de la master key. En un trigger, una lista de roles vacía lo
 rechaza todo.
 :::
 
-Una clave que Zenith no conoce, como `rateLimit` de Parse, sale una vez en el
-log y no se aplica. Parse Server no arranca con una clave desconocida.
+Una clave que Zenith no conoce sale una vez en el log y no se aplica. Parse
+Server no arranca con una clave desconocida.
+
+### Limitar las llamadas a una función
+
+`rateLimit` dice cuántas veces puede llamar cada uno a una función en un tiempo,
+además del [límite por IP del servidor](./05-seguridad.md#límites-de-peticiones):
+
+```ts
+Zen.Cloud.define("canjearCodigo", async (req) => {/* … */}, {
+  requireUser: true,
+  fields: ["codigo"],
+  rateLimit: { requestCount: 5, requestTimeWindow: 60_000, zone: "user" },
+});
+```
+
+- **`requestCount`** y **`requestTimeWindow`** (en milisegundos) son obligatorios.
+  Con un valor que no vale, `Zen.Cloud.define` lanza un error.
+- **`zone`** dice quién comparte la cuenta: `ip` (por defecto), `user`, `session`
+  o `global` (todos). Sin sesión, `user` y `session` cuentan por IP.
+- **`errorResponseMessage`** cambia el mensaje. Al pasar el límite, la respuesta es
+  429 con el código 155; en Parse Server, el código es 100.
+- **`includeMasterKey: true`** cuenta también las llamadas con la master key.
+
+Una llamada con parámetros incorrectos cuenta; una sin permiso, no. Lo que tu
+código llama con `Zen.Cloud.run` tampoco cuenta. Con varias réplicas, la cuenta se
+comparte si `rateLimit.store` es `mongo`. En un trigger, `rateLimit` no se aplica y
+sale en el log.
 
 ### Parámetros sensibles en el log
 

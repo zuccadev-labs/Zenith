@@ -14,11 +14,18 @@
   the same limits as `/login`, and the `captcha` piece protects it with `login`.
 - **Queries:** `explain` answers MongoDB's plan and `hint` chooses the index, on `GET /classes/<Class>`. Both are the master
   key's: without it `explain` is refused (119) and `hint` has no effect. `Zen.DB.find` takes `hint` too.
+- **Cloud Code:** `rateLimit` in the validator of a function, as in Parse Server: calls per address, user, session or for
+  everybody. Past it, 155 (429). Until now it was said in the log and not applied.
 
 ### Changed
 
 - **A request without a session where the class asks for one** (`requiresAuthentication`) answers 101 (404), as Parse Server
   does, instead of 119 (403).
+- **Cloud Code:** a function that ends in 155 (a limit, or the quota of a micro-app it calls) answers 429 instead of 400.
+
+### Security
+
+- **MCP:** a Cloud Code function called as a tool gets the request's headers without its credentials, as over HTTP.
 
 ## [0.16.0] — 2026-12-30
 

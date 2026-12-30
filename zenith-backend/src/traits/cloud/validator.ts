@@ -21,6 +21,7 @@
 import type {
   CloudFieldRule,
   CloudFunctionRequest,
+  CloudRateLimit,
   CloudTriggerRequest,
   CloudValidator,
   CloudValidatorFunction,
@@ -60,25 +61,56 @@ const KNOWN_KEYS = new Set([
   "requireAllUserRoles",
   "requireUserKeys",
   "validate",
+  "rateLimit",
   "mcp",
   "redact",
   "fields",
 ]);
 const KNOWN_RULES = new Set(["required", "type", "default", "constant", "options", "error"]);
+const KNOWN_LIMITS = new Set([
+  "requestCount",
+  "requestTimeWindow",
+  "errorResponseMessage",
+  "includeMasterKey",
+  "zone",
+]);
+const ZONES = new Set(["ip", "user", "session", "global"]);
 const warned = new Set<string>();
+
+/** A limit that cannot work stops the start: left out in silence, the function would run without one. */
+function checkLimit(name: string, limit: CloudRateLimit): void {
+  const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) > 0;
+  if (!whole(limit?.requestCount) || !whole(limit.requestTimeWindow)) {
+    throw new TypeError(
+      `rateLimit of ${name}: requestCount and requestTimeWindow (ms) are whole numbers above 0.`,
+    );
+  }
+  if (limit.zone !== undefined && !ZONES.has(limit.zone)) {
+    throw new TypeError(`rateLimit of ${name}: zone is one of ${[...ZONES].join(", ")}.`);
+  }
+}
 
 /**
  * A validator as it was registered for `name`, in one shape: a function becomes `{ validate }`. What nothing here
- * applies (a typo, Parse's `rateLimit`) is said once in the log. Parse Server throws; here an app that already runs
+ * applies (a typo, a `rateLimit` on a trigger) is said once in the log. Parse Server throws; here an app that already runs
  * with such a key would no longer start.
  */
 export function asValidator(
   name: string,
   v?: CloudValidator | CloudValidatorFunction,
+  kind: "function" | "trigger" = "trigger",
 ): CloudValidator | undefined {
   if (!v) return undefined;
   if (typeof v === "function") return { validate: v };
-  const unknown = Object.keys(v).filter((k) => !KNOWN_KEYS.has(k));
+  const unknown = Object.keys(v).filter((k) =>
+    !KNOWN_KEYS.has(k) || (k === "rateLimit" && kind === "trigger")
+  );
+  if (v.rateLimit !== undefined && kind === "function") {
+    checkLimit(name, v.rateLimit);
+    for (const k of Object.keys(v.rateLimit)) {
+      if (!KNOWN_LIMITS.has(k)) unknown.push(`rateLimit.${k}`);
+    }
+  }
   for (const part of ["fields", "requireUserKeys"] as const) {
     if (!v[part] || Array.isArray(v[part])) continue;
     for (const [field, rule] of Object.entries(v[part])) {
@@ -121,6 +153,8 @@ export interface ValidatedCaller {
   apiKey?: boolean;
   /** The caller's `_User` as stored, for `requireUserKeys`. */
   profile?: () => Promise<Record<string, unknown> | null>;
+  /** Counts this call in the function's `rateLimit`, and throws past it. */
+  count?: (limit: CloudRateLimit) => Promise<void>;
 }
 
 const typeOf = (v: unknown) => (Array.isArray(v) ? "array" : v === null ? "null" : typeof v);
@@ -238,7 +272,15 @@ export async function checkValidator(
   request?: unknown,
 ): Promise<void> {
   if (!v) return;
-  if (!caller.master || v.validateMasterKey) await checkRules(v, caller, data, original);
+  if (!caller.master || v.validateMasterKey) await checkAccess(v, caller);
+  // After the access, so that a refused caller learns nothing; before the params, so that guessing them counts.
+  if (v.rateLimit && (!caller.master || v.rateLimit.includeMasterKey)) {
+    await caller.count?.(v.rateLimit);
+  }
+  if (!caller.master || v.validateMasterKey) {
+    if (v.requireUserKeys) await checkUserKeys(v.requireUserKeys, caller);
+    if (v.fields) await checkFields(v.fields, data, original);
+  }
   if (!v.validate) return;
   try {
     await v.validate(request as CloudFunctionRequest & CloudTriggerRequest);
@@ -247,12 +289,7 @@ export async function checkValidator(
   }
 }
 
-async function checkRules(
-  v: CloudValidator,
-  caller: ValidatedCaller,
-  data: Record<string, unknown>,
-  original?: Record<string, unknown> | null,
-): Promise<void> {
+async function checkAccess(v: CloudValidator, caller: ValidatedCaller): Promise<void> {
   if (v.requireMaster && !caller.master) {
     throw new CloudValidationError("Master key is required to complete this request.");
   }
@@ -280,6 +317,4 @@ async function checkRules(
   if (v.requireAllUserRoles && !all?.every((r) => roles.has(r))) {
     throw new CloudValidationError("User does not match all the required roles.");
   }
-  if (v.requireUserKeys) await checkUserKeys(v.requireUserKeys, caller);
-  if (v.fields) await checkFields(v.fields, data, original);
 }
