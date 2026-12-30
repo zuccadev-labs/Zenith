@@ -365,6 +365,13 @@ const enc = new TextEncoder();
 const nowS = () => Math.floor(Date.now() / 1000);
 const looksLikeJwt = (t: string) => t.startsWith("eyJ") && t.split(".").length === 3;
 
+const sessionUnchecked = () =>
+  new ParseError(
+    P.CONNECTION_FAILED,
+    "The session could not be checked right now. Try again in a moment.",
+    503,
+  );
+
 /** engine-auth 0.1.14's refusals of a user name (RFC 8265 PRECIS and its own rule). */
 export const USERNAME_REFUSALS = new Set([
   "username_length",
@@ -1616,9 +1623,7 @@ export class EngineAuthFacade {
     const doc = await read();
     if (!doc || doc.accessExp - 5 > nowS()) return doc && this.#identityOf(doc);
     const fresh = await this.#refresh(doc, doc.tokenHash);
-    if (fresh) return this.#identityOf(fresh);
-    if (await read()) throw new Error("the session could not be checked with engine-auth");
-    return null;
+    return fresh && this.#identityOf(fresh);
   }
 
   /** Whether the session of `tokenHash` still exists, belongs to `userId` and has not expired. */
@@ -1880,7 +1885,10 @@ export class EngineAuthFacade {
     return id;
   }
 
-  /** Refreshes the engine-auth tokens behind a session; exactly one instance does it at a time. */
+  /**
+   * Refreshes the engine-auth tokens behind a session; exactly one instance does it at a time. `null`: it ended. It
+   * throws (503) when engine-auth cannot say: a 209 would have the apps sign their users out for its restart.
+   */
   async #refresh(doc: SessionDoc, hash: string): Promise<SessionDoc | null> {
     const lease = Date.now() + LEASE_MS;
     const won = await this.#db.updateIf(SESSIONS, doc.objectId, {
@@ -1889,9 +1897,19 @@ export class EngineAuthFacade {
     }, { leaseUntil: lease });
     if (!won) return await this.#awaitRefresh(hash);
 
+    const release = () =>
+      this.#db.updateIf(SESSIONS, doc.objectId, { leaseUntil: lease }, { leaseUntil: 0 });
+    let refresh: string;
+    try {
+      refresh = await this.#open(doc.refresh, hash);
+    } catch (e) {
+      // Sealed with another `sessionKey`: no retry will open it, so the user signs in again.
+      await release();
+      this.#log(`a session could not be opened: ${(e as Error).message}`);
+      return null;
+    }
     let tokens: Tokens;
     try {
-      const refresh = await this.#open(doc.refresh, hash);
       tokens = await this.#form<Tokens>("/oauth/token", {
         grant_type: "refresh_token",
         client_id: this.#cfg.clientId,
@@ -1903,12 +1921,12 @@ export class EngineAuthFacade {
         // Only then: before, any 4xx (a proxy's 403, a misrouted 404, invalid_client) deleted it, so a
         // transient misconfiguration logged out everyone who refreshed during it.
         await this.#db.delete(SESSIONS, doc.objectId);
-      } else {
-        // engine-auth unreachable: deny this request, keep the session for when it is back.
-        await this.#db.updateIf(SESSIONS, doc.objectId, { leaseUntil: lease }, { leaseUntil: 0 });
-        this.#log(`refresh failed, request treated as anonymous: ${(e as Error).message}`);
+        return null;
       }
-      return null;
+      // engine-auth unreachable: deny this request, keep the session for when it is back.
+      await release();
+      this.#log(`refresh failed, request refused: ${(e as Error).message}`);
+      throw sessionUnchecked();
     }
     const id = this.#verify(tokens.access_token);
     if (!id) {
@@ -1942,7 +1960,7 @@ export class EngineAuthFacade {
       if (!doc) return null;
       if (doc.accessExp - 5 > nowS()) return doc;
     }
-    return null;
+    throw sessionUnchecked();
   }
 
   #remember(hash: string, id: Identity, until: number) {

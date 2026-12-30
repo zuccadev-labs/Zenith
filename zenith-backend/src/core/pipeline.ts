@@ -694,7 +694,12 @@ export function resolveAuthentication(authService: any): PipelineStep {
     try {
       // `await`: verifySession is asynchronous (engine-auth sessions); a sync result passes through.
       payload = await authService?.verifySession?.(token);
-    } catch (_e) {
+    } catch (e) {
+      // It could not be checked right now: not a dead session. Signing out goes on without it.
+      if (
+        e instanceof ZenithError && e.httpStatus === 503 &&
+        !new URL(req.url).pathname.endsWith("/logout")
+      ) throw e;
       // Token inválido o expirado. Se ignora, quedando como 'anónimo'.
       // Si el ACL exige auth, fallará luego.
       return ctx;

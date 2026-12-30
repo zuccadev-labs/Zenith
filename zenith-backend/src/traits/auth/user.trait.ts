@@ -339,8 +339,18 @@ export const UserManagementTrait = createTraitDescriptor({
     };
 
     const authentication = {
-      /** Pipeline hook: identity for a session token or an access token, `null` if not proven. */
-      verifySession: async (token: string) => (facade ? await facade.verifySession(token) : null),
+      /**
+       * Pipeline hook: identity for a session token or an access token, `null` if not proven. A `ZenithError` (503) when
+       * engine-auth cannot say.
+       */
+      verifySession: async (token: string) => {
+        try {
+          return facade ? await facade.verifySession(token) : null;
+        } catch (e) {
+          if (e instanceof ParseError) throw new ZenithError(e.code as never, e.message, e.status);
+          throw e;
+        }
+      },
       /** For a socket that stays open: the session behind a token, and whether it still stands (engine-auth.ts). */
       sessionRef: async (token: string) => (facade ? await facade.sessionRef(token) : null),
       sessionStands: async (ref: string, userId: string) =>

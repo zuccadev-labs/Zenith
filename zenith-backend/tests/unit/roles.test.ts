@@ -177,6 +177,18 @@ Deno.test("roles: the pipeline answers 503 when it cannot read the roles", async
   assertEquals(err.httpStatus, 503);
 });
 
+Deno.test("sessions: one that cannot be checked right now is a 503, except to sign out", async () => {
+  const step = resolveAuthentication({
+    verifySession: () => Promise.reject(new ZenithError(100 as never, "Try again.", 503)),
+  });
+  const ask = (path: string) =>
+    step(new Request(`http://x${path}`, { headers: { authorization: "Bearer good" } }), {
+      appId: "a",
+    });
+  assertEquals((await assertRejects(() => ask("/classes/Post"), ZenithError)).httpStatus, 503);
+  assertEquals((await ask("/logout")).auth, undefined);
+});
+
 Deno.test("roles: memberships written as Relations (_Join:users:_Role, _Join:roles:_Role) count too", async () => {
   // What Parse SDKs write: role.getUsers().add(user) and role.getRoles().add(child) are AddRelation operations,
   // which the CRUD keeps in join collections; "staff" also lists alice in its pointer array.
