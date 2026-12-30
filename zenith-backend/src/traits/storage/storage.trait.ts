@@ -40,6 +40,7 @@ import {
 import {
   contentRefusal,
   declaredType,
+  fileDataOf,
   type FileUploadConfig,
   type FileUploadPolicy,
   openUpload,
@@ -807,7 +808,7 @@ export const FileStorageTrait = createTraitDescriptor({
         _openapi: {
           summary: "Sube un archivo",
           description:
-            "Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.",
+            "Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). La cabecera Zen-File-Data lleva metadatos y etiquetas propios: {metadata, tags}. Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.",
           parameters: [{
             name: "filename",
             in: "path",
@@ -839,6 +840,8 @@ export const FileStorageTrait = createTraitDescriptor({
           }
           const name = storedFileName(raw);
           if (!name) return fileError(400, 122, "Invalid file name.");
+          const fileData = fileDataOf(req.headers.get("zen-file-data"));
+          if (!fileData) return fileError(400, 130, "Invalid file metadata or tags.");
           // Content-Length only lets an honest oversized upload fail before any byte is read; the real
           // limit is the count readLimited keeps while the body arrives.
           const length = Number(req.headers.get("content-length") ?? NaN);
@@ -855,9 +858,11 @@ export const FileStorageTrait = createTraitDescriptor({
               await body.cancel().catch(() => {});
               return fileError(415, 130, why);
             }
+            const own = ownership(ctx, raw);
             file = await traitApi.upload(name, body, {
               contentType: type!,
-              ...ownership(ctx, raw),
+              ...own,
+              metadata: { ...own.metadata, ...fileData },
               caller: routeCaller(ctx),
             });
           } catch (e) {
@@ -986,6 +991,8 @@ export const FileStorageTrait = createTraitDescriptor({
             // Its owner may have given up reading it.
             ...(reaches(file, "r", ctx) ? { url: await uploadedUrl(req, ctx, file) } : {}),
             originalName: file.metadata?.originalName,
+            ...(file.metadata?.custom ? { metadata: file.metadata.custom } : {}),
+            ...(file.metadata?.tags ? { tags: file.metadata.tags } : {}),
             contentType: file.contentType,
             size: file.size,
             createdAt: file.createdAt,

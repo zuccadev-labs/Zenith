@@ -21,6 +21,7 @@
  *
  * Reads return the files they point to with fresh signed URLs (storage.trait.ts, signFileFields).
  */
+import { ownSessions } from "./own-sessions.ts";
 import {
   describeAnswers,
   describeBodies,
@@ -30,6 +31,7 @@ import {
   listOf,
   object,
   oneOf,
+  parseDate,
 } from "../../core/openapi-body.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -48,6 +50,7 @@ import {
   clientHint,
   clientOrder,
   clientPaging,
+  clientReadPreference,
   clientWhere,
   clpAllows,
   clpAllowsClass,
@@ -1398,6 +1401,9 @@ export const RestCrudTrait = createTraitDescriptor({
       listClass: async (className: string, query: Record<string, any>, ctx: any) => {
         keyMayDo(ctx, "read", className);
         const caller = callerOf(ctx);
+        if (className === "_Session" && caller.user && !caller.master) {
+          return await ownSessions(db, caller.user.objectId, query);
+        }
         const wantCount = query.count === "1" || query.count === 1 || query.count === true;
         const def = await classFor(className, "find", caller);
         const clp = await clpFor(className, caller, def);
@@ -1416,6 +1422,8 @@ export const RestCrudTrait = createTraitDescriptor({
         // The master key's: through an index that leaves objects out, a client would learn which lack a hidden field.
         const hint = caller.master ? clientHint(query.hint) : undefined;
         const explain = clientExplain(query.explain);
+        const readPreference = clientReadPreference(query.readPreference);
+        const from = readPreference ? { readPreference } : {};
         // The plan shows the whole filter, with what the server adds to it, and how much there is behind.
         if (explain && !caller.master) throw forbidden("explain needs the master key.");
         const asked = String(query.keys ?? query.fields ?? "").split(",").map((k) => k.trim());
@@ -1441,6 +1449,7 @@ export const RestCrudTrait = createTraitDescriptor({
           skip,
           order,
           ...(hint ? { hint } : {}),
+          ...from,
           ...(textScore ? { textScore } : {}),
         });
         // Defence in depth: the filter already asked the database for all of it.
@@ -1459,7 +1468,7 @@ export const RestCrudTrait = createTraitDescriptor({
           // The objects `count` lets the caller see, as in Parse: its pointers may differ from the ones of `find`.
           const counted = readFilter(className, resolved, caller, def, "count");
           response.count = typeof db.count === "function"
-            ? await db.count(className, counted)
+            ? await db.count(className, counted, from)
             : (await db.find(className, counted)).filter((r: Doc) =>
               rowReadable(className, r, caller, def, "count")
             ).length;
@@ -2010,6 +2019,25 @@ export const RestCrudTrait = createTraitDescriptor({
       },
       {
         method: "GET" as const,
+        path: "/sessions",
+        readOnly: false,
+        access: "user" as const,
+        _openapi: {
+          summary: "Lista las sesiones de quien pregunta (Parse Server)",
+          description:
+            "Las que tiene abiertas en este Zenith, la más reciente primero, sin sessionToken: solo se guarda su hash. Con la master key, las de todos. Las de cualquier cliente de engine-auth, con el navegador y para cerrarlas, en /account/sessions.",
+          tags: ["User Management"],
+          parameters: ["where", "limit", "skip", "order", "count"].map((name) => ({
+            name,
+            in: "query",
+            schema: { type: "string" },
+          })),
+        },
+        handler: async (req: Request, ctx: any) =>
+          json(await traitApi.listClass("_Session", queryOf(req), ctx)),
+      },
+      {
+        method: "GET" as const,
         path: "/classes/:className",
         readOnly: true,
         access: "public",
@@ -2030,6 +2058,7 @@ export const RestCrudTrait = createTraitDescriptor({
               "count",
               "hint",
               "explain",
+              "readPreference",
             ].map((name) => ({ name, in: "query", schema: { type: "string" } })),
           ],
         },
@@ -2264,6 +2293,19 @@ export const RestCrudTrait = createTraitDescriptor({
       [`PUT /classes/${INSTALLATION}/:objectId`]: device,
       "GET /classes/:className": object({
         results: listOf(record, "Con count=1 y limit=0 no hay ninguno"),
+        count: "integer Con count=1",
+      }),
+      "GET /sessions": object({
+        results: listOf(object({
+          objectId: "string!",
+          user: "object! Un puntero a _User",
+          createdWith: object({ action: "string!", authProvider: "string" }),
+          restricted: "boolean Limitada a una micro-app",
+          expiresAt: parseDate,
+          installationId: "string",
+          createdAt: "date",
+          updatedAt: "date",
+        })),
         count: "integer Con count=1",
       }),
       "GET /classes/:className/:objectId": record,

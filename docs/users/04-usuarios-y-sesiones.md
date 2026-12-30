@@ -267,6 +267,9 @@ El SDK guarda el token y el usuario actual, como el de Parse, y los mantiene al 
   guardados y avisa a las demás pestañas. Lo mismo hace LiveQuery con el 209 de su conexión. Un 209 de un token que
   pasaste a esa llamada, o de uno que otro inicio de sesión ya sustituyó, no cierra nada.
 - **Caducidad.** `ZenithUser.currentSession()` lee `GET /sessions/me` y devuelve `expiresAt` como `Date`, sin el token.
+- **Tus sesiones, como en Parse.** `GET /sessions` y `new Parse.Query("_Session")` dan las que tiene abiertas quien pregunta en este
+  Zenith, y solo esas. No llevan `sessionToken`, porque el servidor solo guarda su hash. Una cerrada desde otra web puede salir
+  hasta que intente renovarse. Para ver el navegador de cada una o cerrarla, usa `/account/sessions`.
 - **Varias pestañas.** Las pestañas de la misma app se avisan por `BroadcastChannel` al entrar o salir; donde no lo hay,
   por el evento `storage`. El mensaje no lleva el token: cada pestaña vuelve a leer su almacenamiento.
 - **Sin conexión.** `fetchCurrent()` solo devuelve `null` cuando el servidor da la sesión por terminada (209). Si falla

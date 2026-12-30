@@ -249,6 +249,17 @@ Sin la master key, `explain` responde 119 y `hint` no se tiene en cuenta: a trav
 cliente sabría a cuáles les falta un campo que no puede ver. Con [PostgreSQL](./77-postgresql.md), el plan tiene la forma de
 FerretDB, no la de MongoDB.
 
+### ¿Puedo leer de una réplica?
+
+Sí, con MongoDB: `readPreference` en la URL, o `query.readPreference("SECONDARY_PREFERRED")` en el SDK de Parse. Vale `PRIMARY`,
+`PRIMARY_PREFERRED`, `SECONDARY`, `SECONDARY_PREFERRED` o `NEAREST`; otro valor responde 102. `SECONDARY`
+equivale a `SECONDARY_PREFERRED`: sin réplicas, contesta el principal en vez de dejar la petición esperando. Quita trabajo al nodo principal en
+listados y recuentos grandes, pero una réplica puede ir un momento por detrás: no la uses para leer lo que acabas de escribir, ni
+donde un permiso recién quitado deba notarse al instante.
+
+Se aplica a los objetos de la clase y a `count`. Los de `include`, las subconsultas, `getObject` y todo lo de una transacción se
+leen siempre del principal.
+
 ## Contar
 
 ```ts title="SDK"

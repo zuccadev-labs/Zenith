@@ -201,20 +201,21 @@ curl -X PUT "http://localhost:1409/classes/_Installation/<objectId>" \
 
 **Parámetros**
 
-| Nombre        | En       | Tipo     | Requerido |
-| ------------- | -------- | -------- | --------- |
-| `className`   | ruta     | `string` | Sí        |
-| `where`       | consulta | `string` | No        |
-| `limit`       | consulta | `string` | No        |
-| `skip`        | consulta | `string` | No        |
-| `order`       | consulta | `string` | No        |
-| `include`     | consulta | `string` | No        |
-| `includeAll`  | consulta | `string` | No        |
-| `keys`        | consulta | `string` | No        |
-| `excludeKeys` | consulta | `string` | No        |
-| `count`       | consulta | `string` | No        |
-| `hint`        | consulta | `string` | No        |
-| `explain`     | consulta | `string` | No        |
+| Nombre           | En       | Tipo     | Requerido |
+| ---------------- | -------- | -------- | --------- |
+| `className`      | ruta     | `string` | Sí        |
+| `where`          | consulta | `string` | No        |
+| `limit`          | consulta | `string` | No        |
+| `skip`           | consulta | `string` | No        |
+| `order`          | consulta | `string` | No        |
+| `include`        | consulta | `string` | No        |
+| `includeAll`     | consulta | `string` | No        |
+| `keys`           | consulta | `string` | No        |
+| `excludeKeys`    | consulta | `string` | No        |
+| `count`          | consulta | `string` | No        |
+| `hint`           | consulta | `string` | No        |
+| `explain`        | consulta | `string` | No        |
+| `readPreference` | consulta | `string` | No        |
 
 **Respuestas**
 

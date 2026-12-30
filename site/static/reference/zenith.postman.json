@@ -1756,6 +1756,32 @@
           "response": []
         },
         {
+          "name": "Lista las sesiones de quien pregunta (Parse Server)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sessions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Sesión actual (Parse Server)",
           "request": {
             "method": "GET",

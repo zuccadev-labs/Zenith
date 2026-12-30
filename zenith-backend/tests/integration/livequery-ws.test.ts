@@ -116,6 +116,37 @@ Deno.test("livequery: each event is filtered by the subscriber's ACL", async () 
   }
 });
 
+Deno.test("livequery: watch sends the updates and creations that touch one of its fields", async () => {
+  const r = rig();
+  try {
+    const ana = await r.client("t-ana");
+    await ana.nextOf("connected");
+    ana.send({
+      op: "subscribe",
+      requestId: 2,
+      query: { className: "Note", where: { done: false }, watch: ["n", "tags"] },
+    });
+    await ana.nextOf("subscribed");
+    const at = (more: Record<string, unknown>) =>
+      note("a", { done: false, n: 1, tags: ["x"], ACL: { ana: { r: true } }, ...more });
+    await r.lq.publish("update", "Note", at({ title: "b" }), at({ title: "a" }));
+    await r.lq.publish("create", "Note", at({ n: undefined, tags: undefined }));
+    assert(await ana.silent());
+    await r.lq.publish("update", "Note", at({ tags: ["x", "y"] }), at({}));
+    assertEquals((await ana.next()).op, "update");
+    await r.lq.publish("create", "Note", at({}));
+    assertEquals((await ana.next()).op, "create");
+    // Whatever changed: it stopped matching, or it is gone.
+    await r.lq.publish("update", "Note", at({ done: true }), at({}));
+    assertEquals((await ana.next()).op, "leave");
+    await r.lq.publish("delete", "Note", at({}));
+    assertEquals((await ana.next()).op, "delete");
+    await ana.close();
+  } finally {
+    await r.stop();
+  }
+});
+
 Deno.test("livequery: update, enter, leave and delete follow the query before and after", async () => {
   const r = rig();
   try {

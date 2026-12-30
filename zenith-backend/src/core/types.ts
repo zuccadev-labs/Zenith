@@ -619,7 +619,16 @@ export interface ZenithQuery {
   readonly count?: boolean;
   /** The index to use: its name, or its fields (MongoDB). */
   readonly hint?: string | Record<string, 1 | -1>;
+  /** The replica that answers (MongoDB): one that is not the primary may be a moment behind. */
+  readonly readPreference?: ReadPreferenceMode;
 }
+
+/** MongoDB's read preferences, as its driver names them. */
+export type ReadPreferenceMode =
+  | "primary"
+  | "primaryPreferred"
+  | "secondaryPreferred"
+  | "nearest";
 
 /** A stored object: system fields plus the class's own fields. */
 export interface ZenithObject {

@@ -19,6 +19,7 @@
  */
 import { containedByOf, intersectsOf, textOf } from "../../adapters/database/parse-values.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import type { ReadPreferenceMode } from "../../core/types.ts";
 import { isTenantEntry, TENANT_ACL_PREFIX, TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
 import { ROLE_NAME_PATTERN } from "../../security/roles.ts";
@@ -443,6 +444,26 @@ export function clientHint(hint: unknown): string | Record<string, 1 | -1> | und
   throw fail(
     ZenithErrorCode.INVALID_QUERY,
     'hint is the name of an index, or its fields: {"city":1}.',
+  );
+}
+
+/** `SECONDARY` falls back to the primary: without a replica, any client could leave requests waiting for one. */
+const READ_PREFERENCES: Record<string, ReadPreferenceMode> = {
+  PRIMARY: "primary",
+  PRIMARY_PREFERRED: "primaryPreferred",
+  SECONDARY: "secondaryPreferred",
+  SECONDARY_PREFERRED: "secondaryPreferred",
+  NEAREST: "nearest",
+};
+
+/** `readPreference`, with Parse's names in any case; 102 for another. */
+export function clientReadPreference(v: unknown): ReadPreferenceMode | undefined {
+  if (v === undefined || v === "") return undefined;
+  const name = String(v).toUpperCase();
+  if (Object.hasOwn(READ_PREFERENCES, name)) return READ_PREFERENCES[name];
+  throw fail(
+    ZenithErrorCode.INVALID_QUERY,
+    `readPreference is one of ${Object.keys(READ_PREFERENCES).join(", ")}.`,
   );
 }
 

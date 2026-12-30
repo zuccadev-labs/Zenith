@@ -6,7 +6,7 @@
  *
  * - `connect` → `connected {clientId}`. The session goes in `sessionToken`; the master key only through the request
  *   headers, which the pipeline accepts from localhost alone (a browser cannot send headers, a server can).
- * - `subscribe {requestId, query: {className, where, keys}, sessionToken?}` → `subscribed`. The same rules as
+ * - `subscribe {requestId, query: {className, where, keys, watch}, sessionToken?}` → `subscribed`. The same rules as
  *   `GET /classes/:className`: classes starting with `_` are for the master key, the class must exist in the schema,
  *   its CLP must allow `find`, and `where` goes through `clientWhere`. A subscription needs a user session (or the
  *   master key), as `/classes` does.
@@ -14,7 +14,8 @@
  * - Events: `create`, `enter`, `update`, `leave`, `delete` with `{clientId, requestId, object, original?}`. Each one
  *   is checked against the subscriber: the class CLP (`find`) again, and the ACL of the object; `original` is only
  *   sent if the subscriber could read it. An object that matches before and after the write is `update`; only after,
- *   `enter`; only before, `leave`.
+ *   `enter`; only before, `leave`. With `watch`, an `update` or a `create` is sent only if one of those fields changed,
+ *   as the subscriber sees them: a protected field never tells that it did.
  * - `error {code, error, reconnect}`.
  *
  * Cloud Code: `beforeConnect` (key `LiveQuery`), `beforeSubscribe` (key: the class; it may change `request.query`)
@@ -45,6 +46,7 @@
  * a user session; it sees what `/classes` shows a key (objects without an ACL, or whose ACL grants `*` or its
  * customer). A revoked or expired key, like an ended session, closes its socket at the next recheck.
  */
+import { isDeepStrictEqual } from "node:util";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import {
@@ -138,6 +140,8 @@ interface Subscription {
   className: string;
   where: Doc;
   keys: string[];
+  /** Fields whose change makes an `update` (or a `create`) worth sending; none, all of them. */
+  watch: string[];
   caller: SocketCaller;
   sessionToken?: string;
   /** The connection's customer, when it has one. */
@@ -296,11 +300,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     return (def.clp ?? null) as Doc | null;
   };
 
-  const keysOf = (q: Doc): string[] => {
-    const k = q.keys ?? q.fields;
+  const fieldsOf = (k: unknown): string[] => {
     if (k === undefined || k === null) return [];
-    if (Array.isArray(k)) return fieldList(k.map(String).join(","));
-    return fieldList(k);
+    return fieldList(Array.isArray(k) ? k.map(String).join(",") : k);
+  };
+  const keysOf = (q: Doc): string[] => {
+    return fieldsOf(q.keys ?? q.fields);
   };
 
   const project = (obj: Doc, className: string, keys: string[]): Doc => {
@@ -682,6 +687,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
           caller.master ? ((q as Doc).where as Doc ?? {}) : clientWhere((q as Doc).where),
         ),
         keys: keysOf(q as Doc),
+        watch: fieldsOf((q as Doc).watch),
       };
       await runTrigger("beforeSubscribe", className, {
         ...hookCaller(caller),
@@ -699,12 +705,14 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       // As /classes: no matching on a field the class protects from the caller (events would tell its value).
       if (clp) checkProtectedQuery(className, clp, caller, where);
       await deps.whereGuard?.(className, where);
-      const keys = Array.isArray(query.keys) ? fieldList((query.keys as string[]).join(",")) : [];
+      const keys = Array.isArray(query.keys) ? fieldsOf(query.keys) : [];
+      const watch = Array.isArray(query.watch) ? fieldsOf(query.watch) : [];
       conn.subs.set(id, {
         requestId: id,
         className,
         where,
         keys,
+        watch,
         caller,
         sessionToken: token ?? conn.sessionToken,
         ...(conn.tenantId ? { tenantId: conn.tenantId } : {}),
@@ -842,8 +850,13 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
   ) => {
     // Without the fields the class protects from the subscriber, before `keys` projects (protected-fields.ts).
     const hide = (o: Doc) => clp ? hideProtectedFields(sub.className, clp, sub.caller, o) : o;
-    let out = project(hide(object), sub.className, sub.keys);
-    let orig = original ? project(hide(original), sub.className, sub.keys) : undefined;
+    const [now, before] = [hide(object), original && hide(original)];
+    if (
+      sub.watch.length && (event === "update" || event === "create") &&
+      !sub.watch.some((f) => !isDeepStrictEqual(now[f], before?.[f]))
+    ) return;
+    let out = project(now, sub.className, sub.keys);
+    let orig = before ? project(before, sub.className, sub.keys) : undefined;
     try {
       const request: Doc = {
         ...hookCaller(sub.caller),

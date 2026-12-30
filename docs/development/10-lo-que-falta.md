@@ -117,7 +117,6 @@ Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto e
 Lo que la guía de uso dice al lector como límite ([Migrar desde Parse Server](../users/16-migrar-desde-parse-server.md#lo-que-falta)),
 con lo que hay detrás en el código:
 
-- **Sin listar `/sessions`:** las sesiones están en engine-auth.
 - **Esquema GraphQL de Parse:** está ([GraphQL](../users/63-graphql.md)). Faltan `challenge` y `/graphql-config`.
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
   no hay usuarios anónimos; `authData` va por los proveedores de engine-auth 0.2.3.
@@ -342,8 +341,8 @@ binario de `zen compile` no tiene permiso para lanzar procesos, así que no ejec
   en el cuerpo JSON. Zenith habría guardado ese JSON como el archivo, y además lo cortaba en `maxBodyBytes` (1 MiB).
   Ahora `core/parse-js-body.ts` lo convierte en la subida binaria que espera `POST /files/:nombre`: los bytes
   decodificados con `_ContentType` como tipo, así que la ruta aplica sus propias comprobaciones de tamaño, tipo y
-  contenido. Ese cuerpo se lee hasta el tamaño en base64 de `files.maxBytes`. `fileData` (metadatos y etiquetas) no
-  se guarda. Probado con el SDK en las cinco formas, con el archivo leído por su URL y desde el objeto que lo lleva.
+  contenido. Ese cuerpo se lee hasta el tamaño en base64 de `files.maxBytes`. `fileData` (metadatos y etiquetas) se
+  guarda desde la 0.18. Probado con el SDK en las cinco formas, con el archivo leído por su URL y desde el objeto que lo lleva.
 - **LiveQuery con el SDK de Parse** funcionaba sin cambios: llegan `create`, `update`, `leave`, `enter` y `delete`.
   Como el SDK no manda cabeceras, `liveQueryServerURL` lleva el App ID en la query (`/livequery?appId=…`); lo
   documenté en [LiveQuery](../users/08-livequery.md#con-el-sdk-de-parse-para-js).
