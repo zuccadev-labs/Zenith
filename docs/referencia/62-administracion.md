@@ -163,6 +163,9 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Lee el servicio de IA de un cliente, sin su clave](#get-admin-tenants-tenantid-ai)                                 | `GET /admin/tenants/{tenantId}/ai`                                               | Usuario |
 | [Guarda el servicio de IA de un cliente](#put-admin-tenants-tenantid-ai)                                            | `PUT /admin/tenants/{tenantId}/ai`                                               | Usuario |
 | [Quita el servicio de IA de un cliente y su clave](#delete-admin-tenants-tenantid-ai)                               | `DELETE /admin/tenants/{tenantId}/ai`                                            | Usuario |
+| [Lee el bucket propio de un cliente, sin su clave](#get-admin-tenants-tenantid-bucket)                              | `GET /admin/tenants/{tenantId}/bucket`                                           | Usuario |
+| [Guarda el bucket propio de un cliente](#put-admin-tenants-tenantid-bucket)                                         | `PUT /admin/tenants/{tenantId}/bucket`                                           | Usuario |
+| [Quita el bucket propio de un cliente y su clave](#delete-admin-tenants-tenantid-bucket)                            | `DELETE /admin/tenants/{tenantId}/bucket`                                        | Usuario |
 | [Borra un cliente suspendido y todos sus datos](#post-admin-tenants-tenantid-erase)                                 | `POST /admin/tenants/{tenantId}/erase`                                           | Usuario |
 | [Lista las invitaciones pendientes de un cliente](#get-admin-tenants-tenantid-invitations)                          | `GET /admin/tenants/{tenantId}/invitations`                                      | Usuario |
 | [Invita a alguien a un cliente por su email](#post-admin-tenants-tenantid-invitations)                              | `POST /admin/tenants/{tenantId}/invitations`                                     | Usuario |
@@ -4343,6 +4346,94 @@ Con el permiso tenants:manage (RBAC); ejecuta DELETE /ai/tenants/:tenantId/conne
 
 ```bash
 curl -X DELETE "http://localhost:1409/admin/tenants/<tenantId>/ai" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee el bucket propio de un cliente, sin su clave {#get-admin-tenants-tenantid-bucket}
+
+`GET /admin/tenants/{tenantId}/bucket`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:read (RBAC); ejecuta GET /zen/files/tenants/:tenantId/bucket.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `tenantId`, `bucket`, `endpoint`, `region`, `pathStyle`, `hasKey`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/tenants/<tenantId>/bucket" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Guarda el bucket propio de un cliente {#put-admin-tenants-tenantid-bucket}
+
+`PUT /admin/tenants/{tenantId}/bucket`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:manage (RBAC); ejecuta PUT /zen/files/tenants/:tenantId/bucket.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo      | Requerido | Descripción                                  |
+| ----------------- | --------- | --------- | -------------------------------------------- |
+| `bucket`          | `string`  | Sí        |                                              |
+| `endpoint`        | `string`  | No        | `https://host[:puerto]`; sin él, AWS S3      |
+| `region`          | `string`  | No        | Obligatoria en AWS; Cloudflare R2 usa `auto` |
+| `pathStyle`       | `boolean` | No        |                                              |
+| `accessKeyId`     | `string`  | No        |                                              |
+| `secretAccessKey` | `string`  | No        |                                              |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `tenantId`, `bucket`, `endpoint`, `region`, `pathStyle`, `hasKey`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/tenants/<tenantId>/bucket" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"bucket":"<bucket>"}'
+```
+
+## Quita el bucket propio de un cliente y su clave {#delete-admin-tenants-tenantid-bucket}
+
+`DELETE /admin/tenants/{tenantId}/bucket`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:manage (RBAC); ejecuta DELETE /zen/files/tenants/:tenantId/bucket.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `removed`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/tenants/<tenantId>/bucket" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

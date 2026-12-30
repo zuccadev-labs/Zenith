@@ -89,7 +89,7 @@ const RESERVED_CLASSES = new Map([
     // They say where the contents and the databases of each customer are (traits/cells/data-ops.ts).
     ...["_CellObject", "_CellObjectUpload", "_CellData", "_CellCron"],
     ...["_SearchIndex", "_SearchDoc"],
-    ...["_SmsUsage", "_AiConnection"],
+    ...["_SmsUsage", "_AiConnection", "_FileConnection"],
     ...["_MediaSession", "_MediaRule", "_MediaServer", "_MediaRecording"],
   ].map((name) => [name, "only the engine uses it"] as const),
 ]);

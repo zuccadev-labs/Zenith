@@ -49,7 +49,7 @@ interface UploadRecord {
   tenantId?: string;
   /** The `_File` it becomes, without its content. */
   file: { name: string; contentType: string; storageKey: string; metadata: Doc; ACL: Doc };
-  store: "disk" | "s3";
+  store: ContentStore["kind"];
   length: number;
   offset: number;
   state: Progress["state"];
@@ -66,10 +66,10 @@ interface UploadRecord {
 export interface ResumableDeps {
   db: any;
   policy(): FileUploadPolicy;
-  /** Where new contents go. */
-  store(): ContentStore;
+  /** Where new contents of a customer go; without one, the project's. */
+  store(tenantId?: string): Promise<ContentStore>;
   /** Where a recorded content is; throws if that storage is not configured. */
-  storeOf(file: { store?: string }): ContentStore;
+  storeOf(file: { store?: string; tenantId?: string }): ContentStore;
   /** Triggers and `_File` of a content already stored; if a trigger refuses it, the content is gone. */
   register(store: ContentStore, file: Doc, acl: Doc, caller: any): Promise<Doc>;
   /** The ACL, customer and metadata a new file of this request gets. */
@@ -241,7 +241,13 @@ export function createResumableUploads(deps: ResumableDeps) {
   // ── What happens to an upload ──────────────────────────────────────────────
 
   const discard = async (rec: UploadRecord): Promise<void> => {
-    if (!rec.done) await deps.storeOf(rec).pieces.abort(rec.file.storageKey, rec.state);
+    if (!rec.done) {
+      await deps.storeOf(rec).pieces.abort(rec.file.storageKey, rec.state).catch((e) => {
+        // A customer that takes back its key must not keep the record of an upload here for ever.
+        if (rec.store !== "tenant") throw e;
+        console.warn(`[Files] An unfinished upload stays in a bucket: ${(e as Error).message}`);
+      });
+    }
     await db.delete(UPLOAD_CLASS, rec.objectId);
   };
 
@@ -365,10 +371,10 @@ export function createResumableUploads(deps: ResumableDeps) {
       refuse(429, 155, `At most ${maxUnfinished} unfinished uploads: finish or cancel one.`);
     if (owner !== "master" && await unfinished(quota) >= maxUnfinished) return tooMany();
 
-    const store = deps.store();
+    const tenantId = tenantOf(ctx);
+    const store = await deps.store(tenantId);
     const storageKey = crypto.randomUUID();
     const { acl, metadata: about } = deps.ownership(ctx, original);
-    const tenantId = tenantOf(ctx);
     const progress = await store.pieces.start(storageKey, type!, length);
     let rec: UploadRecord;
     try {

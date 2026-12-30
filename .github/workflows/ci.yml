@@ -77,6 +77,11 @@ env:
   ENGINE_CALENDAR_SHA256: |
     8d31b0e3fa72525f4fa5370c9ec1a6761f48665bf00cd0cb34d76474a37dc48d  features/features.json
     19dc09ffd00dfa3b09c4d366e2ef29b14816742a4994dfe93fb54dd8b5002a00  features/libzutool_calendar.so
+  # engine-storage, for the bucket of each customer.
+  ENGINE_STORAGE_VERSION: "0.1.1"
+  ENGINE_STORAGE_SHA256: |
+    e704ed21bee3d2129b1113eb64a457fdd396e2b232ee81fa7a0bc83834fed811  features/features.json
+    657f18a0ec30e0b25b75eaafee30c5b75d5fc6af97dd272461a5c1cc9c3f9198  features/libzutool_storage.so
   # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
   ORAS_VERSION: "1.4.0"
   ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
@@ -414,7 +419,7 @@ jobs:
             "registry.zucca.dev/engines/engine-llm:${ENGINE_LLM_VERSION}"
           cd "$RUNNER_TEMP/engine-llm"
           printf '%s' "$ENGINE_LLM_SHA256" | sha256sum --strict -c -
-          for engine in mail calendar; do
+          for engine in mail calendar storage; do
             version="ENGINE_${engine^^}_VERSION" sums="ENGINE_${engine^^}_SHA256"
             mkdir "$RUNNER_TEMP/engine-$engine"
             oras pull --registry-config "$auth" --platform linux/amd64 -o "$RUNNER_TEMP/engine-$engine" \
@@ -494,9 +499,13 @@ jobs:
           ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
           ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
           ENGINE_LLM_LIB_DIR: ${{ runner.temp }}/engine-llm/features
+          ENGINE_STORAGE_LIB_DIR: ${{ runner.temp }}/engine-storage/features
+          ZENITH_TEST_S3_URL: http://127.0.0.1:29001
+          ZENITH_TEST_S3_ACCESS_KEY_ID: zenith-ci
+          ZENITH_TEST_S3_SECRET_ACCESS_KEY: zenith-ci
         run: |
           deno test --allow-all --no-check --unstable-kv --frozen tests/integration/engine-auth.test.ts \
-            tests/integration/ai-tenant-mongo.test.ts \
+            tests/integration/ai-tenant-mongo.test.ts tests/integration/files-tenant-bucket.test.ts \
             tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts \
             tests/integration/realtime-e2e.test.ts tests/integration/admin-apps-devices.test.ts \
             tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts \
@@ -613,6 +622,10 @@ jobs:
           ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
           ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
           ENGINE_LLM_LIB_DIR: ${{ runner.temp }}/engine-llm/features
+          ENGINE_STORAGE_LIB_DIR: ${{ runner.temp }}/engine-storage/features
+          ZENITH_TEST_S3_URL: http://127.0.0.1:29001
+          ZENITH_TEST_S3_ACCESS_KEY_ID: zenith-ci
+          ZENITH_TEST_S3_SECRET_ACCESS_KEY: zenith-ci
         run: |
           npm ci --ignore-scripts
           npm run build

@@ -25,6 +25,7 @@ import type {
   AiSource,
 } from "../traits/ai/ai.trait.ts";
 import type { AiTenantConnections } from "../traits/ai/tenant-connections.ts";
+import type { FileTenantConnections } from "../traits/storage/tenant-connections.ts";
 import type { AiRunResult } from "../traits/ai/tool-loop.ts";
 import type { AiEvent, AiMessage, AiReply } from "../adapters/ai/types.ts";
 import type {
@@ -3670,6 +3671,21 @@ export interface ZenAIOptions {
 /** `limited` and `caller` are decided here, from `useMasterKey`. */
 type ZenAICall<T> = Omit<T, "limited" | "caller"> & ZenAIOptions;
 
+/** `Zen.Files`: where the files of each customer go. */
+export const ZenFiles: {
+  /**
+   * The customers' own buckets (`files.tenantStorage`). It checks nobody's permission: the function that calls it does.
+   */
+  readonly tenants: FileTenantConnections;
+} = {
+  get tenants() {
+    const found = enginePiece<{ tenants?: FileTenantConnections }>("Zen.Files", "storage", "files")
+      .tenants;
+    if (found) return found;
+    throw new Error("Zen.Files.tenants: it is off (files.tenantStorage).");
+  },
+};
+
 const aiPiece = () => enginePiece<AiApi>("Zen.AI", "ai", "ai");
 const conversation = (messages: string | AiMessage[]): AiMessage[] =>
   typeof messages === "string" ? [{ role: "user", content: messages }] : messages;
@@ -4601,6 +4617,8 @@ export const Zen = {
   Channels: ZenChannels,
   /** Language models: chat, streaming, tools, RAG (ai piece). */
   AI: ZenAI,
+  /** The customers' own buckets (`files.tenantStorage`). */
+  Files: ZenFiles,
   /** Agents: a prompt with tools, run with the project's model (agents piece). */
   Agents: ZenAgents,
   /** Embeddings and semantic search (vectordb piece). */

@@ -155,6 +155,24 @@ export const goodUrl = (text: string): boolean => {
 export const needsKey = (before: AiConnection | null, service: string, baseURL: string): boolean =>
   !before || before.service !== service || (before.baseURL ?? "") !== baseURL;
 
+// ── Its own bucket ──
+/** What Zenith tells of it: never the key. */
+export interface Bucket {
+  bucket: string;
+  endpoint?: string;
+  region?: string;
+  pathStyle?: boolean;
+  updatedAt?: When;
+}
+export const customerBucketAtom = part<{ connection: Bucket | null } | null>((zenith, id, signal) =>
+  orNull(
+    orNull(zenith.call<Bucket>(customerPath(id, "/bucket"), { signal }), 404).then((connection) => ({ connection })),
+    501,
+  ), (get) => get(allowsAtom).readCustomers);
+
+/** `https://host[:port]` and nothing else, as Zenith asks for it. */
+export const goodHost = (text: string): boolean => goodUrl(text) && new URL(text).pathname === "/";
+
 // ── Licences and plans ──
 export type Limits = Record<string, unknown>;
 export interface LimitSpec {

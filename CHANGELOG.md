@@ -27,6 +27,9 @@
   and the app reads until when in `request.license.graceUntil`; `subscriptionId` makes its end follow what a Stripe
   subscription has paid. In the business dashboard, `Zen.Licenses.set` and `zen licenses` (`--grace`, `--subscription`). An app
   that already declares a limit called `maxMembers` gets it enforced by Zenith.
+- **Files:** each customer of `multiTenant` may keep its files in a bucket of its own (`files.tenantStorage`, over syncbin's
+  engine-storage): `Zen.Files.tenants`, `/zen/files/tenants/:tenantId/bucket` (master key), `/admin/tenants/:tenantId/bucket` and
+  the business dashboard. It is tried before it is saved, and its key is stored encrypted.
 - **Cloud Code:** `timeoutMs` in the validator of a function: past it the caller gets 124 (504), and the function can stop
   itself with `request.signal`.
 - **Cloud Code:** `rateLimit` in the validator of a function, as in Parse Server: calls per address, user, session or for

@@ -16,14 +16,8 @@ import {
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
-import {
-  blocksOf,
-  blocksUntilCut,
-  bytesOf,
-  type ContentStore,
-  ContentStoreError,
-  plainKeys,
-} from "../../traits/storage/content-store.ts";
+import { type ContentStore, ContentStoreError } from "../../traits/storage/content-store.ts";
+import { objectStore } from "../../traits/storage/object-store.ts";
 
 /** Where the bucket is (`files.s3`). */
 export interface S3FilesConfig {
@@ -177,16 +171,6 @@ export async function s3Upload(
   };
 }
 
-const MIB = 1024 * 1024;
-/** A part, and the most a stored file holds in memory. S3 takes 5 MiB at least, and the same size in all but the last. */
-const PART_BYTES = 8 * MIB;
-/** S3's limit of parts in one object. */
-const MAX_PARTS = 10_000;
-
-/** The size of each part of an object of up to `maxBytes`. */
-export const partSize = (maxBytes: number): number =>
-  Math.max(PART_BYTES, Math.ceil(maxBytes / MAX_PARTS / MIB) * MIB);
-
 /** What went wrong, without the SDK's error: it carries the request, and its signature with it. */
 function failure(what: string, e: unknown): ContentStoreError {
   const err = e as { name?: string; code?: string; $metadata?: { httpStatusCode?: number } };
@@ -200,162 +184,50 @@ const missing = (e: unknown) =>
   (e as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode === 404 &&
   (e as { name?: string }).name !== "NoSuchBucket";
 
-type Part = { PartNumber: number; ETag?: string };
-const tailOf = (key: string) => `${key}.tail`;
-
-/** `first` and then `body`. */
-function after(first: Uint8Array, body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
-  let sent = first.byteLength === 0;
-  return new ReadableStream<Uint8Array>({
-    async pull(c) {
-      if (!sent) {
-        sent = true;
-        return c.enqueue(first);
-      }
-      const { done, value } = await reader.read();
-      if (done) c.close();
-      else c.enqueue(value);
-    },
-    cancel: (why) => reader.cancel(why),
-  }, { highWaterMark: 0 });
-}
-
 /** The bucket as a place for file contents. */
 export function s3Store({ client, bucket, prefix }: S3FilesSettings): ContentStore {
   const at = (key: string) => ({ Bucket: bucket, Key: prefix + key });
 
-  const uploadPart = async (
-    key: string,
-    UploadId: string,
-    PartNumber: number,
-    Body: Uint8Array,
-  ) => {
-    const { ETag } = await client.send(
-      new UploadPartCommand({ ...at(key), UploadId, PartNumber, Body }),
-    ).catch((e) => {
-      throw failure("upload", e);
-    });
-    return { PartNumber, ETag };
-  };
-  const createUpload = async (key: string, contentType: string): Promise<string> => {
-    const { UploadId } = await client.send(
-      new CreateMultipartUploadCommand({ ...at(key), ContentType: contentType }),
-    ).catch((e) => {
-      throw failure("upload", e);
-    });
-    return UploadId!;
-  };
-  const abortUpload = async (key: string, UploadId: string): Promise<void> => {
-    try {
-      await client.send(new AbortMultipartUploadCommand({ ...at(key), UploadId }));
-    } catch (e) {
-      if (!missing(e)) throw failure("abort", e);
-    }
-  };
-  const completeUpload = (key: string, UploadId: string, Parts: Part[]) =>
-    client.send(
-      new CompleteMultipartUploadCommand({ ...at(key), UploadId, MultipartUpload: { Parts } }),
-    );
-  const putObject = async (key: string, Body: Uint8Array, ContentType: string): Promise<void> => {
-    await client.send(new PutObjectCommand({ ...at(key), Body, ContentType })).catch((e) => {
-      throw failure("upload", e);
-    });
-  };
-
-  const putParts = async (
-    key: string,
-    first: Uint8Array,
-    rest: AsyncGenerator<Uint8Array>,
-    contentType: string,
-  ): Promise<number> => {
-    const id = await createUpload(key, contentType);
-    const parts: Part[] = [];
-    let size = 0;
-    const add = async (block: Uint8Array) => {
-      parts.push(await uploadPart(key, id, parts.length + 1, block));
-      size += block.byteLength;
-    };
-    try {
-      await add(first);
-      for await (const block of rest) await add(block);
-      await completeUpload(key, id, parts).catch((e) => {
+  return objectStore("s3", {
+    putObject: async (key, Body, ContentType) => {
+      await client.send(new PutObjectCommand({ ...at(key), Body, ContentType })).catch((e) => {
         throw failure("upload", e);
       });
-    } catch (e) {
-      await abortUpload(key, id).catch((err) =>
-        console.warn(`[Files] ${(err as Error).message}: the bucket keeps its parts`)
-      );
-      throw e;
-    }
-    return size;
-  };
-
-  return plainKeys({
-    kind: "s3",
-    async put(key, body, contentType, maxBytes) {
-      const part = partSize(maxBytes);
-      const blocks = blocksOf(body, part);
-      const first = (await blocks.next()).value ?? new Uint8Array(0);
-      if (first.byteLength === part) return await putParts(key, first, blocks, contentType);
-      await putObject(key, first, contentType);
-      return first.byteLength;
+    },
+    createUpload: async (key, contentType) => {
+      const { UploadId } = await client.send(
+        new CreateMultipartUploadCommand({ ...at(key), ContentType: contentType }),
+      ).catch((e) => {
+        throw failure("upload", e);
+      });
+      return UploadId!;
+    },
+    uploadPart: async (key, UploadId, PartNumber, Body) => {
+      const { ETag } = await client.send(
+        new UploadPartCommand({ ...at(key), UploadId, PartNumber, Body }),
+      ).catch((e) => {
+        throw failure("upload", e);
+      });
+      return ETag ?? "";
+    },
+    completeUpload: async (key, UploadId, etags) => {
+      const Parts = etags.map((ETag, i) => ({ PartNumber: i + 1, ETag }));
+      await client.send(
+        new CompleteMultipartUploadCommand({ ...at(key), UploadId, MultipartUpload: { Parts } }),
+      ).catch((e) => {
+        throw failure("upload", e);
+      });
+    },
+    abortUpload: async (key, UploadId) => {
+      try {
+        await client.send(new AbortMultipartUploadCommand({ ...at(key), UploadId }));
+      } catch (e) {
+        if (!missing(e)) throw failure("abort", e);
+      }
     },
     size,
     read,
     remove,
-    pieces: {
-      async start(key, contentType, length) {
-        const id = await createUpload(key, contentType);
-        return {
-          offset: 0,
-          state: { id, contentType, part: partSize(length), etags: [], tail: 0 },
-        };
-      },
-      // S3 takes no part under 5 MiB but the last one, and a request may stop anywhere: what does not fill a part waits
-      // in an object of its own (`<key>.tail`) and goes before what the next request brings.
-      async append(key, from, length, body, save) {
-        const { id, contentType, part } = from.state;
-        let etags: string[] = from.state.etags;
-        let safe = from.offset - from.state.tail; // where the parts end
-        const kept = from.state.tail ? await read(tailOf(key), 0, from.state.tail) : null;
-        if (from.state.tail && !kept) throw new ContentStoreError("S3 upload: its tail is missing");
-        const before = kept ? await bytesOf(kept) : new Uint8Array(0);
-        const { blocks, failure: cut } = blocksUntilCut(after(before, body), part);
-        for await (const block of blocks) {
-          const offset = safe + block.byteLength;
-          if (offset <= from.offset && offset < length) break; // nothing new arrived
-          if (block.byteLength === part || offset === length) {
-            const { ETag } = await uploadPart(key, id, etags.length + 1, block);
-            etags = [...etags, ETag ?? ""];
-            safe = offset;
-            await save({ offset, state: { id, contentType, part, etags, tail: 0 } });
-          } else {
-            await putObject(tailOf(key), block, "application/octet-stream");
-            await save({ offset, state: { id, contentType, part, etags, tail: block.byteLength } });
-          }
-        }
-        cut();
-      },
-      async finish(key, state, length) {
-        if (length === 0) {
-          await putObject(key, new Uint8Array(0), state.contentType);
-          await abortUpload(key, state.id);
-        } else {
-          const parts = (state.etags as string[]).map((ETag, i) => ({ PartNumber: i + 1, ETag }));
-          await completeUpload(key, state.id, parts).catch(async (e) => {
-            // Finished already, by a replica that stopped before saying so.
-            if (await size(key) !== length) throw failure("upload", e);
-          });
-        }
-        await remove(tailOf(key));
-      },
-      async abort(key, state) {
-        await abortUpload(key, state.id);
-        await remove(tailOf(key));
-        await remove(key);
-      },
-    },
   });
 
   async function size(key: string): Promise<number | null> {

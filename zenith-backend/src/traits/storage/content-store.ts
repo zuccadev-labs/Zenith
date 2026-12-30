@@ -1,5 +1,6 @@
 /**
- * Where the content of a `_File` is: a directory, or a bucket of any S3 server (adapters/storage/s3-content.ts).
+ * Where the content of a `_File` is: a directory, a bucket of any S3 server (adapters/storage/s3-content.ts), or the
+ * bucket of the customer it belongs to (tenant-connections.ts).
  * Content is written once, under a key of its own, and never changed. Everything here streams: no call holds a whole
  * file in memory.
  *
@@ -9,7 +10,7 @@
 /** One place that keeps file contents. */
 export interface ContentStore {
   /** What a `_File` records in `store`, so that each file is read from where it was written. */
-  readonly kind: "disk" | "s3";
+  readonly kind: "disk" | "s3" | "tenant";
   /**
    * Stores `body` under `key` and answers its size. If it fails, or `body` does, nothing is left behind.
    * @param maxBytes The most `body` can hold: whoever builds the stream enforces it.
@@ -58,6 +59,10 @@ export interface PieceStore {
   /** Drops an unfinished content. Repeating it does no harm. */
   abort(key: string, state: Progress["state"]): Promise<void>;
 }
+
+/** What the record of a content says about where it is, to find it again. */
+export const recordedIn = ({ kind }: ContentStore): { store?: "s3" | "tenant" } =>
+  kind === "disk" ? {} : { store: kind };
 
 /** The storage did not do what was asked. The message is for the log: it names no credential. */
 export class ContentStoreError extends Error {}

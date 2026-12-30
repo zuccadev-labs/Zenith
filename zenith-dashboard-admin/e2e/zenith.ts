@@ -37,7 +37,9 @@ const phones = await fakeEnginePush();
 
 // Customers may bring their own AI service, when engine-llm is here (ENGINE_LLM_LIB_DIR). No service is called.
 const llm = Deno.env.get("ENGINE_LLM_LIB_DIR");
-if (llm) Deno.env.set("ZENITH_CHANNEL_SECRETS_KEY", crypto.randomUUID());
+// And their own bucket, with engine-storage and an S3 server.
+const storage = Deno.env.get("ENGINE_STORAGE_LIB_DIR"), s3 = Deno.env.get("ZENITH_TEST_S3_URL");
+if (llm || storage) Deno.env.set("ZENITH_CHANNEL_SECRETS_KEY", crypto.randomUUID());
 
 const nothing = () => Promise.resolve();
 const nowhere = {
@@ -73,6 +75,7 @@ const { handler, engine } = await createZenithApp({
   rateLimit: { requestsPerMinute: 1000 },
   captcha,
   ...(llm ? { aiConfig: { tenantConnections: { libDir: llm } } } : {}),
+  ...(storage && s3 ? { files: { tenantStorage: { libDir: storage, allowHosts: [s3] } } } : {}),
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
       '{"admin":true,"ai":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"push":true,"segmentation":true,"featureFlags":true,"captcha":true,"saas":true}',

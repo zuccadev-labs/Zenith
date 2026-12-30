@@ -61,6 +61,18 @@ Eliges el servicio y el modelo, y pegas la clave del cliente. Se ve con `tenants
 - **Al guardar no se prueba.** Una clave equivocada falla en la primera llamada de tu app.
 - **Quitarlo** borra la clave de Zenith, no del servicio: revócala también allí.
 
+## El almacén de archivos de un cliente
+
+En la ficha del cliente, si el servidor lo permite
+([`files.tenantStorage`](./06-archivos.md#el-bucket-de-cada-organización)). Escribes la dirección del servidor S3 (vacía para
+AWS), el bucket, la región y las dos partes de la clave. Desde entonces, lo que se sube para ese cliente va a su bucket. Se ve
+con `tenants:read` y se cambia con `tenants:manage`.
+
+- **Al guardar se prueba**: escribe, lee y borra un archivo pequeño. Si no puede, dice por qué y no guarda nada.
+- **La clave no vuelve a salir.** Déjala vacía para conservarla; si cambian el bucket o la dirección, hay que escribirla otra
+  vez.
+- **No se puede cambiar de bucket ni quitarlo** mientras tenga archivos del cliente.
+
 ## Licencias y planes
 
 Una licencia dice qué plan de qué app tiene un cliente, desde cuándo y hasta cuándo. Las apps y sus planes los declara

@@ -155,6 +155,7 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
       [
         "tenant-routes",
         "ai-routes",
+        "storage-routes",
         "licenses-routes",
         "metering-routes",
         "crud-routes",
@@ -163,6 +164,9 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
       r.target.capability,
     );
     // From the ai piece only the customers' own services: never a call to a model.
+    if (r.target.capability === "storage-routes") {
+      assertEquals(r.target.path, "/zen/files/tenants/:tenantId/bucket");
+    }
     if (r.target.capability === "ai-routes") {
       assert(r.target.path.startsWith("/ai/tenants/"), r.target.path);
       assertEquals(permissionOf(r), r.method === "GET" ? "tenants:read" : "tenants:manage");

@@ -6820,6 +6820,106 @@
           "response": []
         },
         {
+          "name": "Lee el bucket propio de un cliente, sin su clave",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                ":tenantId",
+                "bucket"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guarda el bucket propio de un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                ":tenantId",
+                "bucket"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita el bucket propio de un cliente y su clave",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                ":tenantId",
+                "bucket"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Borra un cliente suspendido y todos sus datos",
           "request": {
             "method": "POST",
@@ -20918,6 +21018,109 @@
               "path": [
                 "zen",
                 "files"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consulta el bucket propio de un cliente, sin su clave",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                "tenants",
+                ":tenantId",
+                "bucket"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guarda el bucket propio de un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                "tenants",
+                ":tenantId",
+                "bucket"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita el bucket propio de un cliente y su clave",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                "tenants",
+                ":tenantId",
+                "bucket"
               ]
             }
           },

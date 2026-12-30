@@ -1,4 +1,5 @@
 /** The dashboard in a real browser, against a real Zenith whose people sign in through engine-auth. */
+import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -959,6 +960,71 @@ describe("customers and money", () => {
     await confirm("Remove");
     await panel.getByText("It has not set its own AI service.").waitFor();
     expect((await direct("GET", path)).status).toBe(404);
+  });
+
+  const { ENGINE_STORAGE_LIB_DIR, ZENITH_TEST_S3_URL: s3, ZENITH_TEST_S3_ACCESS_KEY_ID: s3Id = "", ZENITH_TEST_S3_SECRET_ACCESS_KEY: s3Secret = "" } = process.env;
+  it.skipIf(!ENGINE_STORAGE_LIB_DIR || !s3)("a customer's own bucket: tried before it is saved, and its key never comes back", async () => {
+    const name = `panel-${Date.now()}`;
+    const onS3 = (method: string) =>
+      execFileSync("curl", ["-sf", "-X", method, "--aws-sigv4", "aws:amz:us-east-1:s3", "--user", `${s3Id}:${s3Secret}`, `${s3}/${name}`]);
+    onS3("PUT");
+    try {
+      await open();
+      await enter("sofia");
+      await visit("customers/globex", "Lumen Works");
+      const panel = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "File storage" }) });
+      await panel.getByText("Its files are kept with the project’s.").waitFor();
+      await panel.getByRole("button", { name: "Set it up" }).click();
+      const field = (n: string) => dialog().locator(`input[name=${n}]`);
+      const save = () => dialog().getByRole("button", { name: "Save" }).click();
+      expect(await field("secret").getAttribute("type")).toBe("password");
+      await field("address").fill("https://s3.example.test/files");
+      await save();
+      await dialog().getByText("Write https:// and the host").waitFor();
+      expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).name)).toBe("address");
+      await shot("customer-bucket-form-1440");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot("customer-bucket-form-390");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // This server has no public address: only Zenith's configuration lets it through, and the screen says so in Zenith's words.
+      await field("address").fill("https://127.0.0.1");
+      await field("bucket").fill(name);
+      await field("keyId").fill(s3Id);
+      await field("secret").fill(s3Secret);
+      await save();
+      await dialog().getByRole("alert").getByText("The server’s address is not a public one.").waitFor();
+      await shot("customer-bucket-refused-1440");
+      await dialog().getByRole("button", { name: "Go back" }).click();
+
+      const path = "/admin/tenants/globex/bucket";
+      const set = await direct("PUT", path, { bucket: name, endpoint: s3, accessKeyId: s3Id, secretAccessKey: s3Secret });
+      expect(set.status).toBe(200);
+      await page.reload();
+      await panel.getByText(name).waitFor();
+      await shot("customer-bucket-1440");
+
+      // The same bucket keeps the key; another asks for it, here and in Zenith.
+      await panel.getByRole("button", { name: "Change" }).click();
+      expect([await field("keyId").inputValue(), await field("secret").inputValue()]).toEqual(["", ""]);
+      await field("region").fill("us-east-1");
+      await save();
+      await panel.getByText(", us-east-1").waitFor();
+      await panel.getByRole("button", { name: "Change" }).click();
+      await field("bucket").fill("another-one");
+      await save();
+      await dialog().getByText("Write both parts of the key").first().waitFor();
+      await dialog().getByRole("button", { name: "Go back" }).click();
+      expect((await direct("PUT", path, { bucket: "another-one", endpoint: s3 })).status).toBe(400);
+      const seen = await direct("GET", path);
+      expect([seen.status, JSON.stringify(seen).includes("secretAccessKey")]).toEqual([200, false]);
+
+      await panel.getByRole("button", { name: "Remove" }).click();
+      await confirm("Remove");
+      await panel.getByText("Its files are kept with the project’s.").waitFor();
+      expect((await direct("GET", path)).status).toBe(404);
+    } finally {
+      onS3("DELETE");
+    }
   });
 
   it("a licence is given, gets a limit of its own and is withdrawn, and a plan changes for all", async () => {

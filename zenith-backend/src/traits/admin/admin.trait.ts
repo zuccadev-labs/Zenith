@@ -194,6 +194,36 @@ export const ADMIN_ROUTES: Array<
   },
   {
     method: "GET",
+    path: "/admin/tenants/:tenantId/bucket",
+    summary: "Lee el bucket propio de un cliente, sin su clave",
+    target: {
+      capability: "storage-routes",
+      method: "GET",
+      path: "/zen/files/tenants/:tenantId/bucket",
+    },
+  },
+  {
+    method: "PUT",
+    path: "/admin/tenants/:tenantId/bucket",
+    summary: "Guarda el bucket propio de un cliente",
+    target: {
+      capability: "storage-routes",
+      method: "PUT",
+      path: "/zen/files/tenants/:tenantId/bucket",
+    },
+  },
+  {
+    method: "DELETE",
+    path: "/admin/tenants/:tenantId/bucket",
+    summary: "Quita el bucket propio de un cliente y su clave",
+    target: {
+      capability: "storage-routes",
+      method: "DELETE",
+      path: "/zen/files/tenants/:tenantId/bucket",
+    },
+  },
+  {
+    method: "GET",
     path: "/admin/licenses/apps",
     summary: "Lista las micro-apps y sus planes",
     target: { capability: "licenses-routes", method: "GET", path: "/licenses/apps" },
@@ -366,6 +396,7 @@ export function permissionOf(r: (typeof ADMIN_ROUTES)[number]): string {
   switch (r.target.capability) {
     case "tenant-routes":
     case "ai-routes": // only a customer's own service
+    case "storage-routes": // only a customer's own bucket
       return read ? "tenants:read" : "tenants:manage";
     case "licenses-routes":
       if (read) return "licenses:read";
@@ -395,6 +426,7 @@ export const AdminTrait = createTraitDescriptor({
     "uses:erp",
     "uses:billing",
     "uses:ai",
+    "uses:files",
     "uses:automation",
     "uses:workflow",
     "uses:push",

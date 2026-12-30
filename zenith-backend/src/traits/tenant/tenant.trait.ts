@@ -1279,6 +1279,8 @@ export const TenantTrait = createTraitDescriptor({
         await deps.traits["ai"]?.tenants?.remove(tenantId);
         // Again: another replica may have let a write through until it saw the customer suspended.
         if (by.eraseData) await eraseObjects(tenantId, erased);
+        // The key of its bucket, after what was in it.
+        await deps.traits["storage"]?.tenants?.forget(tenantId);
         const remaining = by.eraseData ? {} : await countObjects(tenantId);
         await db.delete(TENANT_CLASS, { tenantId });
         cache.delete(tenantId);

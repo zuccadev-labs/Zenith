@@ -296,6 +296,53 @@ permiso solo sobre ese bucket: leer, escribir y borrar objetos, y abortar subida
 - **Un corte del servidor a mitad de una subida** normal puede dejar partes sueltas en el bucket. Pon una regla de ciclo de
   vida que borre las subidas incompletas, con más días que `files.resumable.expiresHours`.
 
+### El bucket de cada organización
+
+Si tu app da servicio a varias organizaciones ([`multiTenant`](./20-micro-apps.md)), cada una puede guardar sus archivos en
+un bucket suyo. Lo mueve `engine-storage`, un motor de syncbin:
+
+```ts title="zen.config.ts"
+files: { tenantStorage: true }, // o { libDir, allowHosts }
+// entorno: ZENITH_CHANNEL_SECRETS_KEY (32 caracteres o más) y SYNCBIN_LIB_DIR, la carpeta con la biblioteca del motor
+```
+
+Sin el motor, Zenith no arranca. La organización crea el bucket y una clave que solo pueda listar, leer, escribir y borrar
+objetos en él, y abortar subidas por partes. Tú los guardas desde su ficha en el
+[panel del negocio](./64-clientes-y-dinero.md#el-almacén-de-archivos-de-un-cliente), con la master key en
+`PUT /zen/files/tenants/<tenantId>/bucket`, o desde una función tuya. **`Zen.Files.tenants` no comprueba permisos: hazlo tú
+antes**:
+
+```ts
+Zen.Cloud.define("guardar_bucket", async (req) => {
+  await exigirAdministrador(req); // tu comprobación
+  return await Zen.Files.tenants.set(req.tenantId!, {
+    bucket: req.params.bucket,
+    endpoint: req.params.servidor, // https://host; sin él, AWS S3
+    region: req.params.region, // obligatoria en AWS; Cloudflare R2 usa "auto"
+    accessKeyId: req.params.id,
+    secretAccessKey: req.params.secreto,
+  });
+}, { requireUser: true });
+```
+
+- **Antes de guardar se prueba**: escribe, lee y borra un objeto. Si algo falla responde 400, con el motivo en `reason`
+  (`bucket_bad_key`, `bucket_request_refused`…), y no cambia nada.
+- **La clave** se guarda cifrada y no vuelve a salir. Sin `accessKeyId` ni `secretAccessKey` se conserva la que hay, salvo que
+  cambien el bucket o la dirección.
+- **Qué va a ese bucket:** lo que se suba desde entonces con esa organización en la petición, por `/files` o por partes, y las
+  [variantes de sus imágenes](./47-imagenes.md), en `<appId>/<tenantId>/`. Lo que ya tenía se queda donde está.
+- **Qué no va:** las grabaciones de llamadas, los objetos R2 de las celdas y lo que se recupera de una copia. Todo eso sigue
+  en el sitio del proyecto.
+- **Cambiar de bucket o quitarlo** responde 409 mientras tenga archivos en él: bórralos antes. Cambiar solo la clave se puede
+  siempre.
+- **Al borrar la organización** se borra su clave y, con `eraseData=true`, también sus archivos. Si su bucket ya no nos deja
+  entrar, el borrado sigue y el log dice qué contenidos se quedan allí. Sin `eraseData`, los registros de sus archivos se
+  quedan, pero ya no se pueden descargar.
+- **La red:** la dirección la escribe la organización, así que solo se conecta a direcciones públicas con `https`. Para un
+  servidor de tu red, ponlo tú en `allowHosts: ["http://10.0.0.5:9000"]`.
+- **La velocidad:** cada trozo pasa por un archivo temporal, con 4 llamadas a la vez por organización y 12 por proceso. Las
+  demás esperan.
+
 La pieza `objectStorage` (`RUSTFS_URI`) es otra cosa: un adaptador S3 para el código del motor, que `/files` no usa.
 
 ## Triggers
@@ -324,7 +371,7 @@ usa `req.stream()`.
 | 413 `{ "code": 130 }`                      | El archivo pasa de `files.maxBytes`              | Subir el límite o reducir el archivo               |
 | 415 `{ "code": 130 }`                      | Tipo no permitido o contenido que no coincide    | Mandar el `Content-Type` correcto o añadir el tipo |
 | 429 `{ "code": 155 }` en `/zen/uploads`    | Demasiadas subidas por partes sin terminar       | Terminarlas o cancelarlas                          |
-| 503 `{ "code": 130 }`                      | El bucket de `files.s3` no responde o rechaza    | Mirar el log (`[Files] …`) y las credenciales      |
+| 503 `{ "code": 130 }`                      | El bucket no responde o rechaza                  | Mirar el log (`[Files] …`) y las credenciales      |
 | 400 `{ "code": 122 }`                      | El nombre no deja nada usable (`....`)           | Usar letras o dígitos en el nombre                 |
 | 403 `Invalid or expired signed URL.`       | Firma mala, URL caducada o archivo que no existe | Pedir otra URL                                     |
 | Las URLs dejan de valer al reiniciar       | Falta `FILE_SIGNING_KEY`                         | Fijarla, igual en todas las réplicas               |
@@ -335,11 +382,11 @@ La respuesta a una URL inválida es la misma en los tres casos, para que la URL 
 
 - [Seguridad](./05-seguridad.md): ACL y API keys.
 - [Imágenes](./47-imagenes.md): servirlas redimensionadas y en WebP o AVIF.
-- Código: `zenith-backend/src/traits/storage/storage.trait.ts`, `zenith-backend/src/traits/storage/resumable.ts` y `zenith-backend/src/adapters/storage/s3-content.ts`.
+- Código: `zenith-backend/src/traits/storage/storage.trait.ts`, `zenith-backend/src/traits/storage/resumable.ts`, `zenith-backend/src/traits/storage/tenant-connections.ts` y `zenith-backend/src/adapters/storage/s3-content.ts`.
 
 ## Lo que no he comprobado
 
-`files.s3` está probado contra RustFS 1.1.0. Las direcciones que genera para AWS S3 y Cloudflare R2 están comprobadas, pero
+`files.s3` y `files.tenantStorage` están probados contra RustFS 1.1.0. Las direcciones que genera para AWS S3 y Cloudflare R2 están comprobadas, pero
 no he subido archivos a ninguno de los dos, ni a MinIO.
 
 Las subidas por partes están probadas con `ZenithUpload` y con `tus-js-client` 4.3.1 desde Node, matando el servidor a mitad

@@ -155,7 +155,7 @@ Para correr varias copias del servidor detrás de un balanceador, revisa esta li
   chart de Helm no se genera con más de una réplica si no le dices dónde los comparten.
 - **Las [celdas](./11-celdas.md)** con el proveedor `workerd`: en `local`, cada réplica tiene las suyas.
 - **`WEBHOOK_SECRETS_KEY`**, igual en todas, para que cada réplica lea los secretos de los webhooks.
-- **`ZENITH_CHANNEL_SECRETS_KEY`**, igual en todas, si usas [buzones o calendarios](./68-correo-y-calendario.md#las-credenciales-cifradas).
+- **`ZENITH_CHANNEL_SECRETS_KEY`**, igual en todas, si usas [buzones o calendarios](./68-correo-y-calendario.md#las-credenciales-cifradas), o el servicio de IA o el bucket de cada organización.
 - **`engineAuth.sessionKey`**, igual en todas, para que cualquier réplica abra las sesiones
   ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 - **`Zen-Internal-Token`**: en producción sin Vault está apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`

@@ -11,12 +11,8 @@ import {
 } from "@std/assert";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import {
-  partSize,
-  s3FilesFromEnv,
-  s3FilesSettings,
-  s3Store,
-} from "../../src/adapters/storage/s3-content.ts";
+import { partSize } from "../../src/traits/storage/object-store.ts";
+import { s3FilesFromEnv, s3FilesSettings, s3Store } from "../../src/adapters/storage/s3-content.ts";
 import {
   blocksOf,
   bytesOf,

@@ -50,6 +50,7 @@ const ROUTES: Record<string, string[]> = {
     "/admin/plans/*/*",
     "/admin/ai/services",
     `${CUSTOMER}/ai`,
+    `${CUSTOMER}/bucket`,
     "/admin/usage",
     "/admin/usage.csv",
     "/admin/billing/people",
@@ -151,6 +152,7 @@ const ROUTES: Record<string, string[]> = {
   ],
   PUT: [
     `${CUSTOMER}/ai`,
+    `${CUSTOMER}/bucket`,
     ...[...CRM, ...ERP].map((list) => `${list}/*`),
     "/admin/erp/series/*",
     CUSTOMER,
@@ -174,6 +176,7 @@ const ROUTES: Record<string, string[]> = {
   ],
   DELETE: [
     `${CUSTOMER}/ai`,
+    `${CUSTOMER}/bucket`,
     ...[...CRM, "/admin/erp/products", "/admin/erp/suppliers"].map((list) => `${list}/*`),
     `${CUSTOMER}/invitations/*`,
     `${CUSTOMER}/members/*`,
