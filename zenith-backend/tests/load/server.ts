@@ -42,6 +42,8 @@ const schema = await at(
     body: JSON.stringify({
       className: "LoadItem",
       fields: { name: { type: "String" }, value: { type: "Number" }, group: { type: "String" } },
+      // The query of the mix: without it each one reads the whole class, which grows during the run.
+      indexes: { group_newest: { group: 1, createdAt: -1 } },
       classLevelPermissions: { find: open, get: open, count: open, create: open, update: open },
     }),
   }),
