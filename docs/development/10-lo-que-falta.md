@@ -50,9 +50,9 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
 - **Bajas en un directorio LDAP.** engine-auth 0.6.6 solo pregunta al directorio al entrar: a quien se bloquea allí le sigue
   valiendo la sesión abierta, con sus grupos. Falta que lo pregunte también al renovar. Mientras, está avisado en
   [LDAP](../users/78-ldap.md).
-- **`loginAs`.** En Parse, la master key abre una sesión en nombre de un usuario. `account/session-issue` solo la emite a
-  partir de otra sesión viva de esa misma persona. Falta que engine-auth la emita sin ella y deje escrito en la sesión y en su
-  registro quién la pidió.
+- **`loginAs`.** En Parse, la master key abre una sesión en nombre de un usuario. engine-auth puede emitirla
+  (`account/session-issue` sin `parentSid`), pero queda como un traspaso (`amr: handoff`): nadie sabría después que fue otra persona.
+  Falta una operación propia que la marque como suplantación y registre quién la pidió y por qué.
 - **SAML.** engine-auth habla OIDC, OAuth 2 y LDAP. Mientras tanto, una empresa con SAML puede entrar por un
   intermediario que lo traduzca a OIDC, como Keycloak, dado de alta como proveedor (sin probar).
 - **Quitar el intento con la fachada `auth`.** Zenith verifica los tokens con `auth_core` (engine-auth 0.2.0) y, si no
