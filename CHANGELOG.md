@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.16.0] — 2026-12-30
+
 ### Security
 
 - **Several replicas:** what works once, or a few times, is now counted for all of them and not in each one's memory: the
