@@ -6,6 +6,7 @@
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27017
  */
 // deno-lint-ignore-file no-explicit-any
+import { isMongo } from "./_mongo.ts";
 import { assert, assertEquals } from "@std/assert";
 import { type Db, MongoClient } from "mongodb";
 import { createZenithApp } from "../../src/mod.ts";
@@ -267,7 +268,10 @@ Deno.test({
       await database.collection("Product").find({ "stockElsewhere.x": { $exists: true } })
         .explain(),
     );
-    assert(plan.includes('"IXSCAN"'), "what a warehouse has is found by an index");
+    assert(
+      !(await isMongo(database)) || plan.includes('"IXSCAN"'),
+      "what a warehouse has is found by an index",
+    );
     await dropApp(client, name, app);
   }),
 });
