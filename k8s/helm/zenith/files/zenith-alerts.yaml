@@ -15,9 +15,9 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithdown
           summary: "Zenith instance {{ $labels.instance }} is down"
           description: "Zenith has been unreachable for 2 minutes. Customer impact is likely."
-          runbook_url: https://docs.zenith.io/runbooks/05_api_outage
 
       - alert: ZenithAllInstancesDown
         expr: sum(up{job="zenith"}) == 0
@@ -26,9 +26,9 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithallinstancesdown
           summary: "ALL Zenith instances are down — full outage"
           description: "Total Zenith outage. Activate incident response immediately."
-          runbook_url: https://docs.zenith.io/runbooks/02_incident_response
 
       - alert: ZenithHighErrorRate
         expr: |
@@ -42,9 +42,9 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithhigherrorrate
           summary: "Zenith 5xx rate is {{ $value | humanizePercentage }}"
           description: "5xx error rate > 5% for 5 minutes."
-          runbook_url: https://docs.zenith.io/runbooks/05_api_outage
 
       - alert: ZenithSLOBurnRateFast
         expr: |
@@ -58,6 +58,7 @@ groups:
           severity: critical
           slo: availability
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithsloburnratefast
           summary: "SLO burn rate > 14.4x (1h budget exhausted in 2 days)"
 
       - alert: ZenithSLOBurnRateSlow
@@ -72,6 +73,7 @@ groups:
           severity: warning
           slo: availability
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithsloburnrateslow
           summary: "SLO burn rate > 6x (1d budget exhausted in 4 days)"
 
   # ----------------------------------------------------------------
@@ -90,6 +92,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithhighlatencyp95
           summary: "p95 > 400ms on route {{ $labels.route }}"
 
       - alert: ZenithHighLatencyP99
@@ -102,6 +105,7 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithhighlatencyp99
           summary: "p99 > 1s on route {{ $labels.route }}"
 
       - alert: ZenithLoginLatency
@@ -114,6 +118,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithloginlatency
           summary: "Login p95 > 150ms — degrades UX"
 
   # ----------------------------------------------------------------
@@ -133,6 +138,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithhighcpu
           summary: "Zenith pod {{ $labels.pod }} CPU > 90% for 10m"
 
       - alert: ZenithHighMemory
@@ -145,6 +151,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithhighmemory
           summary: "Zenith pod {{ $labels.pod }} memory > 90% for 10m"
 
       - alert: ZenithOOMKilled
@@ -154,6 +161,7 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithoomkilled
           summary: "Zenith pod {{ $labels.pod }} OOMKilled"
 
       - alert: ZenithHpaAtMax
@@ -163,6 +171,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithhpaatmax
           summary: "Zenith HPA at max replicas — consider raising ceiling"
 
   # ----------------------------------------------------------------
@@ -178,8 +187,8 @@ groups:
           severity: critical
           team: dba
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithmongodbdown
           summary: "MongoDB primary is down"
-          runbook_url: https://docs.zenith.io/runbooks/03_mongodb_failover
 
       - alert: ZenithMongoDBReplicationLag
         expr: mongodb_replset_member_replication_lag > 30
@@ -188,6 +197,7 @@ groups:
           severity: warning
           team: dba
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithmongodbreplicationlag
           summary: "MongoDB replication lag > 30s on {{ $labels.member }}"
 
       - alert: ZenithMongoDBConnectionsHigh
@@ -197,6 +207,7 @@ groups:
           severity: warning
           team: dba
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithmongodbconnectionshigh
           summary: "MongoDB connection count > 800"
 
       - alert: ZenithVaultSealed
@@ -206,8 +217,8 @@ groups:
           severity: critical
           team: security
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithvaultsealed
           summary: "Vault is sealed"
-          runbook_url: https://docs.zenith.io/runbooks/04_vault_unsealing
 
       - alert: ZenithVaultUnhealthy
         expr: vault_core_unsealed == 0 or up{job="vault"} == 0
@@ -216,6 +227,7 @@ groups:
           severity: critical
           team: security
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithvaultunhealthy
           summary: "Vault is unhealthy"
 
       - alert: ZenithCircuitOpen
@@ -225,6 +237,7 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithcircuitopen
           summary: "Circuit breaker {{ $labels.circuit }} is open"
           description: "Calls to that dependency fail fast. It probes again after its reset timeout; check the dependency."
 
@@ -235,6 +248,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithredisdown
           summary: "Redis instance is down"
 
   # ----------------------------------------------------------------
@@ -251,6 +265,7 @@ groups:
           severity: warning
           team: security
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithauthfailuresspike
           summary: "Auth failure rate > 100/s — possible credential stuffing"
 
       - alert: ZenithRateLimitedSpike
@@ -260,6 +275,7 @@ groups:
           severity: info
           team: security
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithratelimitedspike
           summary: "Rate limit hits > 1000/s — possible abuse"
 
       - alert: ZenithMasterKeyUsed
@@ -269,6 +285,7 @@ groups:
           severity: warning
           team: security
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithmasterkeyused
           summary: "Master key is being used — should be rare"
 
       # Zen-Internal-Token (pipeline.ts): a rejected one is a caller with a wrong or stolen key, a clock off
@@ -280,6 +297,7 @@ groups:
           severity: warning
           team: security
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithinternaltokenrejected
           summary: "Zen-Internal-Token rejected — check the internal_token.rejected audit lines"
 
       # A plugin whose signature does not verify aborts the boot (security/plugin-signing/loader.ts): the process never
@@ -291,6 +309,7 @@ groups:
           severity: critical
           team: security
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithcrashlooping
           summary: "Zenith pod {{ $labels.pod }} cannot start"
           description: "Read its log. '[SecOps] Plugin signature verification FAILED' means a plugin signature did not verify (possible tampering); '[SecOps] ABORT' a plugin hash not in plugins.lock.json."
 
@@ -307,6 +326,7 @@ groups:
           severity: warning
           team: integrations
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithwebhookendpointdisabled
           summary: "A webhook endpoint was disabled on {{ $labels.instance }}"
           description: "An endpoint answered 410 Gone or 5 messages in a row failed every retry. Its owner stops receiving events until it is resumed (zen webhook resume). Messages keep accumulating while it is paused."
 
@@ -319,6 +339,7 @@ groups:
           severity: warning
           team: integrations
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithwebhookfailureshigh
           summary: "More than half of webhook attempts fail"
           description: "Receivers are down or rejecting deliveries. Check zen webhook messages <id> --status pending and the egress path."
 
@@ -329,6 +350,7 @@ groups:
           severity: warning
           team: integrations
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithwebhookbackloggrowing
           summary: "Webhook backlog above 1000 and growing"
           description: "Deliveries are not keeping up. Check the worker is running (startBackground) and the database outbox."
 
@@ -338,6 +360,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithjobsdeadlettered
           summary: "Jobs of type {{ $labels.type }} exhausted their retries"
           description: "They are in the dead-letter state: inspect GET /queue/jobs?status=failed and retry with POST /queue/jobs/:jobId/retry once fixed."
 
@@ -348,5 +371,6 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithjobbackloggrowing
           summary: "Job queue backlog above 5000 and growing"
           description: "Workers are not keeping up, or a job type has no worker registered on any instance."

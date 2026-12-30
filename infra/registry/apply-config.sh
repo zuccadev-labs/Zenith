@@ -3,7 +3,7 @@
 # password (add-user.sh is for users). Backs up the current config as config.json.bak-<date>, validates the new one
 # locally (JSON) and restarts the container zenith-zot (a few seconds without registry).
 #
-#   infra/registry/apply-config.sh root@<servidor> registry.vemar.app
+#   infra/registry/apply-config.sh root@<servidor> registry.zucca.dev
 #
 # Rollback: copy /etc/zot/config.json.bak-<date> back, `chown 65532:65532` it and `docker restart zenith-zot`.
 set -euo pipefail

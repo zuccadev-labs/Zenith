@@ -3,7 +3,9 @@
 # Valores por defecto (override con values.prod.yaml en producción)
 # ============================================================================
 
-replicaCount: 2
+# One replica by default: /data is an emptyDir of each pod. More than one (here or with autoscaling) needs the uploaded
+# files somewhere shared, or the chart does not render: see `persistence`.
+replicaCount: 1
 
 image:
   repository: ghcr.io/zuccadev-labs/zenith-backend
@@ -60,8 +62,9 @@ resources:
     memory: "1Gi"
 
 # ── Horizontal Pod Autoscaler ────────────────────────────────────────────────
+# Off by default: it needs shared files (see `persistence`).
 autoscaling:
-  enabled: true
+  enabled: false
   minReplicas: 2
   maxReplicas: 50
   targetCPUUtilizationPercentage: 70
@@ -72,6 +75,7 @@ autoscaling:
   # Escala IoT workers por mensajes MQTT (custom metrics via KEDA si disponible)
 
 # ── Pod Disruption Budget (alta disponibilidad) ──────────────────────────────
+# Only rendered when more than one replica can run.
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
@@ -91,6 +95,8 @@ env:
   # engine-auth (users and sessions). Without ENGINE_AUTH_ISSUER the user routes answer 503 and every
   # request is anonymous; with it, a missing client id, audience or ENGINE_AUTH_SESSION_KEY (in the secret)
   # stops the boot. Each variable can be set per app with the APP1_/APP2_ prefix (APP2_ENGINE_AUTH_AUDIENCE).
+  # A URL of a cluster service here (http://name:port or http://name.namespace.svc:port) also opens the
+  # NetworkPolicy to that port of that namespace.
   # - name: ENGINE_AUTH_ISSUER
   #   value: https://auth.example.com
   # - name: ENGINE_AUTH_URL          # where Zenith reaches engine-auth, if not the issuer URL
@@ -108,6 +114,12 @@ env:
   # mint master tokens.
   # - name: ZENITH_INTERNAL_TOKEN_KEYSTORE
   #   value: mongo
+  # Uploaded files in a bucket, needed with more than one replica; its keys go in the secret
+  # (ZENITH_FILES_S3_ACCESS_KEY_ID, ZENITH_FILES_S3_SECRET_ACCESS_KEY) or, on AWS, come from the pod's role.
+  # - name: ZENITH_FILES_S3_BUCKET
+  #   value: my-files
+  # - name: ZENITH_FILES_S3_REGION
+  #   value: eu-west-1
 
 # ── Secret References (Kubernetes Secrets) ───────────────────────────────────
 # Crea el secret con:
@@ -181,9 +193,13 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 
-# /data: an emptyDir by default (state that matters lives in MongoDB/S3); a PVC to keep it across restarts.
+# /data (uploaded files, cells): an emptyDir by default, lost with its pod; a PVC keeps it. With more than one replica
+# the files need ZENITH_FILES_S3_BUCKET in `env` or a ReadWriteMany claim here, or the chart does not render. Neither
+# shares the cells of the `local` provider: with several replicas they need workerd (docs/users/11-celdas.md).
 persistence:
   existingClaim: ""
+  # true: render several replicas anyway, because the bucket is named in a Secret or the app keeps no files.
+  shared: false
   emptyDirSizeLimit: 1Gi
 
 # ── Affinity / Topology ───────────────────────────────────────────────────────
@@ -248,7 +264,8 @@ extraConfig: []
 networkPolicy:
   # On by default: the pods accept the HTTP API from the ingress controller and this namespace, gRPC from the
   # other Zenith replicas and metrics from the monitoring namespace, and reach DNS, HTTPS on the internet and the
-  # databases declared below. A database that is not declared is unreachable: declare yours.
+  # databases declared below, plus the cluster services that `env` names by URL. A URL inside a Secret cannot be seen
+  # from here: declare those databases, or they are unreachable.
   enabled: true
   ingressNamespace: ingress-nginx
   monitoringNamespace: monitoring
@@ -264,7 +281,10 @@ networkPolicy:
         - labels:
             app: mongodb
           port: 27017
-    # extra: raw NetworkPolicy egress rules (ScyllaDB, Redis, engine-auth, an SMTP relay…)
+    # Redis for the cache (REDIS_URI): the same shape, port 6379 by default.
+    redis:
+      hosts: []
+    # extra: raw NetworkPolicy egress rules (ScyllaDB, an SMTP relay, a Service whose targetPort is another…)
     extra: []
 vault:
   enabled: false

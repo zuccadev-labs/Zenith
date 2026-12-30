@@ -16,7 +16,7 @@ Hacen falta Node (para construir la interfaz) y Deno (para el servidor), y una c
 ```bash
 cd zenith-dashboard-dev
 npm ci && npm run build
-cp dashboard.example.json dashboard.json   # pon aquí tus apps
+cp dashboard.example.json dashboard.json   # pon aquí tus apps; en producción, internalTokenKeyFile (abajo)
 export MY_APP_MASTER_KEY=…  ZENITH_DASHBOARD_COOKIE_SESSION_SECRET="$(openssl rand -hex 32)"
 export ZENITH_DASHBOARD_ADMIN_PASSWORD_HASH='…'   # lo da --createUser
 npm start -- --config ../dashboard.json
@@ -56,9 +56,9 @@ Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté 
 | Opción                                                      | Para qué                                                                       |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `apps[].appId`, `serverURL`, `appName`                      | Qué app es y dónde responde. Dos apps con el mismo nombre: usa `appNameForURL` |
-| `apps[].masterKey`                                          | Solo si Zenith está en la misma máquina que el panel                           |
+| `apps[].masterKey`                                          | Solo en desarrollo, con Zenith en la misma máquina que el panel                |
 | `apps[].masterKeyTtl`                                       | Cada cuántos segundos se vuelve a pedir una clave que da una función (abajo)   |
-| `apps[].internalTokenKey`, `internalTokenKeyFile`           | Si Zenith está en otra máquina (abajo)                                         |
+| `apps[].internalTokenKey`, `internalTokenKeyFile`           | Con Zenith en producción o en otra máquina (abajo)                             |
 | `apps[].preventSchemaEdits`, `preventDataExport`            | Prohíbe cambiar esquemas o exportar. Lo aplica el servidor del panel           |
 | `apps[].columnPreference`, `classPreference`                | Columnas y filtros guardados que ve todo el equipo                             |
 | `apps[].agent`                                              | Deja que el asistente lea filas y proponga cambios (abajo)                     |
@@ -151,11 +151,22 @@ El widget sale cuando Zenith lo pide. Cada respuesta sirve para un intento: si l
 otro. Va en un marco aparte y solo la política de ese marco deja pasar al proveedor; su script, aun así, corre en el
 dominio del panel, como en cualquier web que lo usa. Sin `captcha`, el diálogo dice que falta configurarlo.
 
-### Zenith en otra máquina
+### Zenith en producción o en otra máquina
 
-Zenith no acepta la master key por la red. Dale al panel la clave privada con la que Zenith firma sus tokens internos
+En producción Zenith no acepta la master key por HTTP, tampoco desde la misma máquina: la ignora, y el
+panel no puede leer nada con `masterKey` ni con `readOnlyMasterKey`. Y por la red no la acepta nunca. En los dos casos, dale al
+panel la clave privada con la que Zenith firma sus tokens internos
 (`internalTokenKeyFile`) y el panel firmará uno por petición, de cinco minutos como mucho y con el nombre de quien está
-usando el panel. Está explicado en [Seguridad](./05-seguridad.md).
+usando el panel. Si pones también `masterKey`, el panel usa el
+token; quita `readOnlyMasterKey`, que en la misma máquina va delante para quien solo mira.
+
+```json
+{ "appId": "miapp", "serverURL": "http://127.0.0.1:1409", "internalTokenKeyFile": "/run/secrets/miapp-internal.pem" }
+```
+
+Es la clave privada RSA de la app, en PEM ([dónde vive](./05-seguridad.md#dónde-vive-la-clave)). En producción sin Vault,
+`Zen-Internal-Token` viene apagado: enciéndelo con `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`. Quien tenga ese archivo tiene
+acceso master: guárdalo como la master key.
 
 ### Usuarios que solo miran
 
@@ -163,7 +174,7 @@ usando el panel. Está explicado en [Seguridad](./05-seguridad.md).
 podría leerlo todo. Pon una de estas dos:
 
 - `apps[].readOnlyMasterKey`, con el mismo valor que `readOnlyMasterKey` en tu `zen.config.ts`, si Zenith está en la
-  misma máquina.
+  misma máquina y no en producción.
 - `internalTokenKey` o `internalTokenKeyFile`: el panel firma tokens de solo lectura.
 
 Sin ninguna, el panel no arranca y te lo dice. Antes de usarla comprueba que tu Zenith la limita de verdad; uno antiguo

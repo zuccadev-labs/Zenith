@@ -57,9 +57,10 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
-    # MongoDB: a pod (labels, optionally in another namespace) or a CIDR for a managed database outside the cluster.
+    # MongoDB and Redis: a pod (labels, optionally in another namespace) or a CIDR for a managed one outside the cluster.
     # Before, only a pod in this namespace was possible, so an external database was unreachable.
-    {{- range (dig "egress" "mongodb" "hosts" (list) .Values.networkPolicy) }}
+    {{- range $name, $port := dict "mongodb" 27017 "redis" 6379 }}
+    {{- range (dig "egress" $name "hosts" (list) $.Values.networkPolicy) }}
     - to:
         {{- if .cidr }}
         - ipBlock:
@@ -75,15 +76,26 @@ spec:
           {{- end }}
         {{- end }}
       ports:
-        - port: {{ .port | default (dig "labels" "port" 27017 .) }}
+        - port: {{ .port | default (dig "labels" "port" $port .) }}
           protocol: TCP
     {{- end }}
-    # Anything else the deployment needs (ScyllaDB, Redis, engine-auth, an SMTP relay…): raw egress rules.
+    {{- end }}
+    # The services of the cluster that `env` names by URL (engine-auth, an OpenTelemetry collector, Loki…).
+    {{- include "zenith.envEgress" . | nindent 4 }}
+    # gRPC to the other Zenith replicas.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "zenith.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: {{ .Values.service.grpcPort }}
+          protocol: TCP
+    # Anything else the deployment needs (a database named in a Secret, an SMTP relay…): raw egress rules.
     {{- with (dig "egress" "extra" (list) .Values.networkPolicy) }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
     # Vault.
-    {{- with .Values.networkPolicy.egress.vault }}
+    {{- with (dig "egress" "vault" (ternary (dict "port" 8200) dict .Values.vault.enabled) .Values.networkPolicy) }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -108,7 +120,7 @@ spec:
         - port: 443
           protocol: TCP
     # MQTT broker.
-    {{- with .Values.networkPolicy.egress.mqtt }}
+    {{- with (dig "egress" "mqtt" dict .Values.networkPolicy) }}
     - to:
         - podSelector:
             matchLabels:

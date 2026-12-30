@@ -741,8 +741,8 @@ llamada o por lote corto, no lo guardes. El servidor lo acepta si:
 `zenith_internal_token_total`; el aceptado deja además su línea `internal_token.used` en `zenith.master`
 ([Comprobar quién usó el acceso master](#comprobar-quién-usó-el-acceso-master)).
 
-Con `ZENITH_INTERNAL_TOKEN_ONE_TIME=on`, cada token vale una sola vez: el servidor recuerda su `jti` hasta que
-caduca. La memoria es de cada proceso, así que con varias réplicas un token podría usarse una vez en cada una.
+Con `ZENITH_INTERNAL_TOKEN_ONE_TIME=on`, cada token vale una sola vez, también entre réplicas: su `jti` se
+guarda en la base de datos hasta que caduca.
 
 ### Rotar la clave
 
