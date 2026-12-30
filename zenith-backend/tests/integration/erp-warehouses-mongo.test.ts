@@ -49,7 +49,8 @@ type Call = Awaited<ReturnType<typeof boot>>;
 
 /** What the warehouses of a product have, by the breakdown and by adding up its movements: they must agree. */
 async function places(call: Call, product: string): Promise<Record<string, number>> {
-  const { body } = await call("GET", `/inventory/${product}/stock`);
+  const stock = async () => (await call("GET", `/inventory/${product}/stock`)).body;
+  const body = await stock();
   const now = Object.fromEntries(
     body.warehouseBreakdown.map((w: any) => [w.warehouse.objectId, w.quantity]),
   );
@@ -70,6 +71,9 @@ async function places(call: Call, product: string): Promise<Record<string, numbe
     }
     if (page.body.results.length < 500) break;
   }
+  // The last write of a process that was killed may land while this reads: what counts is a moment when nothing moves.
+  const after = await stock();
+  if (JSON.stringify(after) !== JSON.stringify(body)) return places(call, product);
   assertEquals(added, now, "the movements add up to what there is");
   return now;
 }

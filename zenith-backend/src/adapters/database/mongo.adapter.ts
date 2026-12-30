@@ -428,7 +428,11 @@ export function createMongoAdapter(
             ], { maxTimeMS, ...s }).toArray();
           });
         });
-        return docs.map((d) => fromStoredDoc(d)) as unknown as ZenithObject[];
+        // FerretDB may give a document twice when it reads more than one batch without an order or a limit.
+        const once = query.limit || query.order || docs.length <= 101
+          ? docs
+          : [...new Map(docs.map((d) => [String(d._id), d])).values()];
+        return once.map((d) => fromStoredDoc(d)) as unknown as ZenithObject[];
       });
     },
 
