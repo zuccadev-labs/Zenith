@@ -34,7 +34,8 @@ const SUBSCRIPTIONS = "_BillingSubscription";
 /** Provider statuses that entitle the user (Stripe: `active` and `trialing`). */
 export const ENTITLING_STATUSES = ["active", "trialing"];
 /** Provider statuses a subscription never leaves. */
-const FINAL_STATUSES = ["canceled", "incomplete_expired"];
+/** The statuses a subscription does not come back from. */
+export const FINAL_STATUSES = ["canceled", "incomplete_expired"];
 /** How long a person's turn to be subscribed lasts if its process dies: over what the three calls may take, retries included. */
 const SUBSCRIBE_TURN_SECONDS = 300;
 
@@ -47,7 +48,11 @@ export function subscriptionRecord(sub: Record<string, any>): {
   customerId: string;
   status: string;
   priceIds: string[];
+  /** Until then it was paid, when the period that follows is not. */
+  currentPeriodStart?: string | null;
   currentPeriodEnd: string | null;
+  /** When it was over, if it is. */
+  endedAt?: string | null;
   /** It ends with the period already paid, and is not charged again. */
   cancelAtPeriodEnd: boolean;
   metadataUserId: string | null;
@@ -58,12 +63,16 @@ export function subscriptionRecord(sub: Record<string, any>): {
   const items: any[] = Array.isArray(sub.items?.data) ? sub.items.data : [];
   // Since 2025-03-31 the billing period lives on each item, not on the subscription.
   const end = items[0]?.current_period_end ?? sub.current_period_end;
+  const start = items[0]?.current_period_start ?? sub.current_period_start;
+  const date = (s: unknown) => typeof s === "number" ? new Date(s * 1000).toISOString() : null;
   return {
     subscriptionId: sub.id,
     customerId: customer,
     status: String(sub.status ?? "unknown"),
     priceIds: items.map((i) => i?.price?.id).filter((x) => typeof x === "string"),
-    currentPeriodEnd: typeof end === "number" ? new Date(end * 1000).toISOString() : null,
+    currentPeriodStart: date(start),
+    currentPeriodEnd: date(end),
+    endedAt: date(sub.ended_at),
     // A cancellation asked for in Stripe's portal may come as a date (`cancel_at`) instead.
     cancelAtPeriodEnd: sub.cancel_at_period_end === true || typeof sub.cancel_at === "number",
     metadataUserId: typeof sub.metadata?.userId === "string" ? sub.metadata.userId : null,
@@ -157,6 +166,11 @@ export const BillingTrait = createTraitDescriptor({
      * event's `created`; 0 for our own creation). Stripe does not promise the order of its events: an older one does not
      * overwrite a newer one, and a finished subscription stays finished, since Stripe never reopens it.
      */
+    /** Told the id of each subscription whose mirror changed. One that throws makes the provider send the event again. */
+    const followers: Array<(subscriptionId: string) => Promise<void>> = [];
+    const tell = async (subscriptionId: string) => {
+      for (const follower of followers) await follower(subscriptionId);
+    };
     const saveSubscription = async (
       rec: NonNullable<ReturnType<typeof subscriptionRecord>>,
       at: number,
@@ -174,7 +188,7 @@ export const BillingTrait = createTraitDescriptor({
         const seen = await db.findOne(SUBSCRIPTIONS, { subscriptionId: rec.subscriptionId });
         if (!seen) {
           await db.upsert(SUBSCRIPTIONS, { subscriptionId: rec.subscriptionId }, data);
-          return;
+          return await tell(rec.subscriptionId);
         }
         if (at < Number(seen.eventCreated ?? 0)) return;
         if (FINAL_STATUSES.includes(seen.status) && !FINAL_STATUSES.includes(rec.status)) return;
@@ -183,7 +197,7 @@ export const BillingTrait = createTraitDescriptor({
           status: seen.status,
           eventCreated: seen.eventCreated ?? null,
         }, data);
-        if (won) return;
+        if (won) return await tell(rec.subscriptionId);
       }
       throw new Error(
         `The mirror of ${rec.subscriptionId} keeps changing; the provider will retry.`,
@@ -214,6 +228,10 @@ export const BillingTrait = createTraitDescriptor({
       meter,
 
       /** Runs `handler` for every verified webhook event of `type` (`"*"` for all). */
+      /** The mirror of a subscription, or null. */
+      subscription: (subscriptionId: string) => db.findOne(SUBSCRIPTIONS, { subscriptionId }),
+      /** Runs `fn` with the id of each subscription after its mirror changes (licenses follow theirs). */
+      onSubscription: (fn: (subscriptionId: string) => Promise<void>) => void followers.push(fn),
       onEvent: (type: string, handler: BillingEventHandler) => {
         handlers.set(type, [...(handlers.get(type) ?? []), handler]);
       },

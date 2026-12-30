@@ -6,8 +6,9 @@
  *   zen licenses apps                                  Micro-apps declaradas y sus planes
  *   zen licenses list [--tenant acme] [--app memory]
  *   zen licenses grant --tenant acme --app memory --plan starter [--limits '{"maxRecords":200000}']
- *                      [--starts 2026-12-01] [--expires 2027-12-01]
- *   zen licenses set --id <licenseId> [--plan pro] [--limits '{…}'] [--expires …] [--status active|suspended|revoked]
+ *                      [--starts 2026-12-01] [--expires 2027-12-01] [--grace 7] [--subscription sub_…]
+ *   zen licenses set --id <licenseId> [--plan pro] [--limits '{…}'] [--expires …] [--grace …] [--subscription …|none]
+ *                    [--status active|suspended|revoked]
  *   zen licenses usage [--month 2026-12] [--tenant acme] [--csv]
  *
  * Servidor y app: ZENITH_SERVER_URL, ZENITH_APP_ID y ZENITH_MASTER_KEY (o el .env del proyecto).
@@ -23,8 +24,11 @@ zen licenses — licencias de micro-apps por cliente
   grant --tenant <id> --app <id> --plan <p>
                                           Da una licencia. Opciones: --limits '<json>'
                                           --starts <fecha>  --expires <fecha>
-  set --id <licenseId>                    Cambia --plan, --limits, --expires o --status
-                                          (active, suspended, revoked)
+                                          --grace <días> que vale después de caducar
+                                          --subscription <id> que la paga y le pone la fecha
+  set --id <licenseId>                    Cambia --plan, --limits, --expires, --grace, --status
+                                          (active, suspended, revoked) o --subscription (none
+                                          deja de seguirla)
   usage [--month AAAA-MM] [--tenant <id>] Consumo del mes; --csv para facturar
 `;
 
@@ -37,9 +41,26 @@ const limitsOf = (v: string | undefined) => {
   }
 };
 
+const graceOf = (v: string | undefined) => {
+  if (v !== undefined && !/^\d+$/.test(v)) throw new Error("--grace: un número de días.");
+  return v === undefined ? undefined : Number(v);
+};
+
 export async function run(argv: string[]): Promise<void> {
   const args = parseArgs(argv, {
-    string: ["tenant", "app", "plan", "limits", "starts", "expires", "id", "status", "month"],
+    string: [
+      "tenant",
+      "app",
+      "plan",
+      "limits",
+      "starts",
+      "expires",
+      "id",
+      "status",
+      "month",
+      "grace",
+      "subscription",
+    ],
     boolean: ["help", "json", "csv"],
     alias: { help: "h" },
   });
@@ -88,6 +109,8 @@ export async function run(argv: string[]): Promise<void> {
         limits: limitsOf(args.limits),
         startsAt: args.starts,
         expiresAt: args.expires,
+        graceDays: graceOf(args.grace),
+        subscriptionId: args.subscription,
       });
       return void console.log(
         `✅ Licencia ${l.objectId}: ${l.tenantId} usa ${l.app} con el plan ${l.plan}.`,
@@ -99,6 +122,8 @@ export async function run(argv: string[]): Promise<void> {
         plan: args.plan,
         limits: limitsOf(args.limits),
         expiresAt: args.expires,
+        graceDays: graceOf(args.grace),
+        subscriptionId: args.subscription === "none" ? null : args.subscription,
         status: args.status,
       });
       return void console.log(`✅ Licencia ${args.id}: ${l.plan}, ${l.status}.`);

@@ -149,7 +149,7 @@ Las reglas protegen al cliente de sí mismo:
 - Una key nueva nunca tiene más scopes que la que la crea, y nunca `*`, `keys:*` ni `keys:manage`.
 - Una key puede quedarse en las funciones de una micro-app: `functions:invoke:inv_*` solo llama a las que empiezan
   por `inv_`, también por MCP ([Scopes](./05-seguridad.md#scopes)).
-- El número de keys activas tiene el tope `maxKeys` de sus licencias.
+- El número de keys activas tiene el tope `maxKeys` de sus licencias, y el de personas, `maxMembers`.
 - La última key con `tenant:admin` no se puede revocar (409), para que nadie se quede fuera.
 - Cada micro-app puede vetar una key con su `keyPolicy`; por ejemplo, para que nadie se dé más permisos.
 
@@ -276,7 +276,7 @@ Zen.Apps.define({
     pro: { requestsPerMonth: 2_000_000, requestsPerMinute: 3_000, maxKeys: 100 },
   },
   // Los límites propios de la app, para que un panel los ofrezca. Los de Zenith (requestsPerMonth,
-  // requestsPerMinute, requestsPerSecond, maxKeys) están siempre.
+  // requestsPerMinute, requestsPerSecond, maxKeys, maxMembers) están siempre.
   limitsSchema: { maxRecords: { label: "Recuerdos", description: "Recuerdos guardados del cliente", min: 1 } },
   keyPolicy: (creator, requested) =>
     requested.metadata.memory?.admin ? "Solo el operador crea keys de administración." : undefined,
@@ -329,6 +329,44 @@ clave `feature_<id>` es siempre de la app y nunca un tope: vale un número (1 da
 `false`, aunque ningún plan la nombre. Cualquier otra clave solo vale si la app la declara en su `limitsSchema` o en uno
 de sus planes. Declara en la `limitsSchema` todos los topes propios de la app: así un panel los ofrece con su nombre.
 
+### Cuántas personas puede tener
+
+`maxMembers` es el tope de miembros del cliente. Cuenta el cliente entero, no cada app: vale el mayor de sus licencias
+en vigor. Con el cupo lleno, añadir a alguien, invitarlo o aceptar una invitación responde 403 (código 119), y la
+invitación sigue pendiente por si queda sitio. Bajar el tope no echa a nadie. Un cliente sin licencias no tiene tope.
+
+### Días de gracia
+
+Con `graceDays` (90 como mucho), una licencia sigue valiendo esos días después de `expiresAt`. Mientras tanto,
+`request.license` y `GET /t/<cliente>/licenses` traen `graceUntil`, el momento en que deja de valer, para que tu app
+avise:
+
+```ts
+if (req.license.graceUntil) aviso(`Renueva antes del ${req.license.graceUntil}`);
+```
+
+### Renovarla con Stripe
+
+Con la pieza `saas`, una licencia puede seguir a una suscripción: dale su `subscriptionId`. Desde entonces `expiresAt`
+lo pone lo cobrado, con cada evento de Stripe, y a mano responde 400.
+
+| La suscripción                     | `expiresAt` de la licencia                                      |
+| ---------------------------------- | --------------------------------------------------------------- |
+| Cobrada, o en días de prueba       | El final del periodo                                            |
+| Con el cobro pendiente o rechazado | El último día pagado; a partir de ahí corren los días de gracia |
+| Terminada                          | El día en que terminó                                           |
+
+```bash
+zen licenses grant --tenant acme --app memory --plan pro --subscription sub_1Abc --grace 7
+zen licenses set --id <licenseId> --subscription none     # deja de seguirla
+```
+
+- **Hace falta el webhook** ([Facturación](./14-facturacion.md)), con los eventos `customer.subscription.*`. Sin él, la
+  licencia caduca al final del primer periodo aunque Stripe siga cobrando.
+- **El plan no cambia solo.** Si la suscripción pasa a otro precio, cambia tú el plan de la licencia.
+- **Son independientes:** revocar o suspender la licencia no cancela la suscripción, que se sigue cobrando.
+- Una suscripción puede pagar varias licencias.
+
 ### Planes que cambia el operador
 
 Los planes declarados en el código se pueden cambiar sin desplegar, límite a límite:
@@ -360,6 +398,7 @@ de la app se quedan como están, porque un `feature_x: 1` da una función y quit
 
 Una licencia en vigor con `maxKeys` en `null` (ilimitada, o por un cambio del plan) quita el tope de keys del
 cliente. Un plan que no dice nada de `maxKeys` no lo quita: el tope sigue siendo el mayor de las demás licencias.
+`maxMembers` sigue la misma regla.
 Dar una licencia ilimitada, un límite en `null` o un número mayor que el que da su plan pide el permiso `plans:manage`
 en el panel ([El panel de administración](#7-el-panel-de-administración)).
 
@@ -367,12 +406,12 @@ en el panel ([El panel de administración](#7-el-panel-de-administración)).
 
 `Zen.Licenses` resuelve los límites en un solo sitio, para que ninguna app repita la mezcla:
 
-| Llamada                                                             | Lo que hace                                                                                                           |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `Zen.Licenses.effective(tenantId, app)`                             | La licencia en vigor como la ve `request.license` (`{ app, plan, status, limits, unlimited?, expiresAt? }`), o `null` |
-| `Zen.Licenses.plans(app)`                                           | Los planes de la app como se leen ahora, con los cambios del operador                                                 |
-| `Zen.Licenses.set(tenantId, app, cambios, { by, fn?, allowLift? })` | Cambia la licencia del cliente (la que está en vigor, o la más reciente) o la crea; para crearla hace falta `plan`    |
-| `Zen.Licenses.invalidate(tenantId?, app?)`                          | Olvida las licencias guardadas en caché, aquí y, con `REDIS_URI`, en todas las réplicas                               |
+| Llamada                                                             | Lo que hace                                                                                                                        |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Zen.Licenses.effective(tenantId, app)`                             | La licencia en vigor como la ve `request.license` (`{ app, plan, status, limits, unlimited?, expiresAt?, graceUntil? }`), o `null` |
+| `Zen.Licenses.plans(app)`                                           | Los planes de la app como se leen ahora, con los cambios del operador                                                              |
+| `Zen.Licenses.set(tenantId, app, cambios, { by, fn?, allowLift? })` | Cambia la licencia del cliente (la que está en vigor, o la más reciente) o la crea; para crearla hace falta `plan`                 |
+| `Zen.Licenses.invalidate(tenantId?, app?)`                          | Olvida las licencias guardadas en caché, aquí y, con `REDIS_URI`, en todas las réplicas                                            |
 
 `set` corre como el servidor: quién puede cambiar qué lo decide tu función. Por eso pide `by`, quién lo pide (un
 usuario, un job…), y queda en el log con `event.action: licenses.set`, `by`, la función que llama (`fn`, o el job o

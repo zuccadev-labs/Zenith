@@ -45,6 +45,7 @@ export const allowsAtom = atom((get) => {
     refunds: can(has, "payments:refund"),
     plans: can(has, "plans:manage"),
     usage: can(has, "usage:read") && on("metering"),
+    readSubscriptions: can(has, "licenses:read") && on("billing"),
     readAi: can(has, "tenants:read") && on("ai"),
   };
 });
@@ -182,6 +183,10 @@ export interface Licence {
   unlimited?: boolean;
   startsAt?: When;
   expiresAt?: When;
+  /** Days it keeps working after its end. */
+  graceDays?: number | null;
+  /** The subscription that pays for it, and says its end. */
+  subscriptionId?: string | null;
 }
 export interface LicencesPage extends Page<Licence> {
   names: Record<string, string>;
@@ -204,10 +209,10 @@ export const customerLicencesAtom = part<Licence[]>(
 );
 
 /** Where a licence stands today: its dates count as much as what somebody set. */
-export function standing(l: Licence, now = Date.now()): "active" | "suspended" | "revoked" | "expired" | "waiting" {
+export function standing(l: Licence, now = Date.now()): "active" | "suspended" | "revoked" | "expired" | "grace" | "waiting" {
   if (l.status !== "active") return l.status;
   const at = (when: When) => Date.parse(typeof when === "object" ? when?.iso ?? "" : when ?? "");
-  if (at(l.expiresAt) <= now) return "expired";
+  if (at(l.expiresAt) <= now) return at(l.expiresAt) + (l.graceDays ?? 0) * 864e5 > now ? "grace" : "expired";
   return at(l.startsAt) > now ? "waiting" : "active";
 }
 
@@ -288,6 +293,11 @@ export const subscriptionsAtom = resourceAtom<SubscriptionsPage>((get, signal) =
   return get(zenithAtom)?.call(SUBSCRIPTIONS, { query: { status: status || undefined, ...pageQuery(page) }, signal });
 }, ownerOf);
 /** What people can be subscribed to. Only asked for when there is a provider to ask. */
+/** The ones that can pay for a licence. shortcut: the 1000 that changed last; a search in Zenith when a business has more. */
+export const payersAtom = resourceAtom<SubscriptionsPage>((get, signal) =>
+  get(allowsAtom).readSubscriptions ? get(zenithAtom)?.call(SUBSCRIPTIONS, { query: { limit: 1000 }, signal }) : undefined, ownerOf);
+/** The states a subscription does not come back from. */
+export const OVER = ["canceled", "incomplete_expired"];
 export const pricesAtom = resourceAtom<Price[]>((get, signal) =>
   get(subscriptionsAtom).data?.configured
     ? get(zenithAtom)?.call<{ results: Price[] }>("/admin/billing/prices", { signal }).then((r) => r.results)

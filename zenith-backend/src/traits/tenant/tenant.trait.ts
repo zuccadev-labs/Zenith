@@ -44,6 +44,7 @@ import { claimList, OidcVerifier } from "../../security/oidc-jwt.ts";
 import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-keys/scopes.ts";
 import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
+import { inTurn } from "../../security/inbound-replay.ts";
 import { apiKeyRecord } from "../../security/api-keys/routes.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { MICRO_APPS, type MicroApp, ownerRoles } from "../../core/micro-apps.ts";
@@ -328,6 +329,8 @@ export const TenantTrait = createTraitDescriptor({
     };
     const cache = new Map<string, { tenant: Tenant | null; at: number }>();
     const keyPolicies: KeyPolicy[] = [];
+    let memberLimit: (tenantId: string) => Promise<number | undefined> = () =>
+      Promise.resolve(undefined);
     let keyLimit: (tenantId: string) => Promise<number | undefined> = () =>
       Promise.resolve(undefined);
     let publicServerURL: string | undefined;
@@ -785,6 +788,24 @@ export const TenantTrait = createTraitDescriptor({
       return v;
     };
 
+    /** Whether the customer has a seat left, by its licenses; one that has more people than that keeps them. */
+    const seatLeft = async (tenantId: string) => {
+      const limit = await memberLimit(tenantId);
+      if (limit !== undefined && await db.count(MEMBER_CLASS, { tenantId }) >= limit) {
+        throw keyError(403, 119, `This tenant's licenses allow ${limit} members.`);
+      }
+      return limit;
+    };
+    /** Adds a member, one at a time when there is a limit: two at once cannot take the last seat. */
+    const join = async (tenantId: string, add: () => Promise<unknown>) => {
+      if (await seatLeft(tenantId) === undefined) return await add();
+      const busy = "This tenant's members are being changed right now. Try again.";
+      return await inTurn(db, `members\0${tenantId}`, busy, async () => {
+        await seatLeft(tenantId);
+        return await add();
+      });
+    };
+
     const pendingOf = async (tenantId: string) =>
       (await db.find(INVITATION_CLASS, { tenantId, status: "pending" }) as Record<string, any>[])
         .filter((i) => Date.parse(i.expiresAt) > Date.now());
@@ -842,6 +863,7 @@ export const TenantTrait = createTraitDescriptor({
         const email = emailOf(draft.email);
         if (!email) throw keyError(400, 142, "email: an email address.");
         const role = roleOf(draft.role);
+        await seatLeft(tenantId);
         const pending = await pendingOf(tenantId);
         const same = pending.filter((i) => i.email === email);
         if (pending.length - same.length >= MAX_PENDING_INVITATIONS) {
@@ -889,7 +911,7 @@ export const TenantTrait = createTraitDescriptor({
         if (await membership(tenantId, userId)) {
           throw keyError(409, 137, "This user is already a member.");
         }
-        await db.create(MEMBER_CLASS, { tenantId, userId, role });
+        await join(tenantId, () => db.create(MEMBER_CLASS, { tenantId, userId, role }));
         return { userId, role };
       },
       /** Changes a role; the last owner stays, checked again after the write (two demotions at once). */
@@ -1023,13 +1045,14 @@ export const TenantTrait = createTraitDescriptor({
           throw keyError(409, 137, "You are already a member of this tenant.");
         }
         try {
-          await db.create(MEMBER_CLASS, {
-            tenantId: inv.tenantId,
-            userId,
-            role: inv.role ?? "member",
-            accepted: true,
-            invitationId: id,
-          });
+          await join(inv.tenantId, () =>
+            db.create(MEMBER_CLASS, {
+              tenantId: inv.tenantId,
+              userId,
+              role: inv.role ?? "member",
+              accepted: true,
+              invitationId: id,
+            }));
         } catch (e) {
           await db.update(INVITATION_CLASS, { objectId: id }, { status: "pending" });
           throw e;
@@ -1292,7 +1315,10 @@ export const TenantTrait = createTraitDescriptor({
         };
       },
       addMember: async (tenantId: string, userId: string, role = "member") => {
-        await db.upsert(MEMBER_CLASS, { tenantId, userId }, { tenantId, userId, role });
+        const write = () =>
+          db.upsert(MEMBER_CLASS, { tenantId, userId }, { tenantId, userId, role });
+        // It also changes the role of somebody who is in already.
+        await (await membership(tenantId, userId) ? write() : join(tenantId, write));
       },
       /** Removes a member; its LiveQuery sockets in this customer close, on every replica (the fan-out). */
       removeMember: async (tenantId: string, userId: string) => {
@@ -1323,6 +1349,10 @@ export const TenantTrait = createTraitDescriptor({
       oauthPrincipal,
       /** A micro-app's veto over customers' new keys (licenses piece, `Zen.Apps.define({ keyPolicy })`). */
       addKeyPolicy: (p: KeyPolicy) => keyPolicies.push(p),
+      /** Where the cap on a customer's members comes from (licenses piece: the largest `maxMembers`). */
+      setMemberLimit: (fn: (tenantId: string) => Promise<number | undefined>) => {
+        memberLimit = fn;
+      },
       /** Where the cap on a customer's active keys comes from (licenses piece: the largest `maxKeys`). */
       setKeyLimit: (fn: (tenantId: string) => Promise<number | undefined>) => {
         keyLimit = fn;
@@ -1784,7 +1814,11 @@ export const TenantTrait = createTraitDescriptor({
             return refuse(400, 142, "userId is required.");
           }
           if (!(await getTenant(ctx.params.tenantId))) return refuse(404, 101, "Tenant not found.");
-          await traitApi.addMember(ctx.params.tenantId, b.userId, String(b.role ?? "member"));
+          try {
+            await traitApi.addMember(ctx.params.tenantId, b.userId, String(b.role ?? "member"));
+          } catch (e) {
+            return keyRefusal(e);
+          }
           return json({ ok: true }, 201);
         },
       },

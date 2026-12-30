@@ -105,7 +105,12 @@ export default function LicencesPage() {
                 {
                   key: "until",
                   header: t("until"),
-                  render: (l) => l.expiresAt ? <span className="figure">{f.day(l.expiresAt)}</span> : <span className="quiet">{t("noEnd")}</span>,
+                  render: (l) => (
+                    <span className="dash-row">
+                      {l.expiresAt ? <span className="figure">{f.day(l.expiresAt)}</span> : <span className="quiet">{t("noEnd")}</span>}
+                      {l.subscriptionId ? <Badge tone="info">{t("bySubscription")}</Badge> : null}
+                    </span>
+                  ),
                 },
                 ...(allows.licences
                   ? [{

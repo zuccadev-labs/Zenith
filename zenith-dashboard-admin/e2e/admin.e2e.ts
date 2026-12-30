@@ -1081,6 +1081,29 @@ describe("customers and money", () => {
     await confirm("Cancel the subscription");
     await row.getByText(/^Ends/).waitFor();
     await shot("billing-1440-light");
+
+    // A licence that this subscription pays for: no end to write, and some days of grace.
+    await page.getByRole("link", { name: "Licences", exact: true }).click();
+    await page.getByRole("button", { name: "New licence" }).first().click();
+    await pick("Customer", "ribera", "Taller Ribera");
+    await dialog().locator("select[name=plan]").selectOption("solo");
+    await dialog().getByLabel("Subscription that pays for it").fill("carla");
+    await page.getByRole("option", { name: /^carla/ }).click();
+    await dialog().locator("input[name=until]").waitFor({ state: "detached" });
+    const grace = dialog().getByLabel("Days it still works after its end");
+    await grace.fill("120");
+    await dialog().getByRole("button", { name: "Give the licence" }).click();
+    await dialog().getByText("Whole days, 90 at most.").waitFor();
+    await grace.fill("7");
+    await shot("licence-paid-1440-light");
+    await dialog().getByRole("button", { name: "Give the licence" }).click();
+    const paid = page.getByRole("row").filter({ hasText: "By subscription" });
+    await paid.getByText("Taller Ribera").waitFor();
+    await shot("licences-paid-1440-light");
+    const { results } = JSON.parse((await direct("GET", "/admin/licenses?tenantId=ribera&status=active")).text);
+    expect(results).toMatchObject([{ plan: "solo", graceDays: 7 }]);
+    expect(Date.parse(results[0].expiresAt)).toBeGreaterThan(Date.now());
+    expect((await direct("PUT", `/admin/licenses/${results[0].objectId}`, { status: "revoked" })).status).toBe(200);
   });
 
   it("each role does what Zenith gives it, also by calling the server directly", async () => {

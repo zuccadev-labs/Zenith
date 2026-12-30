@@ -13,7 +13,7 @@ export function CustomerStatus({ of }: { of: Customer["status"] }) {
   return <Badge tone={of === "active" ? "success" : "warning"}>{t(of)}</Badge>;
 }
 
-const TONES = { active: "success", suspended: "warning", revoked: "neutral", expired: "danger", waiting: "info" } as const;
+const TONES = { active: "success", suspended: "warning", revoked: "neutral", expired: "danger", grace: "warning", waiting: "info" } as const;
 export function LicenceStatus({ of }: { of: Licence }) {
   const t = customerTexts.useText();
   const now = standing(of);

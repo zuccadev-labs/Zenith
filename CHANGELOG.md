@@ -23,6 +23,10 @@
   (`…/invoices/:invoiceId/refund`), with the new permission `payments:refund`. Both are in the business dashboard. `admin` and
   `billing` roles made by an earlier version do not have the permission: add it. A payments adapter offers them with the
   optional `changePrice` and `refundInvoice`.
+- **Licenses:** `maxMembers` caps how many people a customer has; `graceDays` keeps a license working some days past its end,
+  and the app reads until when in `request.license.graceUntil`; `subscriptionId` makes its end follow what a Stripe
+  subscription has paid. In the business dashboard, `Zen.Licenses.set` and `zen licenses` (`--grace`, `--subscription`). An app
+  that already declares a limit called `maxMembers` gets it enforced by Zenith.
 - **Cloud Code:** `rateLimit` in the validator of a function, as in Parse Server: calls per address, user, session or for
   everybody. Past it, 155 (429). Until now it was said in the log and not applied.
 

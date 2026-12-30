@@ -68,6 +68,11 @@ el código del servidor ([`Zen.Apps.define`](./20-micro-apps.md)).
 
 - Cada límite sigue al del plan, tiene una cantidad propia o no tiene tope. Dar más de lo que da el plan, o quitar un
   tope, pide `plans:manage`: sin él, el panel dice hasta cuánto llegas.
+- **Personas** es cuánta gente puede tener el cliente. Si ya tiene más, nadie sale, pero no entra nadie nuevo.
+- **Días que aún vale después de caducar**: para que un pago que se retrasa no deje fuera al cliente. Mientras, la lista
+  dice «Caducada, aún vale».
+- **Suscripción que la paga**: la licencia acaba donde acaba lo pagado y se renueva con cada cobro. Necesita el webhook de
+  Stripe. No cambia el plan, y retirar la licencia no cancela la suscripción.
 - Suspender una licencia se deshace; retirarla la deja en la lista como retirada.
 - En **Planes**, un cambio llega a todos los clientes que lo tienen. Antes de guardar dice a cuántos. «Volver al de la
   app» lo deshace.
@@ -85,7 +90,7 @@ Lo último puede tardar unos segundos en salir: Zenith apunta las peticiones por
 ## Suscripciones
 
 Con la pieza `saas` y la clave de Stripe en el servidor ([Facturación](./14-facturacion.md)). Una suscripción es **de
-una persona**, no de un cliente, y no cambia sus licencias por sí sola.
+una persona**, no de un cliente. Solo alarga las licencias en las que la elijas como pago.
 
 - **Nueva suscripción**: eliges a la persona y uno de los precios recurrentes de tu cuenta de Stripe. Se cobra en la
   tarjeta que tenga allí; si no tiene ninguna, Stripe lo rechaza salvo que empiece con días gratis.

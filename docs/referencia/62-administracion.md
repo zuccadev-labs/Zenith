@@ -3446,7 +3446,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`, `names`, `count`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].graceDays`, `results[].subscriptionId`, `results[].createdAt`, `names`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -3465,20 +3465,22 @@ Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
-| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
-| `tenantId`  | `string`                               | Sí        |                                                                           |
-| `app`       | `string`                               | Sí        |                                                                           |
-| `plan`      | `string`                               | Sí        |                                                                           |
-| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
-| `unlimited` | `boolean`                              | No        |                                                                           |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
+| Nombre           | Tipo                                   | Requerido | Descripción                                                               |
+| ---------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `tenantId`       | `string`                               | Sí        |                                                                           |
+| `app`            | `string`                               | Sí        |                                                                           |
+| `plan`           | `string`                               | Sí        |                                                                           |
+| `limits`         | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited`      | `boolean`                              | No        |                                                                           |
+| `status`         | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`       | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt`      | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `graceDays`      | `integer \| null`                      | No        | Días que sigue valiendo después de expiresAt (90 como mucho)              |
+| `subscriptionId` | `string \| null`                       | No        | La suscripción que la paga; null deja de seguirla                         |
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
+- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `graceDays`, `subscriptionId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -3505,18 +3507,20 @@ Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
-| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
-| `plan`      | `string`                               | No        |                                                                           |
-| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
-| `unlimited` | `boolean`                              | No        |                                                                           |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
+| Nombre           | Tipo                                   | Requerido | Descripción                                                               |
+| ---------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `plan`           | `string`                               | No        |                                                                           |
+| `limits`         | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited`      | `boolean`                              | No        |                                                                           |
+| `status`         | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`       | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt`      | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `graceDays`      | `integer \| null`                      | No        | Días que sigue valiendo después de expiresAt (90 como mucho)              |
+| `subscriptionId` | `string \| null`                       | No        | La suscripción que la paga; null deja de seguirla                         |
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
+- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `graceDays`, `subscriptionId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

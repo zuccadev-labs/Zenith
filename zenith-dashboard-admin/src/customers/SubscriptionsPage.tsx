@@ -31,6 +31,7 @@ import {
   type Bill,
   fromMinor,
   minorMoney,
+  OVER,
   type Price,
   pricesAtom,
   type Subscription,
@@ -43,7 +44,6 @@ import { type Person, saying, UserPicker } from "./show";
 import { customerTexts, wordOf } from "./texts";
 
 const STATES = ["active", "trialing", "past_due", "unpaid", "canceled"];
-const OVER = ["canceled", "incomplete_expired"];
 const TONES: Record<string, "success" | "info" | "danger" | "neutral" | "warning"> = {
   active: "success",
   trialing: "info",

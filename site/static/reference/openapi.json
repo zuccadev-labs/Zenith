@@ -26846,6 +26846,20 @@
                             "format": "date-time",
                             "description": "null la quita"
                           },
+                          "graceDays": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                          },
+                          "subscriptionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "La suscripción que la paga; null deja de seguirla"
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -27010,6 +27024,20 @@
                     ],
                     "format": "date-time",
                     "description": "null la quita"
+                  },
+                  "graceDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                  },
+                  "subscriptionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "La suscripción que la paga; null deja de seguirla"
                   }
                 },
                 "required": [
@@ -27079,6 +27107,20 @@
                       ],
                       "format": "date-time",
                       "description": "null la quita"
+                    },
+                    "graceDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                    },
+                    "subscriptionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "La suscripción que la paga; null deja de seguirla"
                     },
                     "createdAt": {
                       "type": "string",
@@ -27360,6 +27402,20 @@
                     ],
                     "format": "date-time",
                     "description": "null la quita"
+                  },
+                  "graceDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                  },
+                  "subscriptionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "La suscripción que la paga; null deja de seguirla"
                   }
                 }
               }
@@ -27424,6 +27480,20 @@
                       ],
                       "format": "date-time",
                       "description": "null la quita"
+                    },
+                    "graceDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                    },
+                    "subscriptionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "La suscripción que la paga; null deja de seguirla"
                     },
                     "createdAt": {
                       "type": "string",
@@ -50919,6 +50989,20 @@
                             "format": "date-time",
                             "description": "null la quita"
                           },
+                          "graceDays": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                          },
+                          "subscriptionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "La suscripción que la paga; null deja de seguirla"
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -51022,7 +51106,7 @@
       "post": {
         "operationId": "post_licenses",
         "summary": "Crea una licencia",
-        "description": "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt. Una por cliente y aplicación: si ya tiene una sin revocar, 409.",
+        "description": "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt, expiresAt, graceDays (días que sigue valiendo después de caducar) y subscriptionId (la suscripción que la paga: expiresAt sigue lo cobrado). Una por cliente y aplicación: si ya tiene una sin revocar, 409.",
         "tags": [
           "Licenses"
         ],
@@ -51080,6 +51164,20 @@
                     ],
                     "format": "date-time",
                     "description": "null la quita"
+                  },
+                  "graceDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                  },
+                  "subscriptionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "La suscripción que la paga; null deja de seguirla"
                   }
                 },
                 "required": [
@@ -51149,6 +51247,20 @@
                       ],
                       "format": "date-time",
                       "description": "null la quita"
+                    },
+                    "graceDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                    },
+                    "subscriptionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "La suscripción que la paga; null deja de seguirla"
                     },
                     "createdAt": {
                       "type": "string",
@@ -51362,7 +51474,7 @@
       "put": {
         "operationId": "put_licenses_By_id",
         "summary": "Cambia una licencia",
-        "description": "plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.",
+        "description": "plan, limits, unlimited, status (active, suspended, revoked), startsAt, expiresAt, graceDays y subscriptionId. Con una suscripción, expiresAt no se cambia a mano. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.",
         "tags": [
           "Licenses"
         ],
@@ -51423,6 +51535,20 @@
                     ],
                     "format": "date-time",
                     "description": "null la quita"
+                  },
+                  "graceDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                  },
+                  "subscriptionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "La suscripción que la paga; null deja de seguirla"
                   }
                 }
               }
@@ -51487,6 +51613,20 @@
                       ],
                       "format": "date-time",
                       "description": "null la quita"
+                    },
+                    "graceDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                    },
+                    "subscriptionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "La suscripción que la paga; null deja de seguirla"
                     },
                     "createdAt": {
                       "type": "string",
@@ -60381,6 +60521,11 @@
                           "expiresAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "graceUntil": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Pasada la caducidad: hasta cuándo sigue valiendo"
                           }
                         },
                         "required": [

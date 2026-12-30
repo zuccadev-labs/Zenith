@@ -19,6 +19,8 @@ import {
   LICENSES_GENERATION_KEY,
   LicensesTrait,
 } from "../../src/traits/licenses/licenses.trait.ts";
+import { BillingTrait } from "../../src/traits/billing/billing.trait.ts";
+import { signStripePayload } from "../../src/adapters/billing/stripe.adapter.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { AdminTrait } from "../../src/traits/admin/admin.trait.ts";
 import { ZenithError } from "../../src/core/errors.ts";
@@ -45,8 +47,8 @@ async function logged<T>(fn: () => Promise<T>): Promise<{ value: T; lines: any[]
   }
 }
 
-async function engine(opts: { cache?: unknown; safetyRps?: number } = {}) {
-  const db = fakeDb();
+async function engine(opts: { cache?: unknown; safetyRps?: number; db?: any } = {}) {
+  const db = opts.db ?? fakeDb();
   const keys = new ApiKeyManager(new InMemoryStore());
   const traits: Record<string, any> = { db, "api-key-manager": () => keys };
   if (opts.cache) traits.cache = opts.cache;
@@ -54,6 +56,7 @@ async function engine(opts: { cache?: unknown; safetyRps?: number } = {}) {
   Object.assign(traits, (TenantTrait as any).create({ traits }));
   Object.assign(traits, (MeteringTrait as any).create({ traits }));
   if (opts.safetyRps) traits.metering.configure({ tenantSafetyRps: opts.safetyRps });
+  Object.assign(traits, (BillingTrait as any).create({ traits }));
   Object.assign(traits, (LicensesTrait as any).create({ traits }));
   const log = console.log;
   console.log = () => {};
@@ -203,6 +206,7 @@ Deno.test("plans: an override changes a plan for every customer at once; null li
     "requestsPerMinute",
     "requestsPerSecond",
     "maxKeys",
+    "maxMembers",
     "maxRecords",
   ]);
 
@@ -237,6 +241,7 @@ Deno.test("unlimited: every numeric limit reads null, the app's included; usage 
     requestsPerMinute: null,
     requestsPerSecond: null,
     maxKeys: null,
+    maxMembers: null,
     maxRecords: null,
   });
   assert(e.traits.metering.pending().some((c: any) => c.tenantId === "acme" && c.ok === 1));
@@ -938,4 +943,175 @@ Deno.test("licenses: one per customer and app, and withdrawing it reaches the on
   assertEquals(statuses(), ["revoked", "revoked", "active"]);
   // A customer who left may come back with a new one.
   assertEquals((await grant()).status, 201);
+});
+
+const DAY = 24 * 3600_000;
+const inDays = (n: number) =>
+  new Date(Math.floor(Date.now() / 1000) * 1000 + n * DAY).toISOString();
+
+Deno.test("grace: a license works some days past its end, says until when, and then stops", async () => {
+  defineMemory();
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  const put = (id: string, body: unknown) =>
+    e.call("PUT", `/licenses/${id}`, { ...MASTER, body }).then((r: Response) => r.status);
+  const l = await e.traits.licenses.set("acme", "memory", {
+    plan: "starter",
+    expiresAt: inDays(-3),
+  }, BY);
+  const now = async () => {
+    const found = await e.traits.licenses.current("acme", "memory");
+    return found && e.traits.licenses.effective(found);
+  };
+  assertEquals(await now(), null);
+  for (const graceDays of [-1, 1.5, 91, "7"]) {
+    assertEquals(await put(l.objectId, { graceDays }), 400);
+  }
+  assertEquals(await put(l.objectId, { graceDays: 7 }), 200);
+  assertEquals((await now()).graceUntil, inDays(4).slice(0, 19) + ".000Z");
+  assertEquals(await put(l.objectId, { graceDays: 2 }), 200);
+  assertEquals(await now(), null);
+  assertEquals(await put(l.objectId, { graceDays: null, expiresAt: inDays(5) }), 200);
+  assertEquals((await now()).graceUntil, undefined);
+  // To give days to one that is over brings it back, so what it lifts is lifted again.
+  const over = { app: "memory", plan: "starter", status: "active", expiresAt: inDays(-3) } as const;
+  assertEquals(grantsUnlimited({ graceDays: 7 }, { ...over, unlimited: true }), true);
+  assertEquals(
+    grantsUnlimited({ graceDays: 9 }, { ...over, unlimited: true, graceDays: 7 }),
+    false,
+  );
+});
+
+Deno.test("members: a customer's licenses say how many it may have, also for two at once", async () => {
+  defineMemory();
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  for (let i = 0; i < 6; i++) {
+    await e.db.create("_User", {
+      objectId: `u${i}`,
+      username: `u${i}`,
+      email: `u${i}@x.test`,
+      emailVerified: true,
+    });
+  }
+  const call = (path: string, init: any): Promise<Response> =>
+    e.call("POST", path, init).catch((x: ZenithError) => x.toResponse());
+  const add = async (userId: string) =>
+    (await call("/tenants/acme/members", { ...MASTER, body: { userId } })).status;
+  const cap = (maxMembers: number | null) =>
+    e.traits.licenses.set("acme", "memory", { plan: "starter", limits: { maxMembers } }, {
+      ...BY,
+      allowLift: true,
+    });
+  const people = () => e.db.rows._TenantMember.length;
+  const session = (userId: string) => ({
+    ctx: { auth: { userId }, principal: { kind: "user", id: userId } },
+  });
+
+  assertEquals(await add("u0"), 201, "no license, no cap");
+  const key = await e.tenantKey("acme", ["tenant:admin"]);
+  const invite = (email: string) =>
+    call("/t/acme/members", { headers: bearer(key), body: { email } });
+  assertEquals((await invite("u1@x.test")).status, 202);
+  assertEquals((await invite("u2@x.test")).status, 202);
+  await cap(2);
+  const ids = e.db.rows._TenantInvitation.map((i: any) => i.objectId);
+  const both = await Promise.all(
+    ["u1", "u2"].map((userId, i) =>
+      call(`/zen/tenant-invitations/${ids[i]}/accept`, session(userId))
+    ),
+  );
+  assertEquals(both.map((r) => r.status).sort(), [200, 403]);
+  assertEquals(people(), 2);
+  // The one left out keeps the invitation, for when there is room.
+  assertEquals(
+    e.db.rows._TenantInvitation.map((i: any) => i.status).sort(),
+    ["accepted", "pending"],
+  );
+  assertEquals([await add("u3"), (await invite("u4@x.test")).status], [403, 403]);
+  await cap(1);
+  assertEquals(people(), 2, "nobody is put out");
+  await cap(null);
+  assertEquals(await add("u3"), 201);
+});
+
+Deno.test("a license paid by a subscription ends where what is paid does", async () => {
+  defineMemory();
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  await e.traits.billing.init({ stripeSecretKey: "sk_test_not_a_key", webhookSecret: "whsec_x" });
+  let sent = 0;
+  const secs = (iso: string) => Date.parse(iso) / 1000;
+  const event = async (
+    status: string,
+    start: string,
+    end: string,
+    extra = {},
+    created = ++sent,
+  ) => {
+    const body = JSON.stringify({
+      id: `evt_${crypto.randomUUID()}`,
+      type: "customer.subscription.updated",
+      created,
+      data: {
+        object: {
+          id: "sub_1",
+          customer: "cus_1",
+          status,
+          items: {
+            data: [{
+              price: { id: "price_a" },
+              current_period_start: secs(start),
+              current_period_end: secs(end),
+            }],
+          },
+          ...extra,
+        },
+      },
+    });
+    const res = await e.traits.billing.handleWebhook(
+      body,
+      await signStripePayload(body, "whsec_x"),
+    );
+    assertEquals(res.status, 200);
+  };
+  const send = async (method: string, path: string, body: unknown) => {
+    const res = await e.call(method, path, { ...MASTER, body });
+    return { status: res.status, body: await res.json() };
+  };
+  const grant = { tenantId: "acme", app: "memory", plan: "starter", graceDays: 7 };
+  assertEquals(
+    (await send("POST", "/licenses", { ...grant, subscriptionId: "sub_1" })).status,
+    400,
+  );
+  await event("active", inDays(-29), inDays(1));
+  const made = await send("POST", "/licenses", { ...grant, subscriptionId: "sub_1" });
+  assertEquals([made.status, made.body.expiresAt], [201, inDays(1)]);
+  const path = `/licenses/${made.body.objectId}`;
+  const stored = () => e.db.rows._License[0];
+  const works = async () => !!(await e.traits.licenses.current("acme", "memory"));
+
+  assertEquals((await send("PUT", path, { expiresAt: inDays(400) })).status, 400, "not by hand");
+  assertEquals((await send("PUT", path, { status: "suspended" })).status, 200);
+  await event("active", inDays(1), inDays(31));
+  assertEquals([stored().expiresAt, stored().status], [inDays(31), "suspended"]);
+  assertEquals((await send("PUT", path, { status: "active" })).status, 200);
+
+  // Stripe opens the period and collects it an hour later: without the money, the end goes back.
+  await event("active", inDays(-2), inDays(28));
+  await event("past_due", inDays(-2), inDays(28));
+  assertEquals([stored().expiresAt, await works()], [inDays(-2), true]);
+  await event("past_due", inDays(-8), inDays(22));
+  assertEquals(await works(), false, "past the days of grace");
+  await event("active", inDays(-8), inDays(22));
+  assertEquals([stored().expiresAt, await works()], [inDays(22), true]);
+  await event("past_due", inDays(-8), inDays(22), {}, 1);
+  assertEquals(stored().expiresAt, inDays(22), "an old event that arrives late");
+
+  await event("canceled", inDays(-8), inDays(22), { ended_at: secs(inDays(-7)) });
+  assertEquals([stored().expiresAt, await works()], [inDays(-7), false]);
+  assertEquals((await send("PUT", path, { subscriptionId: "sub_1" })).status, 400, "it is over");
+  // Let go of it, its end is written by hand again.
+  const freed = await send("PUT", path, { subscriptionId: null, expiresAt: inDays(10) });
+  assertEquals([freed.status, await works()], [200, true]);
 });
