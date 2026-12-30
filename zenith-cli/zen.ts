@@ -230,13 +230,22 @@ export async function writeEntry(
   cwd: string,
   staticLink: boolean,
   cloudCodePaths?: readonly string[],
+  /** `cloud` of each app, when zen.config.ts is a list of apps. */
+  appClouds: readonly string[] = [],
 ): Promise<string> {
   const zenithDir = join(cwd, ".zenith");
   await ensureDir(zenithDir);
   const rel = (p: string) => `./${relative(zenithDir, p).replace(/\\/g, "/")}`;
   const imports: string[] = [];
   const linkedPlugins: string[] = [];
+  const clouds: string[] = [];
   if (staticLink) {
+    for (const p of new Set(appClouds)) {
+      const path = p.startsWith("file:") ? fromFileUrl(p) : resolve(cwd, p);
+      if (!(await exists(path))) throw new Error(`cloud not found: ${p}`);
+      imports.push(`import cloud${clouds.length} from ${codeString(rel(path))};`);
+      clouds.push(`  [${codeString(p)}, cloud${clouds.length}],`);
+    }
     if (cloudCodePaths) {
       // Several micro-apps (cloudCodePath is a list): each entry module, in the order the engine loads them in dev.
       for (const p of cloudCodePaths) {
@@ -282,6 +291,10 @@ export async function writeEntry(
       `export const plugins = ${
         staticLink ? `[\n${linkedPlugins.join("\n")}\n]` : "undefined"
       };\n` +
+      `// Cloud Code of each app, by its \`cloud\` in zen.config.ts: a binary cannot import it later.\n` +
+      `export const clouds = ${
+        staticLink ? `new Map<string, unknown>([\n${clouds.join("\n")}\n])` : "undefined"
+      };\n` +
       `export const migrations = [\n${migrationList.join("\n")}\n];\n`,
   );
   const entry = join(zenithDir, "entry.ts");
@@ -290,8 +303,31 @@ export async function writeEntry(
     `// Generado por zen. No editar.
 import * as zenith from "@zuccadev-labs/zenith";
 import config from "../zen.config.ts";
-import { migrations, plugins } from "./manifest.ts";
+import { clouds, migrations, plugins } from "./manifest.ts";
 
+const several = Array.isArray(config) ? config as any[] : undefined;
+// The interface: ZENITH_HOSTNAME, else zen.config.ts \`hostname\`, else every interface (0.0.0.0).
+const hostname: string | undefined = Deno.env.get("ZENITH_HOSTNAME") ||
+  (several ? several[0]?.config : config as any)?.hostname || undefined;
+if (several) await serveSeveral(several);
+else await serveOne();
+
+// zen.config.ts is a list of apps: each with its path, its database and its own Cloud Code.
+async function serveSeveral(apps: any[]) {
+  if (!apps.length) throw new Error("zen.config.ts: the list of apps is empty.");
+  if (!(zenith as any).serveZenith) throw new Error("A list of apps in zen.config.ts needs a newer @zuccadev-labs/zenith.");
+  const { engines } = await (zenith as any).serveZenith(
+    apps.map((app) => {
+      const linked = clouds && typeof app.cloud !== "function" && app.cloud ? clouds.get(String(app.cloud)) : app.cloud;
+      if (app.cloud && !linked) throw new Error(\`cloud \${app.cloud} is not in this binary: write it in zen.config.ts as a fixed path.\`);
+      return { ...app, cloud: linked, config: plugins ? { ...app.config, linkedPlugins: plugins } : app.config };
+    }),
+    { hostname, signals: ${staticLink} },
+  );
+  for (const engine of engines) for (const m of migrations) (engine as any).migrations?.register(m);
+}
+
+async function serveOne() {
 const { engine, handler } = await zenith.createZenithApp(
   (plugins ? { ...config, linkedPlugins: plugins } : config) as any,
 );
@@ -299,8 +335,6 @@ if (!handler) throw new Error("Zenith started without HTTP routes.");
 // migrations/ of the project: zen migrate status|run|rollback works on these.
 for (const m of migrations) (engine as any).migrations?.register(m);
 const port = (config as any).port ?? 1409;
-// The interface: ZENITH_HOSTNAME, else zen.config.ts \`hostname\`, else every interface (0.0.0.0).
-const hostname: string | undefined = Deno.env.get("ZENITH_HOSTNAME") || (config as any).hostname || undefined;
 const ready = (engine as any).observability?.ready as (() => Promise<{ status?: string }>) | undefined;
 const server = Deno.serve({ port, ...(hostname ? { hostname } : {}) }, async (req, info) => {
   // Probes for Kubernetes and load balancers, without the Application-Id every other route needs (zen deploy's
@@ -322,6 +356,7 @@ ${
 (zenith as any).shutdownOnSignal?.(() => server, [engine]);
 `
         : ""}console.log(\`🌐 Zenith en http://\${hostname ?? "localhost"}:\${port}\`);
+}
 `,
   );
   return entry;
@@ -404,15 +439,28 @@ async function runDev(): Promise<void> {
   if (!status.success && status.signal === null) Deno.exit(status.code);
 }
 
+/** What `zen compile` links by name instead of every file under cloud/. */
+export interface LinkedCloudCode {
+  /** The modules every app shares (`cloudCodePath`), in order. */
+  paths: string[];
+  /** The `cloud` of each app, when zen.config.ts is a list of apps. */
+  clouds: string[];
+}
+
 /**
- * `cloudCodePath` of zen.config.ts when it is a list (several micro-apps), read with the project's own import map;
- * undefined for a single path, which keeps linking every file under cloud/.
+ * The Cloud Code zen.config.ts names one by one: a `cloudCodePath` that is a list (several micro-apps), or a list of
+ * apps. Read with the project's own import map; undefined for a single path, which keeps linking all of cloud/.
  */
-export async function readCloudCodeList(cwd: string): Promise<string[] | undefined> {
+export async function readCloudCode(cwd: string): Promise<LinkedCloudCode | undefined> {
   // Loading zen.config.ts runs it, and a production config often needs its secrets at load time: only load it when
-  // cloudCodePath may be a list. Absent, or a quoted path, keeps linking every file under cloud/ without loading.
+  // it may be a list of apps, or cloudCodePath a list. Absent, or a quoted path, keeps linking every file under cloud/.
   const source = await Deno.readTextFile(join(cwd, "zen.config.ts")).catch(() => "");
-  if (!/cloudCodePath\s*:/.test(source) || /cloudCodePath\s*:\s*["'`]/.test(source)) {
+  const mayBeApps = !/export\s+default\s*\{/.test(source) &&
+    (/export\s+default\s*\[/.test(source) || /\bpath\s*:/.test(source));
+  if (
+    !mayBeApps &&
+    (!/cloudCodePath\s*:/.test(source) || /cloudCodePath\s*:\s*["'`]/.test(source))
+  ) {
     return undefined;
   }
   const out = await new Deno.Command(Deno.execPath(), {
@@ -424,7 +472,10 @@ export async function readCloudCodeList(cwd: string): Promise<string[] | undefin
       `const { default: c } = await import(${
         JSON.stringify(toFileUrl(join(cwd, "zen.config.ts")).href)
       });` +
-      `console.log(JSON.stringify(Array.isArray(c?.cloudCodePath) ? c.cloudCodePath : null));`,
+      `const apps = Array.isArray(c) ? c : null;` +
+      `const paths = apps ? [...new Set(apps.flatMap((a) => a?.config?.cloudCodePath ?? []))] : c?.cloudCodePath;` +
+      `const clouds = (apps ?? []).flatMap((a) => a?.cloud && typeof a.cloud !== "function" ? [String(a.cloud)] : []);` +
+      `console.log(JSON.stringify(Array.isArray(paths) ? { paths, clouds } : null));`,
     ],
     cwd,
     env: { ...Deno.env.toObject(), NO_COLOR: "1" },
@@ -433,17 +484,17 @@ export async function readCloudCodeList(cwd: string): Promise<string[] | undefin
   }).output();
   if (!out.success) {
     throw new Error(
-      "zen.config.ts could not be loaded to read its cloudCodePath list (see the error above). If it needs " +
+      "zen.config.ts could not be loaded to read which Cloud Code it names (see the error above). If it needs " +
         "environment variables at load time, set them for zen compile too.",
     );
   }
   const lines = new TextDecoder().decode(out.stdout).trim().split("\n");
-  const list = JSON.parse(lines[lines.length - 1]) as unknown;
-  if (list === null) return undefined;
-  if (!Array.isArray(list) || !list.every((p) => typeof p === "string")) {
+  const named = JSON.parse(lines[lines.length - 1]) as LinkedCloudCode | null;
+  if (named === null) return undefined;
+  if (!named.paths.every((p) => typeof p === "string")) {
     throw new Error("cloudCodePath must be a path or a list of paths.");
   }
-  return list;
+  return named;
 }
 
 async function runCompile(args: string[]): Promise<void> {
@@ -451,7 +502,8 @@ async function runCompile(args: string[]): Promise<void> {
   await requireProject(cwd);
   const flags = parseArgs(args, { string: ["output"] });
   const output = resolve(cwd, flags.output ?? "zenith-app");
-  const entry = await writeEntry(cwd, true, await readCloudCodeList(cwd));
+  const code = await readCloudCode(cwd);
+  const entry = await writeEntry(cwd, true, code?.paths, code?.clouds);
   console.log("📦 Compilando el proyecto en un binario…");
   const status = await new Deno.Command(Deno.execPath(), {
     args: [

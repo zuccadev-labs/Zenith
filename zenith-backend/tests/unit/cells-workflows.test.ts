@@ -182,7 +182,8 @@ Deno.test(
               args: ["QUICK", ...args],
             })).value as Any,
         );
-      const cells = () => db.rows[CELL_DATA_CLASS].map((r: Any) => r.cell);
+      // Sorted: two created in one call are stored at once, in either order.
+      const cells = () => db.rows[CELL_DATA_CLASS].map((r: Any) => r.cell).sort();
       await run("create", [{ id: "x", retention: { successRetention: 0 } }, { id: "y" }]);
       assertEquals(cells(), ["wf@acme:x", "wf@acme:y"]);
       await until(() =>

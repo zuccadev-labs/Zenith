@@ -153,6 +153,8 @@ Deno.test({
       );
       const after = await places(b, chair);
       assertEquals([after.main, after[north] + after[south]], [0, 90]);
+      // The nine that won may all have gone north: the south one sells some below.
+      assertEquals((await transfer(a, chair, north, south, 10)).status, 200);
       const none = await transfer(a, chair, "main", north, 1);
       assertEquals([none.status, none.body], [409, {
         reason: "not_enough_stock",

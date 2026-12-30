@@ -5,8 +5,8 @@ tipo: guia
 
 # ¿Cómo sirvo varias apps desde un solo servidor?
 
-Con `serveZenith`: le das una lista de apps, cada una con su ruta, y las sirve todas en un puerto. Cada una tiene su base
-de datos, sus claves y su Cloud Code. Es lo que en Parse Server se hace con dos `ParseServer` en un Express.
+Con una lista de apps en `zen.config.ts`, cada una con su ruta. `zen dev` y `zen compile` las sirven todas, en un puerto o
+en uno por app. Cada una tiene su base de datos, sus claves y su Cloud Code. Es lo que en Parse Server se hace con dos `ParseServer` en un Express.
 
 ## De Parse Server a Zenith
 
@@ -31,8 +31,8 @@ app.listen(1337);
 
 En Zenith:
 
-```ts title="main.ts"
-import { serveZenith } from "@zuccadev-labs/zenith";
+```ts title="zen.config.ts"
+import type { ZenithMount } from "@zuccadev-labs/zenith";
 
 const env = (name: string) => {
   const value = Deno.env.get(name);
@@ -40,7 +40,7 @@ const env = (name: string) => {
   return value;
 };
 
-await serveZenith([
+export default [
   {
     path: "/prod",
     cloud: "./cloud/main.ts",
@@ -49,6 +49,7 @@ await serveZenith([
       masterKey: env("PROD_MASTER_KEY"),
       databaseURI: env("PROD_DATABASE_URI"), // mongodb://localhost:27017/prod
       serverURL: "http://localhost:1337/prod",
+      port: 1337, // el de todas, si las demás no dicen otro
     },
   },
   {
@@ -61,12 +62,45 @@ await serveZenith([
       serverURL: "http://localhost:1337/dev",
     },
   },
-], { port: 1337 });
+] satisfies ZenithMount[];
 ```
 
-Arráncalo con `deno run -A --unstable-kv main.ts`. `zen dev` y `zen compile` sirven una sola app, la de `zen.config.ts`.
+```bash
+zen dev       # las dos, con recarga en caliente
+zen compile   # las dos en un binario
+```
 
 `serverURL` es la dirección pública de cada app, con su ruta. En producción, pon la de verdad.
+
+## Un puerto para todas, o uno por app
+
+- **El mismo puerto:** lo pones en la primera app. Las que no dicen `port` usan ese.
+- **Un puerto por app:** pon un `port` distinto en cada `config`. Así puedes abrir uno al público y dejar otro en la red
+  interna. Con puertos distintos, dos apps pueden tener la misma ruta, por ejemplo `/`.
+
+```ts
+export default [
+  { path: "/", cloud: "./cloud/main.ts", config: { ...prod, port: 1337 } },
+  { path: "/", cloud: "./cloud/main.ts", config: { ...dev, port: 1338 } },
+];
+```
+
+Siguen siendo un solo proceso: si se cae, se caen las dos. `/health` y `/ready` responden en cada puerto por sus apps.
+
+## Desde tu propio programa
+
+`serveZenith` recibe la misma lista, si prefieres tu propio archivo de arranque:
+
+```ts title="main.ts"
+import { serveZenith } from "@zuccadev-labs/zenith";
+
+await serveZenith([
+  { path: "/prod", config: prod, cloud: "./cloud/main.ts" },
+  { path: "/dev", config: dev, cloud: "./cloud/main.ts" },
+], { port: 1337 }); // sin `port`, el de cada app
+```
+
+Se arranca con `deno run -A --unstable-kv main.ts`.
 
 ## Cloud Code de cada app
 
@@ -92,7 +126,9 @@ export default ((Zen) => {
 - **Dentro de una función, un trigger, un job o un temporizador,** `Zen.DB`, `Zen.Cloud.run` y lo demás trabajan sobre su app.
 - **Fuera de toda app,** con varias en el proceso, `Zen.DB` lanza un error en lugar de elegir una. Di cuál con
   `Zen.App("otraApp").DB`: corren los triggers y los permisos de esa app.
-- La ruta de `cloud` parte de la carpeta desde la que arrancas. En un binario compilado, importa la función y pásala.
+- La ruta de `cloud` parte de la carpeta desde la que arrancas. `zen compile` la mete en el binario; si compilas con
+  `deno compile`, importa la función y pásala.
+- Con una lista de apps, `zen compile` enlaza solo lo que nombran `cloud` y `cloudCodePath`, no toda la carpeta `cloud/`.
 
 | De cada app                                                           | De todo el proceso                                                |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------- |

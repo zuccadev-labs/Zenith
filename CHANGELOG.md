@@ -32,6 +32,8 @@
   each app under its path, with its database, keys and Cloud Code, as two `ParseServer` on one Express app. `mountZenith`
   gives the same as a handler, to put inside `Deno.serve`, Hono or Express. `/prod` does not catch `/production` and the
   longest path wins. Two apps with one `appId` stop the boot; two on one database are warned of.
+- **`zen dev` and `zen compile` with several apps:** `zen.config.ts` can export the list that `serveZenith` takes. A
+  different `config.port` in each app gives each its own port, also in `serveZenith`.
 - **Cloud Code of one app** (`cloud` there and in `createZenithApp(config, { cloud })`): a function, or a module that exports
   one. What it registers (functions, triggers, jobs, schedules, routes, schemas, cells, micro-apps…) belongs to that app;
   what is registered outside stays shared by all.
