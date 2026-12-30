@@ -155,7 +155,8 @@ curl -X PUT http://localhost:1409/schemas/Todo \
 
 Cada operación admite `{"*": true}` (cualquiera), `{"requiresAuthentication": true}` (cualquier usuario con
 sesión), el `objectId` de un usuario o `role:<nombre>`. Una operación que no aparece queda abierta. Si el CLP no te
-deja, la respuesta es 403 con el código 119.
+deja, la respuesta es 403 con el código 119; si lo que falta es la sesión que pide `requiresAuthentication`, 404 con el 101,
+como en Parse Server.
 
 - Una clase creada con `POST /schemas` sin `clp` empieza con todas las operaciones a `*`; el ACL de cada objeto
   sigue mandando. Ese CLP por defecto abre las lecturas también a las peticiones anónimas, pero no las escrituras

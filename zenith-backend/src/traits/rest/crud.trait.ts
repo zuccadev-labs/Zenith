@@ -421,6 +421,14 @@ export const RestCrudTrait = createTraitDescriptor({
         throw forbidden(`This user is not allowed to access non-existent class: ${className}`);
       }
       if (!clpAllows(def.clp, op, caller)) {
+        // As Parse Server: without a session where the rule asks for one, 101.
+        if (!caller.user && def.clp?.[op]?.requiresAuthentication === true) {
+          throw new ZenithError(
+            ZenithErrorCode.OBJECT_NOT_FOUND,
+            "Permission denied, user needs to be authenticated.",
+            404,
+          );
+        }
         throw forbidden(`Permission denied for action ${op} on class ${className}.`);
       }
       return def;

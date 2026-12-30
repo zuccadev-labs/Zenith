@@ -130,8 +130,8 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
   todos los tipos, relaciones, roles, CLP, ACL y cuentas) y comparé las respuestas de los dos servidores: los objetos
   salen iguales salvo la dirección de los archivos, y cada usuario entra con su contraseña y lee lo mismo. Faltan los
   proveedores de `authData` con cuentas de verdad y una base servida sin importar.
-- **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno y en Chrome (headless, la página en otro origen que
-  la API). Faltan Firefox y Safari, y React Native.
+- **SDK de Parse para JS:** la CI pasa `parse` 8.7.2 en cada cambio (`tests/integration/parse-js-sdk.test.ts`), en Deno. En Chrome,
+  a mano, el 8.7.0 (headless, la página en otro origen que la API). Faltan Firefox y Safari, y React Native.
 - **SDK de cliente sin conexión:** probado en Chrome, Firefox y WebKit contra un Zenith real, con usuarios de engine-auth solo en local (la
   CI salta ese caso). Faltan un Safari de Apple y un teléfono con AsyncStorage
   ([Sin conexión](../users/55-sin-conexion.md#lo-que-no-he-comprobado)).

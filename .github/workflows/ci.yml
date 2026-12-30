@@ -508,6 +508,9 @@ jobs:
             tests/integration/cms-panel-e2e.test.ts \
             tests/integration/media-sfu-livekit.test.ts \
             tests/integration/media-room-tenants-e2e.test.ts
+          # Parse's own SDK, with a lock file of its own: its dependencies are not the engine's.
+          deno test --allow-all --no-check --unstable-kv --frozen --lock=tests/integration/parse-js-sdk.lock \
+            tests/integration/parse-js-sdk.test.ts
       # The same tests as Zenith's own mail and calendar adapters (integration job), against the same real servers.
       - name: Mail and calendar through engine-mail and engine-calendar
         if: steps.creds.outputs.ok == 'true'
