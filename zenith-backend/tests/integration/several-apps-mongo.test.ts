@@ -156,7 +156,7 @@ export default ((Zen) => {
       },
       { path: "/dev", config: dev, cloud: join(dir, "dev.ts") },
     ], { port: 0, hostname: "127.0.0.1" });
-    const port = (zenith.server!.addr as Deno.NetAddr).port;
+    const port = (zenith.servers[0].addr as Deno.NetAddr).port;
     const base = `http://127.0.0.1:${port}`;
     const p = client(base, "/prod", prod), d = client(base, "/dev", dev);
     try {

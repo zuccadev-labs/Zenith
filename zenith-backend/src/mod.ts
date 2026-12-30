@@ -96,7 +96,12 @@ import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
 import { type ServerSettings, serverSettings } from "./traits/parse-config/server-info.ts";
-import { drainAndStop, shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
+import {
+  type Drainable,
+  drainAndStop,
+  shutdownOnSignal,
+  startBackground,
+} from "./core/lifecycle.ts";
 import { checkMounts, createMountHandler, type MountedApp, mountPath } from "./core/mount.ts";
 import {
   createOpenSearchAdapter,
@@ -1744,7 +1749,7 @@ async function bootZenithApp(
 export interface ZenithMount {
   /** Where it answers: `/prod`, or `/` for the root. Several apps may share one: the application id chooses. */
   path: string;
-  /** As for `createZenithApp`. `port` can be left out: the server that listens has it. */
+  /** As for `createZenithApp`. `port`: only to listen on another one than the first app. */
   config: Omit<ZenithConfig, "port"> & { port?: number };
   /** Cloud Code of this app alone. What `config.cloudCodePath` loads is every app's. */
   cloud?: ZenithCloud;
@@ -1786,7 +1791,7 @@ async function bootMounts(mounts: readonly ZenithMount[]) {
   checkMounts(mounts);
   const engines: EngineAPI[] = [];
   const apps: MountedApp[] = [];
-  const stop = async (server?: Deno.HttpServer) => {
+  const stop = async (server?: Drainable) => {
     await drainAndStop(server, engines as unknown as Record<string, unknown>[]);
     for (const { appId } of apps) removeApp(appId);
   };
@@ -1816,13 +1821,23 @@ async function bootMounts(mounts: readonly ZenithMount[]) {
   return { engines, apps, handler: createMountHandler(apps) as ZenithHandler, stop };
 }
 
+/** Options of {@link serveZenith}. */
+export interface ServeZenithOptions {
+  /** One port for every app. Without it each app listens on its `config.port`, by default the first app's, or 1409. */
+  port?: number;
+  /** The interface; by default, every one. */
+  hostname?: string;
+  /** `false`: SIGTERM and SIGINT are the program's to handle, with `stop()`. */
+  signals?: boolean;
+}
+
 /**
- * Serves several apps from one process and one port, each with its database, keys and Cloud Code. SIGTERM and SIGINT
- * finish the requests in progress and stop every app. `ZENITH_METRICS_PORT` opens the metrics listener.
+ * Serves several apps from one process, each with its database, keys and Cloud Code: on one port, or on one port per
+ * app when their `config.port` differ. SIGTERM and SIGINT finish the requests in progress and stop every app.
+ * `ZENITH_METRICS_PORT` opens the metrics listener.
  *
  * @param mounts The apps. Two with one application id stop the boot; two on one database are warned of.
- * @param options `port`: by default, the first app's, or 1409. `hostname`: by default, every interface.
- * @returns The apps running, and `server` unless none of them has HTTP routes. `stop()` also closes the server.
+ * @returns The apps running, and `servers`, one per port (none when no app has HTTP routes). `stop()` closes them too.
  *
  * @example
  * ```ts
@@ -1834,19 +1849,22 @@ async function bootMounts(mounts: readonly ZenithMount[]) {
  */
 export async function serveZenith(
   mounts: readonly ZenithMount[],
-  options: { port?: number; hostname?: string } = {},
-): Promise<MountedZenith & { server?: Deno.HttpServer }> {
-  const port = options.port ?? mounts[0]?.config.port ?? DEFAULT_PORT;
+  options: ServeZenithOptions = {},
+): Promise<MountedZenith & { servers: readonly Deno.HttpServer[] }> {
+  const firstPort = mounts[0]?.config.port ?? DEFAULT_PORT;
+  const ports = mounts.map((m) => options.port ?? m.config.port ?? firstPort);
   const running = await bootMounts(
-    mounts.map((m) => ({ ...m, config: { ...m.config, port } })),
+    mounts.map((m, i) => ({ ...m, config: { ...m.config, port: ports[i] } })),
   );
   const { engines, apps, handler } = running;
 
-  let server: Deno.HttpServer | undefined;
-  const unlisten = shutdownOnSignal(
-    () => server,
-    engines as unknown as Record<string, unknown>[],
-  );
+  const servers: Deno.HttpServer[] = [];
+  const all: Drainable = {
+    shutdown: async () => void await Promise.all(servers.map((s) => s.shutdown())),
+  };
+  const unlisten = options.signals === false
+    ? () => {}
+    : shutdownOnSignal(() => all, engines as unknown as Record<string, unknown>[]);
 
   // Prometheus scrape listener (observability/metrics-server.ts): its own port, metrics only, every app.
   const metricsPort = Number(Deno.env.get("ZENITH_METRICS_PORT") ?? 0);
@@ -1867,25 +1885,32 @@ export async function serveZenith(
   const stop = async () => {
     unlisten();
     await metrics?.shutdown();
-    await running.stop(server);
+    await running.stop(all);
   };
-  if (apps.some((a) => a.handler)) {
-    try {
-      server = Deno.serve(
+  try {
+    for (const port of new Set(ports)) {
+      const here = apps.filter((_, i) => ports[i] === port);
+      if (!here.some((a) => a.handler)) continue;
+      const server = Deno.serve(
         { port, ...(options.hostname ? { hostname: options.hostname } : {}) },
-        handler,
+        createMountHandler(here),
       );
-    } catch (e) {
-      await stop();
-      throw e;
+      servers.push(server);
+      const at = (server.addr as Deno.NetAddr).port;
+      console.log(
+        `🌐 Zenith listening on http://${options.hostname ?? "localhost"}:${at} (${
+          here.map((a) => `${a.appId}: ${a.path || "/"}`).join(", ")
+        })`,
+      );
     }
-    console.log(
-      `🌐 Zenith Master Server listening on http://localhost:${(server.addr as Deno.NetAddr).port}`,
-    );
-  } else {
+  } catch (e) {
+    await stop();
+    throw e;
+  }
+  if (!servers.length) {
     console.log(`🚀 Zenith Cluster Node running in purely specialized topology (No HTTP Server).`);
   }
-  return { handler, engines, stop, ...(server ? { server } : {}) };
+  return { handler, engines, stop, servers };
 }
 
 if (import.meta.main) {

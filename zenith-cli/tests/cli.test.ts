@@ -16,7 +16,7 @@ import {
   ENGINE_JSR,
   ENGINE_VERSION,
   main,
-  readCloudCodeList,
+  readCloudCode,
   runDevCommand,
   VERSION,
   writeEntry,
@@ -733,7 +733,7 @@ Deno.test("entry: listens on ZENITH_HOSTNAME or zen.config.ts hostname, every in
   // The environment wins over the config; neither set keeps Deno's default (0.0.0.0).
   assertStringIncludes(
     entry,
-    'const hostname: string | undefined = Deno.env.get("ZENITH_HOSTNAME") || (config as any).hostname || undefined;',
+    'const hostname: string | undefined = Deno.env.get("ZENITH_HOSTNAME") ||\n  (several ? several[0]?.config : config as any)?.hostname || undefined;',
   );
   assertStringIncludes(entry, "Deno.serve({ port, ...(hostname ? { hostname } : {}) },");
   assert(!/Deno\.serve\(\{ port \}/.test(entry), "the port alone no longer decides the interface");
@@ -753,19 +753,26 @@ Deno.test("zen compile loads zen.config.ts only when cloudCodePath may be a list
     ]
   ) {
     await Deno.writeTextFile(join(dir, "zen.config.ts"), cfg);
-    assertEquals(await readCloudCodeList(dir), undefined);
+    assertEquals(await readCloudCode(dir), undefined);
   }
   // A list is read; a list whose config cannot load says so.
   await Deno.writeTextFile(
     join(dir, "zen.config.ts"),
     `export default { cloudCodePath: ["./a/cloud/main.ts", "./b"] };\n`,
   );
-  assertEquals(await readCloudCodeList(dir), ["./a/cloud/main.ts", "./b"]);
+  assertEquals(await readCloudCode(dir), { paths: ["./a/cloud/main.ts", "./b"], clouds: [] });
+  // A list of apps: the Cloud Code all of them share, once, and each one's own.
+  await Deno.writeTextFile(
+    join(dir, "zen.config.ts"),
+    `const app = (path: string, cloud: unknown) => ({ path, cloud, config: { cloudCodePath: "./shared.ts" } });\n` +
+      `export default [app("/prod", "./cloud/main.ts"), app("/dev", () => {})];\n`,
+  );
+  assertEquals(await readCloudCode(dir), { paths: ["./shared.ts"], clouds: ["./cloud/main.ts"] });
   await Deno.writeTextFile(
     join(dir, "zen.config.ts"),
     `if (!Deno.env.get("NOPE_X")) throw new Error("Missing NOPE_X");\nexport default { cloudCodePath: ["./a"] };\n`,
   );
-  await assertRejects(() => readCloudCodeList(dir), Error, "set them for zen compile too");
+  await assertRejects(() => readCloudCode(dir), Error, "set them for zen compile too");
   await Deno.remove(dir, { recursive: true });
 });
 

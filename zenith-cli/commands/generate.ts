@@ -60,7 +60,11 @@ async function projectRoutesConfig(appId: string): Promise<ProjectRoutesConfig> 
     return { appId };
   }
   try {
-    const cfg = (await import(toFileUrl(path).href)).default ?? {};
+    const main = (await import(toFileUrl(path).href)).default ?? {};
+    // A list of apps: the one of --app-id, or the first.
+    const cfg = Array.isArray(main)
+      ? (main.find((a) => a?.config?.appId === appId) ?? main[0])?.config ?? {}
+      : main;
     return { appId: cfg.appId ?? appId, features: cfg.features, topology: cfg.topology };
   } catch (e) {
     throw new Error(
