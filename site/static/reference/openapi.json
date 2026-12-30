@@ -41645,6 +41645,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "readPreference",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -46764,7 +46771,7 @@
       "post": {
         "operationId": "post_files_By_filename",
         "summary": "Sube un archivo",
-        "description": "Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.",
+        "description": "Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). La cabecera Zen-File-Data lleva metadatos y etiquetas propios: {metadata, tags}. Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.",
         "tags": [
           "Storage"
         ],
@@ -58702,6 +58709,203 @@
         },
         "security": [],
         "x-zenith-no-body": true
+      }
+    },
+    "/sessions": {
+      "get": {
+        "operationId": "get_sessions",
+        "summary": "Lista las sesiones de quien pregunta (Parse Server)",
+        "description": "Las que tiene abiertas en este Zenith, la más reciente primero, sin sessionToken: solo se guarda su hash. Con la master key, las de todos. Las de cualquier cliente de engine-auth, con el navegador y para cerrarlas, en /account/sessions.",
+        "tags": [
+          "User Management"
+        ],
+        "parameters": [
+          {
+            "name": "where",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "user": {
+                            "type": "object",
+                            "description": "Un puntero a _User"
+                          },
+                          "createdWith": {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string"
+                              },
+                              "authProvider": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "action"
+                            ]
+                          },
+                          "restricted": {
+                            "type": "boolean",
+                            "description": "Limitada a una micro-app"
+                          },
+                          "expiresAt": {
+                            "type": "object",
+                            "properties": {
+                              "__type": {
+                                "type": "string"
+                              },
+                              "iso": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "__type",
+                              "iso"
+                            ]
+                          },
+                          "installationId": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "objectId",
+                          "user"
+                        ]
+                      }
+                    },
+                    "count": {
+                      "type": "integer",
+                      "description": "Con count=1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
       }
     },
     "/sessions/me": {

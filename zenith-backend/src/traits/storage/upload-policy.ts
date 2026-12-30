@@ -325,6 +325,42 @@ export async function openUpload(
   };
 }
 
+/** What a file may carry of its uploader's: 8 KB of JSON, 50 metadata and 50 tags. */
+const FILE_DATA = { bytes: 8192, entries: 50 };
+
+/**
+ * The metadata and tags of a `Parse.File` (`addMetadata`, `addTag`), from the `Zen-File-Data` header:
+ * `{"metadata": {…}, "tags": {…}}` with texts, numbers or booleans. Null when it is not that. Kept apart from what Zenith
+ * records of the file (its owner), so nobody can write it from here.
+ */
+export function fileDataOf(
+  header: string | null,
+): { custom?: Record<string, unknown>; tags?: Record<string, unknown> } | null {
+  if (!header) return {};
+  if (header.length > FILE_DATA.bytes) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(header);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const out: { custom?: Record<string, unknown>; tags?: Record<string, unknown> } = {};
+  for (const [from, to] of [["metadata", "custom"], ["tags", "tags"]] as const) {
+    const part = (data as Record<string, unknown>)[from];
+    if (part === undefined || part === null) continue;
+    if (typeof part !== "object" || Array.isArray(part)) return null;
+    const entries = Object.entries(part);
+    const plain = entries.every(([k, v]) =>
+      /^[A-Za-z0-9_-]{1,128}$/.test(k) && k !== "__proto__" &&
+      ["string", "number", "boolean"].includes(typeof v)
+    );
+    if (!plain || entries.length > FILE_DATA.entries) return null;
+    if (entries.length) out[to] = Object.fromEntries(entries);
+  }
+  return out;
+}
+
 /**
  * Reads a body up to `limit` bytes, counting what arrives (Content-Length is only a hint: it can lie or be
  * absent with chunked transfer). Past the limit it cancels the stream and throws {@link TooLargeError}, so an

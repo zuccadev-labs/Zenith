@@ -8,6 +8,15 @@
 
 ## Unreleased
 
+### Added
+
+- **`GET /sessions` and `Parse.Query("_Session")`:** a signed-in user lists their own sessions, without the `sessionToken` (only its
+  hash is stored).
+- **LiveQuery `watch`** (`query.watch("field")`): an update or a creation is sent only if it touches one of those fields.
+- **`readPreference`** on `GET /classes/<Class>` (`query.readPreference("SECONDARY")`): reads and counts from a MongoDB replica.
+- **Metadata and tags of a `Parse.File`** (`addMetadata`, `addTag`) are kept, and come back in `GET /zen/files`. Without the Parse
+  SDK, the `Zen-File-Data` header.
+
 ## [0.17.0] — 2026-12-30
 
 ### Before you upgrade

@@ -45,6 +45,7 @@ Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 | [Cierra la sesión](#post-logout)                                                              | `POST /logout`                                    | Pública |
 | [Cierra una sesión por cookie](#post-session-logout)                                          | `POST /session/logout`                            | Pública |
 | [Renueva una sesión por cookie](#post-session-refresh)                                        | `POST /session/refresh`                           | Pública |
+| [Lista las sesiones de quien pregunta](#get-sessions)                                         | `GET /sessions`                                   | Usuario |
 | [Sesión actual](#get-sessions-me)                                                             | `GET /sessions/me`                                | Pública |
 | [Registra un usuario o inicia sesión con authData](#post-users)                               | `POST /users`                                     | Pública |
 | [Usuario actual](#get-users-me)                                                               | `GET /users/me`                                   | Pública |
@@ -885,6 +886,37 @@ No lee cuerpo.
 ```bash
 curl -X POST "http://localhost:1409/session/refresh" \
   -H "X-Parse-Application-Id: miapp"
+```
+
+## Lista las sesiones de quien pregunta {#get-sessions}
+
+`GET /sessions`
+
+**Acceso:** usuario con sesión.
+
+Lista las sesiones de quien pregunta (Parse Server)
+
+Las que tiene abiertas en este Zenith, la más reciente primero, sin sessionToken: solo se guarda su hash. Con la master key, las de todos. Las de cualquier cliente de engine-auth, con el navegador y para cerrarlas, en /account/sessions.
+
+**Parámetros**
+
+| Nombre  | En       | Tipo     | Requerido |
+| ------- | -------- | -------- | --------- |
+| `where` | consulta | `string` | No        |
+| `limit` | consulta | `string` | No        |
+| `skip`  | consulta | `string` | No        |
+| `order` | consulta | `string` | No        |
+| `count` | consulta | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].user`, `results[].createdWith`, `results[].createdWith.action`, `results[].createdWith.authProvider`, `results[].restricted`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].installationId`, `results[].createdAt`, `results[].updatedAt`, `count`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/sessions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
 ## Sesión actual {#get-sessions-me}

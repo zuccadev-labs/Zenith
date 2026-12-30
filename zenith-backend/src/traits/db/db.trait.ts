@@ -3,6 +3,7 @@
  * `database-crud` (MongoDB, ScyllaDB, SurrealDB).
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import type { ReadPreferenceMode } from "../../core/types.ts";
 
 type Where = Record<string, unknown>;
 type Doc = Record<string, any>;
@@ -36,7 +37,11 @@ export interface Crud {
   /** A cheap round trip to the database (readiness). */
   ping?(): Promise<void>;
   /** The objects matching `where`, counted by the database (MongoDB). */
-  count?(collection: string, where?: Where): Promise<number>;
+  count?(
+    collection: string,
+    where?: Where,
+    opts?: { readPreference?: ReadPreferenceMode },
+  ): Promise<number>;
   createIndex?(
     collection: string,
     spec: Record<string, 1 | -1 | "text" | "2dsphere">,
@@ -125,6 +130,7 @@ export function createDb(crud: () => Crud) {
         order?: string;
         textScore?: boolean;
         hint?: string | Record<string, 1 | -1>;
+        readPreference?: ReadPreferenceMode;
       } = {},
     ) => c().find(cls, { where, ...opts }),
     findOne: (cls: string, where: Where) => c().findOne(cls, { where }),
@@ -184,9 +190,13 @@ export function createDb(crud: () => Crud) {
     /** Whether the adapter has `name` (count, createIndex, dropIndex, dropClass, distinct, aggregate…). */
     supports: (name: keyof Crud) => typeof (c() as any)[name] === "function",
     /** Counted by the database when the adapter can; otherwise by reading every match. */
-    count: async (cls: string, where: Where = {}) => {
+    count: async (
+      cls: string,
+      where: Where = {},
+      opts: { readPreference?: ReadPreferenceMode } = {},
+    ) => {
       const x = c();
-      return x.count ? await x.count(cls, where) : (await x.find(cls, { where })).length;
+      return x.count ? await x.count(cls, where, opts) : (await x.find(cls, { where })).length;
     },
     createIndex: (
       cls: string,

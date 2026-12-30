@@ -38,6 +38,7 @@ Son públicas como en Parse: sin sesión, deciden el CLP de la clase y el ACL de
 | `POST /logout`                   | public | Cierra la sesión que manda la petición  |
 | `GET /users/me`                  | public | El usuario de la sesión                 |
 | `GET /sessions/me`               | public | La sesión actual                        |
+| `GET /sessions`                  | user   | Tus sesiones en este Zenith             |
 | `GET /users/<objectId>`          | public | El perfil propio (la master key, todos) |
 | `PUT /users/<objectId>`          | public | Cambia el perfil propio                 |
 | `POST /requestPasswordReset`     | public | Manda el enlace para otra contraseña    |
@@ -140,9 +141,9 @@ Cada servidor sirve su propia especificación OpenAPI en `/openapi.json` y la en
 exactamente las rutas que ha montado, con las piezas que tienes encendidas, y añade `/functions/<nombre>` y
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
-Con las piezas por defecto, un servidor monta 368 rutas.
-De ellas, 151 son `master`, 161 son `user` y 56 son públicas.
-La especificación de este sitio describe 710 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+Con las piezas por defecto, un servidor monta 369 rutas.
+De ellas, 151 son `master`, 162 son `user` y 56 son públicas.
+La especificación de este sitio describe 711 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 

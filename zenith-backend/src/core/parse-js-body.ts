@@ -20,8 +20,8 @@
  * - **Files.** `Parse.File` from a browser `File`, a `{base64}` source or a Buffer with metadata posts
  *   `{base64, _ContentType, fileData}` to `/files/:name`. That becomes the binary upload the route expects: the
  *   decoded bytes with `_ContentType` as their type, so the route's own size, type and content checks apply. Such
- *   a body may be as large as the base64 of the largest upload (`uploadBytes`). `fileData` (metadata and tags) is
- *   not kept: Zenith records its own (owner, original name).
+ *   a body may be as large as the base64 of the largest upload (`uploadBytes`). `fileData` (metadata and tags)
+ *   goes on as the `Zen-File-Data` header.
  */
 import { decodeBase64 } from "@std/encoding/base64";
 import { withBodyLimit } from "./body-limit.ts";
@@ -48,6 +48,13 @@ const FILE_UPLOAD = /^\/files\/[^/]+$/;
 export const MAX_BASE64_UPLOAD_BYTES = 100 * 1024 * 1024;
 /** Room for the JSON around the base64 of a file. */
 const FILE_ENVELOPE_BYTES = 64 * 1024;
+
+/** JSON for a header, where only ASCII fits. */
+const asciiJson = (text: string): string =>
+  text.replace(
+    /[^\x20-\x7e]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -159,13 +166,9 @@ export async function fromParseJsBody(
     } else if (k === "_context") {
       // The SDK's `context` option, for Cloud Code: as its header, where only ASCII fits.
       if (v) {
-        const text = typeof v === "string" ? v : JSON.stringify(v);
         headers.set(
           "X-Parse-Cloud-Context",
-          text.replace(
-            /[^\x20-\x7e]/g,
-            (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-          ),
+          asciiJson(typeof v === "string" ? v : JSON.stringify(v)),
         );
       }
     } else if (!DROPPED.has(k)) {
@@ -183,6 +186,9 @@ export async function fromParseJsBody(
     const type = typeof rest._ContentType === "string" ? rest._ContentType.trim() : "";
     if (type) headers.set("content-type", type);
     else headers.delete("content-type");
+    if (isObject(rest.fileData)) {
+      headers.set("Zen-File-Data", asciiJson(JSON.stringify(rest.fileData)));
+    }
   } else if (method === "GET" || method === "DELETE") {
     intoQuery(url, rest);
     headers.delete("content-type");

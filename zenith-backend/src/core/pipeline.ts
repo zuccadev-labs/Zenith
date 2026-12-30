@@ -565,6 +565,7 @@ export const CORS_ALLOW_HEADERS = [
   "Zen-Session-Token",
   "Zen-Api-Key",
   "Zen-Tenant-Id",
+  "Zen-File-Data",
   "Zen-Act-As-Operator",
   "Zen-Workspace-Id",
   "Zen-Client-Version",

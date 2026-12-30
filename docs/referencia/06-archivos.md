@@ -53,7 +53,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** pública, sin credenciales.
 
-Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.
+Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). La cabecera Zen-File-Data lleva metadatos y etiquetas propios: `{metadata, tags}`. Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.
 
 **Parámetros**
 

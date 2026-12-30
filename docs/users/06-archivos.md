@@ -44,6 +44,12 @@ Responde 201, con la misma `url` en la cabecera `Location`:
   origen al que llegó la petición y el prefijo de `X-Forwarded-Prefix`. En producción, detrás de un proxy que
   termina TLS, fija `publicServerURL`: sin él la URL puede salir con `http://`, y el servidor lo avisa al arrancar.
 
+**Metadatos y etiquetas propios.** Con el SDK de Parse, `file.addMetadata("origen", "móvil")` y `file.addTag("tipo", "factura")`
+antes de guardar. Con `fetch`, la cabecera `Zen-File-Data`: `{"metadata": {"origen": "movil"}, "tags": {"tipo": "factura"}}`, en
+ASCII. Son textos, números o booleanos: 50 de cada como mucho y 8 KB en total; si no, la subida responde 400 (130). Vuelven en
+[tu lista de archivos](#los-archivos-de-cada-usuario), y los triggers los ven en `file.metadata.custom` y `file.metadata.tags`.
+No llegan al bucket, ni los lleva una subida por partes.
+
 Sin credenciales, la subida responde 401 con el código 209. Si de verdad quieres subidas anónimas, pon
 `files.allowAnonymous: true`.
 

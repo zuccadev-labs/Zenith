@@ -7,7 +7,12 @@
  */
 import type { StoredIndex } from "../../traits/db/db.trait.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
+import type {
+  DatabaseAdapter,
+  ReadPreferenceMode,
+  ZenithObject,
+  ZenithQuery,
+} from "../../core/types.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type ClientSession, type Db, MongoError, ObjectId } from "mongodb";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -151,6 +156,11 @@ export function createMongoAdapter(
     });
     return run;
   };
+  /** A transaction reads from the primary, whatever the query asks. */
+  const readFrom = (
+    readPreference: ReadPreferenceMode | undefined,
+    s: { session?: ClientSession },
+  ) => readPreference && !s.session ? { readPreference } : {};
   /** The fields of each unique index made through this adapter, by collection. */
   const uniques = new Map<string, string[][]>();
   const turns = new Map<string, Promise<unknown>>();
@@ -420,6 +430,7 @@ export function createMongoAdapter(
             maxTimeMS,
             ...(query.textScore ? { projection: { score: TEXT_SCORE } } : {}),
             ...(query.hint ? { hint: query.hint } : {}),
+            ...readFrom(query.readPreference, s),
             ...s,
           });
           if (query.limit) cursor = cursor.limit(query.limit);
@@ -435,7 +446,7 @@ export function createMongoAdapter(
               ...(sort ? [{ $sort: sort }] : []),
               ...(query.skip ? [{ $skip: query.skip }] : []),
               ...(query.limit ? [{ $limit: query.limit }] : []),
-            ], { maxTimeMS, ...s }).toArray();
+            ], { maxTimeMS, ...readFrom(query.readPreference, s), ...s }).toArray();
           });
         });
         // FerretDB may give a document twice when it reads more than one batch without an order or a limit.
@@ -456,12 +467,23 @@ export function createMongoAdapter(
       return fromStoredDoc(doc) as unknown as ZenithObject | null;
     },
 
-    count: async (collection: string, where: Record<string, unknown> = {}): Promise<number> => {
+    count: async (
+      collection: string,
+      where: Record<string, unknown> = {},
+      opts: Pick<ZenithQuery, "readPreference"> = {},
+    ): Promise<number> => {
       const filter = filterOf(where, true);
       return await withIndexes(
         collection,
         where,
-        () => op((s) => db.collection(collection).countDocuments(filter, { maxTimeMS, ...s })),
+        () =>
+          op((s) =>
+            db.collection(collection).countDocuments(filter, {
+              maxTimeMS,
+              ...readFrom(opts.readPreference, s),
+              ...s,
+            })
+          ),
       );
     },
 

@@ -113,17 +113,20 @@ otra vez. La siguiente `subscribe()` abre un socket nuevo.
 `original`, el objeto antes del cambio, solo llega si el suscriptor podía leerlo. Con `keys`, el objeto llega solo con
 esos campos, más `objectId`, `createdAt` y `updatedAt`.
 
+Con `watch` (`query.watch("likes")` en el SDK de Parse) solo llegan los cambios que tocan alguno de esos campos, y las altas que
+traen alguno. `enter`, `leave` y `delete` llegan siempre. Un campo que la clase te oculta nunca avisa de que ha cambiado.
+
 ## El protocolo
 
 Si no usas el SDK, estos son los mensajes:
 
-| Paso                | El cliente manda                                                               | El servidor responde                                 |
-| ------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| Conectar            | `{op: "connect", applicationId, sessionToken, tenantId?, actAsOperator?}`      | `{op: "connected", clientId}`                        |
-| Suscribirse         | `{op: "subscribe", requestId, query: {className, where, keys}, sessionToken?}` | `{op: "subscribed", requestId}` o `{op: "error", …}` |
-| Cambiar la consulta | `{op: "update", requestId, query}`                                             | `{op: "subscribed", requestId}`                      |
-| Dejarlo             | `{op: "unsubscribe", requestId}`                                               | `{op: "unsubscribed", requestId}`                    |
-| Eventos             |                                                                                | `{op, clientId, requestId, object, original?}`       |
+| Paso                | El cliente manda                                                                      | El servidor responde                                 |
+| ------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Conectar            | `{op: "connect", applicationId, sessionToken, tenantId?, actAsOperator?}`             | `{op: "connected", clientId}`                        |
+| Suscribirse         | `{op: "subscribe", requestId, query: {className, where, keys, watch}, sessionToken?}` | `{op: "subscribed", requestId}` o `{op: "error", …}` |
+| Cambiar la consulta | `{op: "update", requestId, query}`                                                    | `{op: "subscribed", requestId}`                      |
+| Dejarlo             | `{op: "unsubscribe", requestId}`                                                      | `{op: "unsubscribed", requestId}`                    |
+| Eventos             |                                                                                       | `{op, clientId, requestId, object, original?}`       |
 
 Un `sessionToken` que no vale al conectar cierra el socket con el error 209.
 

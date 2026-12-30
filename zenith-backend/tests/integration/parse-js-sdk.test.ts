@@ -94,6 +94,36 @@ Deno.test({
         await Parse.User.logOut({ sessionToken: token }).catch(() => {});
       });
 
+      await t.step("sessions: each user lists their own, without what is secret", async () => {
+        const mine = await new Parse.Query("_Session").withCount().find(as(ana));
+        assertEquals(mine.count, mine.results.length);
+        assert(mine.count >= 2, "the sign-up and a logIn");
+        for (const s of mine.results) {
+          assertEquals(s.get("user").id, ana.id);
+          assertEquals(
+            Object.keys(s.toJSON()).sort(),
+            [
+              ...["createdAt", "createdWith", "expiresAt", "objectId", "restricted", "updatedAt"],
+              ...["installationId", "user"],
+            ].sort(),
+          );
+        }
+        const others = new Parse.Query("_Session").equalTo("user", bob);
+        assertEquals((await others.find(as(ana))).length, 0);
+        assertEquals((await others.find(as(bob))).length, 1);
+        assertEquals((await new Parse.Query("_Session").limit(1).find(as(ana))).length, 1);
+        const secret = new Parse.Query("_Session").exists("tokenHash");
+        assertEquals((await secret.find(as(ana))).length, 0);
+        assertEquals(await code(new Parse.Query("_Session").find()), 119);
+        const get = (headers: Record<string, string>) =>
+          fetch(`${base}/sessions`, { headers: { "X-Parse-Application-Id": appId, ...headers } });
+        const rest = await get({ "X-Parse-Session-Token": bob.getSessionToken() });
+        assertEquals((await rest.json()).results.length, 1);
+        const nobody = await get({});
+        await nobody.body?.cancel();
+        assertEquals(nobody.status >= 400, true);
+      });
+
       await t.step("schema: a class, its permissions and an index", async () => {
         const s = new Parse.Schema("Post");
         s.addString("title").addNumber("likes").addArray("tags").addDate("due").addBoolean("open")
@@ -227,6 +257,13 @@ Deno.test({
         ]);
         assertEquals(sum.total, 100);
         assertEquals(await titles(q().equalTo("title", "n1").hint("by_title"), master), ["n1"]);
+        assertEquals(
+          await titles(q().equalTo("title", "n1").readPreference("SECONDARY")),
+          [
+            "n1",
+          ],
+        );
+        assertEquals(await code(q().readPreference("ELSEWHERE").find()), 102);
         const plan = await q().equalTo("title", "n1").explain().find(master);
         assert(JSON.stringify(plan).includes("by_title"));
         assertEquals(await code(q().equalTo("title", "n1").explain().find()), 119);
@@ -253,6 +290,20 @@ Deno.test({
         const file = new Parse.File("note.txt", { base64: btoa("hi there") }, "text/plain");
         await file.save(as(ana));
         assertEquals(await (await fetch(file.url())).text(), "hi there");
+        const tagged = new Parse.File("ñ.txt", { base64: btoa("x") }, "text/plain", {
+          from: "añil",
+        }, {
+          kind: "note",
+        });
+        await tagged.save(as(ana));
+        const list = await fetch(`${base}/zen/files`, {
+          headers: {
+            "X-Parse-Application-Id": appId,
+            "X-Parse-Session-Token": ana.getSessionToken(),
+          },
+        });
+        const [newest] = (await list.json()).results;
+        assertEquals([newest.metadata, newest.tags], [{ from: "añil" }, { kind: "note" }]);
         const p = await post("with file", { cover: file }).save(null, as(ana));
         const cover = async (o: Any) =>
           (await new Parse.Query("Post").get(p.id, o)).get("cover").url();
@@ -292,6 +343,10 @@ Deno.test({
         for (const e of ["create", "update", "leave", "delete"]) {
           sub.on(e, (o: Any) => heard.push(`${e} ${o.get("title")}`));
         }
+        const onLikes = await new Parse.Query("Post").startsWith("title", "live").watch("likes")
+          .subscribe(ana.getSessionToken());
+        const watched: number[] = [];
+        onLikes.on("update", (o: Any) => watched.push(o.get("likes")));
         const until = async (n: number) => {
           for (let i = 0; i < 100 && heard.length < n; i++) {
             await new Promise((r) => setTimeout(r, 100));
@@ -301,12 +356,15 @@ Deno.test({
         await until(1);
         await p.save({ title: "live 2" }, as(ana));
         await until(2);
+        await p.save({ likes: 7 }, as(ana));
+        await until(3);
         const own = new Parse.Object("Post", { title: "live, bob's" });
         own.setACL(new Parse.ACL(bob));
         await own.save(null, as(bob));
         await p.destroy(as(ana));
-        await until(3);
-        assertEquals(heard, ["create live 1", "update live 2", "delete live 2"]);
+        await until(4);
+        assertEquals(heard, ["create live 1", "update live 2", "update live 2", "delete live 2"]);
+        assertEquals(watched, [7], "not told of the title");
         await sub.unsubscribe();
         (await Parse.CoreManager.getLiveQueryController().getDefaultLiveQueryClient()).close();
       });
