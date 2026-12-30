@@ -62,12 +62,6 @@ export interface ZenithConfig {
    * `masterKey`; the boot stops otherwise.
    */
   readonly readOnlyMasterKey?: string;
-  /** Parse-compatible client SDK key (`Zen-JavaScript-Key`). Accepted in the config for parity. */
-  readonly javascriptKey?: string;
-  /** Parse-compatible REST key (`Zen-Api-Key` / `X-Parse-REST-API-Key`). Accepted for parity. */
-  readonly restApiKey?: string;
-  /** Parse-compatible client key (`Zen-Client-Key`). Accepted in the config for parity. */
-  readonly clientKey?: string;
   /** Public URL of the server; used as the `servers` entry of the OpenAPI spec. */
   readonly serverURL: string;
   /**
@@ -131,17 +125,6 @@ export interface ZenithConfig {
   readonly cdn?: import("../traits/cdn/cdn.trait.ts").CdnConfig;
   /** Sizes, qualities and limits of image variants (features.images). */
   readonly images?: import("../traits/images/image-params.ts").ImagesConfig;
-  /** Parse-compatible switch for anonymous users. Reserved; the engine does not read it yet. */
-  readonly enableAnonymousUsers?: boolean;
-  /** Zero-trust mode switch. Reserved; the engine does not read it yet. */
-  readonly zeroTrustMode?: boolean;
-  /** Lifetime of issued JWTs in seconds. Reserved; the engine does not read it yet. */
-  readonly jwtExpirationSeconds?: number;
-  /** RSA modulus size for generated JWT keys. Reserved; the engine does not read it yet. */
-  readonly rsaKeySize?: number;
-  /** Maximum session age in seconds. Reserved; the engine does not read it yet. */
-  readonly sessionMaxAge?: number;
-
   /**
    * IPs of trusted reverse proxies (Nginx, Cloudflare, AWS ALB). X-Forwarded-For is only trusted
    * to find the real client IP when the request comes from one of them; when empty, the TCP socket
@@ -231,9 +214,6 @@ export interface ZenithConfig {
    */
   readonly cells?: import("../traits/cells/api.ts").CellsConfig;
 
-  /** Log folder (Parse parity). Reserved; the engine does not read it yet. */
-  readonly logsFolder?: string;
-
   /**
    * Sensitive fields (features.fieldEncryption): where syncbin's engine-vault features are loaded from and how long
    * an unwrapped data key stays in memory. See traits/fieldencryption/.
@@ -304,29 +284,11 @@ export interface ZenithConfig {
    */
   readonly sfu?: import("../traits/media/sfu.trait.ts").SfuConfig;
 
-  /** Media LiveQuery (Zenith only): classes streamed as media rooms, optionally recorded. */
-  readonly mediaLiveQuery?: {
-    readonly classNames: string[];
-    readonly enableRecording?: boolean;
-  };
-
   /**
-   * It has no effect.
-   * @deprecated It belonged to the ZeroMQ transport, removed in 0.4.1.
-   */
-  readonly clusterSecret?: string;
-
-  /**
-   * API key dedicated to managing remote webhooks, so that the master key alone is not enough to
-   * register webhook targets (limits SSRF through webhooks).
+   * Sent as `X-Parse-Webhook-Key` to the external Cloud Code hooks (features.cloudHooks), as in Parse Server. By
+   * default, `ZENITH_WEBHOOK_KEY` or `PARSE_SERVER_WEBHOOK_KEY`. It is a secret: read it from the environment.
    */
   readonly webhookKey?: string;
-
-  /**
-   * It has no effect.
-   * @deprecated It belonged to the ZeroMQ transport, removed in 0.4.1.
-   */
-  readonly zmqPort?: number;
 
   /**
    * Node topology: the transports and roles this node serves, from a specialized server to a

@@ -75,7 +75,6 @@ export const apps: ZenithAppDefinition[] = [
       serverURL: "http://localhost:1409/parse/app1",
       port: PORT,
       allowClientClassCreation: true,
-      enableAnonymousUsers: false,
       cloudCodePath: "./cloud/main.ts",
       engineAuth: engineAuthFromEnv("APP1"),
       trustedProxies: TRUSTED_PROXIES,
@@ -104,7 +103,6 @@ export const apps: ZenithAppDefinition[] = [
       serverURL: "http://localhost:1409/parse/app2",
       port: PORT,
       allowClientClassCreation: false, // Prod app
-      enableAnonymousUsers: false,
       engineAuth: engineAuthFromEnv("APP2"),
       trustedProxies: TRUSTED_PROXIES,
 

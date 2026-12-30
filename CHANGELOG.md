@@ -73,6 +73,7 @@
 
 ### Fixed
 
+- **`webhookKey`** in the configuration is now sent to the external Cloud Code hooks, as in Parse Server. It was ignored.
 - **Several apps in one process:** `Zen.Queue`, `Zen.Config` and other parts of `Zen` reached the app that booted last, from
   whichever one they were called, and credentialed CORS origins were the same for all. Each app has its own.
 - **MCP under a path:** the OAuth metadata and the `WWW-Authenticate` of a customer's `/mcp` left out where the app is mounted.
@@ -92,6 +93,9 @@
 
 ### Removed
 
+- **Settings that did nothing:** `javascriptKey`, `restApiKey`, `clientKey`, `enableAnonymousUsers`, `zeroTrustMode`,
+  `jwtExpirationSeconds`, `rsaKeySize`, `sessionMaxAge`, `logsFolder`, `mediaLiveQuery`, `clusterSecret` and `zmqPort`. Take
+  them out of your configuration: TypeScript refuses them. The SDK keeps its own `restApiKey`, which does work.
 - **The tracer that did nothing:** `observability` said it exported OpenTelemetry traces, and its functions were empty.
   Gone are the `openTelemetry` option, which nothing read, the `tracer` capability, `observability.otel` and
   `telemetry.withSpan`.

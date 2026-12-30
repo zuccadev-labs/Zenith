@@ -82,7 +82,7 @@ import { ADKAgentsTrait } from "./agents/adk.agents.trait.ts";
 import { NotificationsTrait } from "./notifications/notifications.trait.ts";
 import { FavoritesTagsTrait } from "./favtags/favtags.trait.ts";
 import { WebhookManagerTrait } from "./webhooks/webhook.manager.trait.ts";
-import { CloudHooksTrait } from "./cloud/hooks.trait.ts";
+import { createCloudHooksTrait } from "./cloud/hooks.trait.ts";
 import { CSVTrait } from "./csv/csv.trait.ts";
 import { BackupTrait } from "./backup/backup.trait.ts";
 import { EmailSyncTrait } from "./email/email.sync.trait.ts";
@@ -641,7 +641,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: true,
     summary:
       "Cloud Code Hooks de Parse Server (/hooks): funciones y triggers servidos por URLs externas",
-    traits: [CloudHooksTrait],
+    traits: (config) => [createCloudHooksTrait({ webhookKey: config.webhookKey })],
   },
   {
     id: "csv",

@@ -29,7 +29,6 @@ const TEST_CONFIG: ZenithConfig = {
   serverURL: "http://localhost:1409/parse",
   port: 1409,
   allowClientClassCreation: true,
-  enableAnonymousUsers: false,
   cloudCodePath: `file://${Deno.cwd()}/example/zenith-backend-boilerplate/cloud/main.ts`,
   databaseURI: env("MONGO_URI"),
   authDatabaseURI: env("SCYLLA_URI"),
