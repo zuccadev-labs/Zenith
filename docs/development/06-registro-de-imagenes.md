@@ -5,21 +5,14 @@ tipo: guia
 
 # ¿Cómo funciona el registro propio (Zot)?
 
-Zot guarda la imagen del servidor con sus firmas y atestaciones de cosign. Está desplegado desde el 2026-11-12 en
-`registry.vemar.app`: Zot 2.1.23 en un droplet de DigitalOcean, con el DNS en Cloudflare y el registro A sin
-proxy, porque el proxy gratuito corta las subidas de más de 100 MB. La contraseña de `reader` está en
-`~/.config/zenith/registry-reader.env` (0600) de la máquina que lo desplegó.
+Zot guarda la imagen del servidor con sus firmas y atestaciones de cosign, en `registry.zucca.dev`. El CI sube ahí la imagen
+de cada commit de `main` desde el 2026-12-06 (variable `ZENITH_REGISTRY`). Es también el market de syncbin: motores,
+features, bibliotecas, CLIs y plugins de cualquier proyecto. Las contraseñas están solo en el servidor, en
+`/etc/zot/credentials.env` (0600).
 
-:::note[Migración en curso (2026-12-05)]
+El primero, `registry.vemar.app` (desde el 2026-11-12), sigue contestando, pero el CI ya no lo usa.
 
-El registro pasa a `registry.zucca.dev`, en el mismo servidor que el Zenith del ecosistema, como market de syncbin
-para cualquier proyecto: motores, features, bibliotecas, CLIs y plugins, sin prefijo de ninguna app. Ya está en
-marcha con esta configuración y vacío. Falta copiar los artefactos de `registry.vemar.app` con sus firmas, cambiar
-las referencias de syncbin y, al final, la variable `ZENITH_REGISTRY` del CI. Hasta entonces `registry.vemar.app`
-sigue sirviendo. Las contraseñas de `registry.zucca.dev` están solo en el servidor, en `/etc/zot/credentials.env`
-(0600).
-
-:::
+El registro A del dominio va sin el proxy de Cloudflare: el gratuito corta las subidas de más de 100 MB.
 
 ## Por qué
 
@@ -38,13 +31,14 @@ La imagen de Zenith comprimida ocupa unos 97 MB.
   - `ci` puede leer y escribir (lo usa el CI);
   - `reader` solo lee (despliegues y personas);
   - `engines` publica las piezas del market de syncbin: lee, crea y actualiza solo en `engines/**`, `features/**`,
-    `libs/**`, `clis/**`, `plugins/**`, `app-plugins/**` (y, mientras dure la migración, `zutool/**` y `chifof/**`),
+    `libs/**`, `clis/**`, `plugins/**`, `app-plugins/**` (y los antiguos `zutool/**` y `chifof/**`),
     sin borrar. Se crea con
-    `infra/registry/add-user.sh root@<servidor> registry.vemar.app engines`, que guarda su contraseña en el llavero
+    `infra/registry/add-user.sh root@<servidor> registry.zucca.dev engines`, que guarda su contraseña en el llavero
     (`zkeyring get zenith-registry engines-password`) y deja copia `*.bak-<fecha>` de la configuración en el servidor;
   - para cambiar solo los permisos (sin tocar usuarios ni contraseñas): `infra/registry/apply-config.sh root@<servidor>
-    registry.vemar.app`;
-  - el acceso anónimo está cerrado (401).
+    registry.zucca.dev`;
+  - con la configuración de este repositorio, el acceso anónimo está cerrado (401). `registry.zucca.dev` deja además leer sin
+    cuenta el market de syncbin; la imagen de Zenith, no.
 - **Formatos:** OCI y, con `http.compat: ["docker2s2"]`, el manifiesto clásico de Docker (schema 2), que es lo
   que publica Docker con el almacén de imágenes clásico, como en los runners de GitHub. Sin eso Zot responde 415.
 - **Retención:** en los espacios del market de syncbin se guardan todas las versiones (son inmutables y un lock puede
@@ -57,11 +51,11 @@ La imagen de Zenith comprimida ocupa unos 97 MB.
 
 ## Desplegar
 
-1. Crea el registro DNS A del dominio hacia el servidor, por ejemplo `registry.vemar.app`.
+1. Crea el registro DNS A del dominio hacia el servidor, por ejemplo `registry.zucca.dev`.
 2. Ejecuta desde la raíz del repo:
 
 ```bash
-infra/registry/deploy.sh root@<servidor> registry.vemar.app
+infra/registry/deploy.sh root@<servidor> registry.zucca.dev
 ```
 
 El script es aditivo:
@@ -92,7 +86,7 @@ validan con `cosign.pub`, `reader` descarga pero no puede publicar y el acceso a
 ```yaml
 # values-prod.yaml
 image:
-  registry: registry.vemar.app
+  registry: registry.zucca.dev
   repository: zenith/zenith-backend
   tag: "<sha>"
   digest: "sha256:…" # el de zenith-backend.image-ref: fija exactamente la imagen firmada

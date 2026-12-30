@@ -75,6 +75,8 @@ k wait --for=condition=Ready pod/mongodb --timeout=120s >/dev/null
 cat > "$work/values.yaml" <<YAML
 image: { repository: zenith-kind, tag: one, pullPolicy: IfNotPresent }
 ingress: { enabled: false }
+replicaCount: 2
+persistence: { shared: true } # the test keeps no files
 autoscaling: { enabled: false }
 resources: { requests: { cpu: 100m, memory: 200Mi }, limits: { cpu: "1", memory: 600Mi } }
 extraConfig: []

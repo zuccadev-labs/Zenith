@@ -1,0 +1,8 @@
+Zenith {{ .Values.image.tag | default .Chart.AppVersion }} in namespace {{ .Release.Namespace }}.
+
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "zenith.fullname" . }}
+{{- if not (include "zenith.sharedFiles" .) }}
+
+WARNING: the uploaded files and the cells live in an emptyDir: every restart or upgrade of the pod deletes them.
+Set ZENITH_FILES_S3_BUCKET in env, or persistence.existingClaim, before keeping anything that matters.
+{{- end }}

@@ -11,10 +11,9 @@ Helm chart for deploying Zenith on Kubernetes. All paths below are relative to t
 
 By default the chart pulls `ghcr.io/zuccadev-labs/zenith-backend:<appVersion>`. `appVersion` in `Chart.yaml` is
 the engine version (`zenith-backend/deno.json`), and the `ghcr` job of `.github/workflows/release.yml` builds the
-image and pushes it there when the maintainer pushes a `zenith-v<version>` tag: scanned with Trivy, signed keyless
-with cosign (Sigstore, the workflow's OIDC identity) and with GitHub's build provenance attestation. The job was
-added after 0.2.0, so the first image on GHCR comes with the next engine release; until then, use the CI image
-in Zot.
+image and pushes it there with each engine release: scanned with Trivy, signed keyless with cosign (Sigstore, the
+workflow's OIDC identity) and with GitHub's build provenance attestation. The images are public, from 0.3.0 on: no pull
+secret.
 
 Pin the digest in production:
 
@@ -26,7 +25,7 @@ Verifying a GHCR image:
 
 ```bash
 cosign verify ghcr.io/zuccadev-labs/zenith-backend@sha256:<digest> \
-  --certificate-identity-regexp '^https://github.com/zuccadev-labs/Zenith/.github/workflows/release.yml@refs/tags/zenith-v' \
+  --certificate-identity https://github.com/zuccadev-labs/Zenith/.github/workflows/release.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 gh attestation verify oci://ghcr.io/zuccadev-labs/zenith-backend@sha256:<digest> -R zuccadev-labs/Zenith
 ```
@@ -67,19 +66,43 @@ See `values.yaml` for the full list of options. Common overrides:
 
 | Parameter            | Description                          | Default                |
 | -------------------- | ------------------------------------ | ---------------------- |
-| `replicaCount`       | number of pods                       | `2`                    |
+| `replicaCount`       | number of pods; more than one needs shared files ([below](#several-replicas)) | `1` |
 | `image.tag`          | image tag                            | `""` (`appVersion`)  |
 | `image.digest`       | `sha256:…` pin, appended to the tag   | `""`                   |
 | `zenith.port`        | server port | `1409` |
 | `ingress.hosts[0].host` | public hostname                  | `api.zenith.example.com` |
+| `autoscaling.enabled` | the HPA; also needs shared files | `false` |
 | `autoscaling.maxReplicas` | HPA max                         | `50`                   |
+| `persistence.existingClaim` | PVC for `/data`; without it, an `emptyDir` lost with its pod | `""` |
 | `resources.limits.cpu` | CPU limit                          | `2000m`                 |
 | `resources.limits.memory` | Memory limit                   | `1Gi`                   |
-| `networkPolicy.enabled` | enable microsegmentation (declare your database in `networkPolicy.egress`) | `true` |
+| `networkPolicy.enabled` | enable microsegmentation ([below](#network)) | `true` |
 | `serviceMonitor.enabled` | Prometheus scraping             | `false`                 |
 | `prometheusRule.enabled` | alert rules                    | `false`                 |
 | `terminationGracePeriodSeconds` | pod grace period        | `60`                    |
 | `preStopSleepSeconds` | preStop sleep before SIGTERM, so the load balancer drains; the rest of the grace period is Zenith's own shutdown | `10` |
+
+### Several replicas
+
+Each pod has its own `/data`, so a file uploaded to one replica is missing in the others and lost with its pod. The chart
+does not render with `replicaCount` or `autoscaling` above one unless one of these is set:
+
+- `ZENITH_FILES_S3_BUCKET` in `env`: the recommended one, and what `values-prod.yaml` does (put your bucket there).
+- `persistence.existingClaim` with a `ReadWriteMany` volume.
+- `persistence.shared: true`, if the bucket is named in the Secret or your app keeps no files.
+
+None of them shares the cells: with several replicas they need the `workerd` provider (`docs/users/11-celdas.md`).
+
+### Network
+
+The pods reach DNS, port 443 on the internet, the other replicas by gRPC, and what the values name:
+
+- **MongoDB and Redis:** `networkPolicy.egress.mongodb.hosts` and `.redis.hosts`, by label or by CIDR.
+- **Services of the cluster in `env`:** a URL such as `http://engine-auth.auth.svc:8470` opens that port of that namespace;
+  `http://engine-auth:8470`, of the release's. The policy sees the pod's port: if the Service has another `targetPort`,
+  write the rule yourself.
+- **Vault:** with `vault.enabled`, or `networkPolicy.egress.vault`.
+- **Anything else,** and any address that is only in a Secret: `networkPolicy.egress.extra`, raw rules.
 
 ## Environment variables
 
@@ -125,7 +148,7 @@ kubectl -n zenith create secret generic zenith-secrets \
   --from-literal=RUSTFS_ACCESS_KEY='…' \
   --from-literal=RUSTFS_SECRET_KEY='…'
 
-# 2. Install with production values and the GHCR image pinned by digest (see Image)
+# 2. In values-prod.yaml put your host, bucket, databases and role. Then install with it and the GHCR image pinned by digest (see Image)
 helm install zenith k8s/helm/zenith \
   --namespace zenith \
   --values k8s/helm/zenith/values-prod.yaml \
@@ -172,6 +195,7 @@ zenith/
 ├── files/
 │   └── zenith-alerts.yaml
 └── templates/
+    ├── NOTES.txt
     ├── _helpers.tpl
     ├── configmap.yaml
     ├── deployment.yaml

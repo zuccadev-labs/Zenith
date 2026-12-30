@@ -108,7 +108,7 @@ Una vez por trimestre se ejecuta un experimento en producción:
 - T1: C-14 (agujero negro de una zona).
 - T2: C-04 (failover del primario de MongoDB).
 - T3: C-20 (failover de región).
-- T4: simulacro completo de recuperación ante desastres (ver `tools/dr-drill/run-dr-drill.sh`).
+- T4: simulacro completo de recuperación ante desastres.
 
 Los experimentos en producción se programan, se avisan a los clientes con antelación y solo se ejecutan en la
 ventana de menos tráfico (domingo a las 04:00 UTC).

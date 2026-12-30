@@ -95,6 +95,8 @@ de objetos da `unmatched`.
 
 ## Alertas
 
+Qué hacer cuando salta cada una está en [Alertas](../users/74-alertas.md); su `runbook_url` lleva a su sección.
+
 La fuente es `observability/prometheus/zenith-alerts.yaml` (29 reglas). El chart incluye una copia en
 `k8s/helm/zenith/files/` y el CI comprueba con `cmp` que sea idéntica. `prometheusRule.groups` solo sirve para grupos
 extra, y está vacío en `values.yaml` y en `values-prod.yaml`. Antes, producción repetía 7 reglas, con etiquetas que el
@@ -163,8 +165,9 @@ app de ese montaje, con `checks` en la raíz del cuerpo.
 Antes, `/ready` ponía `database` y `cache` a `"ok"` sin consultar nada, y el chart usaba `/health` también para la
 readiness. Decidí que la liveness no mire la base: si MongoDB cae, Kubernetes saca los pods del Service, pero no los
 reinicia todos en bucle, que no arreglaría nada. La `readinessProbe` del chart tiene `timeoutSeconds: 3`, por encima
-del límite de cada comprobación. Lo probé con pruebas unitarias (`tests/unit/observability-ready.test.ts`); el chart
-con `/ready` aún no lo he levantado en un Kubernetes real.
+del límite de cada comprobación. Lo probé con pruebas unitarias (`tests/unit/observability-ready.test.ts`) y, el
+2026-12-24, con el chart en kind: con MongoDB parado 20 segundos, los pods salen del servicio y vuelven sin reiniciarse
+([Rendimiento](./09-rendimiento.md#en-kubernetes)).
 
 ## Cómo se probó
 

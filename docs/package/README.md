@@ -55,8 +55,10 @@ una GitHub Release con su sección del CHANGELOG. `zenith` sube además la image
   se enlaza en jsr.io → paquete → Settings → GitHub repository.
 - **npm:** en npmjs.com, en cada paquete (`@zuccadev-labs/zenith-client` y `@zuccadev-labs/create-zenith`), Settings →
   Trusted publishing → GitHub Actions, con `zuccadev-labs/Zenith`, el workflow `release.yml` y el entorno `release`.
-  No hace falta ningún token. Las versiones de npm que hay hoy no salieron de este workflow, así que está sin probar.
-- **GHCR:** el paquete `zenith-backend` nace privado: hay que hacerlo público tras la primera publicación.
+  No hace falta ningún token. Desde el 2026-12-07 (`zenith-client` 0.3.0 y `create-zenith` 0.1.1) todas las versiones
+  salen de este workflow, con su atestación de procedencia en npm.
+- **GHCR:** el paquete `zenith-backend` ya es público, con una imagen por versión desde la 0.3.0. Uno nuevo nace privado:
+  hay que hacerlo público tras la primera publicación.
 
 ## Documentos
 
