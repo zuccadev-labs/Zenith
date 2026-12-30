@@ -23,7 +23,8 @@ Deno.test({
     const database = client.db(`queue${Date.now()}`);
     const jobs = database.collection(JOB_CLASS);
     try {
-      const db = createDb(() => createMongoAdapter(database) as never);
+      const adapter = createMongoAdapter(database);
+      const db = createDb(() => adapter as never);
       // deno-lint-ignore no-explicit-any
       const queue = (createJobQueueTrait({ intervalMs: 3_600_000 }) as any)
         .create({ traits: { db } }).queue;

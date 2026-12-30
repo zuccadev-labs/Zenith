@@ -65,7 +65,8 @@ Deno.test({
     const client = new MongoClient(URI!);
     await client.connect();
     const name = `stress_q_${Date.now()}`;
-    const db = createDb(() => createMongoAdapter(client.db(name)) as never);
+    const adapter = createMongoAdapter(client.db(name));
+    const db = createDb(() => adapter as never);
     try {
       const executions = new Map<number, number>();
       const failedOnce = new Set<number>();
@@ -138,7 +139,8 @@ Deno.test({
     const client = new MongoClient(URI!);
     await client.connect();
     const name = `stress_wh_${Date.now()}`;
-    const db = createDb(() => createMongoAdapter(client.db(name)) as never);
+    const adapter = createMongoAdapter(client.db(name));
+    const db = createDb(() => adapter as never);
     const accepted = new Map<string, number>();
     let refused = 0;
     const ac = new AbortController();

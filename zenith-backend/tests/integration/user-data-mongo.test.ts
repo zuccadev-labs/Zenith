@@ -22,7 +22,8 @@ Deno.test({
     const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
     const database = client.db(`userdata${Date.now()}`);
     try {
-      const db = createDb(() => createMongoAdapter(database) as never);
+      const adapter = createMongoAdapter(database);
+      const db = createDb(() => adapter as never);
       const read = db.find;
       let rows = 0;
       const traits = {

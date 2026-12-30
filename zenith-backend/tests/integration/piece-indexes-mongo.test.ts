@@ -24,7 +24,8 @@ Deno.test({
     const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
     const database = client.db(`pieces${Date.now()}`);
     try {
-      const db = createDb(() => createMongoAdapter(database) as never);
+      const adapter = createMongoAdapter(database);
+      const db = createDb(() => adapter as never);
       const traits: Record<string, unknown> = { db };
       // deno-lint-ignore no-explicit-any
       const make = (t: any) => Object.assign(traits, t.create({ traits })) as any;

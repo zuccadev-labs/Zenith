@@ -6,7 +6,8 @@ import { ERPTrait } from "../../src/traits/erp/erp.trait.ts";
 
 const [uri, database, product, a, b] = Deno.args;
 const client = await new MongoClient(uri).connect();
-const db = createDb(() => createMongoAdapter(client.db(database)) as never);
+const adapter = createMongoAdapter(client.db(database));
+const db = createDb(() => adapter as never);
 // deno-lint-ignore no-explicit-any
 const { products } = (ERPTrait as any).create({ traits: { db } }).erp.team;
 console.log("ready");

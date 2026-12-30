@@ -72,7 +72,8 @@ Deno.test({
           Array.from({ length: 20_000 }, (_, j) => ({ _id: new ObjectId(), ...row(i + j) })),
         );
       }
-      const db = createDb(() => createMongoAdapter(database) as never);
+      const adapter = createMongoAdapter(database);
+      const db = createDb(() => adapter as never);
       let now = Date.parse(`${MONTH}-24T12:00:00Z`);
       const replica = () => {
         // deno-lint-ignore no-explicit-any

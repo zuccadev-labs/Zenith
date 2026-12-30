@@ -14,7 +14,8 @@ export function erpOn(
   database: Db,
   before: (method: string, args: any[]) => void | Promise<void> = () => {},
 ) {
-  const real = createDb(() => createMongoAdapter(database) as never) as any;
+  const adapter = createMongoAdapter(database);
+  const real = createDb(() => adapter as never) as any;
   const db = new Proxy(real, {
     get: (target, name: string) => {
       const f = target[name];
