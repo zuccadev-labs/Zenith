@@ -10,7 +10,8 @@
  *   already shares is the bus. A capped collection keeps insertion order and drops the oldest entries itself, so
  *   it never grows past its size. Entries carry whole objects (personal data included), so each replica also
  *   deletes the ones older than `ttlMs` (10 minutes by default). MongoDB has no TTL index on a capped collection:
- *   the pruning runs here, every `pruneEveryMs`.
+ *   the pruning runs here, every `pruneEveryMs`. On a server without capped collections (FerretDB, DocumentDB) each
+ *   replica reads the new entries of an ordinary one every `pollMs` instead: the others hear up to that much later.
  *
  * Delivery is at most once per replica: an event a replica misses (the collection wrapped around while its cursor
  * was down) is not replayed, as with Parse Server over Redis pub/sub. A replica skips the entries it wrote itself.
@@ -18,6 +19,7 @@
  * handled, so replica clocks have to agree within that window (NTP).
  */
 import type { Collection, Db, ObjectId } from "mongodb";
+import { makesCollections, retryDeadlock } from "../../adapters/database/mongo-support.ts";
 import type { LiveQueryOp } from "./livequery.ts";
 
 type Doc = Record<string, unknown>;
@@ -78,6 +80,8 @@ export interface MongoFanoutOptions {
   retryMs?: number;
   /** This replica's id; random by default. */
   replicaId?: string;
+  /** Wait between reads on a server without capped collections (250 ms by default). */
+  pollMs?: number;
   /** How long an entry is kept, in ms (10 minutes by default); older entries are deleted. */
   ttlMs?: number;
   /** How often this replica deletes the expired entries, in ms (a minute, or half of `ttlMs` if shorter). */
@@ -118,6 +122,7 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
   const sizeBytes = opts.sizeBytes ?? 64 * 1024 * 1024;
   const resumeWindowMs = opts.resumeWindowMs ?? 5_000;
   const retryMs = opts.retryMs ?? 500;
+  const pollMs = opts.pollMs ?? 250;
   const replicaId = opts.replicaId ?? crypto.randomUUID();
   const ttlMs = opts.ttlMs ?? LIVEQUERY_EVENT_TTL_MS;
   const pruneEveryMs = opts.pruneEveryMs ?? Math.min(60_000, Math.max(1, Math.floor(ttlMs / 2)));
@@ -125,6 +130,8 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
     ((m: string, e?: unknown) => console.error(`[LiveQuery fan-out] ${m}`, e ?? ""));
 
   let col: Collection<Entry> | undefined;
+  /** The server has no capped collections (FerretDB, DocumentDB): an ordinary one is read every `pollMs`. */
+  let polling = false;
   let running = false;
   let loop: Promise<void> | undefined;
   let closeCursor: (() => Promise<void>) | undefined;
@@ -140,20 +147,32 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
 
   const ensure = async (): Promise<Collection<Entry>> => {
     if (col) return col;
-    const existing = await db.listCollections({ name }, { nameOnly: false }).toArray();
-    if (existing.length === 0) {
-      try {
-        await db.createCollection(name, { capped: true, size: sizeBytes });
-      } catch (e) {
+    const capped = { capped: true, size: sizeBytes };
+    const isCapped = (c?: { options?: { capped?: boolean } }) => !!c?.options?.capped;
+    const existing = async () =>
+      (await db.listCollections({ name }, { nameOnly: false }).toArray())[0] as
+        | { options?: { capped?: boolean } }
+        | undefined;
+    let current = await existing();
+    let refused: unknown;
+    if (!current) {
+      await db.createCollection(name, capped).catch((e) => {
         // Another replica created it first.
-        if ((e as { code?: number }).code !== 48) throw e;
+        if ((e as { code?: number }).code !== 48) refused = e;
+      });
+      current = await existing();
+    }
+    if (!isCapped(current)) {
+      if (await makesCollections(db, capped, isCapped)) {
+        throw refused ??
+          new Error(`${name} exists and is not a capped collection; LiveQuery cannot tail it.`);
       }
-    } else if (!(existing[0] as { options?: { capped?: boolean } }).options?.capped) {
-      throw new Error(`${name} exists and is not a capped collection; LiveQuery cannot tail it.`);
+      polling = true;
     }
     const c = db.collection<Entry>(name);
-    // Serves the pruning (deleteMany by `t`); the tailing cursor reads in natural order.
-    await c.createIndex({ t: 1 }, { name: "t_1" });
+    // Serves the pruning (deleteMany by `t`) and the polling; the tailing cursor reads in natural order.
+    await retryDeadlock(() => c.createIndex({ t: 1 }, { name: "t_1" }));
+    if (polling) return col = c;
     // A tailable cursor over an empty result dies at once: keep at least one entry.
     if (!(await c.findOne({}))) await c.insertOne({ r: replicaId, op: "init", t: new Date() });
     col = c;
@@ -168,6 +187,7 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
   const prune = async () => {
     const c = await ensure();
     const cutoff = new Date(Date.now() - ttlMs);
+    if (polling) return void await c.deleteMany({ t: { $lt: cutoff } });
     const [last] = await c.find({}, { sort: { $natural: -1 }, limit: 1 }).toArray();
     if (!last || last.t < cutoff) {
       await c.insertOne({ r: replicaId, op: "init", t: new Date() });
@@ -193,6 +213,58 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
     return last?.t ?? new Date();
   };
 
+  const deliver = async (
+    e: Entry,
+    onRemote: (event: LiveQueryEvent) => Promise<void> | void,
+  ) => {
+    if (e.r === replicaId || !OPS.has(e.op as LiveQueryOp) || !e.c || !e.o) return;
+    try {
+      await onRemote({ op: e.op as LiveQueryOp, className: e.c, object: e.o, original: e.p });
+    } catch (err) {
+      log("delivering a remote event failed", err);
+    }
+  };
+
+  // Polling: the entries of the window already handled, by id, with their time.
+  const handled = new Map<string, number>();
+  let readAt = 0;
+
+  /** The entries of the other replicas since the last read, and `resumeWindowMs` before it for their clocks. */
+  const unread = async (): Promise<ObjectId[]> => {
+    const c = await ensure();
+    const now = Date.now();
+    const from = (readAt || now) - resumeWindowMs;
+    const found = await c.find(
+      { t: { $gte: new Date(from) }, r: { $ne: replicaId } },
+      { projection: { t: 1 }, sort: { t: 1, _id: 1 } },
+    ).toArray();
+    readAt = now;
+    for (const [id, t] of handled) if (t < from) handled.delete(id);
+    const news = found.filter((e) => !handled.has(String(e._id)));
+    for (const e of news) handled.set(String(e._id), e.t.getTime());
+    return news.map((e) => e._id!);
+  };
+
+  const poll = async (onRemote: (event: LiveQueryEvent) => Promise<void> | void) => {
+    let ids: ObjectId[] = [];
+    while (running) {
+      try {
+        ids.push(...await unread());
+        while (ids.length && running) {
+          const c = await ensure();
+          const batch = ids.slice(0, 100);
+          const entries = await c.find({ _id: { $in: batch } }, { sort: { t: 1, _id: 1 } })
+            .toArray();
+          ids = ids.slice(batch.length);
+          for (const e of entries) await deliver(e, onRemote);
+        }
+      } catch (err) {
+        if (running) log("reading events failed; trying again", err);
+      }
+      if (running) await sleep(pollMs);
+    }
+  };
+
   const tail = async (
     onRemote: (event: LiveQueryEvent) => Promise<void> | void,
     since: Date,
@@ -211,12 +283,7 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
           if (seen.has(id)) continue;
           markSeen(id);
           if (e.t > since) since = e.t;
-          if (e.r === replicaId || !OPS.has(e.op as LiveQueryOp) || !e.c || !e.o) continue;
-          try {
-            await onRemote({ op: e.op as LiveQueryOp, className: e.c, object: e.o, original: e.p });
-          } catch (err) {
-            log("delivering a remote event failed", err);
-          }
+          await deliver(e, onRemote);
         }
       } catch (err) {
         if (running) log("cursor lost; reconnecting", err);
@@ -245,9 +312,16 @@ export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFan
     async start(onRemote) {
       if (running) return;
       // Before returning: what another replica writes from here on is received.
-      const since = await position();
-      running = true;
-      loop = tail(onRemote, since);
+      await ensure();
+      if (polling) {
+        await unread();
+        running = true;
+        loop = poll(onRemote);
+      } else {
+        const since = await position();
+        running = true;
+        loop = tail(onRemote, since);
+      }
       pruneTimer = setInterval(() => {
         prune().catch((e) => log("deleting expired entries failed", e));
       }, pruneEveryMs);

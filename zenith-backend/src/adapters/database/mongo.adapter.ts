@@ -15,8 +15,10 @@ import {
   fromAggregate,
   fromStored,
   fromStoredDoc,
+  geoNearStage,
   GeoQueryError,
   isMissingGeoIndex,
+  isNearRefusal,
   isPointerValue,
   mongoFilter,
   nearFields,
@@ -28,6 +30,7 @@ import {
   toStored,
   toStoredDoc,
 } from "./mongo-values.ts";
+import { retryDeadlock } from "./mongo-support.ts";
 import { orderFields, type RelationWrite, relationWrite, textFields } from "./parse-values.ts";
 
 /** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
@@ -78,7 +81,9 @@ const TEXT_SCORE = { $meta: "textScore" } as const;
 /** Whether MongoDB refused a `$text`: where it stands in the query, or its language. */
 const isTextRefusal = (e: unknown): boolean => {
   const { code, message } = e as { code?: number; message?: string };
-  return code === 291 || (code === 2 && /\btext\b/i.test(message ?? ""));
+  return code === 291 || (code === 2 && /\btext\b/i.test(message ?? "")) ||
+    // CommandNotSupported, from a server that is not MongoDB.
+    (code === 115 && /\$(case|diacritic)Sensitive/.test(message ?? ""));
 };
 
 /** How many times a transaction runs while other writes get in its way (Parse Server's retries). */
@@ -133,12 +138,41 @@ export function createMongoAdapter(
   /** Runs one driver call, in the transaction of the running code if there is one. */
   const op = <T>(fn: (s: { session?: ClientSession }) => Promise<T>): Promise<T> => {
     const t = inTransaction();
-    if (!t) return fn({});
+    if (!t) return retryDeadlock(() => fn({}));
     const run = t.last.then(() => fn({ session: t.session }));
     t.last = run.catch((e) => {
       if (e instanceof MongoError && e.hasErrorLabel("TransientTransactionError")) t.conflict ??= e;
     });
     return run;
+  };
+  /** The fields of each unique index made through this adapter, by collection. */
+  const uniques = new Map<string, string[][]>();
+  const turns = new Map<string, Promise<unknown>>();
+  /**
+   * Inserts with the same value in a unique index go one after another, the rest at once. MongoDB answers the second one
+   * right away; PostgreSQL makes them wait for each other, and fifty at once held every connection for 40 seconds.
+   */
+  const inTurn = <T>(
+    collection: string,
+    doc: Record<string, unknown>,
+    fn: () => Promise<T>,
+  ): Promise<T> => {
+    const keys = (uniques.get(collection) ?? []).flatMap((fields) => {
+      const values = fields.map((f) =>
+        // deno-lint-ignore no-explicit-any
+        f.split(".").reduce((v: any, k) => v?.[k], doc)
+      );
+      return values.some((v) => v !== undefined)
+        ? [JSON.stringify([collection, fields, values])]
+        : [];
+    });
+    if (!keys.length || inTransaction()) return fn();
+    const mine = Promise.all(keys.map((k) => turns.get(k))).then(fn);
+    const done = mine.then(() => {}, () => {}).then(() => {
+      for (const k of keys) if (turns.get(k) === done) turns.delete(k);
+    });
+    for (const k of keys) turns.set(k, done);
+    return mine;
   };
   const indexLimit = () => inTransaction() ? { maxTimeMS: TRANSACTION_INDEX_MS } : {};
   let replicated: Promise<boolean> | undefined;
@@ -316,6 +350,8 @@ export function createMongoAdapter(
         throw ZenithErrors.invalidQuery(
           /^unsupported language/i.test((e as Error).message)
             ? "$text: MongoDB does not know that $language."
+            : (e as { code?: number }).code === 115
+            ? "$text: this database has no $caseSensitive nor $diacriticSensitive."
             : "$text goes at the top of the query or in an $and: not in a $nor, with $nearSphere, nor in an $or with " +
               "a field that has no index.",
         );
@@ -323,7 +359,9 @@ export function createMongoAdapter(
       const fields = nearFields(where);
       if (!fields.length || !isMissingGeoIndex(e)) throw e;
       for (const f of fields) {
-        await db.collection(collection).createIndex({ [f]: "2dsphere" }, indexLimit());
+        await retryDeadlock(() =>
+          db.collection(collection).createIndex({ [f]: "2dsphere" }, indexLimit())
+        );
       }
       return await timed(fn);
     }
@@ -378,7 +416,17 @@ export function createMongoAdapter(
           if (query.skip) cursor = cursor.skip(query.skip);
           const sort = sortOf(query.order);
           if (sort) cursor = cursor.sort(sort);
-          return cursor.toArray();
+          return cursor.toArray().catch((e) => {
+            const near = isNearRefusal(e) && geoNearStage(filter);
+            if (!near) throw e;
+            return db.collection(collection).aggregate([
+              { $geoNear: near },
+              { $project: { __distance: 0 } },
+              ...(sort ? [{ $sort: sort }] : []),
+              ...(query.skip ? [{ $skip: query.skip }] : []),
+              ...(query.limit ? [{ $limit: query.limit }] : []),
+            ], { maxTimeMS, ...s }).toArray();
+          });
         });
         return docs.map((d) => fromStoredDoc(d)) as unknown as ZenithObject[];
       });
@@ -409,8 +457,10 @@ export function createMongoAdapter(
       const { objectId, ...rest } = data as ZenithObject & { objectId?: string };
       const stored = toStoredDoc(rest);
       const doc = objectId ? { _id: toId(objectId), ...stored } : stored;
-      const result = await op((s) =>
-        db.collection(collection).insertOne(doc as Record<string, unknown>, s)
+      const result = await inTurn(
+        collection,
+        doc,
+        () => op((s) => db.collection(collection).insertOne(doc as Record<string, unknown>, s)),
       );
       return { ...data, objectId: result.insertedId.toString() };
     },
@@ -540,8 +590,18 @@ export function createMongoAdapter(
       await op((s) => db.collection(collection).deleteOne({ _id: toId(objectId) as ObjectId }, s));
     },
 
-    createIndex: async (collection, spec, options = {}) =>
-      await db.collection(collection).createIndex(spec, { ...options, ...indexLimit() }),
+    createIndex: async (collection, spec, options = {}) => {
+      if (options.unique) {
+        const fields = Object.keys(spec);
+        const known = uniques.get(collection) ?? [];
+        if (!known.some((k) => k.join() === fields.join())) {
+          uniques.set(collection, [...known, fields]);
+        }
+      }
+      return await retryDeadlock(() =>
+        db.collection(collection).createIndex(spec, { ...options, ...indexLimit() })
+      );
+    },
 
     dropIndex: async (collection, name) => {
       await db.collection(collection).dropIndex(name);

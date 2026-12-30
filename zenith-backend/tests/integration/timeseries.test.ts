@@ -4,6 +4,7 @@
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { MongoClient } from "mongodb";
+import { isMongo } from "./_mongo.ts";
 import { mongoTimeSeriesStore } from "../../src/traits/timeseries/mongo-store.ts";
 import { parseScyllaUri, scyllaTimeSeriesStore } from "../../src/traits/timeseries/scylla-store.ts";
 import { createScyllaTimeSeriesAdapter } from "../../src/adapters/timeseries/scylla.timeseries.adapter.ts";
@@ -72,10 +73,14 @@ Deno.test({
       // Both create the collection at once, as two replicas that start together.
       const [a, b] = await Promise.all([mongoTimeSeriesStore(db), mongoTimeSeriesStore(db)]);
       await contract(a, b);
+      const ordinary = !(await isMongo(db));
       const ttl = async () =>
-        ((await db.listCollections({ name: "_TimeSeries" }).toArray())[0] as {
-          options?: { expireAfterSeconds?: number };
-        }).options?.expireAfterSeconds;
+        ordinary
+          ? (await db.collection("_TimeSeries").indexes()).find((i) => i.name === "retention")
+            ?.expireAfterSeconds
+          : ((await db.listCollections({ name: "_TimeSeries" }).toArray())[0] as {
+            options?: { expireAfterSeconds?: number };
+          }).options?.expireAfterSeconds;
       await mongoTimeSeriesStore(db, { retentionDays: 7 });
       assertEquals(await ttl(), 7 * 86_400);
       await mongoTimeSeriesStore(db);

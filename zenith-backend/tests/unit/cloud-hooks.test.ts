@@ -4,6 +4,9 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { composeZenith } from "../../src/core/compose.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { createCloudHooksTrait, HOOKS_CLASS } from "../../src/traits/cloud/hooks.trait.ts";
+import { traitsOf } from "../../src/core/feature-catalog.ts";
+import { FEATURE_CATALOG } from "../../src/traits/catalog.ts";
+import type { ZenithConfig } from "../../src/core/types.ts";
 import { generateWebhookSecret } from "../../src/security/webhook-signature.ts";
 
 function fakeDb() {
@@ -91,6 +94,42 @@ function boot(db = fakeDb(), secret = generateWebhookSecret()) {
 
 const sanitize = { sanitizeResources: false, sanitizeOps: false };
 const ok = (success: unknown) => Response.json({ success });
+
+Deno.test({
+  name: "hooks: `webhookKey` of the config reaches the piece",
+  ...sanitize,
+  fn: async () => {
+    const [trait] = traitsOf(
+      FEATURE_CATALOG.filter((f) => f.id === "cloudHooks"),
+      { webhookKey: "of-this-app" } as ZenithConfig,
+    );
+    const rx = receiver(() => ok(1));
+    // Read when the piece is made.
+    Deno.env.set("ZENITH_WEBHOOKS_ALLOW_PRIVATE", "1");
+    const caps = composeZenith([
+      createTraitDescriptor({
+        name: "Db",
+        provides: ["db"],
+        consumes: [],
+        state: [],
+        runtimes: ["deno"],
+        create: () => ({ db: fakeDb() }),
+      }),
+      stub("Acl", "acl"),
+      stub("Schema", "schema"),
+      CloudCodeTrait,
+      trait as never,
+    ]).traits as any;
+    try {
+      await caps.cloudHooks.createFunction({ functionName: "keyed", url: `${rx.base}/fn` });
+      await caps.cloud.run("keyed", {}, {});
+      assertEquals(rx.calls[0].headers["x-parse-webhook-key"], "of-this-app");
+    } finally {
+      Deno.env.delete("ZENITH_WEBHOOKS_ALLOW_PRIVATE");
+      await rx.stop();
+    }
+  },
+});
 
 Deno.test({
   name:

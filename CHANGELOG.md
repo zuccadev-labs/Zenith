@@ -32,6 +32,10 @@
   each app under its path, with its database, keys and Cloud Code, as two `ParseServer` on one Express app. `mountZenith`
   gives the same as a handler, to put inside `Deno.serve`, Hono or Express. `/prod` does not catch `/production` and the
   longest path wins. Two apps with one `appId` stop the boot; two on one database are warned of.
+- **PostgreSQL**, with FerretDB 2 in front: the integration tests run on it too. On a server that speaks MongoDB's protocol
+  without capped or time-series collections, LiveQuery between replicas reads an ordinary collection every 250 ms and the
+  series go in an ordinary one. A write that PostgreSQL undoes for a deadlock runs again. Inserts with the same value in a
+  unique index go one after another in each process: PostgreSQL made them wait for each other for a long time.
 - **`zen dev` and `zen compile` with several apps:** `zen.config.ts` can export the list that `serveZenith` takes. A
   different `config.port` in each app gives each its own port, also in `serveZenith`.
 - **Cloud Code of one app** (`cloud` there and in `createZenithApp(config, { cloud })`): a function, or a module that exports
@@ -70,6 +74,7 @@
 
 ### Fixed
 
+- **`webhookKey`** in the configuration is now sent to the external Cloud Code hooks, as in Parse Server. It was ignored.
 - **Several apps in one process:** `Zen.Queue`, `Zen.Config` and other parts of `Zen` reached the app that booted last, from
   whichever one they were called, and credentialed CORS origins were the same for all. Each app has its own.
 - **MCP under a path:** the OAuth metadata and the `WWW-Authenticate` of a customer's `/mcp` left out where the app is mounted.
@@ -89,6 +94,9 @@
 
 ### Removed
 
+- **Settings that did nothing:** `javascriptKey`, `restApiKey`, `clientKey`, `enableAnonymousUsers`, `zeroTrustMode`,
+  `jwtExpirationSeconds`, `rsaKeySize`, `sessionMaxAge`, `logsFolder`, `mediaLiveQuery`, `clusterSecret` and `zmqPort`. Take
+  them out of your configuration: TypeScript refuses them. The SDK keeps its own `restApiKey`, which does work.
 - **The tracer that did nothing:** `observability` said it exported OpenTelemetry traces, and its functions were empty.
   Gone are the `openTelemetry` option, which nothing read, the `tracer` capability, `observability.otel` and
   `telemetry.withSpan`.

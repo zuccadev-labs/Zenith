@@ -63,7 +63,10 @@ Deno.test({
       await until("40 logs", async () => (await logs(many.objectId)).length === 40);
       await until("no runs", async () => await db.count("_AutomationRun", {}) === 0);
       assertEquals(ran.map((r) => r.slice(2)).sort(), [...ids].sort());
-      assertEquals((await db.read("AutomationRule", many.objectId)).runCount, 40);
+      // Each run is counted just after its row is gone.
+      const counted = async () => (await db.read("AutomationRule", many.objectId)).runCount;
+      await until("40 counted", async () => await counted() >= 40);
+      assertEquals(await counted(), 40);
 
       // A change made in one replica counts in the other at once, not when its copy of the rules expires.
       await new Promise((r) => setTimeout(r, 1000)); // both listen

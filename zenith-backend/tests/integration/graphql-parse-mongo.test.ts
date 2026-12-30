@@ -6,6 +6,7 @@
  *     deno test -A --unstable-kv tests/integration/graphql-parse-mongo.test.ts
  */
 import { assert, assertEquals, assertMatch, assertStringIncludes } from "@std/assert";
+import { isMongo } from "./_mongo.ts";
 import { createZenithApp } from "../../src/mod.ts";
 import { toGlobalId } from "../../src/traits/graphql/parse-values.ts";
 import { MAX_CONNECTIONS } from "../../src/traits/graphql/parse-operations.ts";
@@ -81,6 +82,16 @@ const databases = async (appId: string, ...apps: any[]) => {
   const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
   await dropApp(client, appId, ...apps);
   await client.close();
+};
+/** Only MongoDB tells capitals apart in a text search. */
+const caseSensitive = async () => {
+  const { MongoClient } = await import("mongodb");
+  const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+  try {
+    return await isMongo(client.db("gqlparse_probe"));
+  } finally {
+    await client.close();
+  }
 };
 const CLOSED = { find: {}, get: {}, count: {}, create: {}, update: {}, delete: {} };
 const codeOf = (r: Doc) => r.errors?.[0]?.extensions?.code;
@@ -285,7 +296,9 @@ Deno.test({
           ],
           [
             `{ title: { text: { search: { term: "ONE" } } } }`,
-            `{ title: { text: { search: { term: "ONE", caseSensitive: true } } } }`,
+            await caseSensitive()
+              ? `{ title: { text: { search: { term: "ONE", caseSensitive: true } } } }`
+              : `{ title: { text: { search: { term: "other" } } } }`,
           ],
           [`{ list: { containedBy: [1, "x", { b: 2 }] } }`, `{ list: { containedBy: [1] } }`],
         ]

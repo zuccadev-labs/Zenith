@@ -281,6 +281,40 @@ export function mongoFilter(where: Doc | undefined, opts: { count?: boolean } = 
   return out;
 }
 
+/** The server is not MongoDB and refuses a `$nearSphere` next to an `$or`, such as the one of an ACL. */
+export const isNearRefusal = (e: unknown) =>
+  /geo \$near must be top-level/i.test(String((e as Error)?.message ?? ""));
+
+/** A filter with a `$nearSphere` as the `$geoNear` stage that finds the same, in the same order. */
+export function geoNearStage(filter: Doc): Doc | undefined {
+  let field = "";
+  let near: Doc | undefined;
+  const without = (f: Doc): Doc =>
+    Object.fromEntries(
+      Object.entries(f).flatMap(([k, v]) => {
+        if (k === "$and") {
+          const and = (v as Doc[]).map(without).filter((c) => Object.keys(c).length);
+          return and.length ? [[k, and]] : [];
+        }
+        if (near || !isPlain(v) || !("$nearSphere" in v)) return [[k, v]];
+        const { $nearSphere, ...rest } = v;
+        field = k;
+        near = $nearSphere as Doc;
+        return Object.keys(rest).length ? [[k, rest]] : [];
+      }),
+    );
+  const query = without(filter);
+  if (!near) return undefined;
+  return {
+    near: near.$geometry,
+    key: field,
+    spherical: true,
+    distanceField: "__distance",
+    query,
+    ...("$maxDistance" in near ? { maxDistance: near.$maxDistance } : {}),
+  };
+}
+
 /** The fields a filter runs `$nearSphere` on (to create their `2dsphere` index when it is missing). */
 export function nearFields(where: Doc | undefined): string[] {
   const out: string[] = [];

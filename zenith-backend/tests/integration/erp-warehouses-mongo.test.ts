@@ -314,7 +314,8 @@ Deno.test({
     const client = await new MongoClient(URI).connect();
     const database = client.db(`erpteam${Date.now()}`);
     try {
-      const db = createDb(() => createMongoAdapter(database) as never);
+      const adapter = createMongoAdapter(database);
+      const db = createDb(() => adapter as never);
       const fns: Record<string, (r: any) => Promise<unknown>> = {};
       const cloud = {
         define: (name: string, f: any) => fns[name] = f,

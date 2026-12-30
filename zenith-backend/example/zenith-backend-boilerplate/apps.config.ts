@@ -26,7 +26,6 @@
 //       pluginsPath: "./plugins",
 //       databaseURI: Deno.env.get("ZENITH_DATABASE_URI") ?? "mongodb://localhost:27017/my_app",
 //       allowClientClassCreation: true,
-//       enableAnonymousUsers: false,
 //     } satisfies ZenithConfig,
 //   },
 // ];

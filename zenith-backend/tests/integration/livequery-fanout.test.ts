@@ -6,6 +6,7 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import { MongoClient } from "mongodb";
+import { isMongo } from "./_mongo.ts";
 import { RealtimeTrait } from "../../src/traits/realtime/realtime.trait.ts";
 import {
   type LiveQueryEvent,
@@ -125,7 +126,7 @@ Deno.test({
       await a.start((e) => void gotA.push(e));
       await b.start((e) => void gotB.push(e));
       const info = await db.listCollections({ name: "_LiveQueryEvent" }).toArray();
-      assertEquals((info[0] as any).options.capped, true);
+      assertEquals(!!(info[0] as any).options?.capped, await isMongo(db));
 
       await a.publish({ op: "create", className: "Note", object: { objectId: "x", n: 1 } });
       await b.publish({
@@ -171,7 +172,11 @@ Deno.test({
       await f.prune!();
       await f.prune!();
       const left = await col.find({}).toArray();
-      assertEquals(left.map((e) => e.op), ["init"], "only the fresh marker is left");
+      assertEquals(
+        left.map((e) => e.op),
+        await isMongo(db) ? ["init"] : [],
+        "only the fresh marker of the cursors is left",
+      );
     } finally {
       await db.dropDatabase();
       await client.close();
@@ -197,6 +202,7 @@ Deno.test({
       ttlMs: 400,
       pruneEveryMs: 100,
       retryMs: 50,
+      pollMs: 25,
       log: (m: string, e?: unknown) => void lost.push([m, e]),
     });
     const a = mongoFanout(db, opts("a"));
@@ -221,7 +227,10 @@ Deno.test({
         await new Promise((r) => setTimeout(r, 50));
       }
       assertEquals(await oldLeft(), 0, "expired events are pruned on the timer");
-      assert((await col.countDocuments({})) >= 1, "the newest entry stays for the cursors");
+      assert(
+        !(await isMongo(db)) || (await col.countDocuments({})) >= 1,
+        "the newest entry stays for the cursors",
+      );
 
       // The cursors survived the deletions: new events still reach the other replica, once.
       await a.publish({ op: "create", className: "Note", object: { objectId: "fresh" } });
@@ -257,11 +266,16 @@ Deno.test({
       await db.createCollection("_LiveQueryEvent");
       let err: unknown;
       try {
-        await mongoFanout(db, { log: () => {} }).start(() => {});
+        const f = mongoFanout(db, { log: () => {} });
+        await f.start(() => {});
+        await f.stop();
       } catch (e) {
         err = e;
       }
-      assert(err instanceof Error && /not a capped collection/.test(err.message));
+      // A server without them reads an ordinary one instead.
+      if (await isMongo(db)) {
+        assert(err instanceof Error && /not a capped collection/.test(err.message));
+      } else assertEquals(err, undefined);
     } finally {
       await db.dropDatabase();
       await client.close();

@@ -6,6 +6,7 @@
  *
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999
  */
+import { isMongo } from "./_mongo.ts";
 import { assert, assertEquals, assertInstanceOf, assertRejects } from "@std/assert";
 import { type Db, MongoClient, ObjectId } from "mongodb";
 import { createMongoAdapter } from "../../src/adapters/database/mongo.adapter.ts";
@@ -89,6 +90,8 @@ test("Dates are BSON dates, queried with {__type: Date}; timestamps answered as 
 });
 
 test("migration 002 turns data written before it into BSON dates and GeoJSON; reads are the same", async ({ mdb, db, schema, crud }) => {
+  // Data of older versions of Zenith is only in MongoDB.
+  if (!(await isMongo(mdb))) return;
   await schema.defineClass("Legacy", {});
   const old = {
     createdAt: "2025-05-05T05:05:05.005Z",
@@ -573,6 +576,8 @@ test("$text: makes its index, scores, and says what it cannot do", async ({ mdb,
   }
   assertEquals((await db.listIndexes("Page")).map((i: any) => i.name).includes("title_text"), true);
 
+  // PostgreSQL's search tells "café" from "cafe" and scores another way (docs/users/77-postgresql.md).
+  if (!(await isMongo(mdb))) return;
   assertEquals(await find({ title: term("cafe") }), ["chair", "table"], "ben's is not told");
   assertEquals(await find({ title: term("café", { $diacriticSensitive: true }) }), ["table"]);
   assertEquals(await find({ title: term("coffee", { $caseSensitive: true }) }), []);

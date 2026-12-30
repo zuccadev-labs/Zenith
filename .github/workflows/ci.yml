@@ -291,6 +291,47 @@ jobs:
             tests/integration/scylla-adapter.test.ts tests/integration/timeseries.test.ts \
             tests/integration/iot-alerts.test.ts tests/integration/events-log.test.ts
 
+  # The same integration tests with PostgreSQL as the database: FerretDB 2 speaks MongoDB's protocol in front of it.
+  postgresql:
+    name: integration (PostgreSQL with FerretDB)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    needs: engine
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    defaults:
+      run:
+        working-directory: zenith-backend
+    env:
+      FERRETDB_IMAGE: ghcr.io/ferretdb/ferretdb-eval:2@sha256:1bf47a449dd65839aabfc1a535d1370c98326f8a90de20437eda0aeb30bd8dd5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+      - name: Start PostgreSQL and FerretDB
+        timeout-minutes: 8
+        run: |
+          docker run -d --name ferretdb -p 127.0.0.1:27999:27017 -e POSTGRES_USER=zenith -e POSTGRES_PASSWORD=ci \
+            "$FERRETDB_IMAGE"
+          until docker exec ferretdb mongosh --quiet "mongodb://zenith:ci@127.0.0.1:27017" \
+            --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 2; done
+      - name: Integration tests
+        env:
+          ZENITH_TEST_MONGO: mongodb://zenith:ci@127.0.0.1:27999
+          PART: ${{ matrix.part }}
+        run: |
+          grep -lE ZENITH_TEST_MONGO tests/integration/*.test.ts | awk -v p="$PART" 'NR % 3 == p' |
+            xargs deno test --allow-all --no-check --unstable-kv --frozen
+      - name: What PostgreSQL said
+        if: failure()
+        run: |
+          docker logs ferretdb 2>&1 | grep -E -A7 " (ERROR|FATAL):  " | grep -v INFO | cut -c1-300 | tail -200
+
   # End to end with the real engine-auth, pulled from registry.zucca.dev at ENGINE_AUTH_VERSION: the binary and its
   # feature libraries, checked against ENGINE_AUTH_SHA256 (manifest and files) before anything runs. The robot
   # account reads engines/** and features/** only. Pull requests from forks and Dependabot get no secrets: there the

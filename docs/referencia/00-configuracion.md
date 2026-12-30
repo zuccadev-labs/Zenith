@@ -8,10 +8,10 @@ generado: tools/docs-coverage.ts
 
 # Configuración
 
-Las 70 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
+Las 58 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
 Un tipo con nombre, como `SmsConfig`, lo explica la guía de su pieza. Las variables de entorno están en [Producción](../users/13-produccion.md#variables-de-entorno).
 
-**13 claves no hacen nada:** el motor las admite y no las lee. `javascriptKey`, `restApiKey`, `clientKey`, `enableAnonymousUsers`, `zeroTrustMode`, `jwtExpirationSeconds`, `rsaKeySize`, `sessionMaxAge`, `logsFolder`, `mediaLiveQuery`, `clusterSecret`, `webhookKey`, `zmqPort`.
+**0 claves no hacen nada:** el motor las admite y no las lee. .
 
 ## appId
 
@@ -30,24 +30,6 @@ Static master key: grants full access, bypassing ACLs. Keep it server-side only.
 `string`, opcional.
 
 Parse's read-only master key: sent as the master key and accepted under the same rules (from the server's own machine, `masterKeyOverHttp`), it reads everything except secrets and writes nothing. It must differ from `masterKey`; the boot stops otherwise.
-
-## javascriptKey
-
-`string`, opcional. **Nadie la lee.**
-
-Parse-compatible client SDK key (`Zen-JavaScript-Key`). Accepted in the config for parity.
-
-## restApiKey
-
-`string`, opcional. **Nadie la lee.**
-
-Parse-compatible REST key (`Zen-Api-Key` / `X-Parse-REST-API-Key`). Accepted for parity.
-
-## clientKey
-
-`string`, opcional. **Nadie la lee.**
-
-Parse-compatible client key (`Zen-Client-Key`). Accepted in the config for parity.
 
 ## serverURL
 
@@ -145,36 +127,6 @@ The customer's CDN in front of public files (features.cdn): its URL, how long it
 
 Sizes, qualities and limits of image variants (features.images).
 
-## enableAnonymousUsers
-
-`boolean`, opcional. **Nadie la lee.**
-
-Parse-compatible switch for anonymous users. Reserved; the engine does not read it yet.
-
-## zeroTrustMode
-
-`boolean`, opcional. **Nadie la lee.**
-
-Zero-trust mode switch. Reserved; the engine does not read it yet.
-
-## jwtExpirationSeconds
-
-`number`, opcional. **Nadie la lee.**
-
-Lifetime of issued JWTs in seconds. Reserved; the engine does not read it yet.
-
-## rsaKeySize
-
-`number`, opcional. **Nadie la lee.**
-
-RSA modulus size for generated JWT keys. Reserved; the engine does not read it yet.
-
-## sessionMaxAge
-
-`number`, opcional. **Nadie la lee.**
-
-Maximum session age in seconds. Reserved; the engine does not read it yet.
-
 ## trustedProxies
 
 `string[]`, opcional.
@@ -253,12 +205,6 @@ engine-push (zutool): socket and timeout of the daemon that delivers notices to 
 
 Cells (ADR-019): provider (`local` by default, `workerd` experimental), directory, limits, KV and Queue bindings. Without it, the local provider in `ZENITH_CELLS_DIR` (or `.zenith/cells`).
 
-## logsFolder
-
-`string`, opcional. **Nadie la lee.**
-
-Log folder (Parse parity). Reserved; the engine does not read it yet.
-
 ## fieldEncryption
 
 `FieldEncryptionConfig`, opcional.
@@ -317,32 +263,11 @@ STUN and TURN servers of the media rooms.
 
 The media server (SFU) of the calls (features.mediaSfu): LiveKit's address and key, people per room. Its secret is only read from the environment (`ZENITH_SFU_SECRET`).
 
-## mediaLiveQuery
-
-objeto, opcional. **Nadie la lee.**
-
-Media LiveQuery (Zenith only): classes streamed as media rooms, optionally recorded.
-
-- `mediaLiveQuery.classNames` (`string[]`, obligatoria)
-- `mediaLiveQuery.enableRecording` (`boolean`)
-
-## clusterSecret
-
-`string`, opcional. **Nadie la lee.**
-
-It has no effect. Deprecated. It belonged to the ZeroMQ transport, removed in 0.4.1.
-
 ## webhookKey
 
-`string`, opcional. **Nadie la lee.**
+`string`, opcional.
 
-API key dedicated to managing remote webhooks, so that the master key alone is not enough to register webhook targets (limits SSRF through webhooks).
-
-## zmqPort
-
-`number`, opcional. **Nadie la lee.**
-
-It has no effect. Deprecated. It belonged to the ZeroMQ transport, removed in 0.4.1.
+Sent as `X-Parse-Webhook-Key` to the external Cloud Code hooks (features.cloudHooks), as in Parse Server. By default, `ZENITH_WEBHOOK_KEY` or `PARSE_SERVER_WEBHOOK_KEY`. It is a secret: read it from the environment.
 
 ## topology
 

@@ -5,6 +5,7 @@
  * points and they survive a restart. MongoDB groups the points of a series and compresses them by itself.
  */
 import type { Collection, Db } from "mongodb";
+import { makesCollections, retryDeadlock } from "../../adapters/database/mongo-support.ts";
 import type { SeriesPoint, SeriesRange, TimeSeriesStore } from "./store.ts";
 
 interface PointDoc {
@@ -14,6 +15,7 @@ interface PointDoc {
 }
 
 const COLLECTION = "_TimeSeries";
+const RETENTION = "retention";
 const DAY_SECONDS = 86_400;
 
 /** Creates the collection, or applies `retentionDays` to the one there is. */
@@ -25,25 +27,37 @@ export async function mongoTimeSeriesStore(
   const existing = () =>
     db.listCollections({ name: COLLECTION }, { nameOnly: false }).toArray()
       .then(([c]) => c as { type?: string; options?: { expireAfterSeconds?: number } } | undefined);
+  const timeseries = { timeField: "t", metaField: "s", granularity: "seconds" };
+  const col: Collection<PointDoc> = db.collection<PointDoc>(COLLECTION);
   let current = await existing();
+  let refused: unknown;
   if (!current) {
     await db.createCollection(COLLECTION, {
-      timeseries: { timeField: "t", metaField: "s", granularity: "seconds" },
+      timeseries,
       ...(expire ? { expireAfterSeconds: expire } : {}),
     }).catch((e) => {
       // Another replica created it first.
-      if ((e as { code?: number }).code !== 48) throw e;
+      if ((e as { code?: number }).code !== 48) refused = e;
     });
     current = await existing();
   }
-  if (current?.type !== "timeseries") {
-    throw new Error(`${COLLECTION} exists and is not a time-series collection.`);
+  if (current?.type === "timeseries") {
+    if (current.options?.expireAfterSeconds !== expire) {
+      await db.command({ collMod: COLLECTION, expireAfterSeconds: expire ?? "off" });
+    }
+  } else if (await makesCollections(db, { timeseries }, (c) => c.type === "timeseries")) {
+    throw refused ?? new Error(`${COLLECTION} exists and is not a time-series collection.`);
+  } else {
+    // A server without them (FerretDB, DocumentDB): an ordinary collection, not compressed, whose TTL index deletes.
+    const old = (await col.indexes().catch(() => [])).find((i) => i.name === RETENTION);
+    if (old && old.expireAfterSeconds !== expire) await col.dropIndex(RETENTION).catch(() => {});
+    if (expire) {
+      await retryDeadlock(() =>
+        col.createIndex({ t: 1 }, { name: RETENTION, expireAfterSeconds: expire })
+      );
+    }
   }
-  if (current.options?.expireAfterSeconds !== expire) {
-    await db.command({ collMod: COLLECTION, expireAfterSeconds: expire ?? "off" });
-  }
-  const col: Collection<PointDoc> = db.collection<PointDoc>(COLLECTION);
-  await col.createIndex({ "s.metric": 1, t: 1 });
+  await retryDeadlock(() => col.createIndex({ "s.metric": 1, t: 1 }));
 
   const match = (r: SeriesRange) => ({
     "s.metric": r.metric,
