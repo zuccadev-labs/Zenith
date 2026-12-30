@@ -315,6 +315,27 @@ código llama con `Zen.Cloud.run` tampoco cuenta. Con varias réplicas, la cuent
 comparte si `rateLimit.store` es `mongo`. En un trigger, `rateLimit` no se aplica y
 sale en el log.
 
+### Limitar lo que tarda una función
+
+`timeoutMs` dice cuánto espera como mucho quien llama, en milisegundos (una hora como máximo). Sin él no hay límite:
+
+```ts
+Zen.Cloud.define("informe", async (req) => {
+  const res = await fetch("https://api.example.com/datos", { signal: req.signal });
+  return await res.json();
+}, { requireUser: true, timeoutMs: 15_000 });
+```
+
+Al pasarse, responde 504 con el código 124. **El código no se corta**: JavaScript no deja parar una función desde fuera.
+Sigue hasta que acaba, y lo que devuelva se descarta. Por eso:
+
+- Pasa `req.signal` a lo que espera (`fetch`), y en un bucle largo mira `req.signal?.aborted`.
+- Lo que ya guardó, guardado queda. Si la app va a reintentar, haz que repetir la llamada no duplique nada.
+- Un bucle que no suelta el procesador bloquea también el reloj, y el servidor entero. Un trabajo pesado va en un
+  [job](#jobs).
+
+Vale también para lo que llamas con `Zen.Cloud.run`. En un trigger o un job no se aplica.
+
 ### Parámetros sensibles en el log
 
 Lo que una función escribe con `req.log.info` o `req.log.error`, y los

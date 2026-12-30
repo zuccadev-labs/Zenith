@@ -62,6 +62,7 @@ const KNOWN_KEYS = new Set([
   "requireUserKeys",
   "validate",
   "rateLimit",
+  "timeoutMs",
   "mcp",
   "redact",
   "fields",
@@ -92,7 +93,7 @@ function checkLimit(name: string, limit: CloudRateLimit): void {
 
 /**
  * A validator as it was registered for `name`, in one shape: a function becomes `{ validate }`. What nothing here
- * applies (a typo, a `rateLimit` on a trigger) is said once in the log. Parse Server throws; here an app that already runs
+ * applies (a typo, a `rateLimit` or a `timeoutMs` on a trigger) is said once in the log. Parse Server throws; here an app that already runs
  * with such a key would no longer start.
  */
 export function asValidator(
@@ -103,13 +104,21 @@ export function asValidator(
   if (!v) return undefined;
   if (typeof v === "function") return { validate: v };
   const unknown = Object.keys(v).filter((k) =>
-    !KNOWN_KEYS.has(k) || (k === "rateLimit" && kind === "trigger")
+    !KNOWN_KEYS.has(k) || ((k === "rateLimit" || k === "timeoutMs") && kind === "trigger")
   );
   if (v.rateLimit !== undefined && kind === "function") {
     checkLimit(name, v.rateLimit);
     for (const k of Object.keys(v.rateLimit)) {
       if (!KNOWN_LIMITS.has(k)) unknown.push(`rateLimit.${k}`);
     }
+  }
+  if (
+    v.timeoutMs !== undefined && kind === "function" &&
+    !(Number.isSafeInteger(v.timeoutMs) && v.timeoutMs > 0 && v.timeoutMs <= 3_600_000)
+  ) {
+    throw new TypeError(
+      `timeoutMs of ${name}: whole milliseconds above 0, 3600000 (one hour) at most.`,
+    );
   }
   for (const part of ["fields", "requireUserKeys"] as const) {
     if (!v[part] || Array.isArray(v[part])) continue;

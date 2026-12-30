@@ -27,6 +27,8 @@
   and the app reads until when in `request.license.graceUntil`; `subscriptionId` makes its end follow what a Stripe
   subscription has paid. In the business dashboard, `Zen.Licenses.set` and `zen licenses` (`--grace`, `--subscription`). An app
   that already declares a limit called `maxMembers` gets it enforced by Zenith.
+- **Cloud Code:** `timeoutMs` in the validator of a function: past it the caller gets 124 (504), and the function can stop
+  itself with `request.signal`.
 - **Cloud Code:** `rateLimit` in the validator of a function, as in Parse Server: calls per address, user, session or for
   everybody. Past it, 155 (429). Until now it was said in the log and not applied.
 

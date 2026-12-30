@@ -374,7 +374,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         const keyScopes = context.keyScopes;
         // A public function starts no chain: it serves an API key as it serves an anonymous caller, helpers included.
         if (!Array.isArray(keyScopes) || functionAccess(entry.validator) === "public") {
-          return await invokeCloudFunction(fn, request, name);
+          return await invokeCloudFunction(fn, request, name, entry.validator?.timeoutMs);
         }
         // An API key invoked this function: the chain it starts keeps the key's scopes, so every Zen.Cloud.run in
         // it reaches only what the key covers (core/context.ts keyChain). HTTP and MCP both run through here.
@@ -384,7 +384,7 @@ export const CloudCodeTrait = createTraitDescriptor({
             ...(store ?? { appId: appToUse("cloud.run") ?? "" }),
             keyChain: { scopes: keyScopes.map(String) },
           },
-          () => invokeCloudFunction(fn, request, name),
+          () => invokeCloudFunction(fn, request, name, entry.validator?.timeoutMs),
         );
       },
 
