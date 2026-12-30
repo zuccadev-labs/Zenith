@@ -62,6 +62,8 @@ export interface Crud {
   ): Promise<void>;
   distinct?(collection: string, field: string, where?: Where): Promise<unknown[]>;
   aggregate?(collection: string, pipeline: Doc[]): Promise<Doc[]>;
+  /** Runs `fn` so that all of its writes are stored or none (MongoDB with a replica set). */
+  transaction?<T>(fn: () => Promise<T>): Promise<T>;
   normalizeStoredValues?(): Promise<{ collections: number }>;
 }
 
@@ -232,6 +234,11 @@ export function createDb(crud: () => Crud) {
       const x = c();
       if (!x.aggregate) throw unsupported("aggregate");
       return x.aggregate(cls, pipeline);
+    },
+    transaction: <T>(fn: () => Promise<T>): Promise<T> => {
+      const x = c();
+      if (!x.transaction) throw unsupported("transaction");
+      return x.transaction(fn);
     },
     /** Migration 002 on adapters that store Parse values natively (MongoDB); a no-op elsewhere. */
     normalizeStoredValues: async () => {

@@ -31,9 +31,11 @@ import {
   object,
   oneOf,
 } from "../../core/openapi-body.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
+import { clientContext, requestInfo } from "../cloud/request-info.ts";
 import { type DataOperation, dataScope, missingKeyScope } from "../../security/api-keys/scopes.ts";
 import {
   aclAllows,
@@ -52,11 +54,14 @@ import {
   clpRowAllows,
   defaultAcl,
   type Doc,
+  dropKeys,
   fieldList,
   forClient,
   includeList,
+  includesOf,
   isServerClass,
   joinClass,
+  keyList,
   MAX_BATCH,
   normalizeCloudAcl,
   opsOnCreate,
@@ -65,6 +70,7 @@ import {
   relationClassOf,
   relationOps,
   rowReadable,
+  selectKeys,
   tenantRowAllows,
   triggerChanges,
   undeclaredFields,
@@ -320,11 +326,25 @@ export const RestCrudTrait = createTraitDescriptor({
     let allowClientClassCreation = false;
     let idempotency: false | { ttlSeconds?: number } = {};
 
-    const hooks = (caller: Caller) => ({
+    /** The request of a trigger, without its object. One per operation: its before and after triggers share `context`. */
+    const hooks = (caller: Caller, ctx?: any) => ({
       user: caller.user ?? undefined,
       master: caller.master,
       ...(caller.readOnly ? { readOnly: true } : {}),
+      ip: ctx?.clientIp as string | undefined,
+      installationId: ctx?.installationId as string | undefined,
+      headers: ctx?.requestInfo?.headers as Record<string, string> | undefined,
+      context: clientContext(ctx?.requestInfo?.context),
     });
+
+    /** What waits for the running `/batch` transaction to be stored: nobody is told of a write that is undone. */
+    const committing = new AsyncLocalStorage<{ waiting: (() => unknown)[]; done?: boolean }>();
+    const onceStored = async (fn: () => unknown) => {
+      const t = committing.getStore();
+      // Bound: an afterSave of a write its own beforeSave made is still known as such (cloudcode.trait.ts, `once`).
+      if (t && !t.done) t.waiting.push(AsyncLocalStorage.bind(fn));
+      else await fn();
+    };
 
     /** Tells LiveQuery (realtime trait) about a write. It filters per subscriber; a failure never fails the write. */
     const liveQuery = (
@@ -730,14 +750,42 @@ export const RestCrudTrait = createTraitDescriptor({
       }
     };
 
-    const project = (obj: Doc, keys: string[]) =>
-      keys.length
-        ? Object.fromEntries(
-          Object.entries(obj).filter(([k]) =>
-            ["objectId", "createdAt", "updatedAt", ...keys].includes(k)
+    /** `include`, `keys` and `excludeKeys` of a query. `*` or `includeAll`: every pointer the objects have. */
+    const shape = (query: Record<string, any>) => {
+      const keys = keyList(query.keys ?? query.fields);
+      const exclude = keyList(query.excludeKeys);
+      const named = String(query.include ?? "").split(",").map((p) => p.trim());
+      const all = named.includes("*") || query.includeAll === true || query.includeAll === "true";
+      const asked = [
+        // A value that is not text is refused by includeList.
+        ...(typeof (query.include ?? "") === "string" ? named.filter((p) => p !== "*") : []),
+        ...includesOf([...keys, ...exclude]),
+      ];
+      if (typeof (query.include ?? "") !== "string") includeList(query.include);
+      return { keys, exclude, all, includes: includeList(asked.join(",")) };
+    };
+    type Shape = ReturnType<typeof shape>;
+
+    /** Expands what the query includes; its keys, with the fields `includeAll` brings (Parse adds them). */
+    const include = async (rows: Doc[], q: Shape, caller: Caller): Promise<string[]> => {
+      if (!q.all) {
+        await expandAll(rows, q.includes, caller);
+        return q.keys;
+      }
+      const found = [
+        ...new Set(
+          rows.flatMap((r) =>
+            Object.keys(r).filter((k) =>
+              (Array.isArray(r[k]) ? r[k] : [r[k]]).some((v: unknown) =>
+                isPointer(v) && (v as Doc).__type === "Pointer"
+              )
+            )
           ),
-        )
-        : obj;
+        ),
+      ];
+      await expandAll(rows, includeList([...found, ...q.includes].join(",")), caller);
+      return q.keys.length ? [...q.keys, ...found.filter((k) => !q.keys.includes(k))] : [];
+    };
 
     /** What the client sent, Parse operations included, against the declared field types: 111 on a mismatch. */
     const checkTypes = (className: string, sent: Doc) => {
@@ -1024,14 +1072,16 @@ export const RestCrudTrait = createTraitDescriptor({
       className: string,
       data: Doc,
       caller: Caller,
+      ctx: any,
       relations: RelationChange[] = [],
       cw?: CloudWrite,
     ) => {
       const triggers = cw?.triggers !== false;
+      const request = { ...hooks(caller, ctx), object: data };
       // The schema's defaultValue fills what the client leaves out (Parse Server), before it is validated.
       schema?.applyDefaults?.(className, data);
       validate(className, data);
-      if (triggers) await cloud.runBeforeSave(className, { object: data, ...hooks(caller) });
+      if (triggers) await cloud.runBeforeSave(className, request);
       // A beforeSave trigger may change the object (Parse Server); the result is validated again.
       for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
       // Cloud Code may date what it imports (Zen.DB.insert kept a createdAt it was given); a client never.
@@ -1044,12 +1094,13 @@ export const RestCrudTrait = createTraitDescriptor({
         await db.create(className, data).catch(duplicateAs137(className)),
       );
       if (relations.length) await applyRelations(className, created.objectId, relations);
-      rolesChanged(className);
-      if (triggers) await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
-      if (!cw?.silent) {
+      await onceStored(async () => {
+        rolesChanged(className);
+        if (triggers) await cloud.runAfterSave(className, { ...request, object: created });
+        if (cw?.silent) return;
         deps.traits["events"]?.emit?.(`${className}.created`, created);
         liveQuery("create", className, created);
-      }
+      });
       return created;
     };
 
@@ -1143,6 +1194,7 @@ export const RestCrudTrait = createTraitDescriptor({
         className,
         data,
         caller,
+        ctx,
         relations,
         // The id its request id gives it (idempotency.ts), so that a repeat never makes a twin.
         !cw && ctx?.newObjectId ? { triggers: true, objectId: ctx.newObjectId } : cw && {
@@ -1198,6 +1250,11 @@ export const RestCrudTrait = createTraitDescriptor({
         const { authData, ...rest } = fields;
         fields = ownProfileWrite(rest, existing);
         if (authData !== undefined) {
+          if (committing.getStore()) {
+            throw forbidden(
+              "authData cannot change in a transaction: engine-auth is not part of it.",
+            );
+          }
           const um = deps.traits["user-manager"];
           const linker = um?.linkAuthData;
           if (typeof linker !== "function") ownProfileWrite({ authData }, existing); // 119, as before
@@ -1224,13 +1281,8 @@ export const RestCrudTrait = createTraitDescriptor({
       validate(className, merged, written);
       const given = structuredClone(merged);
       const triggers = cw?.triggers !== false;
-      if (triggers) {
-        await cloud.runBeforeSave(className, {
-          object: merged,
-          original: existing,
-          ...hooks(caller),
-        });
-      }
+      const request = { ...hooks(caller, ctx), object: merged, original: existing };
+      if (triggers) await cloud.runBeforeSave(className, request);
       // What the trigger changed is saved too (Parse Server); before, only creates kept it.
       const changed = triggerChanges(given, merged);
       Object.assign(store, changed);
@@ -1266,19 +1318,16 @@ export const RestCrudTrait = createTraitDescriptor({
       }
       // A refused link answers its error; the profile fields of the same write stay saved.
       if (link) await link();
-      rolesChanged(className);
       const original = forClient(existing);
-      if (triggers) {
-        await cloud.runAfterSave(className, {
-          object: updated,
-          original,
-          ...hooks(caller),
-        });
-      }
-      if (!cw?.silent) {
+      await onceStored(async () => {
+        rolesChanged(className);
+        if (triggers) {
+          await cloud.runAfterSave(className, { ...request, object: updated, original });
+        }
+        if (cw?.silent) return;
         deps.traits["events"]?.emit?.(`${className}.updated`, updated);
         liveQuery("update", className, updated, original);
-      }
+      });
       if (className === USER && !caller.master) return publicProfile(updated);
       // The answer to a write does not carry what the caller could not read back.
       return shown(className, await clpFor(className, caller, def), caller, updated);
@@ -1299,7 +1348,8 @@ export const RestCrudTrait = createTraitDescriptor({
       if (scoped) requireRequestTenant(caller.requestTenant, false);
       const existing = forClient(await readFor(className, objectId, "delete", caller, def));
       const unchanged = whileUnchanged(className, existing, ctx);
-      if (triggers) await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
+      const request = { ...hooks(caller, ctx), object: existing };
+      if (triggers) await cloud.runBeforeDelete(className, request);
       if (unchanged && db.supports?.("deleteIf")) {
         const still = { ...unchanged, ...(scoped ? { tenantId: caller.requestTenant! } : {}) };
         if (!await db.deleteIf(className, objectId, still)) throw objectChanged(className);
@@ -1310,10 +1360,12 @@ export const RestCrudTrait = createTraitDescriptor({
       } else {
         await db.delete(className, objectId);
       }
-      rolesChanged(className);
-      if (triggers) await cloud.runAfterDelete(className, { object: existing, ...hooks(caller) });
-      deps.traits["events"]?.emit?.(`${className}.deleted`, existing);
-      liveQuery("delete", className, existing);
+      await onceStored(async () => {
+        rolesChanged(className);
+        if (triggers) await cloud.runAfterDelete(className, { ...request, object: existing });
+        deps.traits["events"]?.emit?.(`${className}.deleted`, existing);
+        liveQuery("delete", className, existing);
+      });
       return {};
     };
 
@@ -1351,14 +1403,14 @@ export const RestCrudTrait = createTraitDescriptor({
         }
         checkProtectedQuery(className, clp, caller, where, order);
         const { limit, skip } = clientPaging(query.limit, query.skip);
-        const includes = includeList(query.include);
         const asked = String(query.keys ?? query.fields ?? "").split(",").map((k) => k.trim());
         const textScore = asked.includes("$score");
-        const keys = fieldList(asked.map((k) => k === "$score" ? "score" : k).join(","));
-        await cloud.runBeforeFind(className, {
-          query: { where, order, limit, skip },
-          ...hooks(caller),
+        const q = shape({
+          ...query,
+          keys: asked.map((k) => k === "$score" ? "score" : k).join(","),
         });
+        const request = { ...hooks(caller, ctx), query: { where, order, limit, skip } };
+        await cloud.runBeforeFind(className, request);
 
         const resolved = await resolveSubqueries(className, where, caller);
         const filter = readFilter(className, resolved, caller, def, "find");
@@ -1370,11 +1422,11 @@ export const RestCrudTrait = createTraitDescriptor({
         });
         // Defence in depth: the filter already asked the database for all of it.
         results = results.filter((r) => rowReadable(className, r, caller, def, "find"));
-        await expandAll(results, includes, caller);
+        const keys = await include(results, q, caller);
         // Hidden before `keys` projects: a `userField:` needs its pointer even when `keys` leaves it out.
         const hide = await hiddenOf(className, caller);
         results = results.map((r) =>
-          forClient(project(shown(className, clp, caller, r, hide), keys))
+          forClient(dropKeys(selectKeys(shown(className, clp, caller, r, hide), keys), q.exclude))
         );
         await signFiles(results, caller, ctx);
 
@@ -1389,7 +1441,7 @@ export const RestCrudTrait = createTraitDescriptor({
               rowReadable(className, r, caller, def, "count")
             ).length;
         }
-        await cloud.runAfterFind(className, { results, ...hooks(caller) });
+        await cloud.runAfterFind(className, { ...request, results });
         return response;
       },
 
@@ -1403,15 +1455,17 @@ export const RestCrudTrait = createTraitDescriptor({
         const caller = callerOf(ctx);
         const def = await classFor(className, "get", caller);
         const clp = await clpFor(className, caller, def);
-        await cloud.runBeforeFind(className, { objectId, query, ...hooks(caller) });
+        const q = shape(query);
+        const request = { ...hooks(caller, ctx), objectId, query };
+        await cloud.runBeforeFind(className, request);
         const read = await readFor(className, objectId, "get", caller, def, ctx);
-        await expandAll([read], includeList(query.include), caller);
+        const keys = await include([read], q, caller);
         const obj = forClient(
           shown(className, clp, caller, read, await hiddenOf(className, caller)),
         );
-        await cloud.runAfterFind(className, { object: obj, ...hooks(caller) });
+        await cloud.runAfterFind(className, { ...request, object: obj });
         const visible = className === USER && !caller.master ? publicProfile(obj) : obj;
-        const out = project(visible, fieldList(query.keys ?? query.fields));
+        const out = dropKeys(selectKeys(visible, keys), q.exclude);
         await signFiles([out], caller, ctx);
         return out;
       },
@@ -1470,6 +1524,7 @@ export const RestCrudTrait = createTraitDescriptor({
               INSTALLATION,
               opsOnCreate({ ...data, ACL: installationAcl(caller) }),
               caller,
+              ctx,
             ),
             created: true,
           };
@@ -1615,7 +1670,7 @@ export const RestCrudTrait = createTraitDescriptor({
         const caller = callerOf(ctx);
         if (!caller.master) throw forbidden("Exporting a whole class needs the master key.");
         const def = await classFor(className, "find", caller);
-        const keys = fieldList(query.keys);
+        const keys = keyList(query.keys);
         const where = await resolveSubqueries(
           className,
           await whereFor(className, query.where ?? {}, caller),
@@ -1623,7 +1678,7 @@ export const RestCrudTrait = createTraitDescriptor({
         );
         const hide = await hiddenOf(className, caller);
         const out = (rows: Doc[]) =>
-          rows.map((r) => forClient(project(shown(className, def, caller, r, hide), keys)));
+          rows.map((r) => forClient(selectKeys(shown(className, def, caller, r, hide), keys)));
         for await (const rows of idPages(db, className, where, pageSize)) yield out(rows);
       },
 
@@ -1766,37 +1821,81 @@ export const RestCrudTrait = createTraitDescriptor({
       },
 
       /**
-       * Parse batch: up to 50 requests, run one by one (not a transaction). Paths may carry the mount prefix
-       * (`/parse/classes/…`), as the Parse SDKs send them. `/users/:objectId` and `/roles[/:objectId]` resolve to
-       * `_User` and `_Role` as the router's Parse aliases do, so each operation takes the same path as the route it
-       * stands for (batchTarget). Sign-up and `/users/me` are refused per operation.
+       * Parse batch: up to 50 requests, run one by one. Paths may carry the mount prefix (`/parse/classes/…`), as the
+       * Parse SDKs send them. `/users/:objectId` and `/roles[/:objectId]` resolve to `_User` and `_Role` as the
+       * router's Parse aliases do, so each operation takes the same path as the route it stands for (batchTarget).
+       * Sign-up and `/users/me` are refused per operation.
+       *
+       * `transaction: true`: all of them are stored or none, and the first refusal is the answer. What beforeSave
+       * and beforeDelete write is part of it; afterSave, the events and LiveQuery wait until it is stored.
        */
-      batch: async (requests: unknown, ctx: any) => {
+      batch: async (requests: unknown, ctx: any, transaction = false) => {
         if (!Array.isArray(requests) || requests.length === 0 || requests.length > MAX_BATCH) {
           throw ZenithErrors.invalidQuery(
             `requests must be an array of 1 to ${MAX_BATCH} operations.`,
           );
         }
+        const run = async (r: Doc): Promise<unknown> => {
+          const { className, objectId } = batchTarget(r?.method, r?.path);
+          const body = r.body ?? {};
+          if (r.method === "POST" && !objectId) {
+            return await traitApi.createObject(className, body, ctx);
+          }
+          if (r.method === "GET") {
+            return objectId
+              ? await traitApi.getObject(className, objectId, body, ctx)
+              : await traitApi.listClass(className, body, ctx);
+          }
+          if (r.method === "PUT" && objectId) {
+            return await traitApi.updateObject(className, objectId, body, ctx);
+          }
+          if (r.method === "DELETE" && objectId) {
+            return await traitApi.deleteObject(className, objectId, ctx);
+          }
+          throw ZenithErrors.invalidQuery(`Unsupported batch operation: ${r?.method} ${r?.path}`);
+        };
+        if (transaction) {
+          if (!db.supports?.("transaction")) {
+            throw new ZenithError(
+              ZenithErrorCode.COMMAND_UNAVAILABLE,
+              "transaction: true needs one MongoDB database, without field encryption or class databases: " +
+                "nothing was written.",
+              400,
+            );
+          }
+          // A class made on its first object is made before: undone with the rest, this process would still know it.
+          if (allowClientClassCreation) {
+            for (const r of requests as Doc[]) {
+              const { className, objectId } = batchTarget(r?.method, r?.path);
+              if (r.method === "POST" && !objectId) {
+                await classFor(className, "create", callerOf(ctx), true);
+              }
+            }
+          }
+          let stored: { waiting: (() => unknown)[]; done?: boolean } = { waiting: [] };
+          let results: Doc[];
+          try {
+            results = await db.transaction(() => {
+              stored = { waiting: [] }; // a run that MongoDB undid leaves nothing to tell
+              return committing.run(stored, async () => {
+                const out: Doc[] = [];
+                for (const r of requests as Doc[]) out.push({ success: await run(r) });
+                return out;
+              });
+            });
+          } catch (e) {
+            invalidateRoleCaches(); // it may have read a role that is not stored after all
+            throw e;
+          } finally {
+            stored.done = true;
+          }
+          for (const fn of stored.waiting) await fn();
+          return results;
+        }
         const results: Doc[] = [];
         for (const r of requests as Doc[]) {
           try {
-            const { className, objectId } = batchTarget(r?.method, r?.path);
-            const body = r.body ?? {};
-            let out: unknown;
-            if (r.method === "POST" && !objectId) {
-              out = await traitApi.createObject(className, body, ctx);
-            } else if (r.method === "GET") {
-              out = objectId
-                ? await traitApi.getObject(className, objectId, body, ctx)
-                : await traitApi.listClass(className, body, ctx);
-            } else if (r.method === "PUT" && objectId) {
-              out = await traitApi.updateObject(className, objectId, body, ctx);
-            } else if (r.method === "DELETE" && objectId) {
-              out = await traitApi.deleteObject(className, objectId, ctx);
-            } else {throw ZenithErrors.invalidQuery(
-                `Unsupported batch operation: ${r?.method} ${r?.path}`,
-              );}
-            results.push({ success: out });
+            results.push({ success: await run(r) });
           } catch (e) {
             if (!(e instanceof ZenithError)) {
               console.error("[ZenithRestCrud] batch operation failed:", e);
@@ -1896,11 +1995,17 @@ export const RestCrudTrait = createTraitDescriptor({
           summary: "Lista los objetos de una clase",
           parameters: [
             classParam,
-            ...["where", "limit", "skip", "order", "include", "keys", "count"].map((name) => ({
-              name,
-              in: "query",
-              schema: { type: "string" },
-            })),
+            ...[
+              "where",
+              "limit",
+              "skip",
+              "order",
+              "include",
+              "includeAll",
+              "keys",
+              "excludeKeys",
+              "count",
+            ].map((name) => ({ name, in: "query", schema: { type: "string" } })),
           ],
         },
         handler: async (req: Request, ctx: any) =>
@@ -1914,11 +2019,15 @@ export const RestCrudTrait = createTraitDescriptor({
         scope: "per-operation" as const,
         _openapi: {
           summary: "Lee un objeto",
-          parameters: [classParam, idParam, {
-            name: "include",
-            in: "query",
-            schema: { type: "string" },
-          }],
+          parameters: [
+            classParam,
+            idParam,
+            ...["include", "includeAll", "keys", "excludeKeys"].map((name) => ({
+              name,
+              in: "query",
+              schema: { type: "string" },
+            })),
+          ],
         },
         handler: async (req: Request, ctx: any) =>
           json(await traitApi.getObject(p(ctx).className, p(ctx).objectId, queryOf(req), ctx)),
@@ -2033,10 +2142,13 @@ export const RestCrudTrait = createTraitDescriptor({
         scope: "per-operation" as const,
         _openapi: {
           summary: "Hasta 50 operaciones en una petición",
-          description: "No es una transacción: cada operación se aplica por su cuenta.",
+          description:
+            "Cada operación se aplica por su cuenta. Con transaction: true se guardan todas o ninguna, y la respuesta es el error de la primera que falla; necesita MongoDB como replica set (108 sin él).",
         },
-        handler: async (req: Request, ctx: any) =>
-          json(await traitApi.batch((await bodyOf(req))?.requests, ctx)),
+        handler: async (req: Request, ctx: any) => {
+          const body = await bodyOf(req);
+          return json(await traitApi.batch(body?.requests, ctx, body?.transaction === true));
+        },
       },
     ];
 
@@ -2097,6 +2209,7 @@ export const RestCrudTrait = createTraitDescriptor({
             body: "object",
           }, { required: ["method"] }),
         },
+        transaction: "boolean Todas las operaciones o ninguna",
       }, { required: ["requests"] }),
     });
 
@@ -2153,21 +2266,28 @@ export const RestCrudTrait = createTraitDescriptor({
     // as an anonymous caller and the ACL and CLP decide (crud.guard.ts). A dead session token is a 209, not
     // anonymous. The request's origin travels in ctx so the file URLs of the answer are absolute.
     const routes = crud_routes.map((r) =>
-      r.path.includes(INSTALLATION) ? r : {
-        ...r,
-        handler: async (req: Request, ctx: any) => {
-          refuseDeadSession(req, ctx);
-          const writes = r.method !== "GET" && r.path.startsWith("/classes/");
-          const own = {
-            ...ctx,
-            fileUrlBase: deps.traits["storage"]?.urlBase?.(req),
-            ...(writes ? { ifUpdatedAt: req.headers.get("Zen-If-Updated-At") ?? undefined } : {}),
-          };
-          const requestId = writes && idempotency ? requestIdOf(req) : undefined;
-          if (!requestId || !idempotency) return await r.handler(req, own);
-          return await once(req, own, requestId, r, idempotency.ttlSeconds);
-        },
-      }
+      r.path.includes(INSTALLATION)
+        ? {
+          ...r,
+          handler: (req: Request, ctx: any) =>
+            r.handler(req, { ...ctx, requestInfo: requestInfo(req, ctx) }),
+        }
+        : {
+          ...r,
+          handler: async (req: Request, ctx: any) => {
+            refuseDeadSession(req, ctx);
+            const writes = r.method !== "GET" && r.path.startsWith("/classes/");
+            const own = {
+              ...ctx,
+              requestInfo: requestInfo(req, ctx),
+              fileUrlBase: deps.traits["storage"]?.urlBase?.(req),
+              ...(writes ? { ifUpdatedAt: req.headers.get("Zen-If-Updated-At") ?? undefined } : {}),
+            };
+            const requestId = writes && idempotency ? requestIdOf(req) : undefined;
+            if (!requestId || !idempotency) return await r.handler(req, own);
+            return await once(req, own, requestId, r, idempotency.ttlSeconds);
+          },
+        }
     );
 
     return {

@@ -78,8 +78,9 @@ export type FieldValue<F, K> = K extends keyof F ? F[K] : K extends keyof Zenith
 /** The names of the fields that can be written: not those the server sets. */
 export type WritableName<F> = Exclude<keyof F, keyof ZenithServerFields> & string;
 
-/** What can be written in a field that reads as `V`: a pointer and never the object, and changes for a relation. */
+/** What can be written in a field that reads as `V`: a pointer or a ZenithObject, and changes for a relation. */
 export type WritableValue<V> = V extends ZenithRelation<infer C> ? ZenithRelationChange<C>
+  : V extends ZenithPointer ? V | QueriedObject
   : V extends { __type: "Object" } ? never
   : V;
 
@@ -93,7 +94,7 @@ type Compared<V> = V extends ZenithPointer<infer C> | ZenithRelation<infer C> ? 
   : V extends Date ? Date | ZenithDate
   : V;
 
-/** A ZenithObject, by what a query reads of it. */
+/** A ZenithObject, by what makes its Pointer. */
 interface QueriedObject {
   className: string;
   objectId?: string;

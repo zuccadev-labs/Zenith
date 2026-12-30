@@ -2,6 +2,12 @@ import { RESTController } from "../rest/RESTController.js";
 import { ZenithObject } from "./ZenithObject.js";
 import type { FieldName, FieldsOf, QueryName, QueryValue } from "../types/fields.js";
 
+/** A value to compare with: an object, whole or not, as its Pointer. */
+const comparable = (value: any) =>
+  value && typeof value === "object" && value.objectId && value.className
+    ? { __type: "Pointer", className: value.className, objectId: value.objectId }
+    : value;
+
 /**
  * @class ZenithQuery
  * Full parity with Parse.Query. Fluent, chainable API for querying objects.
@@ -22,6 +28,7 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   private _order?: string[];
   private _include?: string[];
   private _keys?: string[];
+  private _exclude?: string[];
   private _count?: boolean;
 
   constructor(className: string) {
@@ -31,17 +38,12 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   // ─── Equality Constraints ──────────────────────────────────────────────────
 
   public equalTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
-    // Support passing a ZenithObject as a pointer value
-    if (value && typeof value === "object" && value.objectId && value.className) {
-      this._where[key] = { __type: "Pointer", className: value.className, objectId: value.objectId };
-    } else {
-      this._where[key] = value;
-    }
+    this._where[key] = comparable(value);
     return this;
   }
 
   public notEqualTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
-    this._where[key] = { $ne: value };
+    this._where[key] = { $ne: comparable(value) };
     return this;
   }
 
@@ -70,17 +72,17 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   // ─── Array/Set Constraints ────────────────────────────────────────────────
 
   public containedIn<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
-    this._where[key] = { $in: values };
+    this._where[key] = { $in: values.map(comparable) };
     return this;
   }
 
   public notContainedIn<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
-    this._where[key] = { $nin: values };
+    this._where[key] = { $nin: values.map(comparable) };
     return this;
   }
 
   public containsAll<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
-    this._where[key] = { $all: values };
+    this._where[key] = { $all: values.map(comparable) };
     return this;
   }
 
@@ -184,6 +186,18 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
     return this;
   }
 
+  /** Brings the object behind every Pointer of the results, one level deep. */
+  public includeAll(): this {
+    this._include = [...(this._include ?? []), "*"];
+    return this;
+  }
+
+  /** Leaves these fields out of the results; `author.email` leaves one out of an included object. */
+  public exclude(keys: QueryName<FieldsOf<T>> | QueryName<FieldsOf<T>>[]): this {
+    this._exclude = Array.isArray(keys) ? keys : keys.split(",").map(s => s.trim());
+    return this;
+  }
+
   public select(keys: QueryName<FieldsOf<T>> | QueryName<FieldsOf<T>>[]): this {
     this._keys = Array.isArray(keys) ? keys : keys.split(",").map(s => s.trim());
     return this;
@@ -197,10 +211,18 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
     if (this._limit !== undefined) params.limit = this._limit;
     if (this._skip !== undefined) params.skip = this._skip;
     if (this._order?.length) params.order = this._order.join(",");
-    if (this._include?.length) params.include = this._include.join(",");
-    if (this._keys?.length) params.keys = this._keys.join(",");
+    Object.assign(params, this._fields());
     if (this._count) params.count = 1;
     return params;
+  }
+
+  /** What each object of the answer brings. */
+  private _fields(): Record<string, string> {
+    return {
+      ...(this._include?.length ? { include: this._include.join(",") } : {}),
+      ...(this._keys?.length ? { keys: this._keys.join(",") } : {}),
+      ...(this._exclude?.length ? { excludeKeys: this._exclude.join(",") } : {}),
+    };
   }
 
   private _toObject(item: any): T {
@@ -231,9 +253,7 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
    * Retrieves a single object by its objectId.
    */
   public async get(objectId: string, options?: { useMasterKey?: boolean; sessionToken?: string }): Promise<T> {
-    const params: any = {};
-    if (this._include?.length) params.include = this._include.join(",");
-    const res = await RESTController.request("GET", `/classes/${this.className}/${objectId}`, params, options);
+    const res = await RESTController.request("GET", `/classes/${this.className}/${objectId}`, this._fields(), options);
     return this._toObject(res);
   }
 

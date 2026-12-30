@@ -30,7 +30,7 @@ Deno.test("parse-js-body: credentials become headers; a GET carries the rest as 
       _ClientVersion: "js8.7.0",
       _InstallationId: "iid",
       _SessionToken: "r:tok",
-      _context: { a: 1 },
+      _context: { a: "ñ" },
     }),
     1024,
   );
@@ -46,6 +46,7 @@ Deno.test("parse-js-body: credentials become headers; a GET carries the rest as 
   assertEquals(out.headers.get("X-Parse-Session-Token"), "r:tok");
   assertEquals(out.headers.get("X-Parse-Installation-Id"), "iid");
   assertEquals(out.headers.get("X-Parse-Client-Version"), "js8.7.0");
+  assertEquals(JSON.parse(out.headers.get("X-Parse-Cloud-Context")!), { a: "ñ" });
   // deno-lint-ignore no-explicit-any
   assertEquals((out as any).__socketAddr, { hostname: "198.51.100.7" });
 });

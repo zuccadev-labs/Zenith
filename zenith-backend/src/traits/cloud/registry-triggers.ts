@@ -5,22 +5,32 @@
  * The traits that own each moment call this (cloud code for classes and files, engine-auth for login and logout).
  * It works the same in `zen dev` and in a compiled app: no copying at load time.
  */
-import { _cloudCodeRegistry, type CloudValidator } from "../../core/cloud.ts";
-import { checkValidator } from "./validator.ts";
+import { _cloudCodeRegistry, type CloudValidator, ZenDB } from "../../core/cloud.ts";
+import { checkValidator, type ValidatedCaller } from "./validator.ts";
 
 // deno-lint-ignore no-explicit-any
 export type TriggerRequest = Record<string, any>;
 
 /** Triggers whose validator checks `fields` on `request.object` (on an update, with `request.original`). */
 const SAVES = new Set(["beforeSave", "beforeSaveFile"]);
+/** Triggers whose validator reads `fields` of `request.object` and changes nothing: the object is what it is. */
+const READS = new Set(["afterSave", "beforeDelete", "afterDelete", "beforeLogin", "afterLogin"]);
+
+/** The stored `_User` of the app the request is for: what `requireUserKeys` reads. */
+export const profileOf = (userId: string): Promise<Record<string, unknown> | null> =>
+  ZenDB.getAdapter().findOne("_User", { where: { objectId: userId } });
 
 /** The caller as validators see it, from a trigger request (`user` with `roles`, `master`). */
-export function callerOfRequest(r: TriggerRequest) {
+export function callerOfRequest(r: TriggerRequest): ValidatedCaller {
+  const id = r.user?.objectId ? String(r.user.objectId) : undefined;
   return {
     master: r.master === true,
-    user: r.user?.objectId
-      ? { objectId: String(r.user.objectId), roles: (r.user.roles ?? []).map(String) }
-      : undefined,
+    ...(id
+      ? {
+        user: { objectId: id, roles: (r.user.roles ?? []).map(String) },
+        profile: () => profileOf(id),
+      }
+      : {}),
   };
 }
 
@@ -31,10 +41,13 @@ export async function validateTrigger(
   r: TriggerRequest,
 ): Promise<void> {
   if (!v) return;
-  if (SAVES.has(category) && r.object && typeof r.object === "object") {
-    await checkValidator(v, callerOfRequest(r), r.object, r.original);
+  const object = r.object && typeof r.object === "object" ? r.object : undefined;
+  if (object && SAVES.has(category)) {
+    await checkValidator(v, callerOfRequest(r), object, r.original ?? null, r);
+  } else if (object && READS.has(category)) {
+    await checkValidator(v, callerOfRequest(r), { ...object }, undefined, r);
   } else {
-    await checkValidator({ ...v, fields: undefined }, callerOfRequest(r), {});
+    await checkValidator({ ...v, fields: undefined }, callerOfRequest(r), {}, undefined, r);
   }
 }
 
@@ -49,7 +62,6 @@ export async function runRegistryTrigger(
 ): Promise<{ ran: boolean; out?: unknown }> {
   const entry = _cloudCodeRegistry.getTrigger(category as never, key);
   if (!entry) return { ran: false };
-  await validateTrigger(entry.validator, category, r);
   // Copied with its getters unread: a file trigger's `data` may refuse to be read (storage.trait.ts).
   const request = Object.defineProperties({
     className: key,
@@ -58,7 +70,11 @@ export async function runRegistryTrigger(
       info: (...a: unknown[]) => console.log(`[Cloud:${category}:${key}]`, ...a),
       error: (...a: unknown[]) => console.error(`[Cloud:${category}:${key}]`, ...a),
     },
-  }, Object.getOwnPropertyDescriptors(r));
+  }, Object.getOwnPropertyDescriptors(r)) as TriggerRequest;
+  await validateTrigger(entry.validator, category, request);
   // deno-lint-ignore no-explicit-any
-  return { ran: true, out: await (entry.handler as any)(request) };
+  const out = await (entry.handler as any)(request);
+  // A handler may put another object in its place instead of adding to it (Parse merges it back).
+  if (r.context && request.context !== r.context) Object.assign(r.context, request.context);
+  return { ran: true, out };
 }
