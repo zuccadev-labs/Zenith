@@ -56,7 +56,8 @@ import { denied } from "../../core/router.ts";
 import { functionScope } from "../../security/api-keys/scopes.ts";
 import { outcomeOfCode } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
-import { ZenithError } from "../../core/errors.ts";
+import { sha256Hex } from "../../core/crypto.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import {
   asValidator,
@@ -301,7 +302,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         if (typeof name !== "string" || typeof fn !== "function") {
           throw new Error("define(name, fn): both required");
         }
-        registeredFunctions.set(name, { fn, validator: asValidator(name, validator) });
+        registeredFunctions.set(name, { fn, validator: asValidator(name, validator, "function") });
         return { name, registeredAt: new Date().toISOString() };
       },
 
@@ -345,6 +346,24 @@ export const CloudCodeTrait = createTraitDescriptor({
             user,
             apiKey: !!context.apiKey,
             ...(user ? { profile: () => profileOf(user.objectId) } : {}),
+            count: async (limit) => {
+              const { zone = "ip" } = limit, token = context.sessionToken;
+              const who = zone === "global"
+                ? "all"
+                : zone === "user" && user
+                ? `user:${user.objectId}`
+                : zone === "session" && token
+                ? `session:${await sha256Hex(String(token))}`
+                : `ip:${request.ip ?? "unknown"}`;
+              const limiter = deps.traits?.["ratelimit"];
+              if (!limiter?.limit) throw ZenithErrors.internal("rate limiter unavailable");
+              const { allowed } = await limiter.limit(
+                `fn:${name}:${who}`,
+                limit.requestCount,
+                limit.requestTimeWindow,
+              );
+              if (!allowed) throw ZenithErrors.rateLimited(limit.errorResponseMessage);
+            },
           },
           params,
           undefined,
@@ -804,6 +823,7 @@ export const CloudCodeTrait = createTraitDescriptor({
                 : {}),
               ...requestInfo(req, ctx),
               ipSource: ctx?.clientIpSource,
+              sessionToken: ctx?.sessionToken,
               principal: ctx?.principal,
               tenantId: ctx?.tenantId,
               license: ctx?.license,
@@ -829,7 +849,7 @@ export const CloudCodeTrait = createTraitDescriptor({
               const reason = e instanceof ZenReauthRequired || e instanceof ZenLicenseRequired
                 ? { reason: e.reason }
                 : {};
-              return json(400, {
+              return json(code === ZenithErrorCode.REQUEST_LIMIT_EXCEEDED ? 429 : 400, {
                 ...(e instanceof ZenithError ? e.extra : {}),
                 code,
                 error: err.message ?? "Cloud function failed.",

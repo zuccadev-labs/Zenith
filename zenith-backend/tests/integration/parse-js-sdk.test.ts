@@ -60,6 +60,10 @@ Deno.test({
         Zen.Cloud.define("hello", (r: Any) => `hello ${r.params.name}, ${r.user?.id ?? "nobody"}`, {
           requireUser: true,
         });
+        Zen.Cloud.define("twice", () => "ok", {
+          requireUser: true,
+          rateLimit: { requestCount: 2, requestTimeWindow: 3_600_000, zone: "user" },
+        });
         Zen.Cloud.beforeSave("Post", (r: Any) => {
           if (r.object.title === "forbidden") throw new Error("not that title");
         });
@@ -263,6 +267,20 @@ Deno.test({
           await Parse.Cloud.run("hello", { name: "ana" }, as(ana)),
           `hello ana, ${ana.id}`,
         );
+        for (const want of ["ok", "ok"]) {
+          assertEquals(await Parse.Cloud.run("twice", {}, as(ana)), want);
+        }
+        assertEquals(await code(Parse.Cloud.run("twice", {}, as(ana))), 155);
+        const over = await fetch(`${base}/functions/twice`, {
+          method: "POST",
+          headers: {
+            "X-Parse-Application-Id": appId,
+            "X-Parse-Session-Token": ana.getSessionToken(),
+          },
+          body: "{}",
+        });
+        assertEquals([over.status, (await over.json()).code], [429, 155]);
+        assertEquals(await Parse.Cloud.run("twice", {}, as(bob)), "ok");
         // Parse answers 141: here a function that does not exist looks like one the caller may not run.
         assertEquals(await code(Parse.Cloud.run("missing", {}, as(ana))), 119);
       });

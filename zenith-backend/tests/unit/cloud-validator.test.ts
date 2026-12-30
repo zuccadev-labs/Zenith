@@ -435,3 +435,60 @@ Deno.test("cloud triggers: context set in one reaches the next; headers go witho
     );
   }
 });
+
+Deno.test("cloud validator: rateLimit counts per caller, after the access and before the params", async () => {
+  const counts = new Map<string, number>();
+  const cloud = (CloudCodeTrait as any).create({
+    traits: {
+      ratelimit: {
+        limit: (key: string, max: number, windowMs: number) => {
+          assertEquals(windowMs, 1000);
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+          return Promise.resolve({ allowed: counts.get(key)! <= max });
+        },
+      },
+    },
+  });
+  const api = cloud.cloud ?? cloud["cloud"];
+  const limit = { requestCount: 1, requestTimeWindow: 1000 };
+  const run = (name: string, context: any, params = {}) =>
+    api.run(name, params, context).then((r: unknown) => r, (e: any) => e.code);
+  const ana = { user: { objectId: "ana" }, sessionToken: "r:one" };
+
+  api.define("byIp", () => "ok", { public: true, rateLimit: limit, fields: ["code"] });
+  assertEquals(await run("byIp", { ip: "198.51.100.1" }), 142, "a wrong call counts too");
+  assertEquals(await run("byIp", { ip: "198.51.100.1" }, { code: 1 }), 155);
+  assertEquals(await run("byIp", { ip: "198.51.100.2" }, { code: 1 }), "ok");
+  assertEquals(await run("byIp", { ip: "198.51.100.1", master: true }, { code: 1 }), "ok");
+
+  api.define("byUser", () => "ok", { requireUser: true, rateLimit: { ...limit, zone: "user" } });
+  assertEquals(await run("byUser", { ip: "198.51.100.1" }), 142);
+  assertEquals([...counts.keys()].some((k) => k.startsWith("fn:byUser")), false, "refused first");
+  assertEquals(await run("byUser", { ...ana, ip: "198.51.100.1" }), "ok");
+  assertEquals(await run("byUser", { ...ana, ip: "198.51.100.9" }), 155);
+  assertEquals(await run("byUser", { user: { objectId: "bob" }, ip: "198.51.100.1" }), "ok");
+
+  api.define("bySession", () => "ok", {
+    requireUser: true,
+    rateLimit: { ...limit, zone: "session", errorResponseMessage: "slowly" },
+  });
+  assertEquals(await run("bySession", ana), "ok");
+  await assertRejects(() => api.run("bySession", {}, ana), Error, "slowly");
+  assertEquals(await run("bySession", { ...ana, sessionToken: "r:two" }), "ok");
+  assertEquals([...counts.keys()].some((k) => k.includes("r:one")), false, "no token is stored");
+
+  api.define("forAll", () => "ok", {
+    public: true,
+    rateLimit: { ...limit, zone: "global", includeMasterKey: true },
+  });
+  assertEquals(await run("forAll", { ip: "198.51.100.1" }), "ok");
+  assertEquals(await run("forAll", { master: true }), 155);
+
+  for (const bad of [{ requestCount: 0 }, { requestTimeWindow: "1m" }, { zone: "country" }]) {
+    assertThrows(
+      () => api.define("bad", () => 1, { public: true, rateLimit: { ...limit, ...bad } } as any),
+      TypeError,
+      "rateLimit of bad",
+    );
+  }
+});

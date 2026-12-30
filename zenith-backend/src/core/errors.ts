@@ -216,10 +216,10 @@ export const ZenithErrors = {
   /** The provider was asked and did not do it. */
   providerFailed: (detail: string) =>
     new ZenithError(ZenithErrorCode.CONNECTION_FAILED, detail, 502),
-  rateLimited: () =>
+  rateLimited: (message = "Too many requests. Please slow down.") =>
     new ZenithError(
       ZenithErrorCode.REQUEST_LIMIT_EXCEEDED,
-      "Too many requests. Please slow down.",
+      message,
       429,
     ),
 

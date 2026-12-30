@@ -21,6 +21,7 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { CloudMcpTool, CloudValidator } from "../../core/cloud.ts";
 import type { GateContext } from "../../core/gates.ts";
 import { outcomeOfCode } from "../../core/gates.ts";
+import { safeHeaders } from "../cloud/request-info.ts";
 import { functionAccess } from "../cloud/validator.ts";
 import { functionScope, hasScope, invokesSomeFunction } from "../../security/api-keys/scopes.ts";
 
@@ -202,7 +203,7 @@ export const McpTrait = createTraitDescriptor({
           // With a key, the chain this tool call starts keeps its scopes (core/context.ts keyChain).
           ...(ctx.apiKey && !isMaster(ctx) ? { keyScopes: ctx.apiKey.scopes ?? [] } : {}),
           ip: ctx.clientIp,
-          headers: Object.fromEntries(req.headers),
+          headers: safeHeaders(req.headers),
           principal: g.ctx.principal,
           tenantId: g.ctx.tenantId,
           license: g.ctx.license,

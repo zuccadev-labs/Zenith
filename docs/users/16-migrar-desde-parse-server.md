@@ -91,7 +91,7 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 | Registro sin email y usuarios anónimos              | No existen: engine-auth pide el email al registrar                                 |
 | `authData` de un proveedor que engine-auth no tiene | 252, o 501 si está en la lista y engine-auth no                                    |
 | Lotes de más de 50 operaciones                      | Responden 400. `transaction: true` pide MongoDB como replica set (108 sin él)      |
-| `rateLimit` en un validador de Cloud Code           | No se aplica, y el log lo avisa                                                    |
+| `rateLimit` en el validador de un trigger           | No se aplica, y el log lo avisa; en el de una función, sí                          |
 | Listar `/sessions`                                  | No existe: las sesiones están en engine-auth                                       |
 | Esquema GraphQL de Parse                            | Está ([GraphQL](./63-graphql.md)), salvo `challenge` y `createUser` sin master key |
 

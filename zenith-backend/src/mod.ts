@@ -331,6 +331,7 @@ export type {
   CloudMediaPublishRequest,
   CloudMediaWatchHandler,
   CloudMediaWatchRequest,
+  CloudRateLimit,
   CloudStreamEventRequest,
   CloudValidator,
   CloudValidatorFunction,
