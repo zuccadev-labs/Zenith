@@ -47,6 +47,7 @@ function app(
     "user-routes": [
       ok("POST", "/users"),
       ok("POST", "/login"),
+      ok("POST", "/verifyPassword"),
       ok("POST", "/login/mfa"),
       ok("POST", "/requestPasswordReset"),
       ok("POST", "/verificationEmailRequest"),
@@ -107,6 +108,8 @@ const PROTECTED = [
   // The sign-up of Parse's Dart SDK.
   "/classes/_User",
   "/login",
+  // It tells whether a password is right.
+  "/verifyPassword",
   "/requestPasswordReset",
   "/verificationEmailRequest",
   "/functions/contact.send",

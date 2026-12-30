@@ -44,6 +44,8 @@ Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 | [Registra un usuario o inicia sesión con authData](#post-users)                               | `POST /users`                                     | Pública |
 | [Usuario actual](#get-users-me)                                                               | `GET /users/me`                                   | Pública |
 | [Roles y segmentos del usuario de la sesión](#get-users-me-roles)                             | `GET /users/me/roles`                             | Usuario |
+| [Rechazado](#get-verifypassword)                                                              | `GET /verifyPassword`                             | Pública |
+| [Comprueba una contraseña sin abrir sesión](#post-verifypassword)                             | `POST /verifyPassword`                            | Pública |
 
 ## Estado del segundo factor del usuario de la sesión {#get-account-mfa}
 
@@ -795,4 +797,49 @@ Responde `{roles, segments}`: los nombres de \_Role del usuario, también los he
 curl "http://localhost:1409/users/me/roles" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Rechazado {#get-verifypassword}
+
+`GET /verifyPassword`
+
+**Acceso:** pública, sin credenciales.
+
+Las credenciales van con POST /verifyPassword.
+
+**Respuestas**
+
+- Errores: `400`, `401`, `403`, `404`, `405`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/verifyPassword" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Comprueba una contraseña sin abrir sesión {#post-verifypassword}
+
+`POST /verifyPassword`
+
+**Acceso:** pública, sin credenciales.
+
+Con username o email y password. Responde el usuario, sin sessionToken. Una contraseña errónea responde como POST /login y cuenta en los mismos límites; una cuenta con segundo factor responde 401 (210).
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `username` | `string` | No        |
+| `email`    | `string` | No        |
+| `password` | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. El usuario, con los campos de su perfil. Campos: `objectId`, `username`, `email`, `emailVerified`, `createdAt`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/verifyPassword" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{"password":"<password>"}'
 ```

@@ -47,6 +47,9 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
   solo valen para verificar el correo y para restablecer la contraseña, y ninguno abre una sesión; las cuentas no
   tienen teléfono. No lo compongo en Zenith con lo que hay (`account/code-redeem` y `account/session-issue`): esa
   sesión se saltaría el segundo factor de la cuenta y diría que vino de otra web.
+- **`loginAs`.** En Parse, la master key abre una sesión en nombre de un usuario. `account/session-issue` solo la emite a
+  partir de otra sesión viva de esa misma persona. Falta que engine-auth la emita sin ella y deje escrito en la sesión y en su
+  registro quién la pidió.
 - **SAML.** engine-auth habla OIDC, OAuth 2 y LDAP. Mientras tanto, una empresa con SAML puede entrar por un
   intermediario que lo traduzca a OIDC, como Keycloak, dado de alta como proveedor (sin probar).
 - **Quitar el intento con la fachada `auth`.** Zenith verifica los tokens con `auth_core` (engine-auth 0.2.0) y, si no

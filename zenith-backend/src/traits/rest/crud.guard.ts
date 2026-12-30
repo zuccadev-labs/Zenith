@@ -426,6 +426,36 @@ export function clientPaging(limit: unknown, skip: unknown): { limit: number; sk
   return { limit: Math.min(l, MAX_LIMIT), skip: s };
 }
 
+/** `hint`: an index by its name, or by its fields as JSON. */
+export function clientHint(hint: unknown): string | Record<string, 1 | -1> | undefined {
+  if (hint === undefined || hint === "") return undefined;
+  let h = hint;
+  if (typeof h === "string" && h.startsWith("{")) {
+    try {
+      h = JSON.parse(h);
+    } catch { /* refused below: no index is called so */ }
+  }
+  if (typeof h === "string" && !h.startsWith("{")) return h;
+  if (
+    h && typeof h === "object" && !Array.isArray(h) && Object.keys(h).length &&
+    Object.values(h).every((v) => v === 1 || v === -1)
+  ) return h as Record<string, 1 | -1>;
+  throw fail(
+    ZenithErrorCode.INVALID_QUERY,
+    'hint is the name of an index, or its fields: {"city":1}.',
+  );
+}
+
+const EXPLAIN = ["queryPlanner", "executionStats", "allPlansExecution"];
+
+/** `explain`: what MongoDB tells of a query instead of running it; `true` is everything, as in Parse. */
+export function clientExplain(explain: unknown): string | undefined {
+  if (explain === undefined || explain === "" || explain === false || explain === "false") return;
+  if (explain === true || explain === "true") return "allPlansExecution";
+  if (typeof explain === "string" && EXPLAIN.includes(explain)) return explain;
+  throw fail(ZenithErrorCode.INVALID_QUERY, `explain is true, or one of ${EXPLAIN.join(", ")}.`);
+}
+
 /** The paging of a list, for its OpenAPI. */
 export const PAGE_PARAMS: Array<{ name: string; in: "query"; schema: Doc }> = [
   { name: "limit", in: "query", schema: { type: "integer", default: 1000 } },

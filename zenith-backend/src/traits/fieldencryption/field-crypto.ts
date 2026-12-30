@@ -234,6 +234,7 @@ export interface CrudAdapter {
   count?(collection: string, where?: Doc): Promise<number>;
   distinct?(collection: string, field: string, where?: Doc): Promise<unknown[]>;
   aggregate?(collection: string, pipeline: Doc[]): Promise<Doc[]>;
+  explain?(collection: string, query: Doc, verbosity: string): Promise<Doc>;
   listClasses?(): Promise<string[]>;
   createIndex?(collection: string, spec: Doc, options?: Doc): Promise<string>;
   dropClass?(collection: string): Promise<void>;
@@ -1196,6 +1197,15 @@ export class FieldCrypto {
         }
         const values = await inner.distinct!(c, field, await this.rewriteWhere(c, where, pol));
         return values.filter((v) => !isEncrypted(v));
+      };
+    }
+    if (inner.explain) {
+      wrapped.explain = async (c: string, q: Doc, verbosity: string) => {
+        if (hidden(c)) throw reserved(c);
+        const pol = await this.policy(c);
+        order(c, q?.order, pol);
+        const where = await this.rewriteWhere(c, q?.where, pol);
+        return await inner.explain!(c, { ...q, where }, verbosity);
       };
     }
     if (inner.aggregate) {

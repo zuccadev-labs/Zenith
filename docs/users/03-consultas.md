@@ -230,6 +230,25 @@ await new ZenithQuery("Post").includeAll().exclude(["body", "author.email"]).fin
 
 Nombrar un campo protegido no lo enseña. Las dos opciones valen también al leer un objeto por su id.
 
+## Ver por qué una consulta va lenta
+
+Con la master key, `explain` devuelve en `results` cómo ejecuta MongoDB la consulta en vez de los objetos: qué índice usa y
+cuántos objetos lee. Vale `queryPlanner` (solo el plan), `executionStats` (la ejecuta y cuenta) o `allPlansExecution`,
+que es lo mismo que `true`:
+
+```bash title="curl"
+curl -G http://localhost:1409/classes/Todo \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  --data-urlencode 'where={"done":false}' --data-urlencode 'explain=executionStats'
+```
+
+Si `totalDocsExamined` es mucho mayor que `nReturned`, a la clase le falta un índice. `hint` obliga a usar uno, por su nombre
+o por sus campos (`hint={"done":1}`); si no existe, responde 102.
+
+Sin la master key, `explain` responde 119 y `hint` no se tiene en cuenta: a través de un índice que deja objetos fuera, un
+cliente sabría a cuáles les falta un campo que no puede ver. Con [PostgreSQL](./77-postgresql.md), el plan tiene la forma de
+FerretDB, no la de MongoDB.
+
 ## Contar
 
 ```ts title="SDK"

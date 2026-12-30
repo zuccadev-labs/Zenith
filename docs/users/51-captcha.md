@@ -30,12 +30,12 @@ nombrar su variable con `captcha.secretEnv`.
 Zenith no arranca si falta el secreto, si `hostnames` está vacío, si no proteges nada o si, en producción, el secreto es
 una de las claves de prueba del proveedor, que aceptan cualquier respuesta.
 
-| En `routes`          | Protege                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------- |
-| `signup`             | `POST /users`: el registro, y también entrar con un proveedor (`authData`), que usa la misma ruta |
-| `login`              | `POST /login`, y la función `loginUser` si tienes la pieza `authFunctions`                        |
-| `password_reset`     | `POST /requestPasswordReset`, y la función `requestPasswordReset` de `authFunctions`              |
-| `email_verification` | `POST /verificationEmailRequest`                                                                  |
+| En `routes`          | Protege                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| `signup`             | `POST /users`: el registro, y también entrar con un proveedor (`authData`), que usa la misma ruta  |
+| `login`              | `POST /login`, `POST /verifyPassword`, y la función `loginUser` si tienes la pieza `authFunctions` |
+| `password_reset`     | `POST /requestPasswordReset`, y la función `requestPasswordReset` de `authFunctions`               |
+| `email_verification` | `POST /verificationEmailRequest`                                                                   |
 
 En `functions` van los nombres exactos de tus funciones de Cloud Code. Compruébalo llamando a cada una sin la cabecera:
 tiene que responder 450. Un nombre mal escrito no protege nada: al arrancar, Zenith avisa en el log

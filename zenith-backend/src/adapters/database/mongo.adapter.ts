@@ -64,6 +64,12 @@ export interface MongoExtras {
   ): Promise<void>;
   distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
   aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
+  /** MongoDB's plan for a `find`: `queryPlanner`, `executionStats` or `allPlansExecution`. */
+  explain(
+    collection: string,
+    query: ZenithQuery,
+    verbosity: string,
+  ): Promise<Record<string, unknown>>;
   /**
    * Runs `fn` in one MongoDB transaction: every call of this adapter made inside it is stored, or none. `fn` runs
    * again when another write got in the way, up to {@link MAX_TRANSACTION_RUNS} times. 108 without a replica set.
@@ -367,11 +373,14 @@ export function createMongoAdapter(
     }
   };
 
-  /** A read that ran past maxTimeMS answers 124 (Parse's TIMEOUT), not a 500. */
+  /** A read that ran past maxTimeMS answers 124 (Parse's TIMEOUT), not a 500; one whose `hint` is no index, 102. */
   const timed = async <T>(fn: () => Promise<T>): Promise<T> => {
     try {
       return await fn();
     } catch (e) {
+      if (/\bhint\b/i.test(String((e as Error)?.message)) && (e as { code?: number }).code === 2) {
+        throw ZenithErrors.invalidQuery("hint names no index of this class.");
+      }
       if ((e as { code?: number }).code === 50) {
         throw new ZenithError(
           ZenithErrorCode.TIMEOUT,
@@ -410,6 +419,7 @@ export function createMongoAdapter(
           let cursor = db.collection(collection).find(filter, {
             maxTimeMS,
             ...(query.textScore ? { projection: { score: TEXT_SCORE } } : {}),
+            ...(query.hint ? { hint: query.hint } : {}),
             ...s,
           });
           if (query.limit) cursor = cursor.limit(query.limit);
@@ -682,6 +692,25 @@ export function createMongoAdapter(
       );
     },
 
+    explain: async (collection, query, verbosity) => {
+      const sort = sortOf(query.order);
+      return await withIndexes(
+        collection,
+        query.where,
+        () =>
+          op((s) =>
+            db.collection(collection).find(filterOf(query.where), {
+              maxTimeMS,
+              ...(query.hint ? { hint: query.hint } : {}),
+              ...(query.limit ? { limit: query.limit } : {}),
+              ...(query.skip ? { skip: query.skip } : {}),
+              ...(sort ? { sort } : {}),
+              ...s,
+            }).explain(verbosity)
+          ),
+      ) as Record<string, unknown>;
+    },
+
     // Parse stages: `$match` takes a Parse where, `$group` names its key `objectId` (stored as `_id`).
     aggregate: async (collection, pipeline) => {
       const stages = pipeline.map((stage) => {
@@ -907,6 +936,8 @@ export const DatabaseMongoTrait = createTraitDescriptor({
           adapter!.setDates!(col, id, dates),
         distinct: (col: string, field: string, where?: Record<string, unknown>) =>
           adapter!.distinct!(col, field, where),
+        explain: (col: string, q: ZenithQuery, verbosity: string) =>
+          adapter!.explain!(col, q, verbosity),
         aggregate: (col: string, pipeline: Record<string, unknown>[]) =>
           adapter!.aggregate!(col, pipeline),
         // A getter: field encryption and the class databases have none, and `supports` has to see it.
