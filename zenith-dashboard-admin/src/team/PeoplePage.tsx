@@ -1,6 +1,6 @@
 /** Everybody with an account in the app: the team and whoever uses it. */
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Button, EmptyState } from "@zuccadev-labs/zuix/zui";
 import { useFormat } from "../format";
 import { texts } from "../i18n";
@@ -8,7 +8,8 @@ import { useLinks } from "../ui/links";
 import { ListTable } from "../ui/ListTable";
 import { Screen } from "../ui/Screen";
 import { Search } from "../ui/Search";
-import { nameOf, peopleAtom, peopleViewAtom } from "./data";
+import { NewPerson } from "./Accounts";
+import { mayAtom, nameOf, peopleAtom, peopleViewAtom } from "./data";
 import { teamTexts } from "./texts";
 
 export default function PeoplePage() {
@@ -19,9 +20,15 @@ export default function PeoplePage() {
   const [view, setView] = useAtom(peopleViewAtom);
   const list = useAtomValue(peopleAtom);
   const reload = useSetAtom(peopleAtom);
+  const may = useAtomValue(mayAtom);
+  const [adding, setAdding] = useState(false);
   const goTo = useCallback((page: number) => setView({ page }), [setView]);
   return (
-    <Screen wide title={c("users")}>
+    <Screen
+      wide
+      title={c("users")}
+      actions={may.accounts ? <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{t("newPerson")}</Button> : undefined}
+    >
       <div className="stack">
         <search className="filters">
           <Search value={view.q} label={t("searchPeople")} onChange={(q) => setView({ q })} />
@@ -58,6 +65,7 @@ export default function PeoplePage() {
           ]}
         />
       </div>
+      {adding ? <NewPerson onClose={() => setAdding(false)} /> : null}
     </Screen>
   );
 }

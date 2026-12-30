@@ -9,13 +9,14 @@
  * Without both variables the tests are skipped. With `ZENITH_TEST_MONGO=mongodb://host:port` they run
  * on MongoDB through Zenith's own adapter (a fresh database per test) instead of in memory.
  */
-import { assert, assertEquals, assertMatch, assertNotEquals } from "@std/assert";
+import { assert, assertEquals, assertMatch, assertNotEquals, assertRejects } from "@std/assert";
 import { composeTraitDescriptors, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { UserManagementTrait } from "../../src/traits/auth/user.trait.ts";
 import {
   type AuthCrud,
   EngineAuthFacade,
   openVerifier,
+  ParseError,
 } from "../../src/traits/auth/engine-auth.ts";
 import { buildDynamicRouter } from "../../src/core/router.ts";
 import {
@@ -584,7 +585,8 @@ Deno.test({
         { log: () => {} },
       );
       await tdb.expireAccess();
-      assertEquals(await down.verifySession(t), null);
+      const refused = await assertRejects(() => down.verifySession(t), ParseError);
+      assertEquals([refused.status, refused.code], [503, 100], "not a 209: apps would sign out");
       const left = await tdb.sessions();
       assertEquals(left.length, 1);
       assertEquals(left[0].leaseUntil, 0, "the lease is released");

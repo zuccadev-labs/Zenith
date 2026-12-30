@@ -3280,6 +3280,693 @@
         "security": []
       }
     },
+    "/account/users": {
+      "post": {
+        "operationId": "post_account_users",
+        "summary": "Crea la cuenta de otra persona y le manda el enlace para su contraseña (master)",
+        "description": "Con {email} y, opcional, {username}, aunque el registro esté cerrado. Nadie más ve la contraseña ni el enlace, que vale una vez y como mucho 7 días. Responde 201 con la cuenta e invited: false si el correo no pudo salir (se repite con /invite). Un correo con cuenta, 203; un nombre cogido, 202. Sin los correos de cuenta, 501.",
+        "tags": [
+          "User Management"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "emailVerified": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "verifyBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "invited": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "objectId",
+                    "email",
+                    "emailVerified",
+                    "username",
+                    "disabled",
+                    "provider",
+                    "verifyBy",
+                    "invited"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/account/users/{objectId}": {
+      "get": {
+        "operationId": "get_account_users_By_objectId",
+        "summary": "La cuenta de un usuario en engine-auth (master)",
+        "description": "Lo que su _User no sabe: disabled (bloqueada), provider (con qué se creó) y verifyBy (hasta cuándo tiene para confirmar el correo). 404 (101) si no hay cuenta.",
+        "tags": [
+          "User Management"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "emailVerified": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "verifyBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "objectId",
+                    "email",
+                    "emailVerified",
+                    "username",
+                    "disabled",
+                    "provider",
+                    "verifyBy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_account_users_By_objectId",
+        "summary": "Bloquea o desbloquea una cuenta (master)",
+        "description": "Con {disabled}. Bloqueada, no entra de ninguna forma, se cierran sus sesiones y se revocan las claves de sus dispositivos. Desbloquearla no abre ninguna sesión ni devuelve esas claves.",
+        "tags": [
+          "User Management"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "disabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "disabled"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "emailVerified": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "verifyBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "objectId",
+                    "email",
+                    "emailVerified",
+                    "username",
+                    "disabled",
+                    "provider",
+                    "verifyBy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_account_users_By_objectId",
+        "summary": "Borra una cuenta (master)",
+        "description": "La de engine-auth y lo que Zenith guarda de ella: su _User (con sus triggers), sesiones, instalaciones, claves de dispositivo, membresías e invitaciones pendientes. Los demás objetos suyos se quedan. No se puede deshacer; si falla a medias, repetirla la termina.",
+        "tags": [
+          "User Management"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "user": {
+                      "type": "boolean"
+                    },
+                    "sessions": {
+                      "type": "integer"
+                    },
+                    "installations": {
+                      "type": "integer"
+                    },
+                    "memberships": {
+                      "type": "integer"
+                    },
+                    "invitations": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "deleted",
+                    "user",
+                    "sessions",
+                    "installations",
+                    "memberships",
+                    "invitations"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/account/users/{objectId}/invite": {
+      "post": {
+        "operationId": "post_account_users_By_objectId_invite",
+        "summary": "Manda otra vez el enlace para elegir la contraseña (master)",
+        "description": "Mientras no haya confirmado su correo; después, 409 (ya puede pedirla al entrar). Como mucho 3 por hora y dirección.",
+        "tags": [
+          "User Management"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-no-body": true
+      }
+    },
     "/account/users/{objectId}/sessions": {
       "get": {
         "operationId": "get_account_users_By_objectId_sessions",
@@ -7897,6 +8584,10 @@
                           "amountPaid": {
                             "type": "integer"
                           },
+                          "amountRefunded": {
+                            "type": "integer",
+                            "description": "Lo devuelto con notas de crédito"
+                          },
                           "created": {
                             "type": "integer",
                             "description": "Segundos desde 1970"
@@ -7923,6 +8614,303 @@
                   },
                   "required": [
                     "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/billing/subscriptions/{subscriptionId}/invoices/{invoiceId}/refund": {
+      "post": {
+        "operationId": "post_admin_billing_subscriptions_By_subscriptionId_invoices_By_invoiceId_refund",
+        "summary": "Devuelve dinero de una factura pagada",
+        "description": "Con el permiso payments:refund (RBAC). A la tarjeta con la que se pagó, con una nota de crédito. No cancela la suscripción. 409 si refunded ya no es lo que dice la factura: así un segundo envío no devuelve dos veces.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "subscriptionId"
+          },
+          {
+            "name": "invoiceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "invoiceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "description": "En la unidad menor de la moneda"
+                  },
+                  "refunded": {
+                    "type": "integer",
+                    "description": "Lo devuelto hasta ahora, como lo dice amountRefunded"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "refunded"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "invoiceId": {
+                      "type": "string"
+                    },
+                    "refundId": {
+                      "type": "string",
+                      "description": "La nota de crédito en Stripe"
+                    },
+                    "amount": {
+                      "type": "integer"
+                    },
+                    "amountRefunded": {
+                      "type": "integer",
+                      "description": "Todo lo devuelto de esa factura"
+                    }
+                  },
+                  "required": [
+                    "invoiceId",
+                    "refundId",
+                    "amount",
+                    "amountRefunded"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/billing/subscriptions/{subscriptionId}/price": {
+      "post": {
+        "operationId": "post_admin_billing_subscriptions_By_subscriptionId_price",
+        "summary": "Pasa una suscripción a otro precio",
+        "description": "Con el permiso licenses:manage (RBAC). La diferencia por los días que quedan se cobra al momento o, si el precio nuevo es menor, queda a favor para las siguientes facturas. Si la tarjeta falla, 402 y no cambia nada. 409 si ya paga ese precio o la suscripción terminó.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "subscriptionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "priceId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "priceId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subscriptionId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "currentPeriodEnd": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "subscriptionId",
+                    "status",
+                    "currentPeriodEnd"
                   ]
                 }
               }
@@ -25858,6 +26846,20 @@
                             "format": "date-time",
                             "description": "null la quita"
                           },
+                          "graceDays": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                          },
+                          "subscriptionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "La suscripción que la paga; null deja de seguirla"
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -26022,6 +27024,20 @@
                     ],
                     "format": "date-time",
                     "description": "null la quita"
+                  },
+                  "graceDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                  },
+                  "subscriptionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "La suscripción que la paga; null deja de seguirla"
                   }
                 },
                 "required": [
@@ -26091,6 +27107,20 @@
                       ],
                       "format": "date-time",
                       "description": "null la quita"
+                    },
+                    "graceDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                    },
+                    "subscriptionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "La suscripción que la paga; null deja de seguirla"
                     },
                     "createdAt": {
                       "type": "string",
@@ -26372,6 +27402,20 @@
                     ],
                     "format": "date-time",
                     "description": "null la quita"
+                  },
+                  "graceDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                  },
+                  "subscriptionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "La suscripción que la paga; null deja de seguirla"
                   }
                 }
               }
@@ -26436,6 +27480,20 @@
                       ],
                       "format": "date-time",
                       "description": "null la quita"
+                    },
+                    "graceDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                    },
+                    "subscriptionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "La suscripción que la paga; null deja de seguirla"
                     },
                     "createdAt": {
                       "type": "string",
@@ -31359,6 +32417,407 @@
         "x-zenith-feature": "admin"
       }
     },
+    "/admin/tenants/{tenantId}/bucket": {
+      "get": {
+        "operationId": "get_admin_tenants_By_tenantId_bucket",
+        "summary": "Lee el bucket propio de un cliente, sin su clave",
+        "description": "Con el permiso tenants:read (RBAC); ejecuta GET /zen/files/tenants/:tenantId/bucket.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "tenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "bucket": {
+                      "type": "string"
+                    },
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "region": {
+                      "type": "string"
+                    },
+                    "pathStyle": {
+                      "type": "boolean"
+                    },
+                    "hasKey": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tenantId",
+                    "bucket",
+                    "hasKey"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      },
+      "put": {
+        "operationId": "put_admin_tenants_By_tenantId_bucket",
+        "summary": "Guarda el bucket propio de un cliente",
+        "description": "Con el permiso tenants:manage (RBAC); ejecuta PUT /zen/files/tenants/:tenantId/bucket.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "tenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bucket": {
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "description": "`https://host[:puerto]`; sin él, AWS S3"
+                  },
+                  "region": {
+                    "type": "string",
+                    "description": "Obligatoria en AWS; Cloudflare R2 usa `auto`"
+                  },
+                  "pathStyle": {
+                    "type": "boolean"
+                  },
+                  "accessKeyId": {
+                    "type": "string"
+                  },
+                  "secretAccessKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "bucket"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "bucket": {
+                      "type": "string"
+                    },
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "region": {
+                      "type": "string"
+                    },
+                    "pathStyle": {
+                      "type": "boolean"
+                    },
+                    "hasKey": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tenantId",
+                    "bucket",
+                    "hasKey"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      },
+      "delete": {
+        "operationId": "delete_admin_tenants_By_tenantId_bucket",
+        "summary": "Quita el bucket propio de un cliente y su clave",
+        "description": "Con el permiso tenants:manage (RBAC); ejecuta DELETE /zen/files/tenants/:tenantId/bucket.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "tenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "removed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
     "/admin/tenants/{tenantId}/erase": {
       "post": {
         "operationId": "post_admin_tenants_By_tenantId_erase",
@@ -32941,6 +34400,164 @@
           }
         ],
         "x-zenith-feature": "admin"
+      },
+      "post": {
+        "operationId": "post_admin_users",
+        "summary": "Crea la cuenta de otra persona y le manda el enlace para su contraseña",
+        "description": "Con el permiso accounts:manage (RBAC); ejecuta POST /account/users.",
+        "tags": [
+          "Admin"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "emailVerified": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "verifyBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "invited": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "objectId",
+                    "email",
+                    "emailVerified",
+                    "username",
+                    "disabled",
+                    "provider",
+                    "verifyBy",
+                    "invited"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
       }
     },
     "/admin/users/{objectId}": {
@@ -33063,6 +34680,553 @@
             "jwtRs256": []
           }
         ],
+        "x-zenith-feature": "admin"
+      },
+      "delete": {
+        "operationId": "delete_admin_users_By_objectId",
+        "summary": "Borra una cuenta y lo que Zenith guarda de ella",
+        "description": "Con el permiso accounts:manage (RBAC); ejecuta DELETE /account/users/:objectId.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "user": {
+                      "type": "boolean"
+                    },
+                    "sessions": {
+                      "type": "integer"
+                    },
+                    "installations": {
+                      "type": "integer"
+                    },
+                    "memberships": {
+                      "type": "integer"
+                    },
+                    "invitations": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "deleted",
+                    "user",
+                    "sessions",
+                    "installations",
+                    "memberships",
+                    "invitations"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/users/{objectId}/account": {
+      "get": {
+        "operationId": "get_admin_users_By_objectId_account",
+        "summary": "Si la cuenta está bloqueada, con qué se creó y si confirmó su correo",
+        "description": "Con el permiso users:read (RBAC); ejecuta GET /account/users/:objectId.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "emailVerified": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "verifyBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "objectId",
+                    "email",
+                    "emailVerified",
+                    "username",
+                    "disabled",
+                    "provider",
+                    "verifyBy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      },
+      "put": {
+        "operationId": "put_admin_users_By_objectId_account",
+        "summary": "Bloquea o desbloquea una cuenta",
+        "description": "Con el permiso accounts:manage (RBAC); ejecuta PUT /account/users/:objectId.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "disabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "disabled"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "emailVerified": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "verifyBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "objectId",
+                    "email",
+                    "emailVerified",
+                    "username",
+                    "disabled",
+                    "provider",
+                    "verifyBy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/users/{objectId}/invite": {
+      "post": {
+        "operationId": "post_admin_users_By_objectId_invite",
+        "summary": "Manda otra vez el enlace para elegir la contraseña",
+        "description": "Con el permiso accounts:manage (RBAC); ejecuta POST /account/users/:objectId/invite.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-no-body": true,
         "x-zenith-feature": "admin"
       }
     },
@@ -49226,6 +51390,20 @@
                             "format": "date-time",
                             "description": "null la quita"
                           },
+                          "graceDays": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                          },
+                          "subscriptionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "La suscripción que la paga; null deja de seguirla"
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -49329,7 +51507,7 @@
       "post": {
         "operationId": "post_licenses",
         "summary": "Crea una licencia",
-        "description": "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt. Una por cliente y aplicación: si ya tiene una sin revocar, 409.",
+        "description": "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt, expiresAt, graceDays (días que sigue valiendo después de caducar) y subscriptionId (la suscripción que la paga: expiresAt sigue lo cobrado). Una por cliente y aplicación: si ya tiene una sin revocar, 409.",
         "tags": [
           "Licenses"
         ],
@@ -49387,6 +51565,20 @@
                     ],
                     "format": "date-time",
                     "description": "null la quita"
+                  },
+                  "graceDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                  },
+                  "subscriptionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "La suscripción que la paga; null deja de seguirla"
                   }
                 },
                 "required": [
@@ -49456,6 +51648,20 @@
                       ],
                       "format": "date-time",
                       "description": "null la quita"
+                    },
+                    "graceDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                    },
+                    "subscriptionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "La suscripción que la paga; null deja de seguirla"
                     },
                     "createdAt": {
                       "type": "string",
@@ -49669,7 +51875,7 @@
       "put": {
         "operationId": "put_licenses_By_id",
         "summary": "Cambia una licencia",
-        "description": "plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.",
+        "description": "plan, limits, unlimited, status (active, suspended, revoked), startsAt, expiresAt, graceDays y subscriptionId. Con una suscripción, expiresAt no se cambia a mano. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.",
         "tags": [
           "Licenses"
         ],
@@ -49730,6 +51936,20 @@
                     ],
                     "format": "date-time",
                     "description": "null la quita"
+                  },
+                  "graceDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                  },
+                  "subscriptionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "La suscripción que la paga; null deja de seguirla"
                   }
                 }
               }
@@ -49794,6 +52014,20 @@
                       ],
                       "format": "date-time",
                       "description": "null la quita"
+                    },
+                    "graceDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Días que sigue valiendo después de expiresAt (90 como mucho)"
+                    },
+                    "subscriptionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "La suscripción que la paga; null deja de seguirla"
                     },
                     "createdAt": {
                       "type": "string",
@@ -58688,6 +60922,11 @@
                           "expiresAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "graceUntil": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Pasada la caducidad: hasta cuándo sigue valiendo"
                           }
                         },
                         "required": [
@@ -97991,6 +100230,394 @@
           },
           {
             "jwtRs256": []
+          }
+        ]
+      }
+    },
+    "/zen/files/tenants/{tenantId}/bucket": {
+      "get": {
+        "operationId": "get_zen_files_tenants_By_tenantId_bucket",
+        "summary": "Consulta el bucket propio de un cliente, sin su clave",
+        "tags": [
+          "Files"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "tenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "bucket": {
+                      "type": "string"
+                    },
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "region": {
+                      "type": "string"
+                    },
+                    "pathStyle": {
+                      "type": "boolean"
+                    },
+                    "hasKey": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tenantId",
+                    "bucket",
+                    "hasKey"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_zen_files_tenants_By_tenantId_bucket",
+        "summary": "Guarda el bucket propio de un cliente",
+        "description": "Antes escribe, lee y borra un objeto de prueba en él. La clave se guarda cifrada y no vuelve a salir: sin `accessKeyId` ni `secretAccessKey` se conserva la guardada, si no cambian el bucket ni la dirección.",
+        "tags": [
+          "Files"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "tenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bucket": {
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "description": "`https://host[:puerto]`; sin él, AWS S3"
+                  },
+                  "region": {
+                    "type": "string",
+                    "description": "Obligatoria en AWS; Cloudflare R2 usa `auto`"
+                  },
+                  "pathStyle": {
+                    "type": "boolean"
+                  },
+                  "accessKeyId": {
+                    "type": "string"
+                  },
+                  "secretAccessKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "bucket"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "bucket": {
+                      "type": "string"
+                    },
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "region": {
+                      "type": "string"
+                    },
+                    "pathStyle": {
+                      "type": "boolean"
+                    },
+                    "hasKey": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tenantId",
+                    "bucket",
+                    "hasKey"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_zen_files_tenants_By_tenantId_bucket",
+        "summary": "Quita el bucket propio de un cliente y su clave",
+        "description": "409 mientras haya archivos en él.",
+        "tags": [
+          "Files"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "tenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "removed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
           }
         ]
       }

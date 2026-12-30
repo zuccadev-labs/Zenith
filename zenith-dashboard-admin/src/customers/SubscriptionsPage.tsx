@@ -29,19 +29,21 @@ import { useQuickTask } from "../ui/use-task";
 import {
   allowsAtom,
   type Bill,
+  fromMinor,
   minorMoney,
+  OVER,
   type Price,
   pricesAtom,
   type Subscription,
   SUBSCRIPTIONS,
   subscriptionsAtom,
   subscriptionsViewAtom,
+  toMinor,
 } from "./data";
 import { type Person, saying, UserPicker } from "./show";
 import { customerTexts, wordOf } from "./texts";
 
 const STATES = ["active", "trialing", "past_due", "unpaid", "canceled"];
-const OVER = ["canceled", "incomplete_expired"];
 const TONES: Record<string, "success" | "info" | "danger" | "neutral" | "warning"> = {
   active: "success",
   trialing: "info",
@@ -119,6 +121,93 @@ function NewSubscription({ prices, onClose, onDone }: { prices: Price[]; onClose
   );
 }
 
+/** Moves a subscription to another price. */
+function ChangePrice({ of, name, prices, onClose, onDone }: {
+  of: Subscription;
+  name: string;
+  prices: Price[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = customerTexts.useText();
+  const { toast } = useToast();
+  const zenith = useAtomValue(zenithAtom)!;
+  const priceName = usePriceName();
+  const others = prices.filter((p) => !of.priceIds.includes(p.id));
+  const [price, setPrice] = useState(others[0]?.id ?? "");
+  return (
+    <Ask
+      title={t("changePriceOf", { name })}
+      hint={t("changePriceHint")}
+      action={t("changePrice")}
+      onClose={onClose}
+      run={async () => {
+        await saying(
+          zenith.call(`${SUBSCRIPTIONS}/${encodeURIComponent(of.subscriptionId)}/price`, { method: "POST", body: { priceId: price } }),
+          { 402: t("cardDeclined"), 409: t("priceRepeated") },
+        );
+        toast({ title: t("priceChanged", { name, price: priceName(others.find((p) => p.id === price)!) }), intent: "success" });
+        onDone();
+      }}
+    >
+      <Field label={t("newPrice")} required>
+        <NativeSelect
+          block
+          name="price"
+          value={price}
+          onChange={(e) => setPrice(e.target.value)}
+          options={others.map((p) => ({ value: p.id, label: priceName(p) }))}
+        />
+      </Field>
+    </Ask>
+  );
+}
+
+/** What is left to give back of a bill. */
+const leftOf = (b: Bill): number => b.amountPaid - (b.amountRefunded ?? 0);
+
+/** Gives back part or all of a bill. */
+function Refund({ bill, name, subscriptionId, onClose }: { bill: Bill; name: string; subscriptionId: string; onClose: () => void }) {
+  const t = customerTexts.useText();
+  const f = useFormat();
+  const { toast } = useToast();
+  const zenith = useAtomValue(zenithAtom)!;
+  const reload = useSetAtom(billsAtom);
+  const left = leftOf(bill);
+  const money = (amount: number) => minorMoney(amount, bill.currency, f.locale);
+  const [sum, setSum] = useState<number | null>(fromMinor(left, bill.currency));
+  const [tried, setTried] = useState(false);
+  const amount = sum === null ? 0 : toMinor(sum, bill.currency);
+  const bad = amount < 1 || amount > left;
+  return (
+    <Ask
+      title={t("refundOf", { name })}
+      hint={t("refundHint", { paid: money(bill.amountPaid), date: f.day(new Date(bill.created * 1000).toISOString()), left: money(left) })}
+      action={t("giveBack")}
+      danger
+      onClose={onClose}
+      run={async () => {
+        setTried(true);
+        if (bad) return;
+        await saying(
+          zenith.call(`${SUBSCRIPTIONS}/${encodeURIComponent(subscriptionId)}/invoices/${encodeURIComponent(bill.id)}/refund`, {
+            method: "POST",
+            body: { amount, refunded: bill.amountRefunded ?? 0 },
+          }),
+          { 409: t("refundRace") },
+        );
+        toast({ title: t("refundedNow", { sum: money(amount), name }), intent: "success" });
+        reload();
+        onClose();
+      }}
+    >
+      <Field label={`${t("howMuch")} (${bill.currency.toUpperCase()})`} required error={tried && bad ? t("badRefund", { left: money(left) }) : undefined}>
+        <Figure kind="money" name="amount" value={sum} onChange={setSum} invalid={tried && bad} />
+      </Field>
+    </Ask>
+  );
+}
+
 const billsOfAtom = atom<string | null>(null);
 const billsAtom = resourceAtom<Bill[]>((get, signal) => {
   const id = get(billsOfAtom);
@@ -127,7 +216,7 @@ const billsAtom = resourceAtom<Bill[]>((get, signal) => {
     : undefined;
 }, (get) => `${ownerOf(get)}\0${get(billsOfAtom)}`);
 
-function Bills({ name, onClose }: { name: string; onClose: () => void }) {
+function Bills({ name, onRefund, onClose }: { name: string; onRefund?: (b: Bill) => void; onClose: () => void }) {
   const t = customerTexts.useText();
   const f = useFormat();
   const bills = useAtomValue(billsAtom);
@@ -151,11 +240,21 @@ function Bills({ name, onClose }: { name: string; onClose: () => void }) {
                     key={b.id}
                     size="sm"
                     title={minorMoney(b.amountDue, b.currency, f.locale)}
-                    description={f.day(new Date(b.created * 1000).toISOString())}
+                    description={[
+                      f.day(new Date(b.created * 1000).toISOString()),
+                      b.amountRefunded ? t("refundedBefore", { sum: minorMoney(b.amountRefunded, b.currency, f.locale) }) : null,
+                    ].filter(Boolean).join(". ")}
                     meta={b.status ? <Badge tone={TONES[b.status] ?? "neutral"}>{wordOf(t, "b", b.status)}</Badge> : undefined}
-                    actions={b.hostedInvoiceUrl?.startsWith("https://")
-                      ? <a className="z-link" href={b.hostedInvoiceUrl} target="_blank" rel="noreferrer">{t("openBill")}</a>
-                      : undefined}
+                    actions={
+                      <span className="dash-row">
+                        {b.hostedInvoiceUrl?.startsWith("https://")
+                          ? <a className="z-link" href={b.hostedInvoiceUrl} target="_blank" rel="noreferrer">{t("openBill")}</a>
+                          : null}
+                        {onRefund && b.amountRefunded !== undefined && leftOf(b) > 0
+                          ? <Button size="sm" onClick={() => onRefund(b)}>{t("refund")}</Button>
+                          : null}
+                      </span>
+                    }
                   />
                 ))}
               </ItemGroup>
@@ -179,7 +278,7 @@ export default function SubscriptionsPage() {
   const prices = useAtomValue(pricesAtom);
   const priceName = usePriceName();
   const showBillsOf = useSetAtom(billsOfAtom);
-  const [doing, setDoing] = useState<"new" | { bills: string } | null>(null);
+  const [doing, setDoing] = useState<"new" | { bills: string; of: string; refund?: Bill } | { price: Subscription; name: string } | null>(null);
   const [ending, setEnding] = useState<Subscription | null>(null);
   const [end, setEnd] = useState({ name: "", date: "" });
   const goTo = useCallback((page: number) => setView({ page }), [setView]);
@@ -258,8 +357,17 @@ export default function SubscriptionsPage() {
                       icon: "document-text" as const,
                       onSelect: () => {
                         showBillsOf(s.subscriptionId);
-                        setDoing({ bills: name });
+                        setDoing({ bills: name, of: s.subscriptionId });
                       },
+                    }]
+                    : []),
+                  ...(configured && allows.licences && !OVER.includes(s.status) && s.priceIds.length === 1 &&
+                      prices.data?.some((p) => !s.priceIds.includes(p.id))
+                    ? [{
+                      id: "price",
+                      label: t("changePrice"),
+                      icon: "credit-card" as const,
+                      onSelect: () => setDoing({ price: s, name }),
                     }]
                     : []),
                   ...(configured && allows.licences && !s.cancelAtPeriodEnd && !OVER.includes(s.status)
@@ -302,7 +410,38 @@ export default function SubscriptionsPage() {
           />
         )
         : null}
-      {doing && typeof doing === "object" ? <Bills name={doing.bills} onClose={close} /> : null}
+      {doing && typeof doing === "object" && "price" in doing
+        ? (
+          <ChangePrice
+            of={doing.price}
+            name={doing.name}
+            prices={prices.data ?? []}
+            onClose={close}
+            onDone={() => {
+              close();
+              reload();
+            }}
+          />
+        )
+        : null}
+      {doing && typeof doing === "object" && "bills" in doing
+        ? doing.refund
+          ? (
+            <Refund
+              bill={doing.refund}
+              name={doing.bills}
+              subscriptionId={doing.of}
+              onClose={() => setDoing({ bills: doing.bills, of: doing.of })}
+            />
+          )
+          : (
+            <Bills
+              name={doing.bills}
+              onRefund={allows.refunds ? (refund) => setDoing({ bills: doing.bills, of: doing.of, refund }) : undefined}
+              onClose={close}
+            />
+          )
+        : null}
       <ConfirmDialog
         open={!!ending}
         onOpenChange={(o) => o || setEnding(null)}

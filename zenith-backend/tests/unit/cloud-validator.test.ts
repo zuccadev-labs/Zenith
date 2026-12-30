@@ -492,3 +492,32 @@ Deno.test("cloud validator: rateLimit counts per caller, after the access and be
     );
   }
 });
+
+Deno.test("cloud validator: timeoutMs answers 124 (504) in time, tells the function, and drops what comes later", async () => {
+  const { cloud: api } = cloudTrait();
+  for (const timeoutMs of [0, -1, 1.5, 3_600_001, "9" as unknown as number]) {
+    assertThrows(() => api.define("bad", () => 1, { public: true, timeoutMs }), TypeError);
+  }
+  let told: unknown, ended = false;
+  const slow = Promise.withResolvers<void>();
+  api.define("slow", async (req: any) => {
+    req.signal.addEventListener("abort", () => told = req.signal.reason.code);
+    await slow.promise;
+    ended = true;
+    throw new Error("nobody hears this");
+  }, { public: true, timeoutMs: 30 });
+  api.define("quick", (req: any) => [typeof req.params.a, req.signal.aborted], {
+    public: true,
+    timeoutMs: 5_000,
+  });
+  api.define("free", (req: any) => req.signal === undefined, { public: true });
+
+  const e = await assertRejects(() => api.run("slow", {}, {})) as any;
+  assertEquals([e.code, e.httpStatus, told, ended], [124, 504, 124, false]);
+  slow.resolve();
+  await new Promise((r) => setTimeout(r, 5));
+  assertEquals(ended, true);
+  // No timer is left behind: the test runner would say so.
+  assertEquals(await api.run("quick", { a: 1 }, {}), ["number", false]);
+  assertEquals(await api.run("free", {}, {}), true);
+});

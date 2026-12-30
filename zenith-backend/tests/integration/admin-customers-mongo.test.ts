@@ -6,7 +6,10 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import { MICRO_APPS, ZenApps } from "../../src/core/micro-apps.ts";
-import { createStripeAdapter } from "../../src/adapters/billing/stripe.adapter.ts";
+import {
+  createStripeAdapter,
+  signStripePayload,
+} from "../../src/adapters/billing/stripe.adapter.ts";
 import { adminLab, MISSING } from "./_admin_lab.ts";
 import { stripe } from "./_stripe_double.ts";
 
@@ -224,6 +227,7 @@ Deno.test({
       const prices = (await call("GET", "/admin/billing/prices", { token })).body.results;
       assertEquals(prices.map((p: any) => [p.id, p.name, p.amount, p.currency]), [
         ["price_team", "Team", 2900, "EUR"],
+        ["price_pro", "Pro", 5900, "EUR"],
       ]);
 
       // Who may.
@@ -263,6 +267,44 @@ Deno.test({
       const bills = await call("GET", `${base}/${id}/invoices`, { token });
       assertEquals(bills.body.results.map((i: any) => [i.status, i.amountPaid]), [["paid", 2900]]);
       assertEquals((await call("GET", `${base}/sub_other/invoices`, { token })).status, 404);
+
+      // Another price: one instead of the other, and with a card that says no, the one there was.
+      const toPrice = (priceId: unknown, as = token, sub = id) =>
+        call("POST", `${base}/${sub}/price`, { token: as, body: { priceId } });
+      assertEquals((await toPrice("price_pro", vera.token)).status, 403);
+      assertEquals((await toPrice(7)).status, 400);
+      assertEquals((await toPrice("price_pro", token, "sub_other")).status, 404);
+      assertEquals((await toPrice("price_team")).status, 409);
+      const now = async () => (await call("GET", base, { token })).body.results[0].priceIds;
+      assertEquals((await toPrice("price_declined")).status, 402);
+      assertEquals(await now(), ["price_team"]);
+      const moved = await toPrice("price_pro");
+      assertEquals([moved.status, moved.body.status], [200, "active"], moved.text);
+      assertEquals(await now(), ["price_pro"]);
+
+      // Money back: with its own permission, once however many clicks, and never more than was paid.
+      const back = (body: unknown, as = token, invoice = "in_1") =>
+        call("POST", `${base}/${id}/invoices/${invoice}/refund`, { token: as, body });
+      const closer = await lab.signup("closer");
+      await lab.role("sellers", ["licenses:*"], closer.id);
+      for (const who of [vera, closer]) {
+        assertEquals((await back({ amount: 900, refunded: 0 }, who.token)).status, 403);
+      }
+      for (
+        const body of [{}, { amount: 900 }, { amount: 0, refunded: 0 }, {
+          amount: 1.5,
+          refunded: 0,
+        }, {
+          amount: 2901,
+          refunded: 0,
+        }]
+      ) assertEquals((await back(body)).status, 400, JSON.stringify(body));
+      assertEquals((await back({ amount: 1, refunded: 0 }, token, "in_other")).status, 404);
+      const clicks = await Promise.all([1, 2, 3].map(() => back({ amount: 900, refunded: 0 })));
+      assertEquals(clicks.map((r) => r.status).sort(), [200, 409, 409]);
+      assertEquals(double.calls.filter((c) => c.startsWith("POST /v1/credit_notes")).length, 1);
+      assertEquals((await back({ amount: 2001, refunded: 900 })).status, 400);
+      assertEquals((await back({ amount: 2000, refunded: 900 })).body.amountRefunded, 2900);
 
       assertEquals(
         (await call("POST", `${base}/${id}/cancel`, { token: vera.token })).status,
@@ -323,6 +365,82 @@ Deno.test({
       const { results } = (await lab.call("GET", base, { token })).body;
       assertEquals(results.map((r: any) => [r.userId, r.status]), [[carla.id, "active"]]);
     } finally {
+      await lab.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "licenses: one follows the subscription that pays for it, and says how many people fit",
+  ...opts,
+  fn: async () => {
+    const lab = await adminLab("paid", {
+      features: { admin: true, multiTenant: true, licenses: true, saas: true },
+    });
+    const { call } = lab;
+    MICRO_APPS.clear();
+    try {
+      lab.engine.licenses.defineApp({ id: "shop", plans: { team: { maxMembers: 1 } } });
+      const money = await lab.signup("money"), carla = await lab.signup("carla");
+      const omar = await lab.signup("omar");
+      await lab.role("sellers", ["licenses:*", "tenants:*"], money.id);
+      const token = money.token;
+      lab.engine.billing.useAdapter(
+        createStripeAdapter("sk_test_not_a_key", {
+          fetch: stripe().fetch,
+          webhookSecrets: ["whsec_x"],
+        }),
+      );
+      await call("POST", "/admin/tenants", { token, body: { tenantId: "acme", name: "Acme" } });
+      await call("POST", "/admin/billing/subscriptions", {
+        token,
+        body: { userId: carla.id, priceId: "price_team" },
+      });
+      const [sub] = (await call("GET", "/admin/billing/subscriptions", { token })).body.results;
+      const made = await call("POST", "/admin/licenses", {
+        token,
+        body: { tenantId: "acme", app: "shop", plan: "team", subscriptionId: sub.subscriptionId },
+      });
+      assertEquals([made.status, made.body.expiresAt], [201, sub.currentPeriodEnd], made.text);
+      const byHand = await call("PUT", `/admin/licenses/${made.body.objectId}`, {
+        token,
+        body: { expiresAt: "2099-01-01" },
+      });
+      assertEquals(byHand.status, 400);
+
+      // Three months are paid, and then a charge fails.
+      const now = Math.floor(Date.now() / 1000);
+      const event = async (status: string, start: number, end: number, n: number) => {
+        const body = JSON.stringify({
+          id: `evt_${n}`,
+          type: "customer.subscription.updated",
+          created: now + n,
+          data: {
+            object: {
+              id: sub.subscriptionId,
+              customer: "cus_1",
+              status,
+              items: { data: [{ current_period_start: start, current_period_end: end }] },
+            },
+          },
+        });
+        const res = await lab.engine.billing.handleWebhook(
+          body,
+          await signStripePayload(body, "whsec_x"),
+        );
+        assertEquals(res.status, 200);
+        const { results } = (await call("GET", "/admin/licenses", { token })).body;
+        return Date.parse(results[0].expiresAt) / 1000;
+      };
+      assertEquals(await event("active", now, now + 7_776_000, 1), now + 7_776_000);
+      assertEquals(await event("past_due", now + 60, now + 7_776_000, 2), now + 60);
+
+      const add = async (userId: string) =>
+        (await call("POST", "/admin/tenants/acme/members", { token, body: { userId } })).status;
+      const both = await Promise.all([add(carla.id), add(omar.id)]);
+      assertEquals(both.sort(), [201, 403]);
+    } finally {
+      MICRO_APPS.clear();
       await lab.close();
     }
   },

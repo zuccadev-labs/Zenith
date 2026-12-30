@@ -93,14 +93,14 @@ Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde
 [Personas y seguridad](./71-personas-y-permisos.md) o con las rutas de [Roles y permisos](./05-seguridad.md). El primer
 `superadmin` lo da quien lleva el servidor:
 
-| Rol          | Clientes y dinero                                   | Ventas, gestión y contenido                        |
-| ------------ | --------------------------------------------------- | -------------------------------------------------- |
-| `superadmin` | Todo                                                | Todo                                               |
-| `admin`      | Todo menos cambiar los planes                       | Todo, si el rol se creó con esta versión de Zenith |
-| `billing`    | Licencias, suscripciones y consumo; ve los clientes | Nada                                               |
-| `support`    | Ve los clientes                                     | Nada                                               |
-| `viewer`     | Lo ve todo, sin cambiarlo                           | Lo ve todo menos los empleados, sin cambiarlo      |
-| Ninguno      | Nada del negocio; solo sus avisos y cuenta          | Nada                                               |
+| Rol          | Clientes y dinero                                                 | Ventas, gestión y contenido                        |
+| ------------ | ----------------------------------------------------------------- | -------------------------------------------------- |
+| `superadmin` | Todo                                                              | Todo                                               |
+| `admin`      | Todo menos cambiar los planes                                     | Todo, si el rol se creó con esta versión de Zenith |
+| `billing`    | Licencias, suscripciones, devoluciones y consumo; ve los clientes | Nada                                               |
+| `support`    | Ve los clientes                                                   | Nada                                               |
+| `viewer`     | Lo ve todo, sin cambiarlo                                         | Lo ve todo menos los empleados, sin cambiarlo      |
+| Ninguno      | Nada del negocio; solo sus avisos y cuenta                        | Nada                                               |
 
 Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*`, `cms:*`, `audit:read`, `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` y `logs:read`.
 
@@ -164,7 +164,6 @@ Ahí escucha en todas las interfaces, así que pide HTTPS: `sslKey` y `sslCert`,
 
 ## Lo que no hace todavía
 
-- Crear, bloquear o borrar cuentas.
 - Las tareas de Inicio son las de cada persona, no las de todo el equipo.
 
 ## Lo que no he comprobado

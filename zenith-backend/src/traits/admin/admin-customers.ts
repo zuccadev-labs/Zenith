@@ -150,6 +150,46 @@ export function customerRoutes(
       "No devuelve dinero: se cobra hasta el final del periodo en curso y no se renueva.",
     ),
     guarded(
+      "POST",
+      "/admin/billing/subscriptions/:subscriptionId/price",
+      "Pasa una suscripción a otro precio",
+      "licenses:manage",
+      async (req, ctx) => {
+        const { priceId } = await bodyOf(req);
+        if (typeof priceId !== "string" || !priceId) throw invalid("priceId is required.");
+        return await provider(() =>
+          billing().changePrice(String(ctx.params.subscriptionId), priceId)
+        );
+      },
+      200,
+      "La diferencia por los días que quedan se cobra al momento o, si el precio nuevo es menor, queda a favor para las siguientes facturas. Si la tarjeta falla, 402 y no cambia nada. 409 si ya paga ese precio o la suscripción terminó.",
+    ),
+    guarded(
+      "POST",
+      "/admin/billing/subscriptions/:subscriptionId/invoices/:invoiceId/refund",
+      "Devuelve dinero de una factura pagada",
+      "payments:refund",
+      async (req, ctx) => {
+        const { amount, refunded } = await bodyOf(req);
+        if (!Number.isInteger(amount) || Number(amount) < 1) {
+          throw invalid("amount: a whole number, in the minor unit of the currency.");
+        }
+        if (!Number.isInteger(refunded) || Number(refunded) < 0) {
+          throw invalid("refunded: what the invoice says was given back already (amountRefunded).");
+        }
+        return await provider(() =>
+          billing().refund(
+            String(ctx.params.subscriptionId),
+            String(ctx.params.invoiceId),
+            Number(amount),
+            Number(refunded),
+          )
+        );
+      },
+      200,
+      "A la tarjeta con la que se pagó, con una nota de crédito. No cancela la suscripción. 409 si refunded ya no es lo que dice la factura: así un segundo envío no devuelve dos veces.",
+    ),
+    guarded(
       "GET",
       "/admin/billing/subscriptions/:subscriptionId/invoices",
       "Las últimas facturas de quien tiene una suscripción",
@@ -172,6 +212,11 @@ export function customerRoutes(
       trialDays: "integer Días de prueba antes del primer cobro",
     }),
     "POST /admin/billing/subscriptions/:subscriptionId/cancel": null,
+    "POST /admin/billing/subscriptions/:subscriptionId/price": object({ priceId: "string!" }),
+    "POST /admin/billing/subscriptions/:subscriptionId/invoices/:invoiceId/refund": object({
+      amount: "integer! En la unidad menor de la moneda",
+      refunded: "integer! Lo devuelto hasta ahora, como lo dice amountRefunded",
+    }),
   });
   const list = (item: ReturnType<typeof object>) =>
     object({ results: listOf(item) }, { required: ["results"] });
@@ -222,12 +267,24 @@ export function customerRoutes(
       status: "string!",
       currentPeriodEnd: "date?!",
     }),
+    "POST /admin/billing/subscriptions/:subscriptionId/price": object({
+      subscriptionId: "string!",
+      status: "string!",
+      currentPeriodEnd: "date?!",
+    }),
+    "POST /admin/billing/subscriptions/:subscriptionId/invoices/:invoiceId/refund": object({
+      invoiceId: "string!",
+      refundId: "string! La nota de crédito en Stripe",
+      amount: "integer!",
+      amountRefunded: "integer! Todo lo devuelto de esa factura",
+    }),
     "GET /admin/billing/subscriptions/:subscriptionId/invoices": list(object({
       id: "string!",
       status: "string?!",
       currency: "string!",
       amountDue: "integer!",
       amountPaid: "integer!",
+      amountRefunded: "integer Lo devuelto con notas de crédito",
       created: "integer! Segundos desde 1970",
       hostedInvoiceUrl: "string?! La factura en la web de Stripe",
     })),

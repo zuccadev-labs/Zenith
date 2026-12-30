@@ -9,7 +9,8 @@ import { aclAllows, type Caller, normalizeAcl } from "../rest/crud.guard.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
-import { mountPrefix, wireJson } from "../../core/trait-utils.ts";
+import { errRes, jsonObject, jsonRes, mountPrefix, wireJson } from "../../core/trait-utils.ts";
+import type { StorageEngine } from "../../adapters/storage/engine-storage.adapter.ts";
 import type { FileImages } from "../images/images.trait.ts";
 import { createResumableUploads, UPLOAD_CLASS, UPLOADS_PATH } from "./resumable.ts";
 import { ensureIndexes } from "../../core/gates.ts";
@@ -19,6 +20,7 @@ import {
   type ContentStore,
   ContentStoreError,
   diskStore,
+  recordedIn,
   streamOf,
 } from "./content-store.ts";
 import {
@@ -28,6 +30,13 @@ import {
   s3Store,
   s3Upload,
 } from "../../adapters/storage/s3-content.ts";
+import {
+  type FileConnectionInput,
+  type FileTenantConnections,
+  openTenantStorage,
+  type TenantFiles,
+  tenantFiles,
+} from "./tenant-connections.ts";
 import {
   contentRefusal,
   declaredType,
@@ -123,6 +132,7 @@ export function publicServerUrl(raw: unknown): string | undefined {
 }
 
 type Doc = Record<string, any>;
+const BUCKET_PATH = "/zen/files/tenants/:tenantId/bucket";
 
 /**
  * Whether anyone may read this `_File`: its ACL says so outright (`{"*": {r: true}}`). A record without an ACL is
@@ -178,7 +188,7 @@ const fileResponse = (
     store,
     key: contentId(file),
     // The record knows the size: one call to the bucket per download instead of two.
-    ...(store.kind === "s3" && typeof file.size === "number" ? { size: file.size } : {}),
+    ...(store.kind !== "disk" && typeof file.size === "number" ? { size: file.size } : {}),
     contentId: contentId(file),
     contentType: file.contentType,
     ...(file.createdAt
@@ -244,12 +254,21 @@ export const FileStorageTrait = createTraitDescriptor({
     const disk = diskStore(filesDir);
     let bucket: ContentStore | undefined;
     let bucketSettings: S3FilesSettings | undefined;
+    let customers: TenantFiles | undefined;
     const storeOf = (file: Doc): ContentStore => {
-      if (file.store !== "s3") return disk;
-      if (bucket) return bucket;
-      console.error("[Files] A file is in S3 and files.s3 is not set.");
+      if (file.store !== "s3" && file.store !== "tenant") return disk;
+      const found = file.store === "s3" ? bucket : file.tenantId && customers?.store(file.tenantId);
+      if (found) return found;
+      console.error(
+        file.store === "s3"
+          ? "[Files] A file is in S3 and files.s3 is not set."
+          : "[Files] A file is in its customer's bucket and files.tenantStorage is not set.",
+      );
       throw storageDown();
     };
+    /** Where a new content goes: the bucket of its customer if it has one, and if not the project's place. */
+    const placeFor = async (tenantId?: string): Promise<ContentStore> =>
+      (tenantId && await customers?.current(tenantId)) || (bucket ?? disk);
     /** The refusal a client gets when the storage fails; the log says why. */
     const storageDown = () =>
       new ZenithError(
@@ -359,13 +378,20 @@ export const FileStorageTrait = createTraitDescriptor({
        */
       configure: (
         config: FileUploadConfig = {},
-        opts: { publicServerURL?: string; appId?: string } = {},
+        opts: { publicServerURL?: string; appId?: string; storageEngine?: StorageEngine } = {},
       ) => {
         policy = uploadPolicy(config);
         publicBase = publicServerUrl(opts.publicServerURL);
         const s3 = config.s3 ?? s3FilesFromEnv();
         bucketSettings = s3 ? s3FilesSettings(s3, opts.appId ?? "zenith") : undefined;
         bucket = bucketSettings && s3Store(bucketSettings);
+        const own = config.tenantStorage === true ? {} : config.tenantStorage;
+        customers = own && tenantFiles(
+          db,
+          opts.storageEngine ?? openTenantStorage(own),
+          own,
+          opts.appId ?? "zenith",
+        );
       },
 
       /**
@@ -439,6 +465,11 @@ export const FileStorageTrait = createTraitDescriptor({
 
       /** The query strings a file is also served under (its variants), for a purge. */
       variantQueries: async (file: Doc): Promise<string[]> => await images?.queries(file) ?? [],
+
+      /** The customers' own buckets; undefined without `files.tenantStorage`. */
+      get tenants(): FileTenantConnections | undefined {
+        return customers?.api;
+      },
 
       /** Where contents go now, and where a recorded one is. For pieces that keep something next to the files. */
       contents: () => ({ current: () => bucket ?? disk, of: storeOf }),
@@ -547,7 +578,11 @@ export const FileStorageTrait = createTraitDescriptor({
           );
         // The content gets its own key: the database assigns the record's objectId.
         const storageKey = crypto.randomUUID();
-        const store = bucket ?? disk;
+        const tenantId = typeof options.tenantId === "string" &&
+            TENANT_ID_PATTERN.test(options.tenantId)
+          ? options.tenantId
+          : undefined;
+        const store = await placeFor(tenantId);
         const file = {
           __type: "File",
           name: filename,
@@ -555,11 +590,9 @@ export const FileStorageTrait = createTraitDescriptor({
           contentType,
           size: 0,
           storageKey,
-          ...(store.kind === "s3" ? { store: "s3" } : {}),
+          ...recordedIn(store),
           metadata: options.metadata || {},
-          ...(typeof options.tenantId === "string" && TENANT_ID_PATTERN.test(options.tenantId)
-            ? { tenantId: options.tenantId }
-            : {}),
+          ...(tenantId ? { tenantId } : {}),
           createdAt: new Date().toISOString(),
         };
         const aclPolicy = options.acl || { "*": { r: true, w: false } };
@@ -612,7 +645,7 @@ export const FileStorageTrait = createTraitDescriptor({
 
       /**
        * Deletes every file of a customer, content first: if one fails it throws and that file's record stays, so
-       * repeating it finishes the work. No triggers run. Answers how many it deleted.
+       * repeating it finishes the work. What the customer's own bucket does not let go is logged and left there. No triggers run. Answers how many it deleted.
        */
       eraseTenant: async (tenantId: string): Promise<number> => {
         await uploads.eraseTenant(tenantId);
@@ -625,7 +658,13 @@ export const FileStorageTrait = createTraitDescriptor({
               rows.slice(i, i + 20).map(async (file) => {
                 if (isPublicFile(file)) await publicUrls?.retire(file);
                 await images?.forget(file);
-                await storeOf(file).remove(contentId(file));
+                try {
+                  await storeOf(file).remove(contentId(file));
+                } catch (e) {
+                  // The bucket is the customer's: one that no longer lets us in must not stop its deletion here.
+                  if (file.store !== "tenant") throw e;
+                  console.warn(`[Files] A content stays in a bucket: ${(e as Error).message}`);
+                }
                 await db.delete("_File", { objectId: file.objectId });
               }),
             );
@@ -697,7 +736,7 @@ export const FileStorageTrait = createTraitDescriptor({
     const uploads = createResumableUploads({
       db,
       policy: () => policy,
-      store: () => bucket ?? disk,
+      store: placeFor,
       storeOf,
       register: (store, file, acl, caller) =>
         register(
@@ -706,7 +745,7 @@ export const FileStorageTrait = createTraitDescriptor({
             __type: "File",
             url: `/files/${encodeURIComponent(file.name)}`,
             ...file,
-            ...(store.kind === "s3" ? { store: "s3" } : {}),
+            ...recordedIn(store),
             createdAt: new Date().toISOString(),
           },
           acl,
@@ -740,6 +779,24 @@ export const FileStorageTrait = createTraitDescriptor({
       },
       stopBackground: uploads.stop,
     });
+
+    /** A route about a customer's own bucket. */
+    const ownBucket =
+      (work: (t: FileTenantConnections, tenantId: string, req: Request) => Promise<unknown>) =>
+      async (req: Request, ctx: any): Promise<Response> => {
+        try {
+          if (!customers) {
+            throw new ZenithError(
+              ZenithErrorCode.MISSING_PROVIDER,
+              "The customers' own buckets are off (files.tenantStorage).",
+              501,
+            );
+          }
+          return jsonRes(await work(customers.api, String(ctx.params.tenantId), req));
+        } catch (e) {
+          return errRes(e);
+        }
+      };
 
     const storage_routes = [
       ...uploads.routes,
@@ -1102,6 +1159,49 @@ export const FileStorageTrait = createTraitDescriptor({
           return new Response(null, { status: ok ? 204 : 404 });
         },
       },
+      {
+        method: "GET" as const,
+        path: BUCKET_PATH,
+        readOnly: true,
+        access: "master" as const,
+        _openapi: {
+          summary: "Consulta el bucket propio de un cliente, sin su clave",
+          tags: ["Files"],
+        },
+        handler: ownBucket(async (tenants, tenantId) => {
+          const found = await tenants.get(tenantId);
+          if (!found) throw ZenithErrors.notFound("Bucket", tenantId);
+          return found;
+        }),
+      },
+      {
+        method: "PUT" as const,
+        path: BUCKET_PATH,
+        access: "master" as const,
+        _openapi: {
+          summary: "Guarda el bucket propio de un cliente",
+          description:
+            "Antes escribe, lee y borra un objeto de prueba en él. La clave se guarda cifrada y no vuelve a salir: sin `accessKeyId` ni `secretAccessKey` se conserva la guardada, si no cambian el bucket ni la dirección.",
+          tags: ["Files"],
+        },
+        handler: ownBucket(async (tenants, tenantId, req) => {
+          const input = await jsonObject(req) as unknown as FileConnectionInput;
+          return await tenants.set(tenantId, input);
+        }),
+      },
+      {
+        method: "DELETE" as const,
+        path: BUCKET_PATH,
+        access: "master" as const,
+        _openapi: {
+          summary: "Quita el bucket propio de un cliente y su clave",
+          description: "409 mientras haya archivos en él.",
+          tags: ["Files"],
+        },
+        handler: ownBucket(async (tenants, tenantId) => ({
+          removed: await tenants.remove(tenantId),
+        })),
+      },
     ];
 
     const binary = content("*/*", { type: "string", format: "binary" });
@@ -1115,6 +1215,23 @@ export const FileStorageTrait = createTraitDescriptor({
       [`POST ${UPLOADS_PATH}`]: null,
       [`PATCH ${UPLOADS_PATH}/:uploadId`]: chunk,
       [`POST ${UPLOADS_PATH}/:uploadId`]: { ...chunk, required: false }, // only when it stands for a PATCH
+      [`PUT ${BUCKET_PATH}`]: object({
+        bucket: "string!",
+        endpoint: "string `https://host[:puerto]`; sin él, AWS S3",
+        region: "string Obligatoria en AWS; Cloudflare R2 usa `auto`",
+        pathStyle: "boolean",
+        accessKeyId: "string",
+        secretAccessKey: "string",
+      }),
+    });
+    const bucketAnswer = object({
+      tenantId: "string!",
+      bucket: "string!",
+      endpoint: "string",
+      region: "string",
+      pathStyle: "boolean",
+      hasKey: "boolean!",
+      updatedAt: "string",
     });
     // What the tus protocol answers travels in headers.
     describeAnswers(storage_routes, {
@@ -1123,6 +1240,9 @@ export const FileStorageTrait = createTraitDescriptor({
       [`PATCH ${UPLOADS_PATH}/:uploadId`]: null,
       [`DELETE ${UPLOADS_PATH}/:uploadId`]: null,
       [`POST ${UPLOADS_PATH}/:uploadId`]: { 200: null, 204: null },
+      [`GET ${BUCKET_PATH}`]: bucketAnswer,
+      [`PUT ${BUCKET_PATH}`]: bucketAnswer,
+      [`DELETE ${BUCKET_PATH}`]: object({ removed: "boolean!" }),
       "GET /zen/files": results(object({
         __type: "string!",
         name: "string!",

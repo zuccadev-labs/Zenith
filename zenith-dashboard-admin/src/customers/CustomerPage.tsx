@@ -11,6 +11,7 @@ import { Screen } from "../ui/Screen";
 import { useLinks } from "../ui/links";
 import { useQuickTask } from "../ui/use-task";
 import { CustomerAiPanel } from "./Ai";
+import { CustomerBucketPanel } from "./Bucket";
 import { allowsAtom, appsAtom, type Customer, customerAtom, customerLicencesAtom, customerPath, goneAtom, nameOfApp } from "./data";
 import { LicenceForm } from "./LicenceForm";
 import { LicenceMenu, useTerm } from "./Licences";
@@ -200,6 +201,7 @@ function One({ customer }: { customer: Customer }) {
         <div className="record__side">
           <LicencesOf customer={customer} />
           <CustomerAiPanel customer={customer} />
+          <CustomerBucketPanel customer={customer} />
           <CustomerUsage id={customer.tenantId} />
         </div>
       </div>

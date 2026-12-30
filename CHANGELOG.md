@@ -14,6 +14,25 @@
   the same limits as `/login`, and the `captcha` piece protects it with `login`.
 - **Queries:** `explain` answers MongoDB's plan and `hint` chooses the index, on `GET /classes/<Class>`. Both are the master
   key's: without it `explain` is refused (119) and `hint` has no effect. `Zen.DB.find` takes `hint` too.
+- **Other people's accounts:** make one (its owner gets a mailed link to set the password), block it, open it again and delete it,
+  with `/account/users…` (master key) or `/admin/users…` and the new permission `accounts:manage`. The business dashboard has it
+  in People. Blocking also revokes the keys of the person's devices. An `admin` role made by an earlier version does not have the
+  permission: add it.
+- **Subscriptions:** move one to another price (`POST /admin/billing/subscriptions/:subscriptionId/price`; the difference is
+  charged now or kept as credit, and nothing changes if the card says no) and give back part or all of a paid bill
+  (`…/invoices/:invoiceId/refund`), with the new permission `payments:refund`. Both are in the business dashboard. `admin` and
+  `billing` roles made by an earlier version do not have the permission: add it. A payments adapter offers them with the
+  optional `changePrice` and `refundInvoice`.
+- **Licenses:** `maxMembers` caps how many people a customer has; `graceDays` keeps a license working some days past its end,
+  and the app reads until when in `request.license.graceUntil`; `subscriptionId` makes its end follow what a Stripe
+  subscription has paid. In the business dashboard, `Zen.Licenses.set` and `zen licenses` (`--grace`, `--subscription`). An app
+  that already declares a limit called `maxMembers` gets it enforced by Zenith.
+- **Documentation:** how to bring a server back after losing it, tried on a real copy, and the threat model.
+- **Files:** each customer of `multiTenant` may keep its files in a bucket of its own (`files.tenantStorage`, over syncbin's
+  engine-storage): `Zen.Files.tenants`, `/zen/files/tenants/:tenantId/bucket` (master key), `/admin/tenants/:tenantId/bucket` and
+  the business dashboard. It is tried before it is saved, and its key is stored encrypted.
+- **Cloud Code:** `timeoutMs` in the validator of a function: past it the caller gets 124 (504), and the function can stop
+  itself with `request.signal`.
 - **Cloud Code:** `rateLimit` in the validator of a function, as in Parse Server: calls per address, user, session or for
   everybody. Past it, 155 (429). Until now it was said in the log and not applied.
 
@@ -22,6 +41,13 @@
 - **A request without a session where the class asks for one** (`requiresAuthentication`) answers 101 (404), as Parse Server
   does, instead of 119 (403).
 - **Cloud Code:** a function that ends in 155 (a limit, or the quota of a micro-app it calls) answers 429 instead of 400.
+
+### Fixed
+
+- **Sessions while engine-auth is away:** a session that has to be renewed and cannot be checked answers 503 ("try again") and
+  not 209, which made apps sign their users out during a restart of engine-auth.
+- **Accounts of a directory (LDAP) or made with engine-auth's CLI** get their e-mail in the `_User` profile when they first sign
+  in with a password; it was left out unless they signed in with the e-mail itself.
 
 ### Security
 

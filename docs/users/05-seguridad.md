@@ -329,7 +329,7 @@ administración (`/admin/roles`) eligiendo permisos.
 | `admin`      | Todo salvo gestionar superadministradores                                         |
 | `developer`  | `apps:read`, `apps:publish`: publica en el [catálogo](./21-catalogo-y-equipos.md) |
 | `support`    | `tenants:read`, `users:read`, `devices:read`, `devices:manage`                    |
-| `billing`    | `licenses:*`, `usage:read`, `tenants:read`                                        |
+| `billing`    | `licenses:*`, `payments:refund`, `usage:read`, `tenants:read`                     |
 | `viewer`     | `*:read`: solo lectura                                                            |
 
 - **Patrones.** `*` es todo, `apps:*` todos los de `apps` y `*:read` todas las lecturas.
@@ -356,7 +356,8 @@ administración (`/admin/roles`) eligiendo permisos.
   ([Personas y permisos](./71-personas-y-permisos.md#el-registro-de-actividad)).
 - **Panel.** Las rutas `/admin/…` piden estos mismos permisos: `developer` ve y publica el catálogo de apps,
   `support` ve los equipos de todos y les manda actualizaciones, `viewer` lee ambos.
-- **Sesiones ajenas.** `users:manage` cierra las de otra persona solo si se tienen todos sus permisos.
+- **Sesiones y cuentas ajenas.** `users:manage` cierra las sesiones de otra persona, y `accounts:manage` bloquea o borra su
+  cuenta, solo si se tienen todos sus permisos. Nadie bloquea ni borra la suya por `/admin`.
 - **Comunidad y automatización.** `community:*`, `workspaces:*`, `automation:*` y `push:read` abren sus rutas de `/admin`.
   `push:send`, que llega al móvil de todos, no lo da ningún patrón, salvo `push:*` y `*`
   ([Automatización y comunidad](./72-automatizacion-y-comunidad.md)).

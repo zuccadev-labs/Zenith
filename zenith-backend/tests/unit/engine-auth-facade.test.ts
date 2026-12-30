@@ -129,12 +129,13 @@ Deno.test("engine-auth facade: a failed refresh ends the session only on invalid
     for (const s of sessions()) Object.assign(s, { accessExp: 0, leaseUntil: 0 });
   };
 
-  // A proxy's 403 or a misrouted 404 on /oauth/token: this request is anonymous, the session stays.
-  for (const status of [403, 404]) {
+  // A proxy's 403, a misrouted 404 or an engine-auth that is starting: "try again", and the session stays.
+  for (const status of [403, 404, 503]) {
     engine.answers["/oauth/token"] = () =>
       Response.json({ error: status === 403 ? "forbidden" : "not_found" }, { status });
     expireAccess();
-    assertEquals(await f.verifySession(sessionToken), null);
+    const away = await assertRejects(() => f.verifySession(sessionToken), ParseError);
+    assertEquals([away.status, away.code], [503, 100], "a 209 would sign the user out");
     assertEquals(sessions().length, 1, `HTTP ${status} must keep the session`);
   }
 
@@ -167,6 +168,12 @@ Deno.test("engine-auth facade: sessionIdentity asks engine-auth when it is time,
   expireAccess();
   engine.answers["/oauth/token"] = () => new Response("down", { status: 503 });
   await assertRejects(() => f.sessionIdentity(ref), Error, "could not be checked");
+  // Sealed with another key: no retry opens it.
+  expireAccess();
+  const { refresh } = session();
+  session().refresh = "v1.AAAA";
+  assertEquals(await f.sessionIdentity(ref), null);
+  session().refresh = refresh;
   expireAccess();
   engine.answers["/oauth/token"] = () => Response.json({ error: "invalid_grant" }, { status: 400 });
   assertEquals(await f.sessionIdentity(ref), null);

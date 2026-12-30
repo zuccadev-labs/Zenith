@@ -620,6 +620,17 @@ export class AccountSocketClient
   async accountView(p: { userId: string }): Promise<AccountView> {
     return acceptedView(await this.call<AccountView>("account/user", p));
   }
+  async createAccount(
+    p: { email: string; username?: string; password: string },
+  ): Promise<AccountView> {
+    return acceptedView(await this.call<AccountView>("account/signup", { ...p, verified: false }));
+  }
+  async setDisabled(p: { userId: string; disabled: boolean }): Promise<AccountView> {
+    return acceptedView(await this.call<AccountView>("account/set-disabled", p));
+  }
+  deleteAccount(p: { userId: string }): Promise<{ deleted: boolean }> {
+    return this.call<{ deleted: boolean }>("account/delete", p);
+  }
   checkUsername(p: { username: string }): Promise<UsernameCheck> {
     return this.call<UsernameCheck>("account/username-check", { username: p.username });
   }

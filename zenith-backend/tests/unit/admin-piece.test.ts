@@ -155,6 +155,7 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
       [
         "tenant-routes",
         "ai-routes",
+        "storage-routes",
         "licenses-routes",
         "metering-routes",
         "crud-routes",
@@ -163,6 +164,9 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
       r.target.capability,
     );
     // From the ai piece only the customers' own services: never a call to a model.
+    if (r.target.capability === "storage-routes") {
+      assertEquals(r.target.path, "/zen/files/tenants/:tenantId/bucket");
+    }
     if (r.target.capability === "ai-routes") {
       assert(r.target.path.startsWith("/ai/tenants/"), r.target.path);
       assertEquals(permissionOf(r), r.method === "GET" ? "tenants:read" : "tenants:manage");
@@ -171,10 +175,12 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
       assertEquals(r.method, "GET");
       assertEquals(r.target.params?.className, "_User");
     }
-    // From the user routes only a user's sessions, reading with users:read and ending with users:manage.
+    // From the user routes only other people's accounts and sessions: reading with users:read, ending sessions with
+    // users:manage, and the account itself with a permission of its own.
     if (r.target.capability === "user-routes") {
-      assert(r.target.path.startsWith("/account/users/:objectId/sessions"), r.target.path);
-      assertEquals(permissionOf(r), r.method === "GET" ? "users:read" : "users:manage");
+      assert(/^\/account\/users(\/:objectId|$)/.test(r.target.path), r.target.path);
+      const change = r.target.path.includes("/sessions") ? "users:manage" : "accounts:manage";
+      assertEquals(permissionOf(r), r.method === "GET" ? "users:read" : change);
     }
   }
 });
@@ -245,7 +251,12 @@ Deno.test("admin RBAC: base roles, custom roles, no escalation, superadmin only 
       "/admin/me",
     );
     assertEquals([me.status, me.body.username, me.body.roles], [200, "dev7", ["billing"]]);
-    assertEquals(me.body.permissions.sort(), ["licenses:*", "tenants:read", "usage:read"]);
+    assertEquals(me.body.permissions.sort(), [
+      "licenses:*",
+      "payments:refund",
+      "tenants:read",
+      "usage:read",
+    ]);
     assertEquals((await call(as("superadmin"), "GET", "/admin/me")).body.permissions, ["*"]);
     assertEquals((await call({ appId: "a" } as never, "GET", "/admin/me")).status, 401);
     // The six base roles exist, with the catalogue of permissions for the dashboard.

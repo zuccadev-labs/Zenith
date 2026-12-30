@@ -64,6 +64,7 @@ import { triggerFailure } from "../cloud/validator.ts";
 import type { AccountFlows } from "./account-flows.ts";
 import { isAnonymousAmr } from "./account-client.ts";
 import { GRACE_MS, newRefreshSecret, refreshHash } from "./cookie-session.ts";
+import type { AccountAdmin } from "./account-admin.ts";
 import type { AccountSessions } from "./account-sessions.ts";
 import type { AccountHint, AccountLookup } from "./account-lookup.ts";
 import type { SessionHandoff, SessionMinter } from "./handoff.ts";
@@ -364,6 +365,13 @@ const RESERVED = new Set([
 const enc = new TextEncoder();
 const nowS = () => Math.floor(Date.now() / 1000);
 const looksLikeJwt = (t: string) => t.startsWith("eyJ") && t.split(".").length === 3;
+
+const sessionUnchecked = () =>
+  new ParseError(
+    P.CONNECTION_FAILED,
+    "The session could not be checked right now. Try again in a moment.",
+    503,
+  );
 
 /** engine-auth 0.1.14's refusals of a user name (RFC 8265 PRECIS and its own rule). */
 export const USERNAME_REFUSALS = new Set([
@@ -886,16 +894,19 @@ export class EngineAuthFacade {
     if (!password) throw new ParseError(P.PASSWORD_MISSING, "A password is required.");
     // An account with a second factor: engine-auth answers `mfa_required` and #call turns it into a 401 (code 210)
     // with the `mfaToken` for `POST /login/mfa`. No session exists yet and no trigger runs.
-    const tokens = await this.#engine<Tokens>("/api/login", {
+    const tokens = await this.#engine<Tokens & { id_token?: string }>("/api/login", {
       clientId: this.#cfg.clientId,
       login,
       password,
       provider: this.#cfg.provider,
       audience: [this.#cfg.audience],
     }, ip);
-    const seed = login.includes("@")
-      ? { email: login.toLowerCase(), username: login }
-      : { username: login };
+    // An account Zenith did not sign up (a directory's, the CLI's) may have no profile yet: its e-mail is engine-auth's.
+    const seed = {
+      username: login,
+      ...(login.includes("@") ? { email: login.toLowerCase() } : {}),
+      ...(await this.#vouchedEmail(tokens)),
+    };
     return { tokens, seed };
   }
 
@@ -915,6 +926,20 @@ export class EngineAuthFacade {
         token_type_hint: "refresh_token",
       }).catch((e) => this.#log(`revocation after verifyPassword failed: ${(e as Error).message}`));
     }
+  }
+
+  /**
+   * The e-mail engine-auth vouches for, from its own ID token once its signature, issuer and audience (this client) are
+   * verified, and only for the subject of the access token: the seed of a profile seen for the first time.
+   */
+  async #vouchedEmail(
+    t: { access_token: string; id_token?: string },
+  ): Promise<{ email?: string; emailVerified?: boolean }> {
+    if (typeof t.id_token !== "string") return {};
+    const c = await this.#verifiedIdClaims(t.id_token, t.access_token);
+    return typeof c.email === "string" && c.email
+      ? { email: c.email.toLowerCase(), emailVerified: c.email_verified === true }
+      : {};
   }
 
   /** Parse `POST /login` (`username` or `email`, and `password`). */
@@ -984,13 +1009,8 @@ export class EngineAuthFacade {
       { clientId: this.#cfg.clientId, audience: [this.#cfg.audience], provider, ...proof },
       ip,
     );
-    // The e-mail engine-auth vouches for, from its own ID token once its signature, issuer and audience (this client)
-    // are verified, and only for the subject of the access token: the seed of a profile seen for the first time.
-    const c = typeof t.id_token === "string"
-      ? await this.#verifiedIdClaims(t.id_token, t.access_token)
-      : {};
-    const email = typeof c.email === "string" && c.email ? c.email.toLowerCase() : "";
-    const seed = email ? { email, username: email, emailVerified: c.email_verified === true } : {};
+    const vouched = await this.#vouchedEmail(t);
+    const seed = vouched.email ? { ...vouched, username: vouched.email } : {};
     const user = await this.#completeLogin(t, seed, ip, installationId, {
       authProvider: provider,
       check,
@@ -1604,9 +1624,7 @@ export class EngineAuthFacade {
     const doc = await read();
     if (!doc || doc.accessExp - 5 > nowS()) return doc && this.#identityOf(doc);
     const fresh = await this.#refresh(doc, doc.tokenHash);
-    if (fresh) return this.#identityOf(fresh);
-    if (await read()) throw new Error("the session could not be checked with engine-auth");
-    return null;
+    return fresh && this.#identityOf(fresh);
   }
 
   /** Whether the session of `tokenHash` still exists, belongs to `userId` and has not expired. */
@@ -1868,7 +1886,10 @@ export class EngineAuthFacade {
     return id;
   }
 
-  /** Refreshes the engine-auth tokens behind a session; exactly one instance does it at a time. */
+  /**
+   * Refreshes the engine-auth tokens behind a session; exactly one instance does it at a time. `null`: it ended. It
+   * throws (503) when engine-auth cannot say: a 209 would have the apps sign their users out for its restart.
+   */
   async #refresh(doc: SessionDoc, hash: string): Promise<SessionDoc | null> {
     const lease = Date.now() + LEASE_MS;
     const won = await this.#db.updateIf(SESSIONS, doc.objectId, {
@@ -1877,9 +1898,19 @@ export class EngineAuthFacade {
     }, { leaseUntil: lease });
     if (!won) return await this.#awaitRefresh(hash);
 
+    const release = () =>
+      this.#db.updateIf(SESSIONS, doc.objectId, { leaseUntil: lease }, { leaseUntil: 0 });
+    let refresh: string;
+    try {
+      refresh = await this.#open(doc.refresh, hash);
+    } catch (e) {
+      // Sealed with another `sessionKey`: no retry will open it, so the user signs in again.
+      await release();
+      this.#log(`a session could not be opened: ${(e as Error).message}`);
+      return null;
+    }
     let tokens: Tokens;
     try {
-      const refresh = await this.#open(doc.refresh, hash);
       tokens = await this.#form<Tokens>("/oauth/token", {
         grant_type: "refresh_token",
         client_id: this.#cfg.clientId,
@@ -1891,12 +1922,12 @@ export class EngineAuthFacade {
         // Only then: before, any 4xx (a proxy's 403, a misrouted 404, invalid_client) deleted it, so a
         // transient misconfiguration logged out everyone who refreshed during it.
         await this.#db.delete(SESSIONS, doc.objectId);
-      } else {
-        // engine-auth unreachable: deny this request, keep the session for when it is back.
-        await this.#db.updateIf(SESSIONS, doc.objectId, { leaseUntil: lease }, { leaseUntil: 0 });
-        this.#log(`refresh failed, request treated as anonymous: ${(e as Error).message}`);
+        return null;
       }
-      return null;
+      // engine-auth unreachable: deny this request, keep the session for when it is back.
+      await release();
+      this.#log(`refresh failed, request refused: ${(e as Error).message}`);
+      throw sessionUnchecked();
     }
     const id = this.#verify(tokens.access_token);
     if (!id) {
@@ -1930,7 +1961,7 @@ export class EngineAuthFacade {
       if (!doc) return null;
       if (doc.accessExp - 5 > nowS()) return doc;
     }
-    return null;
+    throw sessionUnchecked();
   }
 
   #remember(hash: string, id: Identity, until: number) {
@@ -2193,6 +2224,11 @@ export class EngineAuthFacade {
   // ── Profiles ────────────────────────────────────────────────────────────────
 
   /** The `_User` profile of a subject, created on first sight (accounts from LDAP/OIDC/CLI too). */
+  /** The `_User` profile of an account made for somebody (account-admin.ts), or the one there is. */
+  createProfile(userId: string, seed: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.#ensureProfile(userId, seed);
+  }
+
   async #ensureProfile(
     sub: string,
     seed: Record<string, unknown>,
@@ -2419,6 +2455,37 @@ async (req: Request, ctx: Ctx): Promise<Response> => {
   }
 };
 
+/** An account as its administration tells it (account-admin.ts). */
+const ACCOUNT = {
+  objectId: "string!",
+  email: "string?!",
+  emailVerified: "boolean!",
+  username: "string?!",
+  disabled: "boolean!",
+  provider: "string?!",
+  verifyBy: "string?!",
+} as const;
+
+/** A route on somebody's account: 501 until it is configured; errors as Parse errors. */
+const withAdmin = (
+  admin: () => AccountAdmin | null,
+  run: (a: AccountAdmin, req: Request, id: string) => Promise<Response>,
+) =>
+async (req: Request, ctx: Ctx): Promise<Response> => {
+  const a = admin();
+  if (!a) {
+    return json({
+      code: P.OTHER_CAUSE,
+      error: "Accounts are not managed on this server (engineAuth.accountSocket).",
+    }, 501);
+  }
+  try {
+    return await run(a, req, String(ctx.params?.objectId ?? ""));
+  } catch (e) {
+    return fail(e);
+  }
+};
+
 /** A social or passkey route: 501 until they are configured; errors as Parse errors. */
 const withIdentities = (
   identities: () => AccountIdentities | null,
@@ -2526,6 +2593,7 @@ export function userRoutes(
   lookup: () => AccountLookup | null = () => null,
   identities: () => AccountIdentities | null = () => null,
   device: () => DeviceAuthorization | null = () => null,
+  admin: () => AccountAdmin | null = () => null,
 ) {
   // Only a real address is forwarded to engine-auth (the pipeline says "unknown" when it has none).
   const ip = (
@@ -3142,6 +3210,73 @@ export function userRoutes(
     },
     {
       access: "master" as const,
+      method: "POST" as const,
+      path: "/account/users",
+      _openapi: {
+        summary: "Crea la cuenta de otra persona y le manda el enlace para su contraseña (master)",
+        description:
+          "Con {email} y, opcional, {username}, aunque el registro esté cerrado. Nadie más ve la contraseña ni el enlace, que vale una vez y como mucho 7 días. Responde 201 con la cuenta e invited: false si el correo no pudo salir (se repite con /invite). Un correo con cuenta, 203; un nombre cogido, 202. Sin los correos de cuenta, 501.",
+        tags: ["User Management"],
+      },
+      handler: withAdmin(
+        admin,
+        async (a, req) => json(await a.create(await readJson(req)), 201),
+      ),
+    },
+    {
+      access: "master" as const,
+      method: "GET" as const,
+      path: "/account/users/:objectId",
+      readOnly: true,
+      _openapi: {
+        summary: "La cuenta de un usuario en engine-auth (master)",
+        description:
+          "Lo que su _User no sabe: disabled (bloqueada), provider (con qué se creó) y verifyBy (hasta cuándo tiene para confirmar el correo). 404 (101) si no hay cuenta.",
+        tags: ["User Management"],
+      },
+      handler: withAdmin(admin, async (a, _req, id) => json(await a.view(id))),
+    },
+    {
+      access: "master" as const,
+      method: "PUT" as const,
+      path: "/account/users/:objectId",
+      _openapi: {
+        summary: "Bloquea o desbloquea una cuenta (master)",
+        description:
+          "Con {disabled}. Bloqueada, no entra de ninguna forma, se cierran sus sesiones y se revocan las claves de sus dispositivos. Desbloquearla no abre ninguna sesión ni devuelve esas claves.",
+        tags: ["User Management"],
+      },
+      handler: withAdmin(
+        admin,
+        async (a, req, id) => json(await a.change(id, await readJson(req))),
+      ),
+    },
+    {
+      access: "master" as const,
+      method: "DELETE" as const,
+      path: "/account/users/:objectId",
+      _openapi: {
+        summary: "Borra una cuenta (master)",
+        description:
+          "La de engine-auth y lo que Zenith guarda de ella: su _User (con sus triggers), sesiones, instalaciones, claves de dispositivo, membresías e invitaciones pendientes. Los demás objetos suyos se quedan. No se puede deshacer; si falla a medias, repetirla la termina.",
+        tags: ["User Management"],
+      },
+      handler: withAdmin(admin, async (a, _req, id) => json(await a.remove(id))),
+    },
+    {
+      access: "master" as const,
+      method: "POST" as const,
+      path: "/account/users/:objectId/invite",
+      _openapi: {
+        summary: "Manda otra vez el enlace para elegir la contraseña (master)",
+        description:
+          "Mientras no haya confirmado su correo; después, 409 (ya puede pedirla al entrar). Como mucho 3 por hora y dirección.",
+        tags: ["User Management"],
+      },
+      handler: withAdmin(admin, async (a, _req, id) => json(await a.invite(id))),
+    },
+    {
+      access: "master" as const,
       method: "GET" as const,
       path: "/account/users/:objectId/sessions",
       readOnly: true,
@@ -3392,6 +3527,9 @@ export function userRoutes(
     "PUT /account/passkeys/:id": object({ name: "string!" }),
     "POST /account/sessions/revoke-others": null,
     "POST /account/users/:objectId/sessions/revoke": null,
+    "POST /account/users": object({ email: "string!", username: "string" }),
+    "PUT /account/users/:objectId": object({ disabled: "boolean!" }),
+    "POST /account/users/:objectId/invite": null,
     "POST /account/handoff": object({
       codeChallenge: "string! PKCE",
       codeChallengeMethod: oneOf(["S256"]),
@@ -3527,6 +3665,18 @@ export function userRoutes(
     "POST /account/sessions/revoke-others": revoked,
     "DELETE /account/sessions/:sid": revoked,
     "GET /account/users/:objectId/sessions": sessionList,
+    "POST /account/users": object({ ...ACCOUNT, invited: "boolean!" }),
+    "GET /account/users/:objectId": object(ACCOUNT),
+    "PUT /account/users/:objectId": object(ACCOUNT),
+    "DELETE /account/users/:objectId": object({
+      deleted: "boolean!",
+      user: "boolean!",
+      sessions: "integer!",
+      installations: "integer!",
+      memberships: "integer!",
+      invitations: "integer!",
+    }),
+    "POST /account/users/:objectId/invite": ok,
     "POST /account/users/:objectId/sessions/revoke": revoked,
     "DELETE /account/users/:objectId/sessions/:sid": revoked,
     "POST /account/handoff": object({ code: "string!", expiresIn: "integer! Segundos" }),

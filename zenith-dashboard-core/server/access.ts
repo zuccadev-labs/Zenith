@@ -122,6 +122,7 @@ const RESERVED = [
   "_InboundDelivery",
   "_SmsUsage",
   "_AiConnection",
+  "_FileConnection",
   "_MediaSession",
   "_MediaRule",
   "_MediaRecording",

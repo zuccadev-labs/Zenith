@@ -19,6 +19,7 @@
  * purged now and then.
  */
 import { sha256Hex } from "../core/crypto.ts";
+import { ZenithError, ZenithErrorCode } from "../core/errors.ts";
 
 export const INBOUND_DELIVERY_CLASS = "_InboundDelivery";
 /** How long a claimed delivery is remembered by default: one day. */
@@ -234,6 +235,21 @@ export async function whileClaimed<T>(
       console.warn(`[claim] ${scope}: not released: ${(e as Error).message}`)
     );
   }
+}
+
+/** Runs `fn` alone for its `scope`, on any replica, after waiting up to two seconds for its turn; 409 `busy` past that. */
+export async function inTurn<T>(
+  db: DeliveryDb,
+  scope: string,
+  busy: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  for (let i = 0; i < 20; i++) {
+    const turn = await whileClaimed(db, scope, "write", 30, fn);
+    if (turn.ran) return turn.result;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new ZenithError(ZenithErrorCode.DUPLICATE_VALUE, busy, 409);
 }
 
 async function purgeExpired(db: DeliveryDb, now: number): Promise<void> {

@@ -38,17 +38,18 @@ soporte ni tiempos de respuesta, salvo los 7 días para contestar a un aviso de 
 Es lo que corre el CI en cada cambio, no una lista de lo único que funciona. Con otra versión puede ir bien, pero no lo he
 probado.
 
-| Pieza                                                       | En el CI                  | Mínimo conocido                                                  |
-| ----------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------- |
-| Deno                                                        | 2.9.8 (la imagen, 2.9.10) | 2.4, sin probar                                                  |
-| MongoDB, en _replica set_                                   | 9.0.8                     | —                                                                |
-| `@zuccadev-labs/zenith-client`                              | La del mismo commit       | Usa la última ([versiones](../package/README.md))                |
-| engine-auth (cuentas)                                       | 0.6.6                     | Depende de lo que uses ([Usuarios](./04-usuarios-y-sesiones.md)) |
-| engine-vault ([campos cifrados](./22-cifrado-de-campos.md)) | 0.10.1                    | 0.3.0; con comprobación al arrancar, 0.3.2                       |
-| engine-push ([avisos](./32-push.md), [SMS](./52-sms.md))    | 0.1.10                    | 0.1.9 para SMS                                                   |
-| engine-llm ([IA de cada cliente](./41-modelos-de-ia.md))    | 0.10.3                    | 0.10.0                                                           |
-| engine-mail ([correo](./68-correo-y-calendario.md))         | 0.1.1                     | 0.1.0                                                            |
-| engine-calendar ([calendario](./68-correo-y-calendario.md)) | 0.3.1                     | 0.3.0                                                            |
+| Pieza                                                                                      | En el CI                  | Mínimo conocido                                                  |
+| ------------------------------------------------------------------------------------------ | ------------------------- | ---------------------------------------------------------------- |
+| Deno                                                                                       | 2.9.8 (la imagen, 2.9.10) | 2.4, sin probar                                                  |
+| MongoDB, en _replica set_                                                                  | 9.0.8                     | —                                                                |
+| `@zuccadev-labs/zenith-client`                                                             | La del mismo commit       | Usa la última ([versiones](../package/README.md))                |
+| engine-auth (cuentas)                                                                      | 0.6.6                     | Depende de lo que uses ([Usuarios](./04-usuarios-y-sesiones.md)) |
+| engine-vault ([campos cifrados](./22-cifrado-de-campos.md))                                | 0.10.1                    | 0.3.0; con comprobación al arrancar, 0.3.2                       |
+| engine-push ([avisos](./32-push.md), [SMS](./52-sms.md))                                   | 0.1.10                    | 0.1.9 para SMS                                                   |
+| engine-llm ([IA de cada cliente](./41-modelos-de-ia.md))                                   | 0.10.3                    | 0.10.0                                                           |
+| engine-mail ([correo](./68-correo-y-calendario.md))                                        | 0.1.1                     | 0.1.0                                                            |
+| engine-calendar ([calendario](./68-correo-y-calendario.md))                                | 0.3.1                     | 0.3.0                                                            |
+| engine-storage ([bucket de cada cliente](./06-archivos.md#el-bucket-de-cada-organización)) | 0.1.1                     | 0.1.1                                                            |
 
 Los motores `engine-*` solo hacen falta si usas esa función. Las versiones salen de `.github/workflows/ci.yml` y
 el CI comprueba que esta tabla las repite.

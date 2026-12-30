@@ -18,6 +18,11 @@
  *   `request.license`.
  * - **Keys:** a customer's cap on active keys is the largest `maxKeys` of its active licenses; a license in force
  *   whose `maxKeys` is `null` (unlimited) lifts it.
+ * - **Members:** `maxMembers`, by the same rule. Who is already in stays when the cap goes down.
+ * - **Grace** (`graceDays`): a license keeps working that many days after `expiresAt`; meanwhile the app reads
+ *   `graceUntil` in it.
+ * - **Paid by subscription** (`subscriptionId`, with the billing piece): `expiresAt` follows what is paid. A renewal
+ *   that is not collected takes it back to the last day paid, where the grace starts. The plan does not change.
  * - **Plan overrides** (`_PlanOverride`, `PUT /plans/:app/:plan`): the operator changes a declared plan's limits
  *   without a deploy, field by field: a number replaces the plan's, `null` lifts the cap, an absent field inherits
  *   the declaration. Effective limits: the declared plan, then the override, then the license's own `limits`.
@@ -41,7 +46,8 @@ import { clientPaging, PAGE_PARAMS } from "../rest/crud.guard.ts";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { KeyPolicy } from "../tenant/tenant.trait.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
-import { whileClaimed } from "../../security/inbound-replay.ts";
+import { inTurn } from "../../security/inbound-replay.ts";
+import { FINAL_STATUSES } from "../billing/billing.trait.ts";
 import {
   type LicenseLimits,
   LIMIT_KEY,
@@ -92,6 +98,10 @@ export interface License {
   startsAt?: string;
   /** When the license ends (ISO 8601); absent means it does not. */
   expiresAt?: string;
+  /** Days it keeps working after `expiresAt`. */
+  graceDays?: number | null;
+  /** The subscription that pays for it: `expiresAt` follows it. */
+  subscriptionId?: string | null;
   /** When the record was created. */
   createdAt?: string;
 }
@@ -110,6 +120,8 @@ export interface EffectiveLicense {
   unlimited?: true;
   /** When the license ends (ISO 8601), if it does. */
   expiresAt?: string;
+  /** Present once `expiresAt` has passed and the license is in its days of grace: when it stops working. */
+  graceUntil?: string;
 }
 
 /** Who asks `Zen.Licenses.set` for a change, and whether a lift is allowed. */
@@ -130,11 +142,24 @@ export interface LicensePatch {
   status?: License["status"];
   startsAt?: string | null;
   expiresAt?: string | null;
+  graceDays?: number | null;
+  /** The subscription that pays for it, or null to stop following one. */
+  subscriptionId?: string | null;
 }
 
 const CACHE_MS = 30_000;
 /** How often a replica checks the shared generation, with an external cache. */
 const GENERATION_CHECK_MS = 2_000;
+
+/** What a change writes as it comes. */
+const FIELDS = [
+  "plan",
+  "limits",
+  "status",
+  "unlimited",
+  "graceDays",
+  "subscriptionId",
+] as const;
 
 /** Above this, a limit no plan names is a lift (plans:manage), not a number to move. */
 export const UNDECLARED_LIMIT_CEILING = 1_000_000_000;
@@ -199,9 +224,11 @@ export function grantsUnlimited(
   const appDef = app ?? (typeof body.app === "string" ? MICRO_APPS.get(body.app) : undefined) ??
     (existing?.app ? MICRO_APPS.get(existing.app) : undefined);
   const dead = !!existing && (existing.status === "revoked" ||
-    (!!existing.expiresAt && new Date(existing.expiresAt).getTime() <= now));
+    endOf(existing) <= now);
   const revives = dead &&
-    (body.status !== undefined || body.startsAt !== undefined || body.expiresAt !== undefined);
+    ["status", "startsAt", "expiresAt", "graceDays", "subscriptionId"].some((k) =>
+      body[k] !== undefined
+    );
   const had = revives ? null : existing;
   const plan = typeof body.plan === "string" ? body.plan : existing?.plan;
   const samePlan = !!existing && plan === existing.plan;
@@ -247,12 +274,28 @@ const secondLicense = (had: License) =>
   );
 const refuse = (status: number, code: number, error: string) => json({ code, error }, status);
 
+const DAY_MS = 24 * 3600_000;
+/** The longest grace: past it, a license that is not paid is a gift. */
+const MAX_GRACE_DAYS = 90;
+/** When a license stops working: its end and its days of grace. */
+const endOf = (l: Partial<License>): number =>
+  l.expiresAt ? new Date(l.expiresAt).getTime() + (l.graceDays ?? 0) * DAY_MS : Infinity;
+
+/** Until when a subscription is paid, by its mirror; undefined when the mirror does not say. */
+function paidUntil(s: Record<string, unknown>, license: Partial<License>): string | undefined {
+  const at = (v: unknown) => typeof v === "string" ? v : undefined;
+  if (s.status === "active" || s.status === "trialing") return at(s.currentPeriodEnd);
+  // Being collected, or never paid: until the period that is not paid started.
+  if (!FINAL_STATUSES.includes(String(s.status))) return at(s.currentPeriodStart);
+  const ended = at(s.endedAt) ?? new Date().toISOString();
+  return license.expiresAt && license.expiresAt < ended ? license.expiresAt : ended;
+}
+
 /** Whether a license is in force now. */
 export function inForce(l: License, now = Date.now()): boolean {
   if (l.status !== "active") return false;
   if (l.startsAt && new Date(l.startsAt).getTime() > now) return false;
-  if (l.expiresAt && new Date(l.expiresAt).getTime() <= now) return false;
-  return true;
+  return endOf(l) > now;
 }
 
 /**
@@ -260,7 +303,7 @@ export function inForce(l: License, now = Date.now()): boolean {
  * @barrits-summary ZenithLicenses
  * @barrits-provides licenses, licenses-gate, licenses-routes
  * @barrits-consumes db
- * @barrits-tags uses:tenant, uses:metering, uses:cache
+ * @barrits-tags uses:tenant, uses:metering, uses:cache, uses:billing
  * @barrits-state apps
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -270,7 +313,7 @@ export const LicensesTrait = createTraitDescriptor({
   provides: ["licenses", "licenses-gate", "licenses-routes"],
   consumes: ["db"],
   // Customers come from keys that belong to one (core) or from multiTenant when it is on.
-  tags: ["uses:tenant", "uses:metering", "uses:cache"],
+  tags: ["uses:tenant", "uses:metering", "uses:cache", "uses:billing"],
   state: ["apps"],
   runtimes: ["deno"],
   summary:
@@ -412,6 +455,9 @@ export const LicensesTrait = createTraitDescriptor({
         limits,
         ...(l.unlimited ? { unlimited: true as const } : {}),
         ...(l.expiresAt ? { expiresAt: l.expiresAt } : {}),
+        ...(l.expiresAt && new Date(l.expiresAt).getTime() <= Date.now()
+          ? { graceUntil: new Date(endOf(l)).toISOString() }
+          : {}),
       };
     };
 
@@ -459,18 +505,20 @@ export const LicensesTrait = createTraitDescriptor({
         return typeof v === "number" ? v : undefined;
       },
     );
-    // A customer's cap on active keys: the largest maxKeys of its licenses in force. One that lifts it (null: an
+    // A customer's cap on active keys or members: the largest of its licenses in force. One that lifts it (null: an
     // unlimited license, or an override) lifts it for the customer; a license whose plan says nothing adds no cap.
-    tenant?.setKeyLimit?.(async (tenantId: string) => {
+    const capOf = (key: "maxKeys" | "maxMembers") => async (tenantId: string) => {
       let max: number | undefined;
       for (const id of apps.keys()) {
         const l = await current(tenantId, id);
-        const v = l ? effective(l).limits.maxKeys : undefined;
+        const v = l ? effective(l).limits[key] : undefined;
         if (v === null) return undefined;
         if (typeof v === "number") max = Math.max(max ?? 0, v);
       }
       return max;
-    });
+    };
+    tenant?.setKeyLimit?.(capOf("maxKeys"));
+    tenant?.setMemberLimit?.(capOf("maxMembers"));
     tenant?.addKeyPolicy?.(
       async (creator: Parameters<KeyPolicy>[0], req: Parameters<KeyPolicy>[1]) => {
         for (const app of apps.values()) {
@@ -536,11 +584,34 @@ export const LicensesTrait = createTraitDescriptor({
           }
         }
       }
+      const g = b.graceDays;
+      if (
+        g !== undefined && g !== null &&
+        (!Number.isInteger(g) || Number(g) < 0 || Number(g) > MAX_GRACE_DAYS)
+      ) return `graceDays: a whole number, ${MAX_GRACE_DAYS} at most.`;
       if (b.unlimited !== undefined && typeof b.unlimited !== "boolean") {
         return "unlimited: true or false.";
       }
       return null;
     };
+    const billing = deps.traits["billing"];
+    /** What following a subscription changes in a license that `b` changes, or why it cannot. */
+    const following = async (
+      b: Record<string, unknown>,
+      existing?: License | null,
+    ): Promise<{ why?: string; expiresAt?: string }> => {
+      const id = b.subscriptionId === undefined ? existing?.subscriptionId : b.subscriptionId;
+      if (id === undefined || id === null) return {};
+      if (b.expiresAt !== undefined) {
+        return { why: "expiresAt: it follows the subscription that pays for the license." };
+      }
+      if (b.subscriptionId === undefined) return {};
+      const s = typeof id === "string" && id ? await billing?.subscription?.(id) : null;
+      if (!s) return { why: "subscriptionId: one of the app's subscriptions." };
+      if (FINAL_STATUSES.includes(s.status)) return { why: "subscriptionId: it is over." };
+      return { expiresAt: paidUntil(s, {}) };
+    };
+
     /** One line of the admin audit (event.dataset zenith.admin), as admin.trait.ts writes them. */
     const audit = (action: string, fields: Record<string, unknown>) =>
       console.log(JSON.stringify({
@@ -574,22 +645,19 @@ export const LicensesTrait = createTraitDescriptor({
           status: l.status ?? null,
           startsAt: l.startsAt ?? null,
           expiresAt: l.expiresAt ?? null,
+          graceDays: l.graceDays ?? null,
+          subscriptionId: l.subscriptionId ?? null,
         }
         : null;
 
     /** One change at a time to the licenses of a customer for an app, on any replica. */
-    const alone = async <T>(tenantId: string, app: string, fn: () => Promise<T>): Promise<T> => {
-      for (let i = 0; i < 20; i++) {
-        const turn = await whileClaimed(db, `licenses\0${tenantId}\0${app}`, "write", 30, fn);
-        if (turn.ran) return turn.result;
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      throw new ZenithError(
-        ZenithErrorCode.DUPLICATE_VALUE,
+    const alone = <T>(tenantId: string, app: string, fn: () => Promise<T>): Promise<T> =>
+      inTurn(
+        db,
+        `licenses\0${tenantId}\0${app}`,
         "This customer's license is being changed right now. Try again.",
-        409,
+        fn,
       );
-    };
     /** The licenses of a customer for an app that are not revoked. */
     const standing = async (tenantId: string, app: string): Promise<License[]> =>
       (await db.find(
@@ -685,7 +753,11 @@ export const LicensesTrait = createTraitDescriptor({
      * (audited, with `fn`, the calling function); lifting a cap needs `allowLift`, as `plans:manage` does in `/admin`.
      */
     const set = (tenantId: string, app: string, patch: LicensePatch, opts: SetOptions) =>
-      alone(tenantId, app, () => setAlone(tenantId, app, patch, opts));
+      alone(tenantId, app, () => setAlone(tenantId, app, patch, opts)).then(async (out) => {
+        // It may have changed while it was being linked.
+        if (patch.subscriptionId) await follow(patch.subscriptionId);
+        return out;
+      });
     const setAlone = async (
       tenantId: string,
       app: string,
@@ -710,6 +782,9 @@ export const LicensesTrait = createTraitDescriptor({
           "Zen.Licenses.set: this lifts a cap (unlimited, null, or above every declared plan): pass { allowLift: true } after checking who asks.",
         );
       }
+      const paid = await following({ ...patch }, existing);
+      if (paid.why) throw new Error(`Zen.Licenses.set: ${paid.why}`);
+      if (paid.expiresAt) patch = { ...patch, expiresAt: paid.expiresAt };
       const dates = (k: "startsAt" | "expiresAt") =>
         patch[k] === undefined
           ? {}
@@ -717,7 +792,7 @@ export const LicensesTrait = createTraitDescriptor({
       let out: License;
       if (existing?.objectId) {
         const changes: Record<string, unknown> = { ...dates("startsAt"), ...dates("expiresAt") };
-        for (const k of ["plan", "limits", "status", "unlimited"] as const) {
+        for (const k of FIELDS) {
           if (patch[k] !== undefined) changes[k] = patch[k];
         }
         await db.update(LICENSE_CLASS, existing.objectId, changes);
@@ -736,6 +811,8 @@ export const LicensesTrait = createTraitDescriptor({
           status: patch.status ?? "active",
           ...(patch.startsAt ? { startsAt: new Date(patch.startsAt).toISOString() } : {}),
           ...(patch.expiresAt ? { expiresAt: new Date(patch.expiresAt).toISOString() } : {}),
+          ...(patch.graceDays ? { graceDays: patch.graceDays } : {}),
+          ...(patch.subscriptionId ? { subscriptionId: patch.subscriptionId } : {}),
           createdAt: new Date().toISOString(),
         };
         const created = await db.create(LICENSE_CLASS, license);
@@ -751,6 +828,29 @@ export const LicensesTrait = createTraitDescriptor({
       await forget(tenantId, app);
       return out;
     };
+    /** A subscription changed: the licenses it pays for end where what is paid does. */
+    const follow = async (subscriptionId: string) => {
+      const paidBy = { subscriptionId, status: { $ne: "revoked" } };
+      for (const { tenantId, app } of await db.find(LICENSE_CLASS, paidBy, { limit: 1000 })) {
+        await alone(tenantId, app, async () => {
+          // Both read inside the turn: of two events at once, the last one to write has seen the newest.
+          const s = await billing.subscription(subscriptionId);
+          for (const l of await standing(tenantId, app)) {
+            const expiresAt = l.subscriptionId === subscriptionId && s && paidUntil(s, l);
+            if (!expiresAt || expiresAt === l.expiresAt) continue;
+            await db.update(LICENSE_CLASS, l.objectId, { expiresAt });
+            audit("licenses.renew", {
+              "user.id": "billing",
+              "zenith.license": { id: l.objectId, tenantId, app },
+              "zenith.before": shown(l),
+              "zenith.after": shown({ ...l, expiresAt }),
+            });
+          }
+        });
+        await forget(tenantId, app);
+      }
+    };
+    billing?.onSubscription?.(follow);
     const body = async (req: Request) => {
       try {
         return (await req.json()) ?? {};
@@ -820,6 +920,7 @@ export const LicensesTrait = createTraitDescriptor({
         ensureIndexes(db, "licenses", [
           [LICENSE_CLASS, { tenantId: 1, app: 1 }],
           [LICENSE_CLASS, { app: 1, plan: 1, status: 1 }],
+          [LICENSE_CLASS, { subscriptionId: 1 }],
           [PLAN_OVERRIDE_CLASS, { app: 1, plan: 1 }],
         ]),
       /** The gate's check for a function run outside the router (mcp): the refusal, or nothing. */
@@ -929,7 +1030,7 @@ export const LicensesTrait = createTraitDescriptor({
           tag: "Licenses",
           summary: "Crea una licencia",
           description:
-            "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt. Una por cliente y aplicación: si ya tiene una sin revocar, 409.",
+            "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt, expiresAt, graceDays (días que sigue valiendo después de caducar) y subscriptionId (la suscripción que la paga: expiresAt sigue lo cobrado). Una por cliente y aplicación: si ya tiene una sin revocar, 409.",
         },
         // deno-lint-ignore no-explicit-any
         handler: async (req: Request, ctx: any) => {
@@ -939,6 +1040,9 @@ export const LicensesTrait = createTraitDescriptor({
           if (tenant && !(await tenant.getTenant(b.tenantId))) {
             return refuse(404, 101, "Tenant not found.");
           }
+          const paid = await following(b);
+          if (paid.why) return refuse(400, 142, paid.why);
+          const expiresAt = paid.expiresAt ?? b.expiresAt;
           const license: License = {
             tenantId: b.tenantId,
             app: b.app,
@@ -947,7 +1051,9 @@ export const LicensesTrait = createTraitDescriptor({
             ...(b.unlimited === true ? { unlimited: true } : {}),
             status: b.status ?? "active",
             ...(b.startsAt ? { startsAt: new Date(b.startsAt).toISOString() } : {}),
-            ...(b.expiresAt ? { expiresAt: new Date(b.expiresAt).toISOString() } : {}),
+            ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+            ...(b.graceDays ? { graceDays: b.graceDays } : {}),
+            ...(b.subscriptionId ? { subscriptionId: b.subscriptionId } : {}),
             createdAt: new Date().toISOString(),
           };
           const created = await alone(b.tenantId, b.app, async () => {
@@ -962,6 +1068,7 @@ export const LicensesTrait = createTraitDescriptor({
             "zenith.after": shown(license),
           });
           await forget(b.tenantId, b.app);
+          if (license.subscriptionId) await follow(license.subscriptionId);
           return json({ ...license, objectId: created?.objectId }, 201);
         },
       },
@@ -972,7 +1079,7 @@ export const LicensesTrait = createTraitDescriptor({
           tag: "Licenses",
           summary: "Cambia una licencia",
           description:
-            "plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.",
+            "plan, limits, unlimited, status (active, suspended, revoked), startsAt, expiresAt, graceDays y subscriptionId. Con una suscripción, expiresAt no se cambia a mano. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.",
           parameters: [idParam],
         },
         // deno-lint-ignore no-explicit-any
@@ -984,13 +1091,16 @@ export const LicensesTrait = createTraitDescriptor({
           const why = validate({ ...b, app: existing.app }, true);
           delete b.app;
           if (why) return refuse(400, 142, why);
+          const paid = await following(b, existing);
+          if (paid.why) return refuse(400, 142, paid.why);
           const patch: Record<string, unknown> = {};
-          for (const k of ["plan", "limits", "status", "unlimited"]) {
+          for (const k of FIELDS) {
             if (b[k] !== undefined) patch[k] = b[k];
           }
           for (const k of ["startsAt", "expiresAt"]) {
             if (b[k] !== undefined) patch[k] = b[k] === null ? null : new Date(b[k]).toISOString();
           }
+          if (paid.expiresAt) patch.expiresAt = paid.expiresAt;
           await alone(existing.tenantId, existing.app, async () => {
             if (patch.status && patch.status !== "revoked" && existing.status === "revoked") {
               const [had] = await standing(existing.tenantId, existing.app);
@@ -1001,6 +1111,7 @@ export const LicensesTrait = createTraitDescriptor({
               await withdrawOthers(existing, patch.status, actorOf(ctx));
             }
           });
+          if (typeof b.subscriptionId === "string") await follow(b.subscriptionId);
           const after = strip(await db.read(LICENSE_CLASS, ctx.params.id));
           const flipped = b.unlimited !== undefined && b.unlimited !== !!existing.unlimited;
           audit(
@@ -1076,6 +1187,8 @@ export const LicensesTrait = createTraitDescriptor({
       status: oneOf(["active", "suspended", "revoked"]),
       startsAt: when,
       expiresAt: when,
+      graceDays: "integer? Días que sigue valiendo después de expiresAt (90 como mucho)",
+      subscriptionId: "string? La suscripción que la paga; null deja de seguirla",
     };
     describeBodies(routes, {
       "PUT /plans/:app/:plan": object({ limits }, { required: ["limits"] }),
@@ -1131,6 +1244,7 @@ export const LicensesTrait = createTraitDescriptor({
         limits,
         unlimited: "boolean",
         expiresAt: "date",
+        graceUntil: "date Pasada la caducidad: hasta cuándo sigue valiendo",
       })),
     });
 

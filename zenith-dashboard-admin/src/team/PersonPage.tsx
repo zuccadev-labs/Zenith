@@ -20,6 +20,7 @@ import { Loaded } from "../ui/Loaded";
 import { Screen } from "../ui/Screen";
 import { type OpenSession, SessionRow, useDevice } from "../ui/sessions";
 import { useQuickTask } from "../ui/use-task";
+import { AccountOf } from "./Accounts";
 import {
   type Account,
   mayAtom,
@@ -214,6 +215,7 @@ function One({ person }: { person: Account }) {
               ]}
             />
           </section>
+          <AccountOf person={person} />
           <Roles person={person} />
         </div>
       </div>

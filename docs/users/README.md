@@ -62,70 +62,72 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 
 ## Documentos
 
-| Documento                                                      | Pregunta que responde                                                |
-| -------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [Primeros pasos](./01-primeros-pasos.mdx)                      | ¿Cómo levanto un servidor y guardo mis primeros datos?               |
-| [Objetos](./02-objetos.md)                                     | ¿Cómo creo, leo, cambio y borro objetos?                             |
-| [Consultas](./03-consultas.md)                                 | ¿Cómo busco objetos?                                                 |
-| [Tipos de tu app](./49-tipos-de-tu-app.md)                     | ¿Cómo tengo los tipos de mis clases en TypeScript?                   |
-| [Usuarios y sesiones](./04-usuarios-y-sesiones.md)             | ¿Cómo se registran e inician sesión los usuarios?                    |
-| [Seguridad](./05-seguridad.md)                                 | ¿Quién puede leer, cambiar y llamar a qué?                           |
-| [Archivos](./06-archivos.md)                                   | ¿Cómo subo, sirvo y comparto archivos?                               |
-| [Cloud Code](./07-cloud-code.md)                               | ¿Cómo ejecuto mi código en el servidor?                              |
-| [LiveQuery](./08-livequery.md)                                 | ¿Cómo recibo los cambios de una clase en tiempo real?                |
-| [Webhooks y hooks](./09-webhooks-y-hooks.md)                   | ¿Cómo aviso a otros sistemas o dejo que una URL resuelva Cloud Code? |
-| [Piezas](./10-piezas.md)                                       | ¿Qué piezas tiene el motor y cómo se encienden?                      |
-| [Celdas](./11-celdas.md)                                       | ¿Dónde guardo el estado que pertenece a una sola cosa?               |
-| [Medios en tiempo real](./12-medios-en-tiempo-real.md)         | ¿Qué hay de vídeo, audio y streaming?                                |
-| [Producción](./13-produccion.md)                               | ¿Cómo compilo, despliego y configuro un servidor real?               |
-| [Facturación con Stripe](./14-facturacion.md)                  | ¿Cómo cobro con Stripe?                                              |
-| [Tienda](./15-tienda.md)                                       | ¿Cómo monto una tienda con el plugin de e-commerce?                  |
-| [Migrar desde Parse Server](./16-migrar-desde-parse-server.md) | ¿Qué funciona igual que en Parse Server y qué cambia?                |
-| [Referencia rápida](./17-referencia-rapida.md)                 | ¿Qué rutas tiene un servidor y quién puede llamarlas?                |
-| [Errores](./18-errores.md)                                     | ¿Qué significa cada código de error?                                 |
-| [El comando zen](./19-cli-zen.md)                              | ¿Qué hace cada comando de `zen`?                                     |
-| [Micro-apps](./20-micro-apps.md)                               | ¿Cómo vendo varias apps a varios clientes desde un solo Zenith?      |
-| [Catálogo y equipos](./21-catalogo-y-equipos.md)               | ¿Cómo publico apps y actualizo los equipos de mis usuarios?          |
-| [Cifrado de campos](./22-cifrado-de-campos.md)                 | ¿Cómo guardo cifrados los datos sensibles?                           |
-| [Claves de dispositivo](./23-claves-de-dispositivo.md)         | ¿Cómo da acceso una persona a su CLI, su portátil o su móvil?        |
-| [Roles y segmentos](./24-roles-y-segmentos.md)                 | ¿Cómo sabe una app qué roles y segmentos tiene su usuario?           |
-| [Varias bases de datos](./25-varias-bases-de-datos.md)         | ¿Cómo guardo unas clases en otra base de datos?                      |
-| [PostgreSQL](./77-postgresql.md)                               | ¿Puedo usar PostgreSQL en lugar de MongoDB?                          |
-| [Varias apps en un servidor](./76-varias-apps.md)              | ¿Cómo sirvo varias apps desde un solo servidor?                      |
-| [CMS](./26-cms.md)                                             | ¿Cómo publico contenido con borradores, versiones e idiomas?         |
-| [Imágenes](./47-imagenes.md)                                   | ¿Cómo sirvo imágenes a su tamaño?                                    |
-| [CDN](./27-cdn.md)                                             | ¿Cómo pongo mi CDN delante de los archivos?                          |
-| [Automatizaciones](./28-automatizaciones.md)                   | ¿Cómo automatizo algo cuando cambian mis datos?                      |
-| [Alertas](./74-alertas.md)                                     | ¿Qué hago cuando salta una alerta?                                   |
-| [Actualizar y soporte](./75-actualizar-y-soporte.md)           | ¿Cómo actualizo Zenith y qué versiones tienen soporte?               |
-| [Rutas para paneles](./43-api-para-paneles.md)                 | ¿Qué rutas usa un panel de administración?                           |
-| [Scripts y comandos](./35-scripts-y-comandos.md)               | ¿Cómo ejecuto un script o un comando en el servidor?                 |
-| [Vectores](./29-vectores.md)                                   | ¿Cómo busco por significado y no por palabras?                       |
-| [Workflows](./30-workflows.md)                                 | ¿Cómo encadeno pasos y los lanzo a una hora o desde fuera?           |
-| [Interruptores de función](./31-interruptores-de-funcion.md)   | ¿Cómo enciendo una función solo para algunos?                        |
-| [Canales y presencia](./36-canales-y-presencia.md)             | ¿Cómo mando mensajes entre clientes y sé quién está conectado?       |
-| [Dispositivos y alertas](./38-dispositivos-y-alertas.md)       | ¿Cómo recibo medidas de dispositivos y aviso cuando algo va mal?     |
-| [Notificaciones push](./32-push.md)                            | ¿Cómo envío una notificación push?                                   |
-| [Series temporales](./37-series-temporales.md)                 | ¿Cómo guardo medidas en el tiempo y las consulto?                    |
-| [Eventos y Kafka](./39-eventos-y-kafka.md)                     | ¿Cómo guardo los eventos y los mando a Kafka?                        |
-| [gRPC](./40-grpc.md)                                           | ¿Cómo llamo a Zenith por gRPC?                                       |
-| [GraphQL](./63-graphql.md)                                     | ¿Cómo uso GraphQL?                                                   |
-| [CAPTCHA](./51-captcha.md)                                     | ¿Cómo pido un CAPTCHA para frenar a los bots?                        |
-| [SMS](./52-sms.md)                                             | ¿Cómo envío un SMS?                                                  |
-| [Modelos de IA](./41-modelos-de-ia.md)                         | ¿Cómo uso un modelo de IA en mi app?                                 |
-| [Agentes](./45-agentes.md)                                     | ¿Cómo creo un agente?                                                |
-| [Búsqueda](./44-busqueda.md)                                   | ¿Cómo busco en varias clases a la vez?                               |
-| [Sin conexión](./55-sin-conexion.md)                           | ¿Cómo hago que mi app funcione sin conexión?                         |
-| [Android](./57-android.md)                                     | ¿Cómo uso Zenith en una app Android?                                 |
-| [iOS](./58-ios.md)                                             | ¿Cómo uso Zenith en una app iOS?                                     |
-| [Flutter](./59-flutter.md)                                     | ¿Cómo uso Zenith en una app Flutter?                                 |
-| [React Native y Expo](./56-react-native.md)                    | ¿Cómo uso Zenith en React Native o Expo?                             |
-| [CRM y ERP](./65-crm-y-erp.md)                                 | ¿Cómo llevo clientes, ventas y pedidos?                              |
-| [Trabajo en equipo](./66-trabajo-en-equipo.md)                 | ¿Cómo trabaja un equipo sobre los mismos datos?                      |
-| [Objetos propios y CSV](./67-objetos-y-csv.md)                 | ¿Cómo dejo que mis usuarios creen sus propios objetos?               |
-| [Correo y calendario](./68-correo-y-calendario.md)             | ¿Cómo junto el correo y las citas con mis clientes?                  |
-| [Blog y foro](./69-blog-y-foro.md)                             | ¿Cómo monto un blog o un foro?                                       |
-| [Cola y caché](./70-cola-y-cache.md)                           | ¿Cómo hago trabajo en segundo plano y aguanto un servicio lento?     |
+| Documento                                                          | Pregunta que responde                                                |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| [Primeros pasos](./01-primeros-pasos.mdx)                          | ¿Cómo levanto un servidor y guardo mis primeros datos?               |
+| [Objetos](./02-objetos.md)                                         | ¿Cómo creo, leo, cambio y borro objetos?                             |
+| [Consultas](./03-consultas.md)                                     | ¿Cómo busco objetos?                                                 |
+| [Tipos de tu app](./49-tipos-de-tu-app.md)                         | ¿Cómo tengo los tipos de mis clases en TypeScript?                   |
+| [Usuarios y sesiones](./04-usuarios-y-sesiones.md)                 | ¿Cómo se registran e inician sesión los usuarios?                    |
+| [Seguridad](./05-seguridad.md)                                     | ¿Quién puede leer, cambiar y llamar a qué?                           |
+| [Archivos](./06-archivos.md)                                       | ¿Cómo subo, sirvo y comparto archivos?                               |
+| [Cloud Code](./07-cloud-code.md)                                   | ¿Cómo ejecuto mi código en el servidor?                              |
+| [LiveQuery](./08-livequery.md)                                     | ¿Cómo recibo los cambios de una clase en tiempo real?                |
+| [Webhooks y hooks](./09-webhooks-y-hooks.md)                       | ¿Cómo aviso a otros sistemas o dejo que una URL resuelva Cloud Code? |
+| [Piezas](./10-piezas.md)                                           | ¿Qué piezas tiene el motor y cómo se encienden?                      |
+| [Celdas](./11-celdas.md)                                           | ¿Dónde guardo el estado que pertenece a una sola cosa?               |
+| [Medios en tiempo real](./12-medios-en-tiempo-real.md)             | ¿Qué hay de vídeo, audio y streaming?                                |
+| [Producción](./13-produccion.md)                                   | ¿Cómo compilo, despliego y configuro un servidor real?               |
+| [Facturación con Stripe](./14-facturacion.md)                      | ¿Cómo cobro con Stripe?                                              |
+| [Tienda](./15-tienda.md)                                           | ¿Cómo monto una tienda con el plugin de e-commerce?                  |
+| [Migrar desde Parse Server](./16-migrar-desde-parse-server.md)     | ¿Qué funciona igual que en Parse Server y qué cambia?                |
+| [Referencia rápida](./17-referencia-rapida.md)                     | ¿Qué rutas tiene un servidor y quién puede llamarlas?                |
+| [Errores](./18-errores.md)                                         | ¿Qué significa cada código de error?                                 |
+| [El comando zen](./19-cli-zen.md)                                  | ¿Qué hace cada comando de `zen`?                                     |
+| [Micro-apps](./20-micro-apps.md)                                   | ¿Cómo vendo varias apps a varios clientes desde un solo Zenith?      |
+| [Catálogo y equipos](./21-catalogo-y-equipos.md)                   | ¿Cómo publico apps y actualizo los equipos de mis usuarios?          |
+| [Cifrado de campos](./22-cifrado-de-campos.md)                     | ¿Cómo guardo cifrados los datos sensibles?                           |
+| [Claves de dispositivo](./23-claves-de-dispositivo.md)             | ¿Cómo da acceso una persona a su CLI, su portátil o su móvil?        |
+| [Roles y segmentos](./24-roles-y-segmentos.md)                     | ¿Cómo sabe una app qué roles y segmentos tiene su usuario?           |
+| [Varias bases de datos](./25-varias-bases-de-datos.md)             | ¿Cómo guardo unas clases en otra base de datos?                      |
+| [PostgreSQL](./77-postgresql.md)                                   | ¿Puedo usar PostgreSQL en lugar de MongoDB?                          |
+| [Directorio de la empresa (LDAP)](./78-ldap.md)                    | ¿Cómo entran los empleados con su cuenta de la empresa?              |
+| [Recuperación ante desastres](./79-recuperacion-ante-desastres.md) | ¿Cómo vuelvo a levantar Zenith si pierdo el servidor?                |
+| [Varias apps en un servidor](./76-varias-apps.md)                  | ¿Cómo sirvo varias apps desde un solo servidor?                      |
+| [CMS](./26-cms.md)                                                 | ¿Cómo publico contenido con borradores, versiones e idiomas?         |
+| [Imágenes](./47-imagenes.md)                                       | ¿Cómo sirvo imágenes a su tamaño?                                    |
+| [CDN](./27-cdn.md)                                                 | ¿Cómo pongo mi CDN delante de los archivos?                          |
+| [Automatizaciones](./28-automatizaciones.md)                       | ¿Cómo automatizo algo cuando cambian mis datos?                      |
+| [Alertas](./74-alertas.md)                                         | ¿Qué hago cuando salta una alerta?                                   |
+| [Actualizar y soporte](./75-actualizar-y-soporte.md)               | ¿Cómo actualizo Zenith y qué versiones tienen soporte?               |
+| [Rutas para paneles](./43-api-para-paneles.md)                     | ¿Qué rutas usa un panel de administración?                           |
+| [Scripts y comandos](./35-scripts-y-comandos.md)                   | ¿Cómo ejecuto un script o un comando en el servidor?                 |
+| [Vectores](./29-vectores.md)                                       | ¿Cómo busco por significado y no por palabras?                       |
+| [Workflows](./30-workflows.md)                                     | ¿Cómo encadeno pasos y los lanzo a una hora o desde fuera?           |
+| [Interruptores de función](./31-interruptores-de-funcion.md)       | ¿Cómo enciendo una función solo para algunos?                        |
+| [Canales y presencia](./36-canales-y-presencia.md)                 | ¿Cómo mando mensajes entre clientes y sé quién está conectado?       |
+| [Dispositivos y alertas](./38-dispositivos-y-alertas.md)           | ¿Cómo recibo medidas de dispositivos y aviso cuando algo va mal?     |
+| [Notificaciones push](./32-push.md)                                | ¿Cómo envío una notificación push?                                   |
+| [Series temporales](./37-series-temporales.md)                     | ¿Cómo guardo medidas en el tiempo y las consulto?                    |
+| [Eventos y Kafka](./39-eventos-y-kafka.md)                         | ¿Cómo guardo los eventos y los mando a Kafka?                        |
+| [gRPC](./40-grpc.md)                                               | ¿Cómo llamo a Zenith por gRPC?                                       |
+| [GraphQL](./63-graphql.md)                                         | ¿Cómo uso GraphQL?                                                   |
+| [CAPTCHA](./51-captcha.md)                                         | ¿Cómo pido un CAPTCHA para frenar a los bots?                        |
+| [SMS](./52-sms.md)                                                 | ¿Cómo envío un SMS?                                                  |
+| [Modelos de IA](./41-modelos-de-ia.md)                             | ¿Cómo uso un modelo de IA en mi app?                                 |
+| [Agentes](./45-agentes.md)                                         | ¿Cómo creo un agente?                                                |
+| [Búsqueda](./44-busqueda.md)                                       | ¿Cómo busco en varias clases a la vez?                               |
+| [Sin conexión](./55-sin-conexion.md)                               | ¿Cómo hago que mi app funcione sin conexión?                         |
+| [Android](./57-android.md)                                         | ¿Cómo uso Zenith en una app Android?                                 |
+| [iOS](./58-ios.md)                                                 | ¿Cómo uso Zenith en una app iOS?                                     |
+| [Flutter](./59-flutter.md)                                         | ¿Cómo uso Zenith en una app Flutter?                                 |
+| [React Native y Expo](./56-react-native.md)                        | ¿Cómo uso Zenith en React Native o Expo?                             |
+| [CRM y ERP](./65-crm-y-erp.md)                                     | ¿Cómo llevo clientes, ventas y pedidos?                              |
+| [Trabajo en equipo](./66-trabajo-en-equipo.md)                     | ¿Cómo trabaja un equipo sobre los mismos datos?                      |
+| [Objetos propios y CSV](./67-objetos-y-csv.md)                     | ¿Cómo dejo que mis usuarios creen sus propios objetos?               |
+| [Correo y calendario](./68-correo-y-calendario.md)                 | ¿Cómo junto el correo y las citas con mis clientes?                  |
+| [Blog y foro](./69-blog-y-foro.md)                                 | ¿Cómo monto un blog o un foro?                                       |
+| [Cola y caché](./70-cola-y-cache.md)                               | ¿Cómo hago trabajo en segundo plano y aguanto un servicio lento?     |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Cada clave de
 `zen.config.ts`, en [Configuración](../referencia/00-configuracion.md). Lo que falta o falla,

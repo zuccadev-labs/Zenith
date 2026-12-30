@@ -198,7 +198,8 @@ export function createStripeClient(opts: StripeClientOptions) {
       ) => request("POST", "/v1/subscriptions", params as unknown as FormObject, options),
       list: (params: { customer: string; limit?: number }) =>
         request<StripeList<StripeObject>>("GET", "/v1/subscriptions", params),
-      update: (id: string, params: { cancel_at_period_end: boolean }) =>
+      retrieve: (id: string) => request("GET", `/v1/subscriptions/${encodeURIComponent(id)}`),
+      update: (id: string, params: FormObject) =>
         request("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, params),
     },
     prices: {
@@ -212,6 +213,10 @@ export function createStripeClient(opts: StripeClientOptions) {
     invoices: {
       list: (params: { customer: string; limit?: number }) =>
         request<StripeList<StripeObject>>("GET", "/v1/invoices", params),
+    },
+    creditNotes: {
+      create: (params: { invoice: string; amount: number; refund_amount: number }) =>
+        request("POST", "/v1/credit_notes", params),
     },
     meterEvents: {
       create: (
@@ -284,6 +289,12 @@ export async function verifyStripeSignature(
   return ok;
 }
 
+/** Since 2025-03-31 the billing period lives on each item, not on the subscription. */
+function periodEnd(sub: StripeObject): Date | null {
+  const end = sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end;
+  return typeof end === "number" ? new Date(end * 1000) : null;
+}
+
 export interface StripeAdapterOptions extends Omit<StripeClientOptions, "apiKey"> {
   /** Endpoint secrets (`whsec_…`) of the webhook; several during a rotation. */
   webhookSecrets?: readonly string[];
@@ -321,22 +332,52 @@ export function createStripeAdapter(
         items: [{ price: planId }],
         trial_period_days: opts.trialDays,
       });
-      // Since 2025-03-31 the billing period lives on each item, not on the subscription.
-      const end = sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end;
       return {
         subscriptionId: String(sub.id),
         status: String(sub.status),
-        currentPeriodEnd: typeof end === "number" ? new Date(end * 1000) : null,
+        currentPeriodEnd: periodEnd(sub),
       };
     },
 
     cancelSubscription: async (subscriptionId) => {
       const sub = await client.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
-      const end = sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end;
-      return {
-        status: String(sub.status),
-        currentPeriodEnd: typeof end === "number" ? new Date(end * 1000) : null,
-      };
+      return { status: String(sub.status), currentPeriodEnd: periodEnd(sub) };
+    },
+
+    changePrice: async (subscriptionId, priceId) => {
+      const now = await client.subscriptions.retrieve(subscriptionId);
+      const items: StripeObject[] = now.items?.data ?? [];
+      if (items.length !== 1) {
+        throw new StripeError(
+          "This subscription has several prices: change it in Stripe.",
+          400,
+          "invalid_request_error",
+          "several_prices",
+        );
+      }
+      const sub = await client.subscriptions.update(subscriptionId, {
+        // With the id of its item: without it Stripe adds the new price and charges both.
+        items: [{
+          id: String(items[0].id),
+          price: priceId,
+          // Stripe goes back to 1 unless it is said again.
+          ...(Number(items[0].quantity) > 1 ? { quantity: Number(items[0].quantity) } : {}),
+        }],
+        // Charged now. Left for the next invoice, somebody who goes from monthly to yearly would not pay for a year.
+        proration_behavior: "always_invoice",
+        payment_behavior: "error_if_incomplete",
+      });
+      return { status: String(sub.status), currentPeriodEnd: periodEnd(sub) };
+    },
+
+    // A credit note, and not a bare refund: the invoice then says what was given back, and Stripe refuses going over.
+    refundInvoice: async (invoiceId, amount) => {
+      const note = await client.creditNotes.create({
+        invoice: invoiceId,
+        amount,
+        refund_amount: amount,
+      });
+      return { refundId: String(note.id) };
     },
 
     // Without `status`, Stripe leaves out the canceled ones.
@@ -409,6 +450,7 @@ export function createStripeAdapter(
         currency: String(i.currency),
         amountDue: Number(i.amount_due ?? 0),
         amountPaid: Number(i.amount_paid ?? 0),
+        amountRefunded: Number(i.post_payment_credit_notes_amount ?? 0),
         created: Number(i.created ?? 0),
         hostedInvoiceUrl: i.hosted_invoice_url ?? null,
       }));

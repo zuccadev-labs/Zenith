@@ -136,7 +136,8 @@ Con una sola réplica quedan los segundos que tarda en arrancar: haz que tu prox
 
 Programa las copias de tu MongoDB, las de la base de engine-auth y las del bucket o la carpeta de archivos: son las que vuelven
 a un instante concreto. Para mudar una app o guardar una copia que se abra en otro servidor está `zen backup`
-([Copias y restauración](./48-copias-y-restauracion.md)).
+([Copias y restauración](./48-copias-y-restauracion.md)). Qué copiar exactamente, cómo levantarlo todo en otra máquina y qué se
+pierde sin cada clave está en [Recuperación ante desastres](./79-recuperacion-ante-desastres.md): ensáyalo antes de abrir.
 
 ## Varias réplicas
 
@@ -155,7 +156,7 @@ Para correr varias copias del servidor detrás de un balanceador, revisa esta li
   chart de Helm no se genera con más de una réplica si no le dices dónde los comparten.
 - **Las [celdas](./11-celdas.md)** con el proveedor `workerd`: en `local`, cada réplica tiene las suyas.
 - **`WEBHOOK_SECRETS_KEY`**, igual en todas, para que cada réplica lea los secretos de los webhooks.
-- **`ZENITH_CHANNEL_SECRETS_KEY`**, igual en todas, si usas [buzones o calendarios](./68-correo-y-calendario.md#las-credenciales-cifradas).
+- **`ZENITH_CHANNEL_SECRETS_KEY`**, igual en todas, si usas [buzones o calendarios](./68-correo-y-calendario.md#las-credenciales-cifradas), o el servicio de IA o el bucket de cada organización.
 - **`engineAuth.sessionKey`**, igual en todas, para que cualquier réplica abra las sesiones
   ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 - **`Zen-Internal-Token`**: en producción sin Vault está apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`

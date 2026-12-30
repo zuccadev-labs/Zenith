@@ -26,7 +26,7 @@ export default {
     clientId: "zenith-miapp",
     audience: "https://api.example.com", // los tokens tienen que traerlo en `aud`
     sessionKey: Deno.env.get("ZENITH_SESSION_KEY")!, // 32 bytes aleatorios en base64, igual en todas las instancias
-    // provider: "local" (por defecto) o el id de un proveedor LDAP de engine-auth
+    // provider: "local" (por defecto) o el id de un proveedor LDAP de engine-auth (guía: 78-ldap.md)
     // sessionLength: en segundos; por defecto 90 días, el máximo de engine-auth
   },
 };
@@ -691,6 +691,23 @@ La master key hace lo mismo con cualquier usuario: `GET /account/users/<objectId
 actual), `DELETE /account/users/<objectId>/sessions/<sid>` y `POST /account/users/<objectId>/sessions/revoke`, que las
 cierra todas. Desde el panel, las mismas con `/admin/users/<objectId>/sessions…` y los permisos `users:read` y
 `users:manage` ([Administración](./20-micro-apps.md)).
+
+## Llevar las cuentas de otras personas
+
+Con la master key, o desde el [panel del negocio](./71-personas-y-permisos.md#crear-bloquear-o-borrar-una-cuenta) con el
+permiso `accounts:manage` (las rutas de la derecha):
+
+| Qué                                             | Con la master key                       | Con sesión y permiso                  |
+| ----------------------------------------------- | --------------------------------------- | ------------------------------------- |
+| Crear (`{email, username?}`) y mandar el enlace | `POST /account/users`                   | `POST /admin/users`                   |
+| Mandar el enlace otra vez                       | `POST /account/users/<objectId>/invite` | `POST /admin/users/<objectId>/invite` |
+| Ver si está bloqueada y si confirmó su correo   | `GET /account/users/<objectId>`         | `GET /admin/users/<objectId>/account` |
+| Bloquear o abrir (`{disabled: true}` o `false`) | `PUT /account/users/<objectId>`         | `PUT /admin/users/<objectId>/account` |
+| Borrar                                          | `DELETE /account/users/<objectId>`      | `DELETE /admin/users/<objectId>`      |
+
+Crear responde `invited: false` si la cuenta quedó hecha y el correo no salió. Bloquear cierra las sesiones y revoca las
+claves de dispositivo. Borrar quita la cuenta de engine-auth y lo que Zenith guarda de ella, con los triggers de `_User`; si
+falla a medias, repetirlo lo termina. Sin `engineAuth.accountSocket` responden 501, y crear también sin los correos de cuenta.
 
 ## Pasar la sesión a otra web
 
@@ -1378,7 +1395,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   engine-auth falso.
 - `auth_core` y la fachada `auth`, contra engine-auth 0.2.0 real solo en x86_64 Linux: el verificador con las dos
   bibliotecas y solo con la fachada (el CI, con engine-auth 0.3.1, ya solo prueba `auth_core`), y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
-  unitaria; contra un LDAP real no lo he probado, y `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
+  unitaria; `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
 
 - Las sesiones (`/account/sessions…`), contra engine-auth 0.1.13 real solo con cuentas `local`, una instancia de
   Zenith y la base en memoria o en MongoDB: listar, cerrar una, cerrar las demás y las rutas de la master key. Que un

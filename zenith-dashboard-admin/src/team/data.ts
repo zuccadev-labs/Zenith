@@ -16,6 +16,15 @@ export interface Account {
   emailVerified?: boolean;
   createdAt?: When;
 }
+/** What engine-auth knows of an account and its profile does not. */
+export interface AccountState {
+  emailVerified: boolean;
+  disabled: boolean;
+  /** `local`, or where they come from: a company directory, Google… */
+  provider: string | null;
+  /** Until when they have to confirm the address, before the account goes. */
+  verifyBy: When | null;
+}
 export interface Role {
   name: string;
   description: string;
@@ -50,6 +59,8 @@ export const userPath = (id: string, step = ""): string => `${USERS}/${encodeURI
 export const rolePath = (name: string, step = ""): string => `${ROLES}/${encodeURIComponent(name)}${step}`;
 /** What Zenith takes as the name of a role. */
 export const goodRoleName = (name: string): boolean => /^[a-z][a-z0-9_-]{1,63}$/.test(name);
+/** Only what is plainly not an address: Zenith has the last word. */
+export const goodEmail = (text: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.trim());
 export const nameOf = (p: { username: string | null; email: string | null }): string => p.username || p.email || "";
 
 export const mayAtom = atom((get) => {
@@ -58,6 +69,7 @@ export const mayAtom = atom((get) => {
   return {
     users: can(has, "users:read"),
     sessions: can(has, "users:manage"),
+    accounts: can(has, "accounts:manage"),
     roles: can(has, "roles:read"),
     giveRoles: can(has, "roles:manage"),
     audit: can(has, "audit:read") && (!pieces || pieces.includes("compliance")),
@@ -97,6 +109,12 @@ export const personRolesAtom = part<{ results: Role[]; permissions: string[] }>(
   (zenith, id, signal) => zenith.call(userPath(id, "/roles"), { signal }),
   (get) => get(mayAtom).roles,
 );
+/** Null as well when this Zenith is older than the route. */
+export const personAccountAtom = part<AccountState | null>((zenith, id, signal) =>
+  zenith.call<AccountState>(userPath(id, "/account"), { signal }).catch((e) => {
+    if (isMissing(e)) return null;
+    throw e;
+  }));
 export const personSessionsAtom = part<{ results: OpenSession[] }>((zenith, id, signal) =>
   zenith.call(userPath(id, "/sessions"), { signal }));
 

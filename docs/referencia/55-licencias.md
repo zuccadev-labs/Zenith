@@ -45,7 +45,7 @@ Pieza opcional: estas rutas se montan con `features.licenses: true` en `zen.conf
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`, `names`, `count`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].graceDays`, `results[].subscriptionId`, `results[].createdAt`, `names`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -64,24 +64,26 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt. Una por cliente y aplicación: si ya tiene una sin revocar, 409.
+tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt, expiresAt, graceDays (días que sigue valiendo después de caducar) y subscriptionId (la suscripción que la paga: expiresAt sigue lo cobrado). Una por cliente y aplicación: si ya tiene una sin revocar, 409.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
-| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
-| `tenantId`  | `string`                               | Sí        |                                                                           |
-| `app`       | `string`                               | Sí        |                                                                           |
-| `plan`      | `string`                               | Sí        |                                                                           |
-| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
-| `unlimited` | `boolean`                              | No        |                                                                           |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
+| Nombre           | Tipo                                   | Requerido | Descripción                                                               |
+| ---------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `tenantId`       | `string`                               | Sí        |                                                                           |
+| `app`            | `string`                               | Sí        |                                                                           |
+| `plan`           | `string`                               | Sí        |                                                                           |
+| `limits`         | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited`      | `boolean`                              | No        |                                                                           |
+| `status`         | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`       | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt`      | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `graceDays`      | `integer \| null`                      | No        | Días que sigue valiendo después de expiresAt (90 como mucho)              |
+| `subscriptionId` | `string \| null`                       | No        | La suscripción que la paga; null deja de seguirla                         |
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
+- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `graceDays`, `subscriptionId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -102,7 +104,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.
+plan, limits, unlimited, status (active, suspended, revoked), startsAt, expiresAt, graceDays y subscriptionId. Con una suscripción, expiresAt no se cambia a mano. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.
 
 **Parámetros**
 
@@ -112,18 +114,20 @@ plan, limits, unlimited, status (active, suspended, revoked), startsAt y expires
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
-| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
-| `plan`      | `string`                               | No        |                                                                           |
-| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
-| `unlimited` | `boolean`                              | No        |                                                                           |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
+| Nombre           | Tipo                                   | Requerido | Descripción                                                               |
+| ---------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `plan`           | `string`                               | No        |                                                                           |
+| `limits`         | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited`      | `boolean`                              | No        |                                                                           |
+| `status`         | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`       | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt`      | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `graceDays`      | `integer \| null`                      | No        | Días que sigue valiendo después de expiresAt (90 como mucho)              |
+| `subscriptionId` | `string \| null`                       | No        | La suscripción que la paga; null deja de seguirla                         |
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
+- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `graceDays`, `subscriptionId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -273,7 +277,7 @@ Las suyas, con el plan y los límites efectivos. Con una key, un miembro o un to
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].app`, `results[].plan`, `results[].status`, `results[].limits`, `results[].unlimited`, `results[].expiresAt`.
+- `200`: correcto. Campos: `results`, `results[].app`, `results[].plan`, `results[].status`, `results[].limits`, `results[].unlimited`, `results[].expiresAt`, `results[].graceUntil`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

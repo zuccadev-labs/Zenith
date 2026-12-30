@@ -15,182 +15,192 @@ Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador
 Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.ts`.
 :::
 
-| Operación                                                                                                       | Ruta                                                          | Acceso  |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
-| [Lista los servicios de IA que puede tener un cliente](#get-admin-ai-services)                                  | `GET /admin/ai/services`                                      | Usuario |
-| [Lista las apps del catálogo con sus releases](#get-admin-apps)                                                 | `GET /admin/apps`                                             | Usuario |
-| [Crea una app en el catálogo](#post-admin-apps)                                                                 | `POST /admin/apps`                                            | Usuario |
-| [Cambia una app del catálogo](#put-admin-apps)                                                                  | `PUT /admin/apps`                                             | Usuario |
-| [Crea una release](#post-admin-apps-releases)                                                                   | `POST /admin/apps/releases`                                   | Usuario |
-| [Publica una release y cambia su despliegue, versión mínima o notas](#put-admin-apps-releases-releaseid)        | `PUT /admin/apps/releases/{releaseId}`                        | Usuario |
-| [Retira una release](#delete-admin-apps-releases-releaseid)                                                     | `DELETE /admin/apps/releases/{releaseId}`                     | Usuario |
-| [Qué ha hecho el equipo por /admin, con la comprobación de cada firma](#get-admin-audit)                        | `GET /admin/audit`                                            | Usuario |
-| [Lista las automatizaciones](#get-admin-automations)                                                            | `GET /admin/automations`                                      | Usuario |
-| [Crea una automatización del CRM](#post-admin-automations)                                                      | `POST /admin/automations`                                     | Usuario |
-| [Lee una automatización](#get-admin-automations-objectid)                                                       | `GET /admin/automations/{objectId}`                           | Usuario |
-| [Cambia una automatización, o la enciende y la apaga](#put-admin-automations-objectid)                          | `PUT /admin/automations/{objectId}`                           | Usuario |
-| [Borra una automatización editable](#delete-admin-automations-objectid)                                         | `DELETE /admin/automations/{objectId}`                        | Usuario |
-| [Historial de una automatización](#get-admin-automations-objectid-runs)                                         | `GET /admin/automations/{objectId}/runs`                      | Usuario |
-| [A quién puede nombrar una automatización](#get-admin-automations-people)                                       | `GET /admin/automations/people`                               | Usuario |
-| [Busca a quién suscribir, por su nombre o su email](#get-admin-billing-people)                                  | `GET /admin/billing/people`                                   | Usuario |
-| [Lista los precios a los que se puede suscribir a alguien](#get-admin-billing-prices)                           | `GET /admin/billing/prices`                                   | Usuario |
-| [Lista las suscripciones, con el nombre de cada persona](#get-admin-billing-subscriptions)                      | `GET /admin/billing/subscriptions`                            | Usuario |
-| [Suscribe a una persona a un precio](#post-admin-billing-subscriptions)                                         | `POST /admin/billing/subscriptions`                           | Usuario |
-| [Cancela una suscripción al acabar el periodo pagado](#post-admin-billing-subscriptions-subscriptionid-cancel)  | `POST /admin/billing/subscriptions/{subscriptionId}/cancel`   | Usuario |
-| [Las últimas facturas de quien tiene una suscripción](#get-admin-billing-subscriptions-subscriptionid-invoices) | `GET /admin/billing/subscriptions/{subscriptionId}/invoices`  | Usuario |
-| [Lista las categorías del foro](#get-admin-community-categories)                                                | `GET /admin/community/categories`                             | Usuario |
-| [Crea una categoría del foro](#post-admin-community-categories)                                                 | `POST /admin/community/categories`                            | Usuario |
-| [Cambia una categoría del foro](#put-admin-community-categories-objectid)                                       | `PUT /admin/community/categories/{objectId}`                  | Usuario |
-| [Busca a quién dar acceso, por su nombre o su email](#get-admin-community-people)                               | `GET /admin/community/people`                                 | Usuario |
-| [Lista los artículos del blog, de cualquier autor](#get-admin-community-posts)                                  | `GET /admin/community/posts`                                  | Usuario |
-| [Lee un artículo del blog, con su texto](#get-admin-community-posts-objectid)                                   | `GET /admin/community/posts/{objectId}`                       | Usuario |
-| [Publica, retira o hace de pago un artículo](#put-admin-community-posts-objectid)                               | `PUT /admin/community/posts/{objectId}`                       | Usuario |
-| [Borra un artículo del blog](#delete-admin-community-posts-objectid)                                            | `DELETE /admin/community/posts/{objectId}`                    | Usuario |
-| [A quién se ha dado acceso al contenido de pago](#get-admin-community-premium)                                  | `GET /admin/community/premium`                                | Usuario |
-| [Da a una persona acceso al contenido de pago](#put-admin-community-premium-userid)                             | `PUT /admin/community/premium/{userId}`                       | Usuario |
-| [Quita a una persona el acceso que se le dio](#delete-admin-community-premium-userid)                           | `DELETE /admin/community/premium/{userId}`                    | Usuario |
-| [Borra una respuesta](#delete-admin-community-replies-objectid)                                                 | `DELETE /admin/community/replies/{objectId}`                  | Usuario |
-| [Lista los hilos del foro, los de categorías privadas también](#get-admin-community-threads)                    | `GET /admin/community/threads`                                | Usuario |
-| [Lee un hilo, sin sus respuestas](#get-admin-community-threads-objectid)                                        | `GET /admin/community/threads/{objectId}`                     | Usuario |
-| [Cierra, abre, fija o hace de pago un hilo](#put-admin-community-threads-objectid)                              | `PUT /admin/community/threads/{objectId}`                     | Usuario |
-| [Borra un hilo con sus respuestas](#delete-admin-community-threads-objectid)                                    | `DELETE /admin/community/threads/{objectId}`                  | Usuario |
-| [Las respuestas de un hilo, por páginas](#get-admin-community-threads-objectid-replies)                         | `GET /admin/community/threads/{objectId}/replies`             | Usuario |
-| [Lista las empresas](#get-admin-crm-accounts)                                                                   | `GET /admin/crm/accounts`                                     | Usuario |
-| [Crea una empresa](#post-admin-crm-accounts)                                                                    | `POST /admin/crm/accounts`                                    | Usuario |
-| [Lee una empresa](#get-admin-crm-accounts-objectid)                                                             | `GET /admin/crm/accounts/{objectId}`                          | Usuario |
-| [Cambia una empresa](#put-admin-crm-accounts-objectid)                                                          | `PUT /admin/crm/accounts/{objectId}`                          | Usuario |
-| [Borra una empresa](#delete-admin-crm-accounts-objectid)                                                        | `DELETE /admin/crm/accounts/{objectId}`                       | Usuario |
-| [Lista las actividades](#get-admin-crm-activities)                                                              | `GET /admin/crm/activities`                                   | Usuario |
-| [Crea una actividad](#post-admin-crm-activities)                                                                | `POST /admin/crm/activities`                                  | Usuario |
-| [Lee una actividad](#get-admin-crm-activities-objectid)                                                         | `GET /admin/crm/activities/{objectId}`                        | Usuario |
-| [Cambia una actividad](#put-admin-crm-activities-objectid)                                                      | `PUT /admin/crm/activities/{objectId}`                        | Usuario |
-| [Borra una actividad](#delete-admin-crm-activities-objectid)                                                    | `DELETE /admin/crm/activities/{objectId}`                     | Usuario |
-| [Lista los contactos](#get-admin-crm-contacts)                                                                  | `GET /admin/crm/contacts`                                     | Usuario |
-| [Crea un contacto](#post-admin-crm-contacts)                                                                    | `POST /admin/crm/contacts`                                    | Usuario |
-| [Lee un contacto](#get-admin-crm-contacts-objectid)                                                             | `GET /admin/crm/contacts/{objectId}`                          | Usuario |
-| [Cambia un contacto](#put-admin-crm-contacts-objectid)                                                          | `PUT /admin/crm/contacts/{objectId}`                          | Usuario |
-| [Borra un contacto](#delete-admin-crm-contacts-objectid)                                                        | `DELETE /admin/crm/contacts/{objectId}`                       | Usuario |
-| [Lista las oportunidades](#get-admin-crm-deals)                                                                 | `GET /admin/crm/deals`                                        | Usuario |
-| [Crea una oportunidad](#post-admin-crm-deals)                                                                   | `POST /admin/crm/deals`                                       | Usuario |
-| [Lee una oportunidad](#get-admin-crm-deals-objectid)                                                            | `GET /admin/crm/deals/{objectId}`                             | Usuario |
-| [Cambia una oportunidad](#put-admin-crm-deals-objectid)                                                         | `PUT /admin/crm/deals/{objectId}`                             | Usuario |
-| [Borra una oportunidad](#delete-admin-crm-deals-objectid)                                                       | `DELETE /admin/crm/deals/{objectId}`                          | Usuario |
-| [Lista los leads](#get-admin-crm-leads)                                                                         | `GET /admin/crm/leads`                                        | Usuario |
-| [Crea un lead](#post-admin-crm-leads)                                                                           | `POST /admin/crm/leads`                                       | Usuario |
-| [Lee un lead](#get-admin-crm-leads-objectid)                                                                    | `GET /admin/crm/leads/{objectId}`                             | Usuario |
-| [Cambia un lead](#put-admin-crm-leads-objectid)                                                                 | `PUT /admin/crm/leads/{objectId}`                             | Usuario |
-| [Borra un lead](#delete-admin-crm-leads-objectid)                                                               | `DELETE /admin/crm/leads/{objectId}`                          | Usuario |
-| [Convierte un lead en oportunidad](#post-admin-crm-leads-objectid-convert)                                      | `POST /admin/crm/leads/{objectId}/convert`                    | Usuario |
-| [Puntúa un lead](#post-admin-crm-leads-objectid-qualify)                                                        | `POST /admin/crm/leads/{objectId}/qualify`                    | Usuario |
-| [Quién puede llevar un registro del CRM](#get-admin-crm-people)                                                 | `GET /admin/crm/people`                                       | Usuario |
-| [Oportunidades por etapa, con un total por moneda](#get-admin-crm-pipeline-summary)                             | `GET /admin/crm/pipeline/summary`                             | Usuario |
-| [Lista los equipos de todos los usuarios, por cliente, usuario o app](#get-admin-devices)                       | `GET /admin/devices`                                          | Usuario |
-| [Manda a un equipo una orden de actualización de una app](#post-admin-devices-deviceobjectid-update)            | `POST /admin/devices/{deviceObjectId}/update`                 | Usuario |
-| [Lista los empleados](#get-admin-erp-employees)                                                                 | `GET /admin/erp/employees`                                    | Usuario |
-| [Crea un empleado](#post-admin-erp-employees)                                                                   | `POST /admin/erp/employees`                                   | Usuario |
-| [Lee un empleado](#get-admin-erp-employees-objectid)                                                            | `GET /admin/erp/employees/{objectId}`                         | Usuario |
-| [Cambia un empleado](#put-admin-erp-employees-objectid)                                                         | `PUT /admin/erp/employees/{objectId}`                         | Usuario |
-| [Lista las facturas](#get-admin-erp-invoices)                                                                   | `GET /admin/erp/invoices`                                     | Usuario |
-| [Crea una factura](#post-admin-erp-invoices)                                                                    | `POST /admin/erp/invoices`                                    | Usuario |
-| [Lee una factura](#get-admin-erp-invoices-objectid)                                                             | `GET /admin/erp/invoices/{objectId}`                          | Usuario |
-| [Cambia una factura](#put-admin-erp-invoices-objectid)                                                          | `PUT /admin/erp/invoices/{objectId}`                          | Usuario |
-| [Registra un cobro de una factura](#post-admin-erp-invoices-objectid-payment)                                   | `POST /admin/erp/invoices/{objectId}/payment`                 | Usuario |
-| [Lista los cobros y devoluciones de una factura](#get-admin-erp-invoices-objectid-payments)                     | `GET /admin/erp/invoices/{objectId}/payments`                 | Usuario |
-| [Registra una devolución, hasta lo cobrado](#post-admin-erp-invoices-objectid-refund)                           | `POST /admin/erp/invoices/{objectId}/refund`                  | Usuario |
-| [Marca una factura como enviada](#post-admin-erp-invoices-objectid-status)                                      | `POST /admin/erp/invoices/{objectId}/status`                  | Usuario |
-| [Entradas, salidas, ajustes y traspasos del stock, el más reciente primero](#get-admin-erp-movements)           | `GET /admin/erp/movements`                                    | Usuario |
-| [Lista los pedidos](#get-admin-erp-orders)                                                                      | `GET /admin/erp/orders`                                       | Usuario |
-| [Crea un pedido](#post-admin-erp-orders)                                                                        | `POST /admin/erp/orders`                                      | Usuario |
-| [Lee un pedido](#get-admin-erp-orders-objectid)                                                                 | `GET /admin/erp/orders/{objectId}`                            | Usuario |
-| [Cambia un pedido](#put-admin-erp-orders-objectid)                                                              | `PUT /admin/erp/orders/{objectId}`                            | Usuario |
-| [Cumple un pedido aprobado](#post-admin-erp-orders-objectid-fulfill)                                            | `POST /admin/erp/orders/{objectId}/fulfill`                   | Usuario |
-| [Aprueba, devuelve a borrador o cancela un pedido](#post-admin-erp-orders-objectid-status)                      | `POST /admin/erp/orders/{objectId}/status`                    | Usuario |
-| [Lista los productos y su stock](#get-admin-erp-products)                                                       | `GET /admin/erp/products`                                     | Usuario |
-| [Crea un producto](#post-admin-erp-products)                                                                    | `POST /admin/erp/products`                                    | Usuario |
-| [Lee un producto](#get-admin-erp-products-objectid)                                                             | `GET /admin/erp/products/{objectId}`                          | Usuario |
-| [Cambia un producto](#put-admin-erp-products-objectid)                                                          | `PUT /admin/erp/products/{objectId}`                          | Usuario |
-| [Borra un producto](#delete-admin-erp-products-objectid)                                                        | `DELETE /admin/erp/products/{objectId}`                       | Usuario |
-| [Suma o resta unidades de un producto, con su motivo](#post-admin-erp-products-objectid-stock)                  | `POST /admin/erp/products/{objectId}/stock`                   | Usuario |
-| [Pasa unidades de un producto de un almacén a otro](#post-admin-erp-products-objectid-transfer)                 | `POST /admin/erp/products/{objectId}/transfer`                | Usuario |
-| [Lo que hay de un producto en cada almacén](#get-admin-erp-products-objectid-warehouses)                        | `GET /admin/erp/products/{objectId}/warehouses`               | Usuario |
-| [Lista las series de números de pedidos y facturas, con su siguiente número](#get-admin-erp-series)             | `GET /admin/erp/series`                                       | Usuario |
-| [Crea una serie de números](#post-admin-erp-series)                                                             | `POST /admin/erp/series`                                      | Usuario |
-| [Cambia una serie](#put-admin-erp-series-objectid)                                                              | `PUT /admin/erp/series/{objectId}`                            | Usuario |
-| [Lista los proveedores](#get-admin-erp-suppliers)                                                               | `GET /admin/erp/suppliers`                                    | Usuario |
-| [Crea un proveedor](#post-admin-erp-suppliers)                                                                  | `POST /admin/erp/suppliers`                                   | Usuario |
-| [Lee un proveedor](#get-admin-erp-suppliers-objectid)                                                           | `GET /admin/erp/suppliers/{objectId}`                         | Usuario |
-| [Cambia un proveedor](#put-admin-erp-suppliers-objectid)                                                        | `PUT /admin/erp/suppliers/{objectId}`                         | Usuario |
-| [Borra un proveedor](#delete-admin-erp-suppliers-objectid)                                                      | `DELETE /admin/erp/suppliers/{objectId}`                      | Usuario |
-| [Lista los almacenes](#get-admin-erp-warehouses)                                                                | `GET /admin/erp/warehouses`                                   | Usuario |
-| [Crea un almacén](#post-admin-erp-warehouses)                                                                   | `POST /admin/erp/warehouses`                                  | Usuario |
-| [Lee un almacén](#get-admin-erp-warehouses-objectid)                                                            | `GET /admin/erp/warehouses/{objectId}`                        | Usuario |
-| [Cambia un almacén](#put-admin-erp-warehouses-objectid)                                                         | `PUT /admin/erp/warehouses/{objectId}`                        | Usuario |
-| [Los productos que hay en un almacén](#get-admin-erp-warehouses-objectid-stock)                                 | `GET /admin/erp/warehouses/{objectId}/stock`                  | Usuario |
-| [Lista las licencias](#get-admin-licenses)                                                                      | `GET /admin/licenses`                                         | Usuario |
-| [Da una licencia](#post-admin-licenses)                                                                         | `POST /admin/licenses`                                        | Usuario |
-| [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                                                | `PUT /admin/licenses/{id}`                                    | Usuario |
-| [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                                                   | `GET /admin/licenses/apps`                                    | Usuario |
-| [Lee el registro del servidor](#get-admin-logs)                                                                 | `GET /admin/logs`                                             | Usuario |
-| [Quién soy](#get-admin-me)                                                                                      | `GET /admin/me`                                               | Usuario |
-| [Lee un plan](#get-admin-plans-app-plan)                                                                        | `GET /admin/plans/{app}/{plan}`                               | Usuario |
-| [Cambia los límites de un plan](#put-admin-plans-app-plan)                                                      | `PUT /admin/plans/{app}/{plan}`                               | Usuario |
-| [Devuelve un plan a lo declarado](#delete-admin-plans-app-plan)                                                 | `DELETE /admin/plans/{app}/{plan}`                            | Usuario |
-| [Lista los avisos enviados a los móviles](#get-admin-push)                                                      | `GET /admin/push`                                             | Usuario |
-| [Envía o programa un aviso a los móviles](#post-admin-push)                                                     | `POST /admin/push`                                            | Usuario |
-| [Cancela un aviso programado que no ha salido](#delete-admin-push-objectid)                                     | `DELETE /admin/push/{objectId}`                               | Usuario |
-| [Lista las audiencias guardadas](#get-admin-push-audiences)                                                     | `GET /admin/push/audiences`                                   | Usuario |
-| [A cuántos móviles llegaría un aviso](#get-admin-push-reach)                                                    | `GET /admin/push/reach`                                       | Usuario |
-| [Lista los roles, sus permisos y sus usuarios](#get-admin-roles)                                                | `GET /admin/roles`                                            | Usuario |
-| [Crea un rol personalizado](#post-admin-roles)                                                                  | `POST /admin/roles`                                           | Usuario |
-| [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)                                         | `PUT /admin/roles/{role}`                                     | Usuario |
-| [Borra un rol personalizado](#delete-admin-roles-role)                                                          | `DELETE /admin/roles/{role}`                                  | Usuario |
-| [Quién tiene un rol, por páginas](#get-admin-roles-role-users)                                                  | `GET /admin/roles/{role}/users`                               | Usuario |
-| [Da un rol a un usuario](#post-admin-roles-role-users)                                                          | `POST /admin/roles/{role}/users`                              | Usuario |
-| [Quita un rol a un usuario](#delete-admin-roles-role-users-userid)                                              | `DELETE /admin/roles/{role}/users/{userId}`                   | Usuario |
-| [Cómo está el servidor](#get-admin-system)                                                                      | `GET /admin/system`                                           | Usuario |
-| [Lista los trabajos en segundo plano](#get-admin-system-jobs)                                                   | `GET /admin/system/jobs`                                      | Usuario |
-| [Reintenta un trabajo que falló](#post-admin-system-jobs-jobid-retry)                                           | `POST /admin/system/jobs/{jobId}/retry`                       | Usuario |
-| [Lista las veces que se han ejecutado los trabajos programados](#get-admin-system-runs)                         | `GET /admin/system/runs`                                      | Usuario |
-| [Lista los trabajos programados](#get-admin-system-schedules)                                                   | `GET /admin/system/schedules`                                 | Usuario |
-| [Lanza ya un trabajo programado](#post-admin-system-schedules-objectid-run)                                     | `POST /admin/system/schedules/{objectId}/run`                 | Usuario |
-| [Qué ha respondido el servidor desde que arrancó](#get-admin-system-traffic)                                    | `GET /admin/system/traffic`                                   | Usuario |
-| [Lista los clientes](#get-admin-tenants)                                                                        | `GET /admin/tenants`                                          | Usuario |
-| [Crea un cliente](#post-admin-tenants)                                                                          | `POST /admin/tenants`                                         | Usuario |
-| [Lee un cliente](#get-admin-tenants-tenantid)                                                                   | `GET /admin/tenants/{tenantId}`                               | Usuario |
-| [Cambia o suspende un cliente](#put-admin-tenants-tenantid)                                                     | `PUT /admin/tenants/{tenantId}`                               | Usuario |
-| [Lee el servicio de IA de un cliente, sin su clave](#get-admin-tenants-tenantid-ai)                             | `GET /admin/tenants/{tenantId}/ai`                            | Usuario |
-| [Guarda el servicio de IA de un cliente](#put-admin-tenants-tenantid-ai)                                        | `PUT /admin/tenants/{tenantId}/ai`                            | Usuario |
-| [Quita el servicio de IA de un cliente y su clave](#delete-admin-tenants-tenantid-ai)                           | `DELETE /admin/tenants/{tenantId}/ai`                         | Usuario |
-| [Borra un cliente suspendido y todos sus datos](#post-admin-tenants-tenantid-erase)                             | `POST /admin/tenants/{tenantId}/erase`                        | Usuario |
-| [Lista las invitaciones pendientes de un cliente](#get-admin-tenants-tenantid-invitations)                      | `GET /admin/tenants/{tenantId}/invitations`                   | Usuario |
-| [Invita a alguien a un cliente por su email](#post-admin-tenants-tenantid-invitations)                          | `POST /admin/tenants/{tenantId}/invitations`                  | Usuario |
-| [Revoca una invitación de un cliente](#delete-admin-tenants-tenantid-invitations-invitationid)                  | `DELETE /admin/tenants/{tenantId}/invitations/{invitationId}` | Usuario |
-| [Lista los usuarios de un cliente](#get-admin-tenants-tenantid-members)                                         | `GET /admin/tenants/{tenantId}/members`                       | Usuario |
-| [Añade un usuario a un cliente](#post-admin-tenants-tenantid-members)                                           | `POST /admin/tenants/{tenantId}/members`                      | Usuario |
-| [Cambia el rol de un usuario en un cliente](#put-admin-tenants-tenantid-members-userid)                         | `PUT /admin/tenants/{tenantId}/members/{userId}`              | Usuario |
-| [Quita un usuario de un cliente](#delete-admin-tenants-tenantid-members-userid)                                 | `DELETE /admin/tenants/{tenantId}/members/{userId}`           | Usuario |
-| [Consumo por cliente y micro-app](#get-admin-usage)                                                             | `GET /admin/usage`                                            | Usuario |
-| [Consumo en CSV, para facturar](#get-admin-usage-csv)                                                           | `GET /admin/usage.csv`                                        | Usuario |
-| [Lista los usuarios, y con q los busca por su nombre o su email](#get-admin-users)                              | `GET /admin/users`                                            | Usuario |
-| [Lee un usuario](#get-admin-users-objectid)                                                                     | `GET /admin/users/{objectId}`                                 | Usuario |
-| [Sesiones abiertas de un usuario](#get-admin-users-objectid-sessions)                                           | `GET /admin/users/{objectId}/sessions`                        | Usuario |
-| [Cierra una sesión de un usuario](#delete-admin-users-objectid-sessions-sid)                                    | `DELETE /admin/users/{objectId}/sessions/{sid}`               | Usuario |
-| [Cierra todas las sesiones de un usuario](#post-admin-users-objectid-sessions-revoke)                           | `POST /admin/users/{objectId}/sessions/revoke`                | Usuario |
-| [Los roles de una persona y lo que puede hacer con ellos](#get-admin-users-userid-roles)                        | `GET /admin/users/{userId}/roles`                             | Usuario |
-| [Lista los procesos](#get-admin-workflows)                                                                      | `GET /admin/workflows`                                        | Usuario |
-| [Lee un proceso](#get-admin-workflows-name)                                                                     | `GET /admin/workflows/{name}`                                 | Usuario |
-| [Enciende o apaga un proceso](#put-admin-workflows-name)                                                        | `PUT /admin/workflows/{name}`                                 | Usuario |
-| [Lanza un proceso a mano](#post-admin-workflows-name-run)                                                       | `POST /admin/workflows/{name}/run`                            | Usuario |
-| [Historial de un proceso](#get-admin-workflows-name-runs)                                                       | `GET /admin/workflows/{name}/runs`                            | Usuario |
-| [Reintenta una ejecución fallida](#post-admin-workflows-name-runs-runid-retry)                                  | `POST /admin/workflows/{name}/runs/{runId}/retry`             | Usuario |
-| [Lista los espacios de trabajo](#get-admin-workspaces)                                                          | `GET /admin/workspaces`                                       | Usuario |
-| [Las invitaciones pendientes de un espacio de trabajo](#get-admin-workspaces-workspaceid-invitations)           | `GET /admin/workspaces/{workspaceId}/invitations`             | Usuario |
-| [Lista los miembros de un espacio de trabajo](#get-admin-workspaces-workspaceid-members)                        | `GET /admin/workspaces/{workspaceId}/members`                 | Usuario |
-| [Añade a una persona a un espacio de trabajo](#post-admin-workspaces-workspaceid-members)                       | `POST /admin/workspaces/{workspaceId}/members`                | Usuario |
-| [Anula una invitación pendiente](#delete-admin-workspaces-invitations-invitationid)                             | `DELETE /admin/workspaces/invitations/{invitationId}`         | Usuario |
-| [Cambia el papel o el estado de un miembro](#put-admin-workspaces-members-memberid)                             | `PUT /admin/workspaces/members/{memberId}`                    | Usuario |
-| [Quita a un miembro de su espacio de trabajo](#delete-admin-workspaces-members-memberid)                        | `DELETE /admin/workspaces/members/{memberId}`                 | Usuario |
-| [Busca a quién añadir, por su nombre o su email](#get-admin-workspaces-people)                                  | `GET /admin/workspaces/people`                                | Usuario |
+| Operación                                                                                                           | Ruta                                                                             | Acceso  |
+| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------- |
+| [Lista los servicios de IA que puede tener un cliente](#get-admin-ai-services)                                      | `GET /admin/ai/services`                                                         | Usuario |
+| [Lista las apps del catálogo con sus releases](#get-admin-apps)                                                     | `GET /admin/apps`                                                                | Usuario |
+| [Crea una app en el catálogo](#post-admin-apps)                                                                     | `POST /admin/apps`                                                               | Usuario |
+| [Cambia una app del catálogo](#put-admin-apps)                                                                      | `PUT /admin/apps`                                                                | Usuario |
+| [Crea una release](#post-admin-apps-releases)                                                                       | `POST /admin/apps/releases`                                                      | Usuario |
+| [Publica una release y cambia su despliegue, versión mínima o notas](#put-admin-apps-releases-releaseid)            | `PUT /admin/apps/releases/{releaseId}`                                           | Usuario |
+| [Retira una release](#delete-admin-apps-releases-releaseid)                                                         | `DELETE /admin/apps/releases/{releaseId}`                                        | Usuario |
+| [Qué ha hecho el equipo por /admin, con la comprobación de cada firma](#get-admin-audit)                            | `GET /admin/audit`                                                               | Usuario |
+| [Lista las automatizaciones](#get-admin-automations)                                                                | `GET /admin/automations`                                                         | Usuario |
+| [Crea una automatización del CRM](#post-admin-automations)                                                          | `POST /admin/automations`                                                        | Usuario |
+| [Lee una automatización](#get-admin-automations-objectid)                                                           | `GET /admin/automations/{objectId}`                                              | Usuario |
+| [Cambia una automatización, o la enciende y la apaga](#put-admin-automations-objectid)                              | `PUT /admin/automations/{objectId}`                                              | Usuario |
+| [Borra una automatización editable](#delete-admin-automations-objectid)                                             | `DELETE /admin/automations/{objectId}`                                           | Usuario |
+| [Historial de una automatización](#get-admin-automations-objectid-runs)                                             | `GET /admin/automations/{objectId}/runs`                                         | Usuario |
+| [A quién puede nombrar una automatización](#get-admin-automations-people)                                           | `GET /admin/automations/people`                                                  | Usuario |
+| [Busca a quién suscribir, por su nombre o su email](#get-admin-billing-people)                                      | `GET /admin/billing/people`                                                      | Usuario |
+| [Lista los precios a los que se puede suscribir a alguien](#get-admin-billing-prices)                               | `GET /admin/billing/prices`                                                      | Usuario |
+| [Lista las suscripciones, con el nombre de cada persona](#get-admin-billing-subscriptions)                          | `GET /admin/billing/subscriptions`                                               | Usuario |
+| [Suscribe a una persona a un precio](#post-admin-billing-subscriptions)                                             | `POST /admin/billing/subscriptions`                                              | Usuario |
+| [Cancela una suscripción al acabar el periodo pagado](#post-admin-billing-subscriptions-subscriptionid-cancel)      | `POST /admin/billing/subscriptions/{subscriptionId}/cancel`                      | Usuario |
+| [Las últimas facturas de quien tiene una suscripción](#get-admin-billing-subscriptions-subscriptionid-invoices)     | `GET /admin/billing/subscriptions/{subscriptionId}/invoices`                     | Usuario |
+| [Devuelve dinero de una factura pagada](#post-admin-billing-subscriptions-subscriptionid-invoices-invoiceid-refund) | `POST /admin/billing/subscriptions/{subscriptionId}/invoices/{invoiceId}/refund` | Usuario |
+| [Pasa una suscripción a otro precio](#post-admin-billing-subscriptions-subscriptionid-price)                        | `POST /admin/billing/subscriptions/{subscriptionId}/price`                       | Usuario |
+| [Lista las categorías del foro](#get-admin-community-categories)                                                    | `GET /admin/community/categories`                                                | Usuario |
+| [Crea una categoría del foro](#post-admin-community-categories)                                                     | `POST /admin/community/categories`                                               | Usuario |
+| [Cambia una categoría del foro](#put-admin-community-categories-objectid)                                           | `PUT /admin/community/categories/{objectId}`                                     | Usuario |
+| [Busca a quién dar acceso, por su nombre o su email](#get-admin-community-people)                                   | `GET /admin/community/people`                                                    | Usuario |
+| [Lista los artículos del blog, de cualquier autor](#get-admin-community-posts)                                      | `GET /admin/community/posts`                                                     | Usuario |
+| [Lee un artículo del blog, con su texto](#get-admin-community-posts-objectid)                                       | `GET /admin/community/posts/{objectId}`                                          | Usuario |
+| [Publica, retira o hace de pago un artículo](#put-admin-community-posts-objectid)                                   | `PUT /admin/community/posts/{objectId}`                                          | Usuario |
+| [Borra un artículo del blog](#delete-admin-community-posts-objectid)                                                | `DELETE /admin/community/posts/{objectId}`                                       | Usuario |
+| [A quién se ha dado acceso al contenido de pago](#get-admin-community-premium)                                      | `GET /admin/community/premium`                                                   | Usuario |
+| [Da a una persona acceso al contenido de pago](#put-admin-community-premium-userid)                                 | `PUT /admin/community/premium/{userId}`                                          | Usuario |
+| [Quita a una persona el acceso que se le dio](#delete-admin-community-premium-userid)                               | `DELETE /admin/community/premium/{userId}`                                       | Usuario |
+| [Borra una respuesta](#delete-admin-community-replies-objectid)                                                     | `DELETE /admin/community/replies/{objectId}`                                     | Usuario |
+| [Lista los hilos del foro, los de categorías privadas también](#get-admin-community-threads)                        | `GET /admin/community/threads`                                                   | Usuario |
+| [Lee un hilo, sin sus respuestas](#get-admin-community-threads-objectid)                                            | `GET /admin/community/threads/{objectId}`                                        | Usuario |
+| [Cierra, abre, fija o hace de pago un hilo](#put-admin-community-threads-objectid)                                  | `PUT /admin/community/threads/{objectId}`                                        | Usuario |
+| [Borra un hilo con sus respuestas](#delete-admin-community-threads-objectid)                                        | `DELETE /admin/community/threads/{objectId}`                                     | Usuario |
+| [Las respuestas de un hilo, por páginas](#get-admin-community-threads-objectid-replies)                             | `GET /admin/community/threads/{objectId}/replies`                                | Usuario |
+| [Lista las empresas](#get-admin-crm-accounts)                                                                       | `GET /admin/crm/accounts`                                                        | Usuario |
+| [Crea una empresa](#post-admin-crm-accounts)                                                                        | `POST /admin/crm/accounts`                                                       | Usuario |
+| [Lee una empresa](#get-admin-crm-accounts-objectid)                                                                 | `GET /admin/crm/accounts/{objectId}`                                             | Usuario |
+| [Cambia una empresa](#put-admin-crm-accounts-objectid)                                                              | `PUT /admin/crm/accounts/{objectId}`                                             | Usuario |
+| [Borra una empresa](#delete-admin-crm-accounts-objectid)                                                            | `DELETE /admin/crm/accounts/{objectId}`                                          | Usuario |
+| [Lista las actividades](#get-admin-crm-activities)                                                                  | `GET /admin/crm/activities`                                                      | Usuario |
+| [Crea una actividad](#post-admin-crm-activities)                                                                    | `POST /admin/crm/activities`                                                     | Usuario |
+| [Lee una actividad](#get-admin-crm-activities-objectid)                                                             | `GET /admin/crm/activities/{objectId}`                                           | Usuario |
+| [Cambia una actividad](#put-admin-crm-activities-objectid)                                                          | `PUT /admin/crm/activities/{objectId}`                                           | Usuario |
+| [Borra una actividad](#delete-admin-crm-activities-objectid)                                                        | `DELETE /admin/crm/activities/{objectId}`                                        | Usuario |
+| [Lista los contactos](#get-admin-crm-contacts)                                                                      | `GET /admin/crm/contacts`                                                        | Usuario |
+| [Crea un contacto](#post-admin-crm-contacts)                                                                        | `POST /admin/crm/contacts`                                                       | Usuario |
+| [Lee un contacto](#get-admin-crm-contacts-objectid)                                                                 | `GET /admin/crm/contacts/{objectId}`                                             | Usuario |
+| [Cambia un contacto](#put-admin-crm-contacts-objectid)                                                              | `PUT /admin/crm/contacts/{objectId}`                                             | Usuario |
+| [Borra un contacto](#delete-admin-crm-contacts-objectid)                                                            | `DELETE /admin/crm/contacts/{objectId}`                                          | Usuario |
+| [Lista las oportunidades](#get-admin-crm-deals)                                                                     | `GET /admin/crm/deals`                                                           | Usuario |
+| [Crea una oportunidad](#post-admin-crm-deals)                                                                       | `POST /admin/crm/deals`                                                          | Usuario |
+| [Lee una oportunidad](#get-admin-crm-deals-objectid)                                                                | `GET /admin/crm/deals/{objectId}`                                                | Usuario |
+| [Cambia una oportunidad](#put-admin-crm-deals-objectid)                                                             | `PUT /admin/crm/deals/{objectId}`                                                | Usuario |
+| [Borra una oportunidad](#delete-admin-crm-deals-objectid)                                                           | `DELETE /admin/crm/deals/{objectId}`                                             | Usuario |
+| [Lista los leads](#get-admin-crm-leads)                                                                             | `GET /admin/crm/leads`                                                           | Usuario |
+| [Crea un lead](#post-admin-crm-leads)                                                                               | `POST /admin/crm/leads`                                                          | Usuario |
+| [Lee un lead](#get-admin-crm-leads-objectid)                                                                        | `GET /admin/crm/leads/{objectId}`                                                | Usuario |
+| [Cambia un lead](#put-admin-crm-leads-objectid)                                                                     | `PUT /admin/crm/leads/{objectId}`                                                | Usuario |
+| [Borra un lead](#delete-admin-crm-leads-objectid)                                                                   | `DELETE /admin/crm/leads/{objectId}`                                             | Usuario |
+| [Convierte un lead en oportunidad](#post-admin-crm-leads-objectid-convert)                                          | `POST /admin/crm/leads/{objectId}/convert`                                       | Usuario |
+| [Puntúa un lead](#post-admin-crm-leads-objectid-qualify)                                                            | `POST /admin/crm/leads/{objectId}/qualify`                                       | Usuario |
+| [Quién puede llevar un registro del CRM](#get-admin-crm-people)                                                     | `GET /admin/crm/people`                                                          | Usuario |
+| [Oportunidades por etapa, con un total por moneda](#get-admin-crm-pipeline-summary)                                 | `GET /admin/crm/pipeline/summary`                                                | Usuario |
+| [Lista los equipos de todos los usuarios, por cliente, usuario o app](#get-admin-devices)                           | `GET /admin/devices`                                                             | Usuario |
+| [Manda a un equipo una orden de actualización de una app](#post-admin-devices-deviceobjectid-update)                | `POST /admin/devices/{deviceObjectId}/update`                                    | Usuario |
+| [Lista los empleados](#get-admin-erp-employees)                                                                     | `GET /admin/erp/employees`                                                       | Usuario |
+| [Crea un empleado](#post-admin-erp-employees)                                                                       | `POST /admin/erp/employees`                                                      | Usuario |
+| [Lee un empleado](#get-admin-erp-employees-objectid)                                                                | `GET /admin/erp/employees/{objectId}`                                            | Usuario |
+| [Cambia un empleado](#put-admin-erp-employees-objectid)                                                             | `PUT /admin/erp/employees/{objectId}`                                            | Usuario |
+| [Lista las facturas](#get-admin-erp-invoices)                                                                       | `GET /admin/erp/invoices`                                                        | Usuario |
+| [Crea una factura](#post-admin-erp-invoices)                                                                        | `POST /admin/erp/invoices`                                                       | Usuario |
+| [Lee una factura](#get-admin-erp-invoices-objectid)                                                                 | `GET /admin/erp/invoices/{objectId}`                                             | Usuario |
+| [Cambia una factura](#put-admin-erp-invoices-objectid)                                                              | `PUT /admin/erp/invoices/{objectId}`                                             | Usuario |
+| [Registra un cobro de una factura](#post-admin-erp-invoices-objectid-payment)                                       | `POST /admin/erp/invoices/{objectId}/payment`                                    | Usuario |
+| [Lista los cobros y devoluciones de una factura](#get-admin-erp-invoices-objectid-payments)                         | `GET /admin/erp/invoices/{objectId}/payments`                                    | Usuario |
+| [Registra una devolución, hasta lo cobrado](#post-admin-erp-invoices-objectid-refund)                               | `POST /admin/erp/invoices/{objectId}/refund`                                     | Usuario |
+| [Marca una factura como enviada](#post-admin-erp-invoices-objectid-status)                                          | `POST /admin/erp/invoices/{objectId}/status`                                     | Usuario |
+| [Entradas, salidas, ajustes y traspasos del stock, el más reciente primero](#get-admin-erp-movements)               | `GET /admin/erp/movements`                                                       | Usuario |
+| [Lista los pedidos](#get-admin-erp-orders)                                                                          | `GET /admin/erp/orders`                                                          | Usuario |
+| [Crea un pedido](#post-admin-erp-orders)                                                                            | `POST /admin/erp/orders`                                                         | Usuario |
+| [Lee un pedido](#get-admin-erp-orders-objectid)                                                                     | `GET /admin/erp/orders/{objectId}`                                               | Usuario |
+| [Cambia un pedido](#put-admin-erp-orders-objectid)                                                                  | `PUT /admin/erp/orders/{objectId}`                                               | Usuario |
+| [Cumple un pedido aprobado](#post-admin-erp-orders-objectid-fulfill)                                                | `POST /admin/erp/orders/{objectId}/fulfill`                                      | Usuario |
+| [Aprueba, devuelve a borrador o cancela un pedido](#post-admin-erp-orders-objectid-status)                          | `POST /admin/erp/orders/{objectId}/status`                                       | Usuario |
+| [Lista los productos y su stock](#get-admin-erp-products)                                                           | `GET /admin/erp/products`                                                        | Usuario |
+| [Crea un producto](#post-admin-erp-products)                                                                        | `POST /admin/erp/products`                                                       | Usuario |
+| [Lee un producto](#get-admin-erp-products-objectid)                                                                 | `GET /admin/erp/products/{objectId}`                                             | Usuario |
+| [Cambia un producto](#put-admin-erp-products-objectid)                                                              | `PUT /admin/erp/products/{objectId}`                                             | Usuario |
+| [Borra un producto](#delete-admin-erp-products-objectid)                                                            | `DELETE /admin/erp/products/{objectId}`                                          | Usuario |
+| [Suma o resta unidades de un producto, con su motivo](#post-admin-erp-products-objectid-stock)                      | `POST /admin/erp/products/{objectId}/stock`                                      | Usuario |
+| [Pasa unidades de un producto de un almacén a otro](#post-admin-erp-products-objectid-transfer)                     | `POST /admin/erp/products/{objectId}/transfer`                                   | Usuario |
+| [Lo que hay de un producto en cada almacén](#get-admin-erp-products-objectid-warehouses)                            | `GET /admin/erp/products/{objectId}/warehouses`                                  | Usuario |
+| [Lista las series de números de pedidos y facturas, con su siguiente número](#get-admin-erp-series)                 | `GET /admin/erp/series`                                                          | Usuario |
+| [Crea una serie de números](#post-admin-erp-series)                                                                 | `POST /admin/erp/series`                                                         | Usuario |
+| [Cambia una serie](#put-admin-erp-series-objectid)                                                                  | `PUT /admin/erp/series/{objectId}`                                               | Usuario |
+| [Lista los proveedores](#get-admin-erp-suppliers)                                                                   | `GET /admin/erp/suppliers`                                                       | Usuario |
+| [Crea un proveedor](#post-admin-erp-suppliers)                                                                      | `POST /admin/erp/suppliers`                                                      | Usuario |
+| [Lee un proveedor](#get-admin-erp-suppliers-objectid)                                                               | `GET /admin/erp/suppliers/{objectId}`                                            | Usuario |
+| [Cambia un proveedor](#put-admin-erp-suppliers-objectid)                                                            | `PUT /admin/erp/suppliers/{objectId}`                                            | Usuario |
+| [Borra un proveedor](#delete-admin-erp-suppliers-objectid)                                                          | `DELETE /admin/erp/suppliers/{objectId}`                                         | Usuario |
+| [Lista los almacenes](#get-admin-erp-warehouses)                                                                    | `GET /admin/erp/warehouses`                                                      | Usuario |
+| [Crea un almacén](#post-admin-erp-warehouses)                                                                       | `POST /admin/erp/warehouses`                                                     | Usuario |
+| [Lee un almacén](#get-admin-erp-warehouses-objectid)                                                                | `GET /admin/erp/warehouses/{objectId}`                                           | Usuario |
+| [Cambia un almacén](#put-admin-erp-warehouses-objectid)                                                             | `PUT /admin/erp/warehouses/{objectId}`                                           | Usuario |
+| [Los productos que hay en un almacén](#get-admin-erp-warehouses-objectid-stock)                                     | `GET /admin/erp/warehouses/{objectId}/stock`                                     | Usuario |
+| [Lista las licencias](#get-admin-licenses)                                                                          | `GET /admin/licenses`                                                            | Usuario |
+| [Da una licencia](#post-admin-licenses)                                                                             | `POST /admin/licenses`                                                           | Usuario |
+| [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                                                    | `PUT /admin/licenses/{id}`                                                       | Usuario |
+| [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                                                       | `GET /admin/licenses/apps`                                                       | Usuario |
+| [Lee el registro del servidor](#get-admin-logs)                                                                     | `GET /admin/logs`                                                                | Usuario |
+| [Quién soy](#get-admin-me)                                                                                          | `GET /admin/me`                                                                  | Usuario |
+| [Lee un plan](#get-admin-plans-app-plan)                                                                            | `GET /admin/plans/{app}/{plan}`                                                  | Usuario |
+| [Cambia los límites de un plan](#put-admin-plans-app-plan)                                                          | `PUT /admin/plans/{app}/{plan}`                                                  | Usuario |
+| [Devuelve un plan a lo declarado](#delete-admin-plans-app-plan)                                                     | `DELETE /admin/plans/{app}/{plan}`                                               | Usuario |
+| [Lista los avisos enviados a los móviles](#get-admin-push)                                                          | `GET /admin/push`                                                                | Usuario |
+| [Envía o programa un aviso a los móviles](#post-admin-push)                                                         | `POST /admin/push`                                                               | Usuario |
+| [Cancela un aviso programado que no ha salido](#delete-admin-push-objectid)                                         | `DELETE /admin/push/{objectId}`                                                  | Usuario |
+| [Lista las audiencias guardadas](#get-admin-push-audiences)                                                         | `GET /admin/push/audiences`                                                      | Usuario |
+| [A cuántos móviles llegaría un aviso](#get-admin-push-reach)                                                        | `GET /admin/push/reach`                                                          | Usuario |
+| [Lista los roles, sus permisos y sus usuarios](#get-admin-roles)                                                    | `GET /admin/roles`                                                               | Usuario |
+| [Crea un rol personalizado](#post-admin-roles)                                                                      | `POST /admin/roles`                                                              | Usuario |
+| [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)                                             | `PUT /admin/roles/{role}`                                                        | Usuario |
+| [Borra un rol personalizado](#delete-admin-roles-role)                                                              | `DELETE /admin/roles/{role}`                                                     | Usuario |
+| [Quién tiene un rol, por páginas](#get-admin-roles-role-users)                                                      | `GET /admin/roles/{role}/users`                                                  | Usuario |
+| [Da un rol a un usuario](#post-admin-roles-role-users)                                                              | `POST /admin/roles/{role}/users`                                                 | Usuario |
+| [Quita un rol a un usuario](#delete-admin-roles-role-users-userid)                                                  | `DELETE /admin/roles/{role}/users/{userId}`                                      | Usuario |
+| [Cómo está el servidor](#get-admin-system)                                                                          | `GET /admin/system`                                                              | Usuario |
+| [Lista los trabajos en segundo plano](#get-admin-system-jobs)                                                       | `GET /admin/system/jobs`                                                         | Usuario |
+| [Reintenta un trabajo que falló](#post-admin-system-jobs-jobid-retry)                                               | `POST /admin/system/jobs/{jobId}/retry`                                          | Usuario |
+| [Lista las veces que se han ejecutado los trabajos programados](#get-admin-system-runs)                             | `GET /admin/system/runs`                                                         | Usuario |
+| [Lista los trabajos programados](#get-admin-system-schedules)                                                       | `GET /admin/system/schedules`                                                    | Usuario |
+| [Lanza ya un trabajo programado](#post-admin-system-schedules-objectid-run)                                         | `POST /admin/system/schedules/{objectId}/run`                                    | Usuario |
+| [Qué ha respondido el servidor desde que arrancó](#get-admin-system-traffic)                                        | `GET /admin/system/traffic`                                                      | Usuario |
+| [Lista los clientes](#get-admin-tenants)                                                                            | `GET /admin/tenants`                                                             | Usuario |
+| [Crea un cliente](#post-admin-tenants)                                                                              | `POST /admin/tenants`                                                            | Usuario |
+| [Lee un cliente](#get-admin-tenants-tenantid)                                                                       | `GET /admin/tenants/{tenantId}`                                                  | Usuario |
+| [Cambia o suspende un cliente](#put-admin-tenants-tenantid)                                                         | `PUT /admin/tenants/{tenantId}`                                                  | Usuario |
+| [Lee el servicio de IA de un cliente, sin su clave](#get-admin-tenants-tenantid-ai)                                 | `GET /admin/tenants/{tenantId}/ai`                                               | Usuario |
+| [Guarda el servicio de IA de un cliente](#put-admin-tenants-tenantid-ai)                                            | `PUT /admin/tenants/{tenantId}/ai`                                               | Usuario |
+| [Quita el servicio de IA de un cliente y su clave](#delete-admin-tenants-tenantid-ai)                               | `DELETE /admin/tenants/{tenantId}/ai`                                            | Usuario |
+| [Lee el bucket propio de un cliente, sin su clave](#get-admin-tenants-tenantid-bucket)                              | `GET /admin/tenants/{tenantId}/bucket`                                           | Usuario |
+| [Guarda el bucket propio de un cliente](#put-admin-tenants-tenantid-bucket)                                         | `PUT /admin/tenants/{tenantId}/bucket`                                           | Usuario |
+| [Quita el bucket propio de un cliente y su clave](#delete-admin-tenants-tenantid-bucket)                            | `DELETE /admin/tenants/{tenantId}/bucket`                                        | Usuario |
+| [Borra un cliente suspendido y todos sus datos](#post-admin-tenants-tenantid-erase)                                 | `POST /admin/tenants/{tenantId}/erase`                                           | Usuario |
+| [Lista las invitaciones pendientes de un cliente](#get-admin-tenants-tenantid-invitations)                          | `GET /admin/tenants/{tenantId}/invitations`                                      | Usuario |
+| [Invita a alguien a un cliente por su email](#post-admin-tenants-tenantid-invitations)                              | `POST /admin/tenants/{tenantId}/invitations`                                     | Usuario |
+| [Revoca una invitación de un cliente](#delete-admin-tenants-tenantid-invitations-invitationid)                      | `DELETE /admin/tenants/{tenantId}/invitations/{invitationId}`                    | Usuario |
+| [Lista los usuarios de un cliente](#get-admin-tenants-tenantid-members)                                             | `GET /admin/tenants/{tenantId}/members`                                          | Usuario |
+| [Añade un usuario a un cliente](#post-admin-tenants-tenantid-members)                                               | `POST /admin/tenants/{tenantId}/members`                                         | Usuario |
+| [Cambia el rol de un usuario en un cliente](#put-admin-tenants-tenantid-members-userid)                             | `PUT /admin/tenants/{tenantId}/members/{userId}`                                 | Usuario |
+| [Quita un usuario de un cliente](#delete-admin-tenants-tenantid-members-userid)                                     | `DELETE /admin/tenants/{tenantId}/members/{userId}`                              | Usuario |
+| [Consumo por cliente y micro-app](#get-admin-usage)                                                                 | `GET /admin/usage`                                                               | Usuario |
+| [Consumo en CSV, para facturar](#get-admin-usage-csv)                                                               | `GET /admin/usage.csv`                                                           | Usuario |
+| [Lista los usuarios, y con q los busca por su nombre o su email](#get-admin-users)                                  | `GET /admin/users`                                                               | Usuario |
+| [Crea la cuenta de otra persona y le manda el enlace para su contraseña](#post-admin-users)                         | `POST /admin/users`                                                              | Usuario |
+| [Lee un usuario](#get-admin-users-objectid)                                                                         | `GET /admin/users/{objectId}`                                                    | Usuario |
+| [Borra una cuenta y lo que Zenith guarda de ella](#delete-admin-users-objectid)                                     | `DELETE /admin/users/{objectId}`                                                 | Usuario |
+| [Si la cuenta está bloqueada, con qué se creó y si confirmó su correo](#get-admin-users-objectid-account)           | `GET /admin/users/{objectId}/account`                                            | Usuario |
+| [Bloquea o desbloquea una cuenta](#put-admin-users-objectid-account)                                                | `PUT /admin/users/{objectId}/account`                                            | Usuario |
+| [Manda otra vez el enlace para elegir la contraseña](#post-admin-users-objectid-invite)                             | `POST /admin/users/{objectId}/invite`                                            | Usuario |
+| [Sesiones abiertas de un usuario](#get-admin-users-objectid-sessions)                                               | `GET /admin/users/{objectId}/sessions`                                           | Usuario |
+| [Cierra una sesión de un usuario](#delete-admin-users-objectid-sessions-sid)                                        | `DELETE /admin/users/{objectId}/sessions/{sid}`                                  | Usuario |
+| [Cierra todas las sesiones de un usuario](#post-admin-users-objectid-sessions-revoke)                               | `POST /admin/users/{objectId}/sessions/revoke`                                   | Usuario |
+| [Los roles de una persona y lo que puede hacer con ellos](#get-admin-users-userid-roles)                            | `GET /admin/users/{userId}/roles`                                                | Usuario |
+| [Lista los procesos](#get-admin-workflows)                                                                          | `GET /admin/workflows`                                                           | Usuario |
+| [Lee un proceso](#get-admin-workflows-name)                                                                         | `GET /admin/workflows/{name}`                                                    | Usuario |
+| [Enciende o apaga un proceso](#put-admin-workflows-name)                                                            | `PUT /admin/workflows/{name}`                                                    | Usuario |
+| [Lanza un proceso a mano](#post-admin-workflows-name-run)                                                           | `POST /admin/workflows/{name}/run`                                               | Usuario |
+| [Historial de un proceso](#get-admin-workflows-name-runs)                                                           | `GET /admin/workflows/{name}/runs`                                               | Usuario |
+| [Reintenta una ejecución fallida](#post-admin-workflows-name-runs-runid-retry)                                      | `POST /admin/workflows/{name}/runs/{runId}/retry`                                | Usuario |
+| [Lista los espacios de trabajo](#get-admin-workspaces)                                                              | `GET /admin/workspaces`                                                          | Usuario |
+| [Las invitaciones pendientes de un espacio de trabajo](#get-admin-workspaces-workspaceid-invitations)               | `GET /admin/workspaces/{workspaceId}/invitations`                                | Usuario |
+| [Lista los miembros de un espacio de trabajo](#get-admin-workspaces-workspaceid-members)                            | `GET /admin/workspaces/{workspaceId}/members`                                    | Usuario |
+| [Añade a una persona a un espacio de trabajo](#post-admin-workspaces-workspaceid-members)                           | `POST /admin/workspaces/{workspaceId}/members`                                   | Usuario |
+| [Anula una invitación pendiente](#delete-admin-workspaces-invitations-invitationid)                                 | `DELETE /admin/workspaces/invitations/{invitationId}`                            | Usuario |
+| [Cambia el papel o el estado de un miembro](#put-admin-workspaces-members-memberid)                                 | `PUT /admin/workspaces/members/{memberId}`                                       | Usuario |
+| [Quita a un miembro de su espacio de trabajo](#delete-admin-workspaces-members-memberid)                            | `DELETE /admin/workspaces/members/{memberId}`                                    | Usuario |
+| [Busca a quién añadir, por su nombre o su email](#get-admin-workspaces-people)                                      | `GET /admin/workspaces/people`                                                   | Usuario |
 
 ## Lista los servicios de IA que puede tener un cliente {#get-admin-ai-services}
 
@@ -761,13 +771,81 @@ Con el permiso licenses:read (RBAC). Las 24 últimas, tal como están en Stripe.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].id`, `results[].status`, `results[].currency`, `results[].amountDue`, `results[].amountPaid`, `results[].created`, `results[].hostedInvoiceUrl`.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].status`, `results[].currency`, `results[].amountDue`, `results[].amountPaid`, `results[].amountRefunded`, `results[].created`, `results[].hostedInvoiceUrl`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl "http://localhost:1409/admin/billing/subscriptions/<subscriptionId>/invoices" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Devuelve dinero de una factura pagada {#post-admin-billing-subscriptions-subscriptionid-invoices-invoiceid-refund}
+
+`POST /admin/billing/subscriptions/{subscriptionId}/invoices/{invoiceId}/refund`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso payments:refund (RBAC). A la tarjeta con la que se pagó, con una nota de crédito. No cancela la suscripción. 409 si refunded ya no es lo que dice la factura: así un segundo envío no devuelve dos veces.
+
+**Parámetros**
+
+| Nombre           | En   | Tipo     | Requerido |
+| ---------------- | ---- | -------- | --------- |
+| `subscriptionId` | ruta | `string` | Sí        |
+| `invoiceId`      | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo      | Requerido | Descripción                                          |
+| ---------- | --------- | --------- | ---------------------------------------------------- |
+| `amount`   | `integer` | Sí        | En la unidad menor de la moneda                      |
+| `refunded` | `integer` | Sí        | Lo devuelto hasta ahora, como lo dice amountRefunded |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `invoiceId`, `refundId`, `amount`, `amountRefunded`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/billing/subscriptions/<subscriptionId>/invoices/<invoiceId>/refund" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"amount":0,"refunded":0}'
+```
+
+## Pasa una suscripción a otro precio {#post-admin-billing-subscriptions-subscriptionid-price}
+
+`POST /admin/billing/subscriptions/{subscriptionId}/price`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso licenses:manage (RBAC). La diferencia por los días que quedan se cobra al momento o, si el precio nuevo es menor, queda a favor para las siguientes facturas. Si la tarjeta falla, 402 y no cambia nada. 409 si ya paga ese precio o la suscripción terminó.
+
+**Parámetros**
+
+| Nombre           | En   | Tipo     | Requerido |
+| ---------------- | ---- | -------- | --------- |
+| `subscriptionId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre    | Tipo     | Requerido |
+| --------- | -------- | --------- |
+| `priceId` | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `subscriptionId`, `status`, `currentPeriodEnd`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/billing/subscriptions/<subscriptionId>/price" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"priceId":"<priceId>"}'
 ```
 
 ## Lista las categorías del foro {#get-admin-community-categories}
@@ -3371,7 +3449,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`, `names`, `count`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].graceDays`, `results[].subscriptionId`, `results[].createdAt`, `names`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -3390,20 +3468,22 @@ Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
-| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
-| `tenantId`  | `string`                               | Sí        |                                                                           |
-| `app`       | `string`                               | Sí        |                                                                           |
-| `plan`      | `string`                               | Sí        |                                                                           |
-| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
-| `unlimited` | `boolean`                              | No        |                                                                           |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
+| Nombre           | Tipo                                   | Requerido | Descripción                                                               |
+| ---------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `tenantId`       | `string`                               | Sí        |                                                                           |
+| `app`            | `string`                               | Sí        |                                                                           |
+| `plan`           | `string`                               | Sí        |                                                                           |
+| `limits`         | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited`      | `boolean`                              | No        |                                                                           |
+| `status`         | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`       | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt`      | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `graceDays`      | `integer \| null`                      | No        | Días que sigue valiendo después de expiresAt (90 como mucho)              |
+| `subscriptionId` | `string \| null`                       | No        | La suscripción que la paga; null deja de seguirla                         |
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
+- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `graceDays`, `subscriptionId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -3430,18 +3510,20 @@ Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 
 **Cuerpo** (`application/json`)
 
-| Nombre      | Tipo                                   | Requerido | Descripción                                                               |
-| ----------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
-| `plan`      | `string`                               | No        |                                                                           |
-| `limits`    | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
-| `unlimited` | `boolean`                              | No        |                                                                           |
-| `status`    | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
-| `startsAt`  | `string \| null (date-time)`           | No        | null la quita                                                             |
-| `expiresAt` | `string \| null (date-time)`           | No        | null la quita                                                             |
+| Nombre           | Tipo                                   | Requerido | Descripción                                                               |
+| ---------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `plan`           | `string`                               | No        |                                                                           |
+| `limits`         | `object`                               | No        | Cada límite con su número (null lo quita) y los ajustes propios de la app |
+| `unlimited`      | `boolean`                              | No        |                                                                           |
+| `status`         | `"active" \| "suspended" \| "revoked"` | No        |                                                                           |
+| `startsAt`       | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `expiresAt`      | `string \| null (date-time)`           | No        | null la quita                                                             |
+| `graceDays`      | `integer \| null`                      | No        | Días que sigue valiendo después de expiresAt (90 como mucho)              |
+| `subscriptionId` | `string \| null`                       | No        | La suscripción que la paga; null deja de seguirla                         |
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
+- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `graceDays`, `subscriptionId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -4268,6 +4350,94 @@ curl -X DELETE "http://localhost:1409/admin/tenants/<tenantId>/ai" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Lee el bucket propio de un cliente, sin su clave {#get-admin-tenants-tenantid-bucket}
+
+`GET /admin/tenants/{tenantId}/bucket`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:read (RBAC); ejecuta GET /zen/files/tenants/:tenantId/bucket.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `tenantId`, `bucket`, `endpoint`, `region`, `pathStyle`, `hasKey`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/tenants/<tenantId>/bucket" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Guarda el bucket propio de un cliente {#put-admin-tenants-tenantid-bucket}
+
+`PUT /admin/tenants/{tenantId}/bucket`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:manage (RBAC); ejecuta PUT /zen/files/tenants/:tenantId/bucket.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre            | Tipo      | Requerido | Descripción                                  |
+| ----------------- | --------- | --------- | -------------------------------------------- |
+| `bucket`          | `string`  | Sí        |                                              |
+| `endpoint`        | `string`  | No        | `https://host[:puerto]`; sin él, AWS S3      |
+| `region`          | `string`  | No        | Obligatoria en AWS; Cloudflare R2 usa `auto` |
+| `pathStyle`       | `boolean` | No        |                                              |
+| `accessKeyId`     | `string`  | No        |                                              |
+| `secretAccessKey` | `string`  | No        |                                              |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `tenantId`, `bucket`, `endpoint`, `region`, `pathStyle`, `hasKey`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/tenants/<tenantId>/bucket" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"bucket":"<bucket>"}'
+```
+
+## Quita el bucket propio de un cliente y su clave {#delete-admin-tenants-tenantid-bucket}
+
+`DELETE /admin/tenants/{tenantId}/bucket`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso tenants:manage (RBAC); ejecuta DELETE /zen/files/tenants/:tenantId/bucket.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `removed`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/tenants/<tenantId>/bucket" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Borra un cliente suspendido y todos sus datos {#post-admin-tenants-tenantid-erase}
 
 `POST /admin/tenants/{tenantId}/erase`
@@ -4564,6 +4734,34 @@ curl "http://localhost:1409/admin/users" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Crea la cuenta de otra persona y le manda el enlace para su contraseña {#post-admin-users}
+
+`POST /admin/users`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso accounts:manage (RBAC); ejecuta POST /account/users.
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `email`    | `string` | Sí        |
+| `username` | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`, `invited`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/users" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<email>"}'
+```
+
 ## Lee un usuario {#get-admin-users-objectid}
 
 `GET /admin/users/{objectId}`
@@ -4585,6 +4783,116 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className/:objectId.
 
 ```bash
 curl "http://localhost:1409/admin/users/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra una cuenta y lo que Zenith guarda de ella {#delete-admin-users-objectid}
+
+`DELETE /admin/users/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso accounts:manage (RBAC); ejecuta DELETE /account/users/:objectId.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `deleted`, `user`, `sessions`, `installations`, `memberships`, `invitations`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/admin/users/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Si la cuenta está bloqueada, con qué se creó y si confirmó su correo {#get-admin-users-objectid-account}
+
+`GET /admin/users/{objectId}/account`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso users:read (RBAC); ejecuta GET /account/users/:objectId.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/admin/users/xWMyZ4YYGX/account" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Bloquea o desbloquea una cuenta {#put-admin-users-objectid-account}
+
+`PUT /admin/users/{objectId}/account`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso accounts:manage (RBAC); ejecuta PUT /account/users/:objectId.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo      | Requerido |
+| ---------- | --------- | --------- |
+| `disabled` | `boolean` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `email`, `emailVerified`, `username`, `disabled`, `provider`, `verifyBy`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/admin/users/xWMyZ4YYGX/account" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"disabled":true}'
+```
+
+## Manda otra vez el enlace para elegir la contraseña {#post-admin-users-objectid-invite}
+
+`POST /admin/users/{objectId}/invite`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso accounts:manage (RBAC); ejecuta POST /account/users/:objectId/invite.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+No lee cuerpo.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `ok`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/admin/users/xWMyZ4YYGX/invite" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

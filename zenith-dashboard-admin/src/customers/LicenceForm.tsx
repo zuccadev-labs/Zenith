@@ -2,12 +2,13 @@
 import { useAtomValue } from "jotai";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Alert, Button, DateInput, Drawer, Field, Input, NativeSelect, Switch, useToast } from "@zuccadev-labs/zuix/zui";
-import { dateOf, type When } from "../format";
+import { Alert, Button, Combobox, DateInput, Drawer, Field, Input, NativeSelect, Switch, useToast } from "@zuccadev-labs/zuix/zui";
+import { dateOf, useFormat, type When } from "../format";
 import { texts } from "../i18n";
 import { zenithAtom } from "../state";
+import { Figure } from "../ui/Figure";
 import { useTask } from "../ui/use-task";
-import { allowsAtom, LICENCES, type Licence, type LicencesPage, type MicroApp, nameOfApp } from "./data";
+import { allowsAtom, LICENCES, type Licence, type LicencesPage, type MicroApp, nameOfApp, OVER, payersAtom } from "./data";
 import { useLimits } from "./Limits";
 import { CustomerPicker } from "./show";
 import { customerTexts } from "./texts";
@@ -42,10 +43,22 @@ export function LicenceForm({ apps, licence, customer, onClose, onDone }: {
   const plan = chosen ?? plans[0] ?? "";
   const [from, setFrom] = useState(dayOf(licence?.startsAt));
   const [until, setUntil] = useState(dayOf(licence?.expiresAt));
+  const f = useFormat();
+  const [grace, setGrace] = useState<number | null>(licence?.graceDays || null);
+  const [payer, setPayer] = useState<string | null>(licence?.subscriptionId ?? null);
+  const payers = useAtomValue(payersAtom).data;
+  const subscriptions = (payers?.results ?? []).filter((s) => s.subscriptionId === payer || !OVER.includes(s.status)).map((s) => ({
+    value: s.subscriptionId,
+    label: [
+      (s.userId && payers?.names[s.userId]) || t("unknownPerson"),
+      s.currentPeriodEnd ? t(s.cancelAtPeriodEnd || OVER.includes(s.status) ? "ends" : "renews", { date: f.day(s.currentPeriodEnd) }) : null,
+    ].filter(Boolean).join(". "),
+  }));
   const [unlimited, setUnlimited] = useState(licence?.unlimited === true);
   const [tried, setTried] = useState(false);
   const limits = useLimits({ app, base: app?.plans[plan] ?? {}, start: licence?.limits ?? {}, lift: allows.plans, from: "asPlan" });
-  const badDates = !!from && !!until && until < from;
+  const badDates = !payer && !!from && !!until && until < from;
+  const badGrace = grace !== null && (!Number.isInteger(grace) || grace > 90);
 
   const save = useTask(async () => {
     // From the start of the first day to the end of the last, where the person is.
@@ -56,7 +69,10 @@ export function LicenceForm({ apps, licence, customer, onClose, onDone }: {
       // Only when it changes: taking the limits away asks for a permission of its own.
       ...(unlimited !== (licence?.unlimited === true) ? { unlimited } : {}),
       ...(!licence || from !== dayOf(licence.startsAt) ? { startsAt: day(from, "00:00:00") } : {}),
-      ...(!licence || until !== dayOf(licence.expiresAt) ? { expiresAt: day(until, "23:59:59") } : {}),
+      // Paid by a subscription, its end is not said here.
+      ...(!payer && (!licence || until !== dayOf(licence.expiresAt)) ? { expiresAt: day(until, "23:59:59") } : {}),
+      ...(grace !== (licence?.graceDays || null) ? { graceDays: grace } : {}),
+      ...(payer !== (licence?.subscriptionId ?? null) ? { subscriptionId: payer } : {}),
     };
     if (licence) {
       await zenith.call(`${LICENCES}/${encodeURIComponent(licence.objectId)}`, { method: "PUT", body });
@@ -76,7 +92,7 @@ export function LicenceForm({ apps, licence, customer, onClose, onDone }: {
       setTried(true);
       right = limits.check() || unlimited;
     });
-    if (right && who.id && plan.trim() && !badDates) return void save.start();
+    if (right && who.id && plan.trim() && !badDates && !badGrace) return void save.start();
     element.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   };
   return (
@@ -137,8 +153,31 @@ export function LicenceForm({ apps, licence, customer, onClose, onDone }: {
         <Field label={t("from")} hint={t("fromHint")}>
           <DateInput type="date" name="from" value={from} onChange={(e) => setFrom(e.target.value)} />
         </Field>
-        <Field label={t("until")} hint={t("untilHint")} error={tried && badDates ? t("badDates") : undefined}>
-          <DateInput type="date" name="until" value={until} onChange={(e) => setUntil(e.target.value)} />
+        {payer || (allows.readSubscriptions && subscriptions.length)
+          ? (
+            <Field label={t("paidBy")} hint={t("paidByHint")}>
+              <Combobox
+                name="subscriptionId"
+                value={payer}
+                options={payer && !subscriptions.some((s) => s.value === payer) ? [{ value: payer, label: payer }, ...subscriptions] : subscriptions}
+                onValueChange={(id) => {
+                  setPayer(id);
+                  save.clear();
+                }}
+                placeholder={t("choosePayer")}
+                emptyText={t("noPayer")}
+                clearable
+              />
+            </Field>
+          )
+          : null}
+        {payer ? null : (
+          <Field label={t("until")} hint={t("untilHint")} error={tried && badDates ? t("badDates") : undefined}>
+            <DateInput type="date" name="until" value={until} onChange={(e) => setUntil(e.target.value)} />
+          </Field>
+        )}
+        <Field label={t("graceDays")} hint={t("graceHint")} error={tried && badGrace ? t("badGrace") : undefined}>
+          <Figure kind="whole" name="graceDays" value={grace} onChange={setGrace} invalid={tried && badGrace} />
         </Field>
         {allows.plans || unlimited
           ? (

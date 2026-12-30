@@ -10,8 +10,8 @@ import type { KeyPolicy } from "../traits/tenant/tenant.trait.ts";
 
 /**
  * Limits of a plan or a license. A number caps; `null` is "no limit", said on purpose (an unlimited license, or a
- * plan override that lifts a cap); absent is no limit as well, except for `maxKeys`, where only a `null` lifts the
- * cap other licenses of the customer set. Other fields are the micro-app's own.
+ * plan override that lifts a cap); absent is no limit as well, except for `maxKeys` and `maxMembers`, where only a
+ * `null` lifts the cap other licenses of the customer set. Other fields are the micro-app's own.
  */
 export interface LicenseLimits {
   /** Monthly request quota; past it, 429 until the next month. */
@@ -22,6 +22,8 @@ export interface LicenseLimits {
   requestsPerSecond?: number | null;
   /** Most active API keys the customer may hold. */
   maxKeys?: number | null;
+  /** Most people the customer may have. */
+  maxMembers?: number | null;
   /** Limits of the micro-app's own (`maxRecords`, `maxBytes`…). */
   [field: string]: unknown;
 }
@@ -40,7 +42,7 @@ export interface LimitSpec {
   min?: number;
 }
 
-/** The limits Zenith itself enforces, for every micro-app: quotas in metering, keys in the tenant piece. */
+/** The limits Zenith itself enforces, for every micro-app: quotas in metering, keys and members in the tenant piece. */
 export const BUILTIN_LIMITS: Readonly<Record<string, LimitSpec>> = Object.freeze({
   requestsPerMonth: {
     label: "Peticiones al mes",
@@ -54,6 +56,7 @@ export const BUILTIN_LIMITS: Readonly<Record<string, LimitSpec>> = Object.freeze
     unit: "peticiones",
   },
   maxKeys: { label: "Claves activas", description: "Las API keys activas del cliente." },
+  maxMembers: { label: "Personas", description: "Las que el cliente puede tener como miembros." },
 });
 
 /** A micro-app's limits as a panel shows them: Zenith's own, then the app's (`limitsSchema`). */

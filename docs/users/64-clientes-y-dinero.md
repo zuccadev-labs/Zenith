@@ -13,16 +13,17 @@ Suscripciones. Un cliente es una empresa o un equipo que usa tu app, con su gent
 
 La pieza `admin` y la de cada pantalla. La que esté apagada no sale en el menú.
 
-| Pantalla      | Pieza         | Para verla      | Para cambiarla    |
-| ------------- | ------------- | --------------- | ----------------- |
-| Clientes      | `multiTenant` | `tenants:read`  | `tenants:manage`  |
-| Licencias     | `licenses`    | `licenses:read` | `licenses:manage` |
-| Planes        | `licenses`    | `licenses:read` | `plans:manage`    |
-| Consumo       | `metering`    | `usage:read`    | No se cambia      |
-| Suscripciones | `saas`        | `licenses:read` | `licenses:manage` |
+| Pantalla      | Pieza         | Para verla      | Para cambiarla                                            |
+| ------------- | ------------- | --------------- | --------------------------------------------------------- |
+| Clientes      | `multiTenant` | `tenants:read`  | `tenants:manage`                                          |
+| Licencias     | `licenses`    | `licenses:read` | `licenses:manage`                                         |
+| Planes        | `licenses`    | `licenses:read` | `plans:manage`                                            |
+| Consumo       | `metering`    | `usage:read`    | No se cambia                                              |
+| Suscripciones | `saas`        | `licenses:read` | `licenses:manage`; `payments:refund` para devolver dinero |
 
 `superadmin` lo tiene todo; `admin`, todo salvo los planes; `billing` da licencias y suscripciones, y ve a los clientes
-sin cambiarlos; `viewer` solo mira. Quien administra **un cliente** no entra aquí: su rol vale dentro de su empresa.
+sin cambiarlos; `viewer` solo mira. Zenith no cambia los roles que ya existen: si tus roles `admin` y `billing` son de una
+versión anterior, un `superadmin` tiene que añadirles `payments:refund`. Quien administra **un cliente** no entra aquí: su rol vale dentro de su empresa.
 
 ## Dar de alta un cliente
 
@@ -60,6 +61,18 @@ Eliges el servicio y el modelo, y pegas la clave del cliente. Se ve con `tenants
 - **Al guardar no se prueba.** Una clave equivocada falla en la primera llamada de tu app.
 - **Quitarlo** borra la clave de Zenith, no del servicio: revócala también allí.
 
+## El almacén de archivos de un cliente
+
+En la ficha del cliente, si el servidor lo permite
+([`files.tenantStorage`](./06-archivos.md#el-bucket-de-cada-organización)). Escribes la dirección del servidor S3 (vacía para
+AWS), el bucket, la región y las dos partes de la clave. Desde entonces, lo que se sube para ese cliente va a su bucket. Se ve
+con `tenants:read` y se cambia con `tenants:manage`.
+
+- **Al guardar se prueba**: escribe, lee y borra un archivo pequeño. Si no puede, dice por qué y no guarda nada.
+- **La clave no vuelve a salir.** Déjala vacía para conservarla; si cambian el bucket o la dirección, hay que escribirla otra
+  vez.
+- **No se puede cambiar de bucket ni quitarlo** mientras tenga archivos del cliente.
+
 ## Licencias y planes
 
 Una licencia dice qué plan de qué app tiene un cliente, desde cuándo y hasta cuándo. Las apps y sus planes los declara
@@ -67,6 +80,11 @@ el código del servidor ([`Zen.Apps.define`](./20-micro-apps.md)).
 
 - Cada límite sigue al del plan, tiene una cantidad propia o no tiene tope. Dar más de lo que da el plan, o quitar un
   tope, pide `plans:manage`: sin él, el panel dice hasta cuánto llegas.
+- **Personas** es cuánta gente puede tener el cliente. Si ya tiene más, nadie sale, pero no entra nadie nuevo.
+- **Días que aún vale después de caducar**: para que un pago que se retrasa no deje fuera al cliente. Mientras, la lista
+  dice «Caducada, aún vale».
+- **Suscripción que la paga**: la licencia acaba donde acaba lo pagado y se renueva con cada cobro. Necesita el webhook de
+  Stripe. No cambia el plan, y retirar la licencia no cancela la suscripción.
 - Suspender una licencia se deshace; retirarla la deja en la lista como retirada.
 - En **Planes**, un cambio llega a todos los clientes que lo tienen. Antes de guardar dice a cuántos. «Volver al de la
   app» lo deshace.
@@ -84,14 +102,18 @@ Lo último puede tardar unos segundos en salir: Zenith apunta las peticiones por
 ## Suscripciones
 
 Con la pieza `saas` y la clave de Stripe en el servidor ([Facturación](./14-facturacion.md)). Una suscripción es **de
-una persona**, no de un cliente, y no cambia sus licencias por sí sola.
+una persona**, no de un cliente. Solo alarga las licencias en las que la elijas como pago.
 
 - **Nueva suscripción**: eliges a la persona y uno de los precios recurrentes de tu cuenta de Stripe. Se cobra en la
   tarjeta que tenga allí; si no tiene ninguna, Stripe lo rechaza salvo que empiece con días gratis.
   Si dos personas del equipo lo hacen a la vez, solo entra una; la otra recibe un aviso. Antes de cobrar, Zenith mira
   también en Stripe si esa persona ya la tiene.
+- **Cambiar el precio**: cambia al momento. La diferencia por los días que quedan se cobra entonces o, si el precio nuevo es
+  menor, se queda para pagar sus próximas facturas. Si la tarjeta falla, no cambia nada.
 - **Cancelar**: sigue hasta el final de lo pagado y no se renueva. No devuelve dinero.
-- **Facturas**: las 24 últimas de esa persona, con el enlace a la de Stripe.
+- **Facturas**: las 24 últimas de esa persona, con el enlace a la de Stripe y lo que se devolvió de cada una.
+- **Devolver dinero**, desde una factura pagada: todo o una parte, a la tarjeta con la que pagó. La suscripción sigue. Si
+  otra persona del equipo ha devuelto algo mientras tanto, no se devuelve nada y te avisa.
 
 Si el servidor se apaga a mitad de una suscripción nueva, esa persona no se puede suscribir durante cinco minutos como
 mucho. Al volver a intentarlo, Zenith encuentra la que Stripe hubiera creado y no cobra otra vez. Si se apagó justo al
@@ -107,12 +129,14 @@ Sin la clave, la pantalla lo dice y solo enseña lo que ya había. La lista se p
 
 - Enviar el correo de una invitación.
 - Las claves de acceso (API keys) de un cliente: las crea su administrador en tu app.
-- Cambiar una suscripción de precio, devolver dinero o crear precios: se hace en Stripe.
+- Crear precios, o cambiar una suscripción que tiene varios: se hace en Stripe.
+- Enseñar cuánto se va a cobrar antes de cambiar de precio.
 - Paginar el consumo en el servidor: baja una línea por cliente del mes entero.
 
 ## Lo que no he comprobado
 
-- Stripe de verdad: se ha probado con el cliente real de Zenith contra un Stripe de prueba propio.
+- Dinero real: el cambio de precio y la devolución se han probado contra Stripe en su modo de prueba, y las pantallas,
+  contra un Stripe simulado.
 - El consumo de un mes con miles de clientes en el navegador.
 - Borrar un cliente con millones de registros: la petición espera hasta que acaba.
 

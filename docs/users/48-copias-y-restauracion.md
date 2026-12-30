@@ -100,6 +100,7 @@ su propio programa tiene `openBlocks` en `@zuccadev-labs/zenith/backup`.
 
 ## Véase también
 
+- [Recuperación ante desastres](./79-recuperacion-ante-desastres.md): volver a levantar el servidor entero.
 - [El comando zen](./19-cli-zen.md): variables de entorno y a qué servidor manda la clave.
 - [Producción](./13-produccion.md): lo que hay que tener antes de abrir un servidor.
 - [Migrar desde Parse Server](./16-migrar-desde-parse-server.md): traer una app que no está en Zenith.

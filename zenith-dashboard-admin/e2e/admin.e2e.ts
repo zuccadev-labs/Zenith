@@ -1,4 +1,5 @@
 /** The dashboard in a real browser, against a real Zenith whose people sign in through engine-auth. */
+import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -961,6 +962,71 @@ describe("customers and money", () => {
     expect((await direct("GET", path)).status).toBe(404);
   });
 
+  const { ENGINE_STORAGE_LIB_DIR, ZENITH_TEST_S3_URL: s3, ZENITH_TEST_S3_ACCESS_KEY_ID: s3Id = "", ZENITH_TEST_S3_SECRET_ACCESS_KEY: s3Secret = "" } = process.env;
+  it.skipIf(!ENGINE_STORAGE_LIB_DIR || !s3)("a customer's own bucket: tried before it is saved, and its key never comes back", async () => {
+    const name = `panel-${Date.now()}`;
+    const onS3 = (method: string) =>
+      execFileSync("curl", ["-sf", "-X", method, "--aws-sigv4", "aws:amz:us-east-1:s3", "--user", `${s3Id}:${s3Secret}`, `${s3}/${name}`]);
+    onS3("PUT");
+    try {
+      await open();
+      await enter("sofia");
+      await visit("customers/globex", "Lumen Works");
+      const panel = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "File storage" }) });
+      await panel.getByText("Its files are kept with the project’s.").waitFor();
+      await panel.getByRole("button", { name: "Set it up" }).click();
+      const field = (n: string) => dialog().locator(`input[name=${n}]`);
+      const save = () => dialog().getByRole("button", { name: "Save" }).click();
+      expect(await field("secret").getAttribute("type")).toBe("password");
+      await field("address").fill("https://s3.example.test/files");
+      await save();
+      await dialog().getByText("Write https:// and the host").waitFor();
+      expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).name)).toBe("address");
+      await shot("customer-bucket-form-1440");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot("customer-bucket-form-390");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // This server has no public address: only Zenith's configuration lets it through, and the screen says so in Zenith's words.
+      await field("address").fill("https://127.0.0.1");
+      await field("bucket").fill(name);
+      await field("keyId").fill(s3Id);
+      await field("secret").fill(s3Secret);
+      await save();
+      await dialog().getByRole("alert").getByText("The server’s address is not a public one.").waitFor();
+      await shot("customer-bucket-refused-1440");
+      await dialog().getByRole("button", { name: "Go back" }).click();
+
+      const path = "/admin/tenants/globex/bucket";
+      const set = await direct("PUT", path, { bucket: name, endpoint: s3, accessKeyId: s3Id, secretAccessKey: s3Secret });
+      expect(set.status).toBe(200);
+      await page.reload();
+      await panel.getByText(name).waitFor();
+      await shot("customer-bucket-1440");
+
+      // The same bucket keeps the key; another asks for it, here and in Zenith.
+      await panel.getByRole("button", { name: "Change" }).click();
+      expect([await field("keyId").inputValue(), await field("secret").inputValue()]).toEqual(["", ""]);
+      await field("region").fill("us-east-1");
+      await save();
+      await panel.getByText(", us-east-1").waitFor();
+      await panel.getByRole("button", { name: "Change" }).click();
+      await field("bucket").fill("another-one");
+      await save();
+      await dialog().getByText("Write both parts of the key").first().waitFor();
+      await dialog().getByRole("button", { name: "Go back" }).click();
+      expect((await direct("PUT", path, { bucket: "another-one", endpoint: s3 })).status).toBe(400);
+      const seen = await direct("GET", path);
+      expect([seen.status, JSON.stringify(seen).includes("secretAccessKey")]).toEqual([200, false]);
+
+      await panel.getByRole("button", { name: "Remove" }).click();
+      await confirm("Remove");
+      await panel.getByText("Its files are kept with the project’s.").waitFor();
+      expect((await direct("GET", path)).status).toBe(404);
+    } finally {
+      onS3("DELETE");
+    }
+  });
+
   it("a licence is given, gets a limit of its own and is withdrawn, and a plan changes for all", async () => {
     await open();
     await enter("sofia");
@@ -1040,7 +1106,7 @@ describe("customers and money", () => {
     await dialog().getByRole("button", { name: "Subscribe" }).click();
     await dialog().getByText("Fill in this field.").waitFor();
     await pick("Person", "carla");
-    expect(await dialog().locator("select[name=price]").innerText()).toBe("Team, €29.00 a month");
+    expect(await dialog().locator("select[name=price]").innerText()).toBe("Team, €29.00 a month\nPro, €59.00 a month");
     await shot("subscription-form-1440");
     await dialog().getByRole("button", { name: "Subscribe" }).click();
     const row = rowOf("carla");
@@ -1053,11 +1119,57 @@ describe("customers and money", () => {
     await dialog().getByRole("button", { name: "Go back" }).click();
     await act("Actions for carla", "Bills");
     await dialog().getByText("€29.00").waitFor();
+    // Money back, in two parts: the form starts with all that is left.
+    await dialog().getByRole("button", { name: "Give money back" }).click();
+    const amount = () => dialog().locator("input[inputmode=decimal], input[name=amount]").first();
+    expect(await amount().inputValue()).toBe("29.00");
+    await amount().fill("30");
+    await dialog().getByRole("button", { name: "Give it back" }).click();
+    await dialog().getByText("Write more than zero, and €29.00 at most.").waitFor();
+    await amount().fill("9.50");
+    await shot("refund-1440-light");
+    await dialog().getByRole("button", { name: "Give it back" }).click();
+    await page.getByText("€9.50 given back to carla").waitFor();
+    await dialog().getByText(/€9\.50 given back$/).waitFor();
+    await shot("bills-1440-light");
+    await dialog().getByRole("button", { name: "Give money back" }).click();
+    expect(await amount().inputValue()).toBe("19.50");
+    await dialog().getByRole("button", { name: "Give it back" }).click();
+    await dialog().getByText(/€29\.00 given back$/).waitFor();
+    expect(await dialog().getByRole("button", { name: "Give money back" }).count()).toBe(0);
     await page.keyboard.press("Escape");
+    await act("Actions for carla", "Change the price");
+    await shot("price-1440-light");
+    await dialog().getByRole("button", { name: "Change the price" }).click();
+    await page.getByText("carla now pays Pro, €59.00 a month").waitFor();
+    await row.getByText("Pro, €59.00 a month").waitFor();
     await act("Actions for carla", "Cancel the subscription");
     await confirm("Cancel the subscription");
     await row.getByText(/^Ends/).waitFor();
     await shot("billing-1440-light");
+
+    // A licence that this subscription pays for: no end to write, and some days of grace.
+    await page.getByRole("link", { name: "Licences", exact: true }).click();
+    await page.getByRole("button", { name: "New licence" }).first().click();
+    await pick("Customer", "ribera", "Taller Ribera");
+    await dialog().locator("select[name=plan]").selectOption("solo");
+    await dialog().getByLabel("Subscription that pays for it").fill("carla");
+    await page.getByRole("option", { name: /^carla/ }).click();
+    await dialog().locator("input[name=until]").waitFor({ state: "detached" });
+    const grace = dialog().getByLabel("Days it still works after its end");
+    await grace.fill("120");
+    await dialog().getByRole("button", { name: "Give the licence" }).click();
+    await dialog().getByText("Whole days, 90 at most.").waitFor();
+    await grace.fill("7");
+    await shot("licence-paid-1440-light");
+    await dialog().getByRole("button", { name: "Give the licence" }).click();
+    const paid = page.getByRole("row").filter({ hasText: "By subscription" });
+    await paid.getByText("Taller Ribera").waitFor();
+    await shot("licences-paid-1440-light");
+    const { results } = JSON.parse((await direct("GET", "/admin/licenses?tenantId=ribera&status=active")).text);
+    expect(results).toMatchObject([{ plan: "solo", graceDays: 7 }]);
+    expect(Date.parse(results[0].expiresAt)).toBeGreaterThan(Date.now());
+    expect((await direct("PUT", `/admin/licenses/${results[0].objectId}`, { status: "revoked" })).status).toBe(200);
   });
 
   it("each role does what Zenith gives it, also by calling the server directly", async () => {
@@ -1073,6 +1185,8 @@ describe("customers and money", () => {
       ["POST", "/admin/licenses", { tenantId: "globex", app: "store", plan: "team" }],
       ["GET", "/admin/billing/people?q=a"],
       ["POST", "/admin/billing/subscriptions", { userId: "x", priceId: "price_team" }],
+      ["POST", "/admin/billing/subscriptions/sub_1/price", { priceId: "price_pro" }],
+      ["POST", "/admin/billing/subscriptions/sub_1/invoices/in_1/refund", { amount: 1, refunded: 0 }],
     ];
     const plan: [string, string, unknown?] = ["PUT", "/admin/plans/store/solo", { limits: { requestsPerDay: null } }];
     const reads = ["/admin/tenants", "/admin/tenants/globex", "/admin/tenants/globex/members", "/admin/licenses", "/admin/usage", "/admin/usage.csv", "/admin/billing/subscriptions"];
@@ -1218,6 +1332,9 @@ describe("people and security", () => {
       ["PUT", "/admin/roles/superadmin", { permissions: [] }],
       ["POST", "/admin/roles/superadmin/users", { userId: andres }],
       ["DELETE", `/admin/roles/superadmin/users/${sofia}`],
+      ["PUT", `/admin/users/${sofia}/account`, { disabled: true }],
+      ["DELETE", `/admin/users/${sofia}`],
+      ["DELETE", `/admin/users/${andres}`],
     ];
     const team: [string, string, unknown?][] = [
       ["POST", "/admin/roles", { name: "mine", permissions: [] }],
@@ -1225,6 +1342,9 @@ describe("people and security", () => {
       ["DELETE", `/admin/roles/admin/users/${andres}`],
       ["DELETE", "/admin/roles/writer"],
       ["POST", `/admin/users/${andres}/sessions/revoke`],
+      ["POST", "/admin/users", { email: "more@example.test" }],
+      ["PUT", `/admin/users/${andres}/account`, { disabled: true }],
+      ["DELETE", `/admin/users/${andres}`],
     ];
     const reads: [string, string][] = [
       ["GET", "/admin/roles"],
@@ -1280,6 +1400,57 @@ describe("people and security", () => {
     await page.getByText("Your session has ended").waitFor();
     await theirs.context.close();
     page = own;
+  });
+
+  it("a person is added with an email, blocked, opened again and deleted by writing their name", async () => {
+    await open();
+    await enter("andres");
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    await page.getByRole("button", { name: "Add a person" }).click();
+    const add = () => dialog().getByRole("button", { name: "Add a person" }).click();
+    await dialog().locator("input[name=email]").fill("lucia");
+    await add();
+    await dialog().getByText("Write a whole address").waitFor();
+    expect(await dialog().locator("input[name=email]").evaluate((e) => e === document.activeElement)).toBe(true);
+    await dialog().locator("input[name=email]").fill("andres@example.test");
+    await add();
+    await dialog().getByText("Somebody already has an account with that email.").waitFor();
+    await dialog().locator("input[name=email]").fill("lucia@example.test");
+    await dialog().locator("input[name=username]").fill("lucia");
+    await shot("person-add-1440-light");
+    await add();
+    await told("Email sent to lucia@example.test");
+    await page.getByRole("heading", { level: 1, name: "lucia" }).waitFor();
+    await page.getByRole("button", { name: "Send the email again" }).click();
+    await told("One was just sent.");
+
+    await page.getByRole("button", { name: "Block the account" }).click();
+    await shot("person-block-1440-light");
+    await confirm("Block the account");
+    await page.getByText("Blocked", { exact: true }).waitFor();
+    await shot("person-blocked-1440-light");
+    await page.getByRole("button", { name: "Open the account again" }).click();
+    await page.getByText("Open", { exact: true }).waitFor();
+
+    await page.getByRole("button", { name: "Delete the account" }).click();
+    const erase = () => dialog().getByRole("button", { name: "Delete the account" }).click();
+    await dialog().locator("input[name=confirm]").fill("luci");
+    await erase();
+    await dialog().getByText("It is not the same.").waitFor();
+    await shot("person-delete-1440-light");
+    await dialog().locator("input[name=confirm]").fill("lucia");
+    await erase();
+    await told("lucia’s account is deleted");
+    await page.getByRole("heading", { level: 1, name: "People" }).waitFor();
+    await rowOf("lucia").waitFor({ state: "detached" });
+
+    // Neither one's own account nor that of whoever may do more is touched from here.
+    for (const name of ["andres", "sofia"]) {
+      await visit(`people/${await idOf(name)}`, name);
+      await page.getByRole("heading", { level: 2, name: "Account", exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "Block the account" }).count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Delete the account" }).count()).toBe(0);
+    }
   });
 
   it("the activity log says who did what, is filtered, and shows a line that was changed", async () => {

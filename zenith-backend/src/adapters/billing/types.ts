@@ -11,6 +11,8 @@ export interface BillingInvoice {
   currency: string;
   amountDue: number;
   amountPaid: number;
+  /** What was given back of it. Without it, nobody says. */
+  amountRefunded?: number;
   created: number;
   hostedInvoiceUrl?: string | null;
 }
@@ -78,6 +80,18 @@ export interface BillingAdapter {
   cancelSubscription?(
     subscriptionId: string,
   ): Promise<{ status: string; currentPeriodEnd: Date | null }>;
+
+  /**
+   * Moves a subscription to another price. The difference for the days left is charged now, or kept as credit for the
+   * next invoices when the new price is lower. If the card says no, it throws and nothing changes.
+   */
+  changePrice?(
+    subscriptionId: string,
+    priceId: string,
+  ): Promise<{ status: string; currentPeriodEnd: Date | null }>;
+
+  /** Gives back `amount` (minor unit) of a paid invoice, to the card that paid it. */
+  refundInvoice?(invoiceId: string, amount: number): Promise<{ refundId: string }>;
 
   /**
    * The customer's subscriptions that have not ended, as the provider's own objects. Without it, one whose answer never

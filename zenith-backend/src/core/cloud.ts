@@ -25,6 +25,7 @@ import type {
   AiSource,
 } from "../traits/ai/ai.trait.ts";
 import type { AiTenantConnections } from "../traits/ai/tenant-connections.ts";
+import type { FileTenantConnections } from "../traits/storage/tenant-connections.ts";
 import type { AiRunResult } from "../traits/ai/tool-loop.ts";
 import type { AiEvent, AiMessage, AiReply } from "../adapters/ai/types.ts";
 import type {
@@ -164,6 +165,8 @@ export interface CloudFunctionRequest {
    * status and effective limits. Absent outside a micro-app or without the piece.
    */
   readonly license?: Readonly<ZenEffectiveLicense>;
+  /** Aborts when the function's `timeoutMs` is over; present only with one. Pass it to what waits (`fetch`). */
+  readonly signal?: AbortSignal;
   /** The function's own logger (Parse parity). */
   readonly log: {
     info: (msg: string, metadata?: any) => void;
@@ -291,6 +294,7 @@ export async function invokeCloudFunction(
   handler: CloudFunctionHandler,
   request: CloudFunctionRequest,
   name = "function",
+  timeoutMs?: number,
 ): Promise<unknown> {
   let running = true;
   let succeeded = false;
@@ -323,7 +327,26 @@ export async function invokeCloudFunction(
   // The function's micro-app, for what it emits (Zen.Events): known from its name, never from the caller.
   const app = appOfFunction(name)?.id;
   const store = zenithContext.getStore();
-  const run = () => handler(request, response);
+  const run = async () => {
+    if (!timeoutMs) return await handler(request, response);
+    const stop = new AbortController();
+    const { promise: late, reject } = Promise.withResolvers<never>();
+    const timer = setTimeout(() => {
+      const e = new ZenithError(
+        ZenithErrorCode.TIMEOUT,
+        `The function took more than ${timeoutMs} ms.`,
+        504,
+      );
+      // The caller is answered first: a handler that rethrows the signal's reason does not change the answer.
+      reject(e);
+      stop.abort(e);
+    }, timeoutMs);
+    try {
+      return await Promise.race([handler({ ...request, signal: stop.signal }, response), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
     // A function of no micro-app runs as none, even when a micro-app's code called it.
     const out = app && store
@@ -557,6 +580,11 @@ export interface CloudValidator {
    * (`Zen.Cloud.run`) do not count.
    */
   rateLimit?: CloudRateLimit;
+  /**
+   * Functions only: how long the caller waits, in milliseconds, one hour at most; past it, 124 (504). The code is not
+   * stopped: it goes on until it ends or heeds `request.signal`, and what it returns then is dropped.
+   */
+  timeoutMs?: number;
   /**
    * Publishes the function as an MCP tool (mcp piece, ADR-022). Only functions that declare it are tools; who may
    * call them is still the function's own access.
@@ -1537,7 +1565,7 @@ export const ZenCloud: ZenCloudAPI = {
           ...(ctx?.keyChain ? { keyChain: ctx.keyChain } : {}),
           runDepth: depth,
         },
-        () => invokeCloudFunction(entry.handler, request, name),
+        () => invokeCloudFunction(entry.handler, request, name, entry.validator?.timeoutMs),
       );
     if (!meter) return await execute();
     try {
@@ -3643,6 +3671,21 @@ export interface ZenAIOptions {
 /** `limited` and `caller` are decided here, from `useMasterKey`. */
 type ZenAICall<T> = Omit<T, "limited" | "caller"> & ZenAIOptions;
 
+/** `Zen.Files`: where the files of each customer go. */
+export const ZenFiles: {
+  /**
+   * The customers' own buckets (`files.tenantStorage`). It checks nobody's permission: the function that calls it does.
+   */
+  readonly tenants: FileTenantConnections;
+} = {
+  get tenants() {
+    const found = enginePiece<{ tenants?: FileTenantConnections }>("Zen.Files", "storage", "files")
+      .tenants;
+    if (found) return found;
+    throw new Error("Zen.Files.tenants: it is off (files.tenantStorage).");
+  },
+};
+
 const aiPiece = () => enginePiece<AiApi>("Zen.AI", "ai", "ai");
 const conversation = (messages: string | AiMessage[]): AiMessage[] =>
   typeof messages === "string" ? [{ role: "user", content: messages }] : messages;
@@ -4574,6 +4617,8 @@ export const Zen = {
   Channels: ZenChannels,
   /** Language models: chat, streaming, tools, RAG (ai piece). */
   AI: ZenAI,
+  /** The customers' own buckets (`files.tenantStorage`). */
+  Files: ZenFiles,
   /** Agents: a prompt with tools, run with the project's model (agents piece). */
   Agents: ZenAgents,
   /** Embeddings and semantic search (vectordb piece). */

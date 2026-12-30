@@ -42,8 +42,10 @@ export const allowsAtom = atom((get) => {
     users: can(has, "users:read"),
     licences: can(has, "licenses:manage"),
     readLicences: can(has, "licenses:read") && on("licenses"),
+    refunds: can(has, "payments:refund"),
     plans: can(has, "plans:manage"),
     usage: can(has, "usage:read") && on("metering"),
+    readSubscriptions: can(has, "licenses:read") && on("billing"),
     readAi: can(has, "tenants:read") && on("ai"),
   };
 });
@@ -153,6 +155,24 @@ export const goodUrl = (text: string): boolean => {
 export const needsKey = (before: AiConnection | null, service: string, baseURL: string): boolean =>
   !before || before.service !== service || (before.baseURL ?? "") !== baseURL;
 
+// ── Its own bucket ──
+/** What Zenith tells of it: never the key. */
+export interface Bucket {
+  bucket: string;
+  endpoint?: string;
+  region?: string;
+  pathStyle?: boolean;
+  updatedAt?: When;
+}
+export const customerBucketAtom = part<{ connection: Bucket | null } | null>((zenith, id, signal) =>
+  orNull(
+    orNull(zenith.call<Bucket>(customerPath(id, "/bucket"), { signal }), 404).then((connection) => ({ connection })),
+    501,
+  ), (get) => get(allowsAtom).readCustomers);
+
+/** `https://host[:port]` and nothing else, as Zenith asks for it. */
+export const goodHost = (text: string): boolean => goodUrl(text) && new URL(text).pathname === "/";
+
 // ── Licences and plans ──
 export type Limits = Record<string, unknown>;
 export interface LimitSpec {
@@ -181,6 +201,10 @@ export interface Licence {
   unlimited?: boolean;
   startsAt?: When;
   expiresAt?: When;
+  /** Days it keeps working after its end. */
+  graceDays?: number | null;
+  /** The subscription that pays for it, and says its end. */
+  subscriptionId?: string | null;
 }
 export interface LicencesPage extends Page<Licence> {
   names: Record<string, string>;
@@ -203,10 +227,10 @@ export const customerLicencesAtom = part<Licence[]>(
 );
 
 /** Where a licence stands today: its dates count as much as what somebody set. */
-export function standing(l: Licence, now = Date.now()): "active" | "suspended" | "revoked" | "expired" | "waiting" {
+export function standing(l: Licence, now = Date.now()): "active" | "suspended" | "revoked" | "expired" | "grace" | "waiting" {
   if (l.status !== "active") return l.status;
   const at = (when: When) => Date.parse(typeof when === "object" ? when?.iso ?? "" : when ?? "");
-  if (at(l.expiresAt) <= now) return "expired";
+  if (at(l.expiresAt) <= now) return at(l.expiresAt) + (l.graceDays ?? 0) * 864e5 > now ? "grace" : "expired";
   return at(l.startsAt) > now ? "waiting" : "active";
 }
 
@@ -275,6 +299,9 @@ export interface Bill {
   status: string | null;
   currency: string;
   amountDue: number;
+  amountPaid: number;
+  /** An older Zenith does not say it, and does not give money back either. */
+  amountRefunded?: number;
   created: number;
   hostedInvoiceUrl: string | null;
 }
@@ -284,13 +311,21 @@ export const subscriptionsAtom = resourceAtom<SubscriptionsPage>((get, signal) =
   return get(zenithAtom)?.call(SUBSCRIPTIONS, { query: { status: status || undefined, ...pageQuery(page) }, signal });
 }, ownerOf);
 /** What people can be subscribed to. Only asked for when there is a provider to ask. */
+/** The ones that can pay for a licence. shortcut: the 1000 that changed last; a search in Zenith when a business has more. */
+export const payersAtom = resourceAtom<SubscriptionsPage>((get, signal) =>
+  get(allowsAtom).readSubscriptions ? get(zenithAtom)?.call(SUBSCRIPTIONS, { query: { limit: 1000 }, signal }) : undefined, ownerOf);
+/** The states a subscription does not come back from. */
+export const OVER = ["canceled", "incomplete_expired"];
 export const pricesAtom = resourceAtom<Price[]>((get, signal) =>
   get(subscriptionsAtom).data?.configured
     ? get(zenithAtom)?.call<{ results: Price[] }>("/admin/billing/prices", { signal }).then((r) => r.results)
     : undefined, ownerOf);
 
 /** A sum in the smallest unit of its currency, as payment providers write it: not every currency has two decimals. */
-export function minorMoney(amount: number, currency: string, locale: string): string {
-  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-  return format.format(amount / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-}
+/** How many decimals a currency has: the yen has none. */
+const decimalsOf = (currency: string): number =>
+  new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+export const toMinor = (amount: number, currency: string): number => Math.round(amount * 10 ** decimalsOf(currency));
+export const fromMinor = (amount: number, currency: string): number => amount / 10 ** decimalsOf(currency);
+export const minorMoney = (amount: number, currency: string, locale: string): string =>
+  new Intl.NumberFormat(locale, { style: "currency", currency }).format(fromMinor(amount, currency));

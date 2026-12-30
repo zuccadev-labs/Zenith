@@ -9,7 +9,7 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrors } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
-import type { ContentStore } from "../storage/content-store.ts";
+import { type ContentStore, recordedIn } from "../storage/content-store.ts";
 import { sniffType } from "../storage/upload-policy.ts";
 import {
   canonicalQuery,
@@ -154,12 +154,14 @@ export const ImagesTrait: AnyTraitDescriptor = createTraitDescriptor({
         console.warn(`[Images] ${file.objectId}: ${result.detail}`);
         throw unreadable(result.error);
       }
-      const store = contents().current();
+      // A customer's image keeps its variants in the customer's bucket.
+      const store = file.store === "tenant" ? contents().of(file) : contents().current();
       const storageKey = crypto.randomUUID();
       await store.put(storageKey, new Blob([result.bytes]).stream(), to, result.bytes.byteLength);
       return {
         storageKey,
-        ...(store.kind === "s3" ? { store: "s3" } : {}),
+        ...recordedIn(store),
+        ...(file.tenantId ? { tenantId: file.tenantId } : {}),
         contentType: to,
         size: result.bytes.byteLength,
       };
@@ -282,7 +284,12 @@ export const ImagesTrait: AnyTraitDescriptor = createTraitDescriptor({
           });
           if (!rows.length) return;
           for (const v of rows) {
-            if (v.storageKey) await contents().of(v).remove(v.storageKey);
+            if (v.storageKey) {
+              await contents().of(v).remove(v.storageKey).catch((e) => {
+                if (v.store !== "tenant") throw e;
+                console.warn(`[Images] A variant stays in a bucket: ${(e as Error).message}`);
+              });
+            }
             await db.delete(VARIANT_CLASS, v.objectId);
           }
         }

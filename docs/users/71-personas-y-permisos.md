@@ -10,15 +10,15 @@ actividad.
 
 ## Qué hace falta
 
-| Pantalla              | Pieza que hay que encender | Para verla   | Para cambiar algo                   |
-| --------------------- | -------------------------- | ------------ | ----------------------------------- |
-| Personas              | Ninguna                    | `users:read` | `users:manage` (cerrar sesiones)    |
-| Roles                 | Ninguna                    | `roles:read` | `roles:manage`                      |
-| Registro de actividad | `compliance`               | `audit:read` | No se cambia ni se borra desde aquí |
+| Pantalla              | Pieza que hay que encender | Para verla   | Para cambiar algo                                                                       |
+| --------------------- | -------------------------- | ------------ | --------------------------------------------------------------------------------------- |
+| Personas              | Ninguna                    | `users:read` | `users:manage` (cerrar sesiones) y `accounts:manage` (crear, bloquear y borrar cuentas) |
+| Roles                 | Ninguna                    | `roles:read` | `roles:manage`                                                                          |
+| Registro de actividad | `compliance`               | `audit:read` | No se cambia ni se borra desde aquí                                                     |
 
 `superadmin` y `admin` los tienen todos. `viewer` ve personas y roles, y no el registro: enseña desde qué dirección
 trabaja cada uno, así que `audit:read` se da por su nombre y `*:read` no lo incluye. Zenith no cambia los roles que ya
-existen: **si tu rol `admin` es de una versión anterior, añádele `audit:read`** (lo hace un `superadmin`, porque nadie da lo
+existen: **si tu rol `admin` es de una versión anterior, añádele `audit:read` y `accounts:manage`** (lo hace un `superadmin`, porque nadie da lo
 que no tiene).
 
 Para el registro, pon además una clave fija en el servidor, la misma en todas las réplicas:
@@ -29,7 +29,7 @@ AUDIT_SIGNING_KEY=…   # openssl rand -hex 32
 
 ## Dar acceso a alguien
 
-1. La persona se registra en tu app. El panel no crea cuentas.
+1. La persona se registra en tu app, o [le creas tú la cuenta](#crear-bloquear-o-borrar-una-cuenta).
 2. En **Personas**, búscala por su nombre o su correo y abre su ficha.
 3. Pulsa «Dar un rol». Vale desde lo siguiente que haga.
 
@@ -60,6 +60,27 @@ Lo comprueba el servidor en cada petición, venga o no del panel:
 Un rol puede no tener permisos de Zenith y abrir datos por las ACL de tu app (`role:nombre`). Eso Zenith no lo compara:
 quien tiene `roles:manage` puede darlo.
 
+## Crear, bloquear o borrar una cuenta
+
+Con `accounts:manage`, en **Personas**.
+
+- **Añadir una persona**: escribe su correo. Recibe un enlace para elegir su contraseña, que vale una vez y una semana como
+  mucho; ni tú ves la contraseña ni el enlace. Sirve también con el registro cerrado. Si el correo no le llega, su ficha
+  tiene «Mandar el correo otra vez». Hacen falta los correos de cuenta
+  ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
+- **Bloquear la cuenta**: sale de todos sus dispositivos y no puede entrar de ninguna forma. Sus datos se quedan. Las claves
+  que tenían sus dispositivos se revocan para siempre; al volver a abrir la cuenta, los autoriza otra vez.
+- **Borrar la cuenta**: se van la cuenta, su `_User`, sus sesiones, sus instalaciones y su sitio en cada cliente. Lo que hizo
+  en la app se queda, salvo lo que borre tu trigger de `_User`. No se puede deshacer, y el panel pide escribir su nombre.
+
+Nadie bloquea ni borra la suya desde aquí, ni la de quien puede hacer más. Ten en cuenta:
+
+- Quien entra con el directorio de la empresa o con Google tendrá una cuenta nueva si vuelve a entrar después de borrarlo.
+  Para que no entre, bloquéalo.
+- Si era la única persona al frente de un cliente, ese cliente se queda sin dueño: dale antes ese papel a otra.
+- Un token de acceso de engine-auth que ya tenga otro programa, como un cliente MCP, vale hasta que caduca (15 minutos por
+  defecto).
+
 ## Cerrar las sesiones de otra persona
 
 Su ficha dice dónde tiene abierta la cuenta: el navegador y el sistema, cómo entró y cuándo estuvo activa. Puedes cerrar
@@ -75,7 +96,7 @@ prueba.
 ## El registro de actividad
 
 Apunta **lo que el equipo cambia por `/admin`** (clientes, licencias, planes, suscripciones, ventas, gestión, comunidad,
-automatizaciones, mensajes, roles y sesiones) y lo que se le deniega: quién, qué, sobre qué, cuándo, desde qué dirección y cómo acabó. Se filtra por persona,
+automatizaciones, mensajes, roles, sesiones y cuentas) y lo que se le deniega: quién, qué, sobre qué, cuándo, desde qué dirección y cómo acabó. Se filtra por persona,
 por área, por resultado y por fechas.
 
 No apunta:
@@ -98,7 +119,7 @@ manda también el log del servidor (`event.dataset: zenith.admin`) a otro sitio.
 
 ## Lo que no hace todavía
 
-- Crear cuentas, bloquearlas o borrarlas, y cambiar la contraseña de otra persona.
+- Cambiar el correo o la contraseña de otra persona: la contraseña la cambia ella con «he olvidado mi contraseña».
 - Descargar el registro o borrar lo antiguo: crece sin límite.
 - Cambiar de qué otros roles toma permisos un rol: se hace en el panel de desarrollo.
 
@@ -115,4 +136,4 @@ manda también el log del servidor (`event.dataset: zenith.admin`) a otro sitio.
 - [Seguridad](./05-seguridad.md#roles-y-permisos): permisos y roles en la API.
 - [Usuarios y sesiones](./04-usuarios-y-sesiones.md).
 - [El registro de auditoría desde tu código](./70-cola-y-cache.md#el-registro-de-auditoría).
-- Código: `zenith-dashboard-admin/src/team/` y `zenith-backend/src/traits/admin/admin-people.ts`.
+- Código: `zenith-dashboard-admin/src/team/`, `zenith-backend/src/traits/auth/account-admin.ts` y `zenith-backend/src/traits/admin/admin-people.ts`.

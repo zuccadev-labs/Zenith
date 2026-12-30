@@ -191,8 +191,14 @@ actualizar no se validan.
 
 - **Las sesiones de otro** (`users:manage`) se cierran solo si quien llama tiene todos los permisos de esa persona, con lo
   que hereda: si no, un 403.
+- **Las cuentas de otro** (`accounts:manage`), igual, y nunca la propia. Es un permiso aparte: quien ya cerraba sesiones no
+  gana, al actualizar, el de borrar cuentas. Bloquear revoca también las claves de dispositivo, que solo miran si la persona
+  sigue siendo miembro del cliente.
 
-Pruebas: `tests/integration/admin-people-mongo.test.ts`.
+- **Devolver dinero** (`payments:refund`) tampoco va dentro de `licenses:manage`. Quien llama dice cuánto vio devuelto: con un
+  turno por factura en la base de datos, dos clics o dos réplicas devuelven una vez.
+
+Pruebas: `tests/integration/admin-people-mongo.test.ts`, `tests/integration/admin-customers-mongo.test.ts` y `tests/integration/admin-accounts-mongo.test.ts`.
 
 ## Automatización, mensajes y comunidad del operador
 

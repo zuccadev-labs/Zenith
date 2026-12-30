@@ -5,6 +5,7 @@
  * @module
  */
 import type { S3FilesConfig } from "../../adapters/storage/s3-content.ts";
+import type { TenantStorageConfig } from "./tenant-connections.ts";
 
 /** File upload limits of an app (`files` in its configuration). */
 export interface FileUploadConfig {
@@ -30,6 +31,11 @@ export interface FileUploadConfig {
    * before are still read from the directory.
    */
   readonly s3?: S3FilesConfig;
+  /**
+   * Lets each customer of the `multiTenant` piece bring its own bucket, where its files go from then on. Needs syncbin's
+   * engine-storage and `ZENITH_CHANNEL_SECRETS_KEY`. Off by default.
+   */
+  readonly tenantStorage?: true | TenantStorageConfig;
   /** Resumable uploads (tus 1.0.0) at `/zen/uploads`; `false` turns them off. */
   readonly resumable?: false | ResumableConfig;
 }
