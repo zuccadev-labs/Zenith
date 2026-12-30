@@ -32,6 +32,24 @@ La 0.5.1 dio unas 540, con el equipo más ocupado (carga media de 14), así que 
 Con la 0.5.0 el tope eran unas 310: el 40 % de la CPU se iba en buscar la ruta de cada petición entre todas las
 montadas. La 0.5.1 las busca con un índice.
 
+### Seis horas seguidas
+
+Un proceso, 200 peticiones por segundo durante 6 horas, el 2026-12-30: **4,25 millones de peticiones y ningún error**. La
+memoria queda en 202 MB desde la tercera hora, sin crecer.
+
+No es una medida limpia de velocidad: el equipo hacía a la vez otros trabajos, y k6 dejó 69 520 peticiones (1,6 %) sin
+lanzar porque no daba abasto. En el conjunto, la mitad responde en 2,3 ms o menos, pero el percentil 95 sube a 902 ms, por
+encima del objetivo de 300 ms. Una lectura de control por minuto indica cuándo:
+
+| Hora | Carga media del equipo (8 núcleos) | Minutos con lecturas de más de 100 ms | Pico de memoria |
+| ---- | ---------------------------------- | ------------------------------------- | --------------- |
+| 1    | 32                                 | 33 de 60                              | 434 MB          |
+| 2    | 16                                 | 8 de 60                               | 383 MB          |
+| 3    | 7                                  | 0                                     | 214 MB          |
+| 4    | 11                                 | 5 de 60                               | 215 MB          |
+| 5    | 6                                  | 0                                     | 209 MB          |
+| 6    | 3                                  | 0                                     | 209 MB          |
+
 Un proceso usa un solo núcleo para tu código. Para atender más, añade réplicas
 ([Varias réplicas](../users/13-produccion.md#varias-réplicas)).
 
