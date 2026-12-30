@@ -294,6 +294,12 @@ zen licenses grant --tenant globex --app memory --plan pro --limits '{"maxRecord
 zen licenses set --id <licenseId> --status suspended
 ```
 
+Un cliente tiene una licencia por micro-app. Dar otra mientras la suya no esté revocada responde 409 (código 137) con
+el id de la que tiene: cámbiala con `zen licenses set`, también para alargarla cuando caduca. Una base de una
+versión anterior puede tener varias, y con que una esté en vigor el cliente entra. Zenith no las toca al arrancar ni corta a
+nadie. Suspender o revocar cualquiera de ellas lo hace con todas; si quieres quedarte con una, revoca y vuelve a poner
+esa en `active`. `zen licenses list --tenant acme` las enseña.
+
 Antes de cada función o ruta de una micro-app, Zenith comprueba que el cliente tiene una licencia activa y en
 vigor. Si no la tiene, responde 403 con el código 119 y `reason: "license_required"`, que lo distingue de las demás
 negativas con ese código. Un cambio de licencia

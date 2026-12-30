@@ -239,20 +239,7 @@ export const ServerTrait = createTraitDescriptor({
           config.appId,
         );
 
-        // Before, metering ran only inside the tracing span, so without a `withSpan` nothing was counted.
-        const tracedDispatch = async (req: Request, ctx: any) => {
-          const url = new URL(req.url);
-          const currentObs = caps["telemetry"];
-          if (currentObs?.withSpan) {
-            return await currentObs.withSpan(`HTTP ${req.method} ${url.pathname}`, {
-              "http.method": req.method,
-              "http.url": url.pathname,
-            }, () => metered(req, ctx));
-          }
-          return await metered(req, ctx);
-        };
-
-        const handler = createRequestHandler(pipeline, tracedDispatch, "*", {
+        const handler = createRequestHandler(pipeline, metered, "*", {
           hsts: hstsEnabled(config.hsts, Deno.env.get("ZENITH_HSTS")),
           trustedProxies: (config as any).trustedProxies ?? [],
         }, (pathname) => caps["storage"]?.optionsHeaders?.(pathname) ?? {});

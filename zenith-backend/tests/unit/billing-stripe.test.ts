@@ -349,6 +349,34 @@ Deno.test("billing webhook: public route, verified on the raw body, each event o
   assertEquals(seen, ["evt_1"]);
 });
 
+Deno.test("billing webhook: two deliveries at once run the handlers once, and Stripe asks again for the other", async () => {
+  const { db, api, route } = billing();
+  api.useAdapter(createStripeAdapter(KEY, { webhookSecrets: [SECRET], fetch: fakeFetch([]).fn }));
+  let runs = 0;
+  let fails = true;
+  api.onEvent("invoice.paid", async () => {
+    runs++;
+    await new Promise((r) => setTimeout(r, 20));
+    if (fails) throw new Error("handler down");
+  });
+  const body = JSON.stringify({ id: "evt_3", type: "invoice.paid" });
+  const deliver = async () => route("/billing/webhook").handler(await webhookRequest(body));
+
+  const down = await Promise.allSettled([deliver(), deliver()]);
+  assertEquals(runs, 1);
+  assertEquals(
+    down.map((d) => d.status === "fulfilled" ? d.value.status : d.reason.message).sort(),
+    [409, "handler down"],
+  );
+  assertEquals(db.rows._BillingEvent ?? [], []);
+
+  fails = false;
+  const up = await Promise.all([deliver(), deliver()]);
+  assertEquals(runs, 2, "the failed event was handled again, once");
+  assertEquals(up.map((r) => r.status).sort(), [200, 409]);
+  assertEquals((await (await deliver()).json()).duplicate, true);
+});
+
 Deno.test("billing webhook: a failing handler answers 500 and the event is not recorded", async () => {
   const { db, api, route } = billing();
   api.useAdapter(createStripeAdapter(KEY, { webhookSecrets: [SECRET], fetch: fakeFetch([]).fn }));

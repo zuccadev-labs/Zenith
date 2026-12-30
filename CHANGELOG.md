@@ -14,6 +14,34 @@
   proof of a cookie session, the internal token with `ZENITH_INTERNAL_TOKEN_ONE_TIME`, the wrong passwords of an MQTT
   device, and the attempts of password reset, e-mail and username changes, passkeys, sessions, device codes and session
   handoff. The attempts need `rateLimit.store: "mongo"`, the default in production. One server is not affected.
+- **Licenses: one per customer and app.** `POST /licenses` created a second one, and revoking it left the first in force,
+  so the customer kept the access. Now a second one is refused with 409 (code 137) while the customer has one that is not
+  revoked, `zen licenses grant` included. A database that already holds several starts as before and nobody loses access:
+  revoking or suspending any of them, by route, `/admin` or `Zen.Licenses.set`, does it to all of them.
+- **Compliance:** `encryptPII` returned a field that must be encrypted in clear when there was neither the
+  `fieldEncryption` piece nor Vault, and always when its value was `0`, `false` or empty. Now it throws, or encrypts it.
+
+### Added
+
+- **Traces** (`OTLP_URL`, `OTLP_HEADERS`, `OTEL_SERVICE_NAME`): one span per request to an OpenTelemetry collector, over
+  OTLP/HTTP in JSON, in the caller's trace (W3C `traceparent`), which also goes out with `Zen.Cloud.httpRequest` and the
+  engine's own calls to outside URLs. By route, never by URL. Off by default.
+
+### Fixed
+
+- **Billing:** two simultaneous deliveries of one Stripe event ran its handlers twice. One runs them and the other gets
+  409, so Stripe asks again; a handler that fails still lets it retry.
+- **Migrations:** two replicas starting together could apply the same one twice. One at a time runs them, under a lease in
+  the database that is renewed while it works; the others wait. `POST /zen/migrations/run` and `…/rollback` answer 409
+  while any replica runs them, not only this one.
+- **Jobs:** a run cut by a restart stayed `running` for ever in `_JobStatus`. A run now renews `leaseUntil` while it works,
+  and one that stopped renewing it is marked `failed`. Those left by an earlier version stay as they are.
+
+### Removed
+
+- **The tracer that did nothing:** `observability` said it exported OpenTelemetry traces, and its functions were empty.
+  Gone are the `openTelemetry` option, which nothing read, the `tracer` capability, `observability.otel` and
+  `telemetry.withSpan`.
 
 ## [0.15.0] — 2026-12-29
 

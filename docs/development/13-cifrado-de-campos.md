@@ -222,19 +222,19 @@ calcula para la app y cada tenant con claves (hasta 200; más, 102 pidiendo `ten
 
 ## Qué cubre cada camino
 
-| Camino                                           | Cómo queda cubierto                                                                                                 |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| REST, `/batch`, GraphQL, `include`, subconsultas | Pasan por `db` → adaptador decorado                                                                                 |
-| Triggers                                         | Ven lo que el CRUD tiene antes de escribir y lo que devuelve el adaptador: en claro                                 |
-| `Zen.DB`                                         | El CRUD o el `database-crud` de la app: ambos decorados                                                             |
-| LiveQuery en el proceso                          | Recibe el objeto que devuelve el CRUD: en claro, sin `_bi_*`                                                        |
-| LiveQuery entre réplicas                         | `codecFanout` sella los campos sensibles antes de `_LiveQueryEvent` y los abre al recibirlos                        |
-| Agregaciones y `distinct`                        | 102 si nombran un campo sensible o `_bi_*`; la salida se limpia de valores cifrados y `_bi_*`                       |
-| Exportaciones (CSV, RGPD)                        | Leen por `db`: en claro para quien puede exportar                                                                   |
-| `zen parse import`                               | Escribe directo en MongoDB: se niega si el destino tiene campos sensibles                                           |
-| `encryptPII` de `compliance`                     | Con la pieza, exige que el campo sea `sensitive` y deja el cifrado al adaptador; sin ella, Vault Transit como antes |
-| Logs                                             | Solo clase, campo y objectId; nunca valores, claves ni textos sellados (hay una prueba)                             |
-| Metadatos de archivos                            | No aplica: un `File` no puede ser sensible, y los archivos van al almacenamiento de objetos                         |
+| Camino                                           | Cómo queda cubierto                                                                                                           |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| REST, `/batch`, GraphQL, `include`, subconsultas | Pasan por `db` → adaptador decorado                                                                                           |
+| Triggers                                         | Ven lo que el CRUD tiene antes de escribir y lo que devuelve el adaptador: en claro                                           |
+| `Zen.DB`                                         | El CRUD o el `database-crud` de la app: ambos decorados                                                                       |
+| LiveQuery en el proceso                          | Recibe el objeto que devuelve el CRUD: en claro, sin `_bi_*`                                                                  |
+| LiveQuery entre réplicas                         | `codecFanout` sella los campos sensibles antes de `_LiveQueryEvent` y los abre al recibirlos                                  |
+| Agregaciones y `distinct`                        | 102 si nombran un campo sensible o `_bi_*`; la salida se limpia de valores cifrados y `_bi_*`                                 |
+| Exportaciones (CSV, RGPD)                        | Leen por `db`: en claro para quien puede exportar                                                                             |
+| `zen parse import`                               | Escribe directo en MongoDB: se niega si el destino tiene campos sensibles                                                     |
+| `encryptPII` de `compliance`                     | Con la pieza, exige que el campo sea `sensitive` y deja el cifrado al adaptador; sin ella, Vault Transit; sin Vault, un error |
+| Logs                                             | Solo clase, campo y objectId; nunca valores, claves ni textos sellados (hay una prueba)                                       |
+| Metadatos de archivos                            | No aplica: un `File` no puede ser sensible, y los archivos van al almacenamiento de objetos                                   |
 
 ## Lo que no he comprobado
 

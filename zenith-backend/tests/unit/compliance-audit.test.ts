@@ -103,3 +103,27 @@ Deno.test("audit: the route is the master key's only, and a bad date answers 400
   assertEquals((await ok.json()).entries.length, 1);
   assertEquals((await get(master, "?from=ayer")).status, 400);
 });
+
+Deno.test("compliance: encryptPII never returns in clear what must be encrypted", async () => {
+  const boot = (traits: any) => {
+    const { compliance } = (ComplianceTrait as any).create({ traits });
+    compliance.registerPII("Patient", "ssn", {
+      classification: "restricted",
+      encryptionRequired: true,
+    });
+    return compliance;
+  };
+  const bare = boot({ db: auditDb() });
+  await assertRejects(
+    () => bare.encryptPII("Patient", { ssn: "123" }),
+    Error,
+    "Patient.ssn requires encryption",
+  );
+  await assertRejects(() => bare.encryptPII("Patient", { ssn: 0 }), Error, "requires encryption");
+  assertEquals(await bare.encryptPII("Patient", { name: "Ana" }), { name: "Ana" });
+
+  const vault = { transitEncrypt: (_k: string, v: string) => Promise.resolve(`sealed(${v})`) };
+  assertEquals(await boot({ db: auditDb(), vault }).encryptPII("Patient", { ssn: 0 }), {
+    ssn__encrypted: "sealed(0)",
+  });
+});

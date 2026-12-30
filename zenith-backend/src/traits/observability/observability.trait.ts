@@ -1,6 +1,6 @@
-// deno-lint-ignore-file no-unused-vars
 /**
- * OpenTelemetry traces, structured JSON logs, Prometheus-compatible metrics (with remote_write and Loki shipper for Phase 1.G). Telemetry middleware for inbound HTTP/WS/gRPC.
+ * Structured JSON logs, Prometheus-compatible metrics (with remote_write and a Loki shipper), a trace span per request
+ * over OTLP (observability/otlp-traces.ts) and the health probes.
  */
 import {
   content,
@@ -116,10 +116,10 @@ export async function runReadyChecks(
 /**
  * @barrits-trait ZenithObservability
  * @barrits-summary ZenithObservability
- * @barrits-provides observability-routes, observability, tracer, logger, metric-registry, telemetry, log-buffer
+ * @barrits-provides observability-routes, observability, logger, metric-registry, telemetry, log-buffer
  * @barrits-consumes
  * @barrits-tags uses:database-crud, uses:cache
- * @barrits-state tracer, logger, metrics
+ * @barrits-state logger, metrics
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
@@ -128,7 +128,6 @@ export const ObservabilityTrait = createTraitDescriptor({
   provides: [
     "observability-routes",
     "observability",
-    "tracer",
     "logger",
     "metric-registry",
     "telemetry",
@@ -136,73 +135,11 @@ export const ObservabilityTrait = createTraitDescriptor({
   ],
   consumes: [],
   tags: ["uses:database-crud", "uses:cache"],
-  state: ["tracer", "logger", "metrics"],
+  state: ["logger", "metrics"],
   runtimes: ["deno"],
   summary:
-    "OpenTelemetry traces, structured JSON logs, Prometheus-compatible metrics (with remote_write and Loki shipper for Phase 1.G). Telemetry middleware for inbound HTTP/WS/gRPC.",
+    "Structured JSON logs, Prometheus-compatible metrics (with remote_write and a Loki shipper), a trace span per request over OTLP and the health probes.",
   create: (deps: Record<string, any>) => {
-    const noopAsyncFn = () => Promise.resolve();
-    const noopFn = () => undefined;
-    class OtelResource {
-      constructor(_attrs: any) {}
-    }
-    class NodeTracerProvider {
-      constructor(_cfg: any) {}
-      addSpanProcessor = noopFn;
-      register = noopFn;
-    }
-    class BatchSpanProcessor {
-      constructor(_e: any) {}
-      onEnd = noopFn;
-      shutdown = noopAsyncFn;
-      forceFlush = noopAsyncFn;
-    }
-    class ConsoleSpanExporter {}
-    class PeriodicExportingMetricReader {
-      constructor(_cfg: any) {}
-      shutdown = noopAsyncFn;
-    }
-    class OTLPTraceExporter {
-      constructor(_cfg: any) {}
-      export = noopAsyncFn;
-    }
-    class PrometheusExporter {
-      constructor(_cfg: any) {}
-      collect = noopAsyncFn;
-      shutdown = noopAsyncFn;
-    }
-    const otel = {
-      trace: {
-        setGlobalTracerProvider: noopFn,
-        getTracer: (_n: string) => ({
-          startSpan: (_n: string) => ({
-            end: noopFn,
-            setAttribute: noopFn,
-            recordException: noopFn,
-            setStatus: noopFn,
-          }),
-        }),
-      },
-      metrics: {
-        setGlobalMeterProvider: noopFn,
-        getMeter: (_n: string) => ({
-          createCounter: () => ({ add: noopFn }),
-          createHistogram: () => ({ record: noopFn }),
-          createUpDownCounter: () => ({ add: noopFn }),
-        }),
-      },
-      context: { active: () => ({}), with: (_c: any, fn: () => any) => fn() },
-      propagation: { traceContext: { extract: () => ({}) } },
-      resources: { Resource: OtelResource },
-      sdk: {
-        trace: { NodeTracerProvider, BatchSpanProcessor, ConsoleSpanExporter },
-        metrics: { PeriodicExportingMetricReader },
-        export: { OTLPTraceExporter },
-      },
-      exporter: { PrometheusExporter },
-      semconv: { VERSION_1_27_0: "1.27.0" },
-    };
-
     // What the logger and the console write also goes to a bounded in-memory buffer, redacted: /scriptlog, /zen/logs
     // and its stream (`zen logs`) read it, or the database with `logs.store`. stdout stays as it was.
     const logBuffer = new LogBuffer();
@@ -377,27 +314,12 @@ export const ObservabilityTrait = createTraitDescriptor({
       },
     };
 
-    const tracer = {
-      startSpan: (name: string, attributes: Record<string, any> = {}) => ({
-        name,
-        attributes,
-        end: () => {},
-        setAttribute: (k: string, v: any) => {},
-        recordException: (_e: any) => {},
-        setStatus: (_s: any) => {},
-        spanContext: () => ({ traceId: "0000000000000000", spanId: "00000000" }),
-      }),
-      withSpan: async <T>(_name: string, fn: () => Promise<T>) => await fn(),
-    };
-
     // remote_write and Loki (ADR-006): configured at boot from the environment, started with the
     // background work, stopped with a last flush.
     let shipping: Shipping | null = null;
 
     const traitApi: any = {
-      otel,
-
-      /** Reads PROMETHEUS_REMOTE_WRITE_URL and LOKI_URL (observability/shipping.ts); throws on a bad value. */
+      /** Reads PROMETHEUS_REMOTE_WRITE_URL, LOKI_URL and OTLP_URL (observability/shipping.ts); throws on a bad value. */
       configureShipping: async (options: { appId: string; production: boolean }) => {
         await shipping?.stop();
         shipping = await configureShipping({ ...options, metrics, logs: logBuffer });
@@ -451,12 +373,11 @@ export const ObservabilityTrait = createTraitDescriptor({
       },
       logger,
       metrics,
-      tracer,
       log: (...args: any[]) => (logger.info as (...a: any[]) => void)(...args),
       error: (...args: any[]) => (logger.error as (...a: any[]) => void)(...args),
 
       /**
-       * HTTP metrics around a request. `routeOf` (the router's) gives the route template for the `route` label;
+       * HTTP metrics, and the trace span with OTLP_URL, around a request. `routeOf` (the router's) gives the route template for the `route` label;
        * without it, ids are folded by routeLabel() and a 404 outside the object routes is "unmatched".
        */
       middleware: async (
@@ -467,20 +388,19 @@ export const ObservabilityTrait = createTraitDescriptor({
         const start = Date.now();
         const method = req.method;
         const path = new URL(req.url).pathname;
-        const span = tracer.startSpan(`${method} ${path}`, {
-          "http.method": method,
-          "http.url": req.url,
-        });
-        try {
-          const response = await next();
-          // Prometheus conventions: `code` for the status, seconds for durations, and the route (a bounded
-          // set) instead of the raw path, which carried object ids and made one series per object.
-          // A 404 outside the object routes is a path nobody serves (scanners, typos): one series for all.
-          const route = routeOf
+        // Prometheus conventions: `code` for the status, seconds for durations, and the route (a bounded
+        // set) instead of the raw path, which carried object ids and made one series per object.
+        // A 404 outside the object routes is a path nobody serves (scanners, typos): one series for all.
+        const routeFor = (status: number) =>
+          routeOf
             ? routeOf(method, path) ?? "unmatched"
-            : response.status === 404 && !OBJECT_ROUTES.test(path)
+            : status === 404 && !OBJECT_ROUTES.test(path)
             ? "unmatched"
             : routeLabel(path);
+        try {
+          const traces = shipping?.traces;
+          const response = await (traces ? traces.request(req, next, routeFor) : next());
+          const route = routeFor(response.status);
           metrics.increment("http_requests_total", {
             method,
             route,
@@ -492,18 +412,14 @@ export const ObservabilityTrait = createTraitDescriptor({
             { method, route },
             HTTP_DURATION_BUCKETS,
           );
-          span.setAttribute("http.status_code", response.status);
           return response;
         } catch (e: any) {
           metrics.increment("http_requests_total", {
             method,
-            route: routeOf ? routeOf(method, path) ?? "unmatched" : routeLabel(path),
+            route: routeFor(500),
             code: "500",
           });
-          span.recordException(e);
           throw e;
-        } finally {
-          span.end();
         }
       },
 
@@ -748,22 +664,15 @@ export const ObservabilityTrait = createTraitDescriptor({
       "observability-routes": observability_routes,
       "log-buffer": logBuffer,
       "observability": traitApi,
-      "tracer": tracer,
       "logger": logger,
       "metric-registry": metrics,
-      // What the other traits log and trace through: log/info/warn/error/debug and
-      // withSpan(name, attributes?, fn).
+      // What the other traits log through: log/info/warn/error/debug.
       "telemetry": {
         log: (msg: string, ...args: any[]) => logger.info(msg, ...args),
         info: (msg: string, ...args: any[]) => logger.info(msg, ...args),
         warn: (msg: string, ...args: any[]) => logger.warn(msg, ...args),
         error: (msg: string, ...args: any[]) => logger.error(msg, ...args),
         debug: (msg: string, ...args: any[]) => logger.debug(msg, ...args),
-        withSpan: async <T>(
-          _name: string,
-          attrsOrFn: Record<string, unknown> | (() => Promise<T>),
-          fn?: () => Promise<T>,
-        ): Promise<T> => await (typeof attrsOrFn === "function" ? attrsOrFn : fn!)(),
         metrics,
       },
     };

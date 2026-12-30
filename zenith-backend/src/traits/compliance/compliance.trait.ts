@@ -246,7 +246,7 @@ export const ComplianceTrait = createTraitDescriptor({
        * With the fieldEncryption piece, the PII fields that require encryption are sensitive fields of the schema:
        * the database adapter seals them at rest with engine-vault, so `data` is returned as it is, and a field that is
        * not declared sensitive throws (it would be stored in plaintext). Without the piece, each one is replaced by a
-       * Vault transit ciphertext in `<field>__encrypted`, as before.
+       * Vault transit ciphertext in `<field>__encrypted`; without Vault either, it throws: nothing would encrypt it.
        */
       encryptPII: async (
         className: string,
@@ -269,7 +269,12 @@ export const ComplianceTrait = createTraitDescriptor({
         }
         const encrypted = { ...data };
         for (const pii of piiList) {
-          if (pii.encryptionRequired && encrypted[pii.field] && vault?.transitEncrypt) {
+          if (pii.encryptionRequired && (encrypted[pii.field] ?? null) !== null) {
+            if (!vault?.transitEncrypt) {
+              throw new Error(
+                `${className}.${pii.field} requires encryption and nothing here encrypts: turn on the fieldEncryption piece, or Vault.`,
+              );
+            }
             encrypted[`${pii.field}__encrypted`] = await vault.transitEncrypt(
               "pii-key",
               String(encrypted[pii.field]),

@@ -7,6 +7,13 @@
 import { decodeWriteRequest, snappyDecode } from "../../src/observability/remote-write-wire.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { configureShipping, metricsToTimeSeries } from "../../src/observability/shipping.ts";
+import {
+  currentTraceparent,
+  MAX_QUEUE,
+  parseTraceparent,
+  traceExporter,
+} from "../../src/observability/otlp-traces.ts";
+import { safeFetch } from "../../src/security/outbound-http.ts";
 import { ObservabilityTrait } from "../../src/traits/observability/observability.trait.ts";
 import { LogBuffer } from "../../src/traits/observability/log-buffer.ts";
 import { startBackground, stopBackground } from "../../src/core/lifecycle.ts";
@@ -224,4 +231,123 @@ Deno.test("shipping: a target DNS cannot resolve (only in /etc/hosts, or DNS dow
       }),
     Error,
   );
+});
+
+Deno.test("traces: a span per request in the caller's trace, by its route and without its URL, passed on to what it calls", async () => {
+  const rx = receiver();
+  const s = await configureShipping({
+    appId: "shop",
+    production: false,
+    metrics: emptyMetrics(),
+    logs: new LogBuffer(),
+    logger: silent,
+    env: (n) => ({ OTLP_URL: rx.url, OTLP_HEADERS: "authorization=Bearer%20t0k" } as any)[n],
+  });
+  assertEquals(s.targets, ["traces"]);
+  const trace = "0af7651916cd43dd8448eb211c80319c";
+  const ask = (traceparent: string | null, answer: () => Promise<Response>) =>
+    s.traces!.request(
+      new Request("http://x/classes/Order/s3cret?token=s3cret", {
+        headers: { authorization: "s3cret", ...(traceparent ? { traceparent } : {}) },
+      }),
+      answer,
+      () => "/classes/:className/:objectId",
+    );
+  try {
+    assertEquals(currentTraceparent(), undefined);
+    await ask(`00-${trace}-b7ad6b7169203331-01`, async () => {
+      const res = await safeFetch(`${rx.url}/called`, { method: "POST", body: "{}" }, {
+        allowHttp: true,
+        allowPrivate: true,
+      });
+      await res.body?.cancel();
+      return new Response("ok");
+    });
+    await ask("garbage", () => Promise.resolve(new Response("no", { status: 503 })));
+    await assertRejects(() => ask(null, () => Promise.reject(new Error("s3cret"))));
+    // The caller does not record this one: neither do we, and we pass that on.
+    await ask(`00-${trace}-b7ad6b7169203331-00`, () => {
+      assert(currentTraceparent()!.startsWith(`00-${trace}-`));
+      assert(currentTraceparent()!.endsWith("-00"));
+      return Promise.resolve(new Response("ok"));
+    });
+    await s.stop();
+
+    const sent = rx.got.filter((r) => r.path === "/v1/traces");
+    assertEquals(sent.length, 1, "one batch");
+    assertEquals(sent[0].headers.get("authorization"), "Bearer t0k");
+    assert(!JSON.stringify(sent[0].body).includes("s3cret"));
+    const spans = sent[0].body.resourceSpans[0].scopeSpans[0].spans;
+    assertEquals(spans.map((x: any) => [x.name, x.status.code ?? 0]), [
+      ["GET /classes/:className/:objectId", 0],
+      ["GET /classes/:className/:objectId", 2],
+      ["GET /classes/:className/:objectId", 2],
+    ]);
+    assertEquals([spans[0].traceId, spans[0].parentSpanId], [trace, "b7ad6b7169203331"]);
+    assert(/^[0-9a-f]{32}$/.test(spans[1].traceId) && spans[1].traceId !== trace);
+    assertEquals(spans[1].parentSpanId, undefined);
+    assert(BigInt(spans[0].endTimeUnixNano) >= BigInt(spans[0].startTimeUnixNano));
+    assertEquals(
+      rx.got.find((r) => r.path === "/called")!.headers.get("traceparent"),
+      `00-${trace}-${spans[0].spanId}-01`,
+    );
+  } finally {
+    await rx.close();
+  }
+});
+
+Deno.test("traces: a collector that does not answer holds no request and no more than the queue", async () => {
+  const warnings: string[] = [];
+  const held = Promise.withResolvers<Response>();
+  let bodies = 0;
+  const t = traceExporter({
+    url: "http://collector.invalid/v1/traces",
+    headers: {},
+    serviceName: "zenith",
+    appId: "a",
+    send: async (_url, init) => {
+      bodies += JSON.parse(String(init.body)).resourceSpans[0].scopeSpans[0].spans.length;
+      return await held.promise;
+    },
+    warn: (m) => warnings.push(m),
+  });
+  const extra = 1000;
+  for (let i = 0; i < MAX_QUEUE + 512 + extra; i++) {
+    const res = await t.request(
+      new Request("http://x/"),
+      () => Promise.resolve(new Response("ok")),
+      () => "/",
+    );
+    assertEquals(res.status, 200);
+  }
+  assertEquals(bodies, 512, "one batch on its way, the rest waits");
+  held.resolve(new Response(null, { status: 200 }));
+  await t.stop();
+  assertEquals(bodies, MAX_QUEUE + 512);
+  assertEquals(warnings, []);
+});
+
+Deno.test("traces: a wrong traceparent starts a trace of its own; wrong headers stop the boot without repeating them", async () => {
+  const id = "0af7651916cd43dd8448eb211c80319c", span = "b7ad6b7169203331";
+  for (
+    const bad of [
+      null,
+      "",
+      `ff-${id}-${span}-01`,
+      `00-${"0".repeat(32)}-${span}-01`,
+      `00-${id}-${"0".repeat(16)}-01`,
+      `00-${id}-${span}-01-more`,
+      `00-${id.toUpperCase()}-${span}-01`,
+    ]
+  ) assertEquals(parseTraceparent(bad), null, String(bad));
+  assertEquals(parseTraceparent(`01-${id}-${span}-03-more`)?.sampled, true);
+  const e = await assertRejects(() =>
+    configureShipping({
+      appId: "a",
+      production: false,
+      metrics: emptyMetrics(),
+      logs: new LogBuffer(),
+      env: (n) => ({ OTLP_URL: "http://127.0.0.1:1", OTLP_HEADERS: "s3cret" } as any)[n],
+    }), Error);
+  assert(e.message.includes("OTLP_HEADERS") && !e.message.includes("s3cret"));
 });

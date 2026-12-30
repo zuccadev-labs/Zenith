@@ -49276,7 +49276,7 @@
       "post": {
         "operationId": "post_licenses",
         "summary": "Crea una licencia",
-        "description": "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt.",
+        "description": "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt. Una por cliente y aplicación: si ya tiene una sin revocar, 409.",
         "tags": [
           "Licenses"
         ],
@@ -49616,7 +49616,7 @@
       "put": {
         "operationId": "put_licenses_By_id",
         "summary": "Cambia una licencia",
-        "description": "plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Efecto en 30 s como mucho.",
+        "description": "plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.",
         "tags": [
           "Licenses"
         ],

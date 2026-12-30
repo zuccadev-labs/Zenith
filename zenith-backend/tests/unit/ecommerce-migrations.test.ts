@@ -33,8 +33,10 @@ function memoryDb(seed: Record<string, Record<string, any>[]>) {
       const skip = opts.skip ?? 0;
       return structuredClone(all.slice(skip, opts.limit ? skip + opts.limit : undefined));
     },
+    read: async (c: string, id: string) =>
+      structuredClone(table(c).find((r) => r.objectId === id) ?? null),
     create: async (c: string, data: Record<string, any>) => {
-      const row = { ...structuredClone(data), objectId: `m${++seq}` };
+      const row = { objectId: `m${++seq}`, ...structuredClone(data) };
       table(c).push(row);
       return row;
     },

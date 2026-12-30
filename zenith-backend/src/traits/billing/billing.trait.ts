@@ -13,7 +13,7 @@ import type { BillingAdapter } from "../../adapters/billing/types.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { clientPaging } from "../rest/crud.guard.ts";
 import { createStripeAdapter, StripeError } from "../../adapters/billing/stripe.adapter.ts";
-import { claimDelivery } from "../../security/inbound-replay.ts";
+import { claimDelivery, whileClaimed } from "../../security/inbound-replay.ts";
 import { createMeter } from "./metering.ts";
 
 /** A verified provider event, as Stripe sends it. */
@@ -37,6 +37,9 @@ export const ENTITLING_STATUSES = ["active", "trialing"];
 const FINAL_STATUSES = ["canceled", "incomplete_expired"];
 /** How long a person's turn to be subscribed lasts if its process dies: over what the three calls may take, retries included. */
 const SUBSCRIBE_TURN_SECONDS = 300;
+
+/** How long an event stays taken if the process that handles it dies; renewed while the handlers run. */
+const EVENT_TURN_SECONDS = 60;
 
 /** A provider subscription object (Stripe's shape), reduced to what `_BillingSubscription` keeps. */
 export function subscriptionRecord(sub: Record<string, any>): {
@@ -374,7 +377,8 @@ export const BillingTrait = createTraitDescriptor({
       /**
        * Handles a webhook delivery. The signature is checked on the raw body before anything else.
        * Each event runs its handlers once: a repeated `id` (Stripe retries) is acknowledged without
-       * running them again. A failing handler answers 500 and Stripe retries later.
+       * running them again. One that arrives while another replica handles it gets 409, so Stripe asks again: only
+       * then is it known whether the handlers worked. A failing handler answers 500 and Stripe retries later.
        */
       handleWebhook: async (rawBody: string, signature: string | null): Promise<Response> => {
         if (!adapter) return notConfigured();
@@ -390,24 +394,39 @@ export const BillingTrait = createTraitDescriptor({
         if (typeof event?.id !== "string" || typeof event?.type !== "string") {
           return json({ code: 107, error: "The webhook event has no id or type." }, 400);
         }
-        if (await db.findOne("_BillingEvent", { eventId: event.id })) {
-          return json({ received: true, duplicate: true });
-        }
-        // The subscription mirror first, so the handlers already see the new status.
-        if (event.type.startsWith("customer.subscription.")) {
-          const rec = subscriptionRecord(event.data?.object ?? {});
-          if (rec) await saveSubscription(rec, Number(event.created ?? 0));
-        }
-        for (const h of [...(handlers.get(event.type) ?? []), ...(handlers.get("*") ?? [])]) {
-          await h(event);
-        }
-        await db.create("_BillingEvent", {
-          eventId: event.id,
-          type: event.type,
-          livemode: !!event.livemode,
-          eventCreated: event.created,
-        });
-        return json({ received: true });
+        const handled = async () => !!await db.findOne("_BillingEvent", { eventId: event.id });
+        const repeated = () => json({ received: true, duplicate: true });
+        if (await handled()) return repeated();
+        const turn = await whileClaimed(
+          db,
+          "billing.webhook",
+          event.id,
+          EVENT_TURN_SECONDS,
+          async () => {
+            // The one before us may have finished between the look and the turn.
+            if (await handled()) return repeated();
+            // The subscription mirror first, so the handlers already see the new status.
+            if (event.type.startsWith("customer.subscription.")) {
+              const rec = subscriptionRecord(event.data?.object ?? {});
+              if (rec) await saveSubscription(rec, Number(event.created ?? 0));
+            }
+            for (const h of [...(handlers.get(event.type) ?? []), ...(handlers.get("*") ?? [])]) {
+              await h(event);
+            }
+            await db.create("_BillingEvent", {
+              eventId: event.id,
+              type: event.type,
+              livemode: !!event.livemode,
+              eventCreated: event.created,
+            });
+            return json({ received: true });
+          },
+        );
+        if (turn.ran) return turn.result;
+        return json({
+          code: ZenithErrorCode.DUPLICATE_VALUE,
+          error: "This event is being handled right now.",
+        }, 409);
       },
     };
 

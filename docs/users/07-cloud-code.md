@@ -365,6 +365,11 @@ en segundo plano. Su estado queda en la clase `_JobStatus`: `status` pasa de
 ([Parámetros sensibles en el log](#parámetros-sensibles-en-el-log)); el job los
 recibe enteros.
 
+Si el servidor se para a mitad de un job, su registro pasa a `failed` en unos 13 minutos, con el mensaje
+`The server that ran this job stopped before it ended.` Mientras corre, el proceso renueva `leaseUntil` cada 3
+minutos, y solo se da por muerto el que lleva 10 sin hacerlo: un job largo que sigue vivo en otra réplica no se toca.
+Los que quedaron en `running` con una versión anterior no llevan esa fecha: se quedan así hasta que se borran.
+
 Los registros de `_JobStatus` se borran solos a los 30 días de empezar.
 `ZENITH_JOB_STATUS_RETENTION_DAYS` cambia el plazo (días enteros, hasta 3650) y
 `0` los guarda para siempre. El borrado pasa un minuto después del arranque y

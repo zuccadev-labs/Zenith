@@ -6,6 +6,8 @@
  *   customers' own keys.
  * - **A license** is a `_License`: customer, app, plan, limits that override the plan field by field, status
  *   (`active`, `suspended`, `revoked`) and validity (`startsAt`, `expiresAt`).
+ * - **One per customer and app**, revoked ones aside: a second one is refused (409). A database from before may hold
+ *   several, and any of them lets the customer in, so revoking or suspending one does it to all of them.
  * - **The gate** (`licenses-gate`, order 100) runs before every function and route of a micro-app: without an
  *   active, current license of the request's customer it answers 403 (code 119, `license required: <app>`). Master
  *   access passes. It leaves `ctx.microApp` and `ctx.license` (plan and effective limits) for metering and Cloud
@@ -38,6 +40,8 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { clientPaging, PAGE_PARAMS } from "../rest/crud.guard.ts";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { KeyPolicy } from "../tenant/tenant.trait.ts";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { whileClaimed } from "../../security/inbound-replay.ts";
 import {
   type LicenseLimits,
   LIMIT_KEY,
@@ -234,6 +238,13 @@ function limitProblem(key: string, v: unknown, spec?: LimitSpec): string | null 
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+/** The refusal of a second license of an app for the same customer. */
+const secondLicense = (had: License) =>
+  new ZenithError(
+    ZenithErrorCode.DUPLICATE_VALUE,
+    `This customer already has a license of ${had.app} (${had.objectId}, ${had.status}): change that one.`,
+    409,
+  );
 const refuse = (status: number, code: number, error: string) => json({ code, error }, status);
 
 /** Whether a license is in force now. */
@@ -566,6 +577,40 @@ export const LicensesTrait = createTraitDescriptor({
         }
         : null;
 
+    /** One change at a time to the licenses of a customer for an app, on any replica. */
+    const alone = async <T>(tenantId: string, app: string, fn: () => Promise<T>): Promise<T> => {
+      for (let i = 0; i < 20; i++) {
+        const turn = await whileClaimed(db, `licenses\0${tenantId}\0${app}`, "write", 30, fn);
+        if (turn.ran) return turn.result;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new ZenithError(
+        ZenithErrorCode.DUPLICATE_VALUE,
+        "This customer's license is being changed right now. Try again.",
+        409,
+      );
+    };
+    /** The licenses of a customer for an app that are not revoked. */
+    const standing = async (tenantId: string, app: string): Promise<License[]> =>
+      (await db.find(
+        LICENSE_CLASS,
+        { tenantId, app, status: { $ne: "revoked" } },
+        { limit: 1000 },
+      )).map(strip) as License[];
+    /** Withdraws the customer's other licenses of the app: any of them in force would keep the access. */
+    const withdrawOthers = async (l: License, status: License["status"], by: string) => {
+      for (const other of await standing(l.tenantId, l.app)) {
+        if (other.objectId === l.objectId || other.status === status) continue;
+        await db.update(LICENSE_CLASS, other.objectId, { status });
+        audit("licenses.update", {
+          "user.id": by,
+          "zenith.license": { id: other.objectId, tenantId: l.tenantId, app: l.app },
+          "zenith.before": shown(other),
+          "zenith.after": { ...shown(other), status },
+        });
+      }
+    };
+
     const forget = async (tenantId?: string, app?: string) => {
       if (tenantId && app) cache.delete(`${tenantId}\0${app}`);
       else if (tenantId) {
@@ -635,10 +680,18 @@ export const LicensesTrait = createTraitDescriptor({
     };
 
     /**
-     * Creates or changes a customer's license of an app (the newest one); the license as stored. `by` is who asked
+     * Creates or changes a customer's license of an app (the one in force, else the newest); the license as stored.
+     * Suspending or revoking reaches every license the customer has of the app. `by` is who asked
      * (audited, with `fn`, the calling function); lifting a cap needs `allowLift`, as `plans:manage` does in `/admin`.
      */
-    const set = async (tenantId: string, app: string, patch: LicensePatch, opts: SetOptions) => {
+    const set = (tenantId: string, app: string, patch: LicensePatch, opts: SetOptions) =>
+      alone(tenantId, app, () => setAlone(tenantId, app, patch, opts));
+    const setAlone = async (
+      tenantId: string,
+      app: string,
+      patch: LicensePatch,
+      opts: SetOptions,
+    ) => {
       if (!opts || typeof opts.by !== "string" || !opts.by) {
         throw new Error(
           "Zen.Licenses.set: { by } is required: who asks for the change, for the audit.",
@@ -649,8 +702,9 @@ export const LicensesTrait = createTraitDescriptor({
       const rows = (await db.find(LICENSE_CLASS, { tenantId, app }, { limit: 50 })).map(
         strip,
       ) as License[];
+      rows.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
       const existing = rows.find((l) => inForce(l)) ??
-        rows.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))[0];
+        rows.find((l) => l.status !== "revoked") ?? rows[0];
       if (!opts.allowLift && grantsUnlimited(patch, existing ?? null, apps.get(app))) {
         throw new Error(
           "Zen.Licenses.set: this lifts a cap (unlimited, null, or above every declared plan): pass { allowLift: true } after checking who asks.",
@@ -668,6 +722,9 @@ export const LicensesTrait = createTraitDescriptor({
         }
         await db.update(LICENSE_CLASS, existing.objectId, changes);
         out = strip(await db.read(LICENSE_CLASS, existing.objectId))!;
+        if (patch.status && patch.status !== "active") {
+          await withdrawOthers(out, patch.status, opts.by);
+        }
       } else {
         if (!patch.plan) throw new Error("Zen.Licenses.set: plan is required for a new license.");
         const license: License = {
@@ -872,7 +929,7 @@ export const LicensesTrait = createTraitDescriptor({
           tag: "Licenses",
           summary: "Crea una licencia",
           description:
-            "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt.",
+            "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt. Una por cliente y aplicación: si ya tiene una sin revocar, 409.",
         },
         // deno-lint-ignore no-explicit-any
         handler: async (req: Request, ctx: any) => {
@@ -893,7 +950,11 @@ export const LicensesTrait = createTraitDescriptor({
             ...(b.expiresAt ? { expiresAt: new Date(b.expiresAt).toISOString() } : {}),
             createdAt: new Date().toISOString(),
           };
-          const created = await db.create(LICENSE_CLASS, license);
+          const created = await alone(b.tenantId, b.app, async () => {
+            const [had] = await standing(b.tenantId, b.app);
+            if (had && license.status !== "revoked") throw secondLicense(had);
+            return await db.create(LICENSE_CLASS, license);
+          });
           audit(license.unlimited ? "licenses.unlimited" : "licenses.create", {
             "user.id": actorOf(ctx),
             "zenith.license": { id: created?.objectId, tenantId: b.tenantId, app: b.app },
@@ -911,7 +972,7 @@ export const LicensesTrait = createTraitDescriptor({
           tag: "Licenses",
           summary: "Cambia una licencia",
           description:
-            "plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Efecto en 30 s como mucho.",
+            "plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.",
           parameters: [idParam],
         },
         // deno-lint-ignore no-explicit-any
@@ -930,7 +991,16 @@ export const LicensesTrait = createTraitDescriptor({
           for (const k of ["startsAt", "expiresAt"]) {
             if (b[k] !== undefined) patch[k] = b[k] === null ? null : new Date(b[k]).toISOString();
           }
-          await db.update(LICENSE_CLASS, ctx.params.id, patch);
+          await alone(existing.tenantId, existing.app, async () => {
+            if (patch.status && patch.status !== "revoked" && existing.status === "revoked") {
+              const [had] = await standing(existing.tenantId, existing.app);
+              if (had && had.objectId !== existing.objectId) throw secondLicense(had);
+            }
+            await db.update(LICENSE_CLASS, ctx.params.id, patch);
+            if (patch.status === "suspended" || patch.status === "revoked") {
+              await withdrawOthers(existing, patch.status, actorOf(ctx));
+            }
+          });
           const after = strip(await db.read(LICENSE_CLASS, ctx.params.id));
           const flipped = b.unlimited !== undefined && b.unlimited !== !!existing.unlimited;
           audit(

@@ -29,7 +29,7 @@ import {
 import { ensureIndexes } from "../../core/gates.ts";
 import { appOfFunction } from "../../core/micro-apps.ts";
 import { redactParams, scrubText, sensitiveValues } from "../../security/sanitize.ts";
-import { createScheduler, SCHEDULE_CLASS } from "./scheduler.ts";
+import { createScheduler, SCHEDULE_CLASS, SCHEDULE_RENEW_MS } from "./scheduler.ts";
 import { cloudCodeListingRoutes, type SourceOptions } from "./cloud-code-listing.ts";
 import {
   jobScheduleRoutes,
@@ -38,9 +38,11 @@ import {
   storedSchedule,
 } from "./job-schedules.ts";
 import {
+  failDeadRuns,
   JOB_STATUS_FIRST_PURGE_MS,
   JOB_STATUS_INDEXES,
   JOB_STATUS_PURGE_EVERY_MS,
+  jobLease,
   jobStatusRetentionDays,
   purgeJobStatus,
 } from "./job-status-retention.ts";
@@ -436,6 +438,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           // The record keeps the params without secrets (password, token, apiKey…: security/sanitize.ts).
           params: redactParams(params ?? {}, redact),
           startedAt: new Date().toISOString(),
+          leaseUntil: jobLease(),
         });
         const jobStatusId = String(status?.objectId ?? crypto.randomUUID());
         // One write after another: a message still on its way must not land on top of how the job ended.
@@ -455,6 +458,12 @@ export const CloudCodeTrait = createTraitDescriptor({
         const done = zenithContext.run(jobContext, async () => {
           // Let the response go out first, as Parse does.
           await new Promise((r) => setTimeout(r, 0));
+          // While it runs, its record says so: without this, another instance takes it for dead.
+          const alive = setInterval(
+            () => void record({ status: "running", leaseUntil: jobLease() }),
+            SCHEDULE_RENEW_MS,
+          );
+          Deno.unrefTimer(alive);
           try {
             await handler({
               params: params ?? {},
@@ -463,8 +472,10 @@ export const CloudCodeTrait = createTraitDescriptor({
               ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
               ...(origin.schedule ? { schedule: origin.schedule } : {}),
             });
+            clearInterval(alive);
             await record({ status: "succeeded", finishedAt: new Date().toISOString() });
           } catch (e) {
+            clearInterval(alive);
             console.error(
               `[CloudCode] job ${name} failed:`,
               clean(String((e as Error)?.stack ?? e)),
@@ -493,7 +504,8 @@ export const CloudCodeTrait = createTraitDescriptor({
       /**
        * Every `SCHEDULE_TICK_MS` (15 s), the schedules that are due, one instance per tick. The stored ones cost one
        * indexed read. Also the unique index on `_JobSchedule.name`, the `_JobStatus` indexes and its retention
-       * (job-status-retention.ts): a pass a minute after boot, then every hour.
+       * (job-status-retention.ts): a pass a minute after boot, then every hour. And every three minutes, the runs whose
+       * server stopped are marked failed.
        */
       startBackground: async () => {
         if (scheduleTimer !== null) return;
@@ -502,6 +514,16 @@ export const CloudCodeTrait = createTraitDescriptor({
           [SCHEDULE_CLASS, { source: 1, status: 1, nextAttemptAt: 1 }],
           ...JOB_STATUS_INDEXES,
         ]);
+        const sweep = () =>
+          void failDeadRuns(db()).then((n) => {
+            if (n) console.warn(`[cloud] ${n} job runs cut by a stopped server marked as failed`);
+          }).catch((e) =>
+            console.warn(`[cloud] _JobStatus of stopped servers: ${(e as Error)?.message ?? e}`)
+          );
+        purgeTimers = [
+          setTimeout(sweep, JOB_STATUS_FIRST_PURGE_MS),
+          setInterval(sweep, SCHEDULE_RENEW_MS),
+        ];
         const days = jobStatusRetentionDays();
         if (days !== null) {
           const purge = () =>
@@ -510,12 +532,12 @@ export const CloudCodeTrait = createTraitDescriptor({
             }).catch((e) =>
               console.warn(`[cloud] _JobStatus retention: ${(e as Error)?.message ?? e}`)
             );
-          purgeTimers = [
+          purgeTimers.push(
             setTimeout(purge, JOB_STATUS_FIRST_PURGE_MS),
             setInterval(purge, JOB_STATUS_PURGE_EVERY_MS),
-          ];
-          for (const t of purgeTimers) Deno.unrefTimer(t);
+          );
         }
+        for (const t of purgeTimers) Deno.unrefTimer(t);
         // Not awaited: each schedule runs on its own and one still running is skipped (scheduler.ts).
         scheduleTimer = setInterval(() => {
           void scheduler.tick().catch((e) =>

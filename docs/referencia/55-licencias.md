@@ -64,7 +64,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt.
+tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt. Una por cliente y aplicación: si ya tiene una sin revocar, 409.
 
 **Cuerpo** (`application/json`)
 
@@ -102,7 +102,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Efecto en 30 s como mucho.
+plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Suspender o revocar alcanza a todas las del cliente para esa aplicación. Efecto en 30 s como mucho.
 
 **Parámetros**
 

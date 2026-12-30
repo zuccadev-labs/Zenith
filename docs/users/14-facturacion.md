@@ -154,7 +154,8 @@ Por cada entrega:
    HMAC-SHA256 de `"<t>.<cuerpo crudo>"` con el secreto, lo compara en tiempo constante con cada `v1` y exige que
    `t` esté a menos de 300 s de su reloj. Si no cuadra, responde 400 sin leer el cuerpo como JSON.
 2. **Una vez por evento.** El `id` del evento queda en `_BillingEvent`; un `id` repetido se contesta 200 con
-   `duplicate: true` sin ejecutar nada.
+   `duplicate: true` sin ejecutar nada. Si dos entregas del mismo evento llegan a la vez, en cualquier réplica, una
+   lo trata y la otra recibe 409: Stripe la repite, y así no se pierde si la primera falla.
 3. **Tu código.** `billing.onEvent(tipo, handler)` registra un handler (`"*"` para todos). Si lanza, la respuesta es
    500, el evento no se marca y Stripe lo vuelve a entregar.
 
@@ -167,8 +168,8 @@ engine.billing.onEvent("invoice.paid", async (event) => {
 
 :::tip
 
-Dos entregas simultáneas del mismo evento pueden ejecutar el handler dos veces. Escríbelo para que repetirlo no haga
-daño.
+Escribe el handler para que repetirlo no haga daño: si falla a medias, o el proceso muere antes de anotar el evento,
+Stripe lo entrega otra vez y se ejecuta desde el principio.
 
 :::
 

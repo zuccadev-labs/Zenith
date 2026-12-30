@@ -1,8 +1,8 @@
 /**
  * @module @zenith/observability/shipping
  *
- * Sends an app's metrics to a Prometheus `remote_write` receiver and its structured logs to Loki (ADR-006),
- * when the environment names them. The observability piece configures it at boot, starts it with the
+ * Sends an app's metrics to a Prometheus `remote_write` receiver, its structured logs to Loki (ADR-006) and its traces
+ * to an OpenTelemetry collector (otlp-traces.ts), when the environment names them. The observability piece configures it at boot, starts it with the
  * background work and stops it (with a last flush) on shutdown.
  *
  * | Variable | Use |
@@ -12,6 +12,9 @@
  * | `PROMETHEUS_PUSH_INTERVAL_MS` | How often a snapshot is pushed (15 000 by default) |
  * | `LOKI_URL` | Loki base (`https://loki.example`, path `/loki/api/v1/push`) or full URL |
  * | `LOKI_BEARER_TOKEN`, `LOKI_BASIC_AUTH` (`user:password`), `LOKI_TENANT_ID` | Auth, `X-Scope-OrgID` |
+ * | `OTLP_URL` | Collector base (`https://otel.example:4318`, path `/v1/traces`) or full URL |
+ * | `OTLP_HEADERS` | Its credentials, as OpenTelemetry writes them: `name=value,name=value`, values percent-encoded |
+ * | `OTEL_SERVICE_NAME` | `service.name` of the traces (`zenith` by default) |
  *
  * Outbound rules (security/outbound-http.ts): `https:` only in production (`http:` is accepted in
  * development), no credentials in the URL, redirects not followed, a timeout per request. Private addresses
@@ -22,6 +25,7 @@ import { checkOutboundUrl, safeFetch } from "../security/outbound-http.ts";
 import type { Label, TimeSeries } from "./metric-registry.ts";
 import { type LoggerLike, PrometheusRemoteWriter } from "./prometheus-remote-write.ts";
 import { LokiShipper } from "./loki-shipper.ts";
+import { type TraceExporter, traceExporter } from "./otlp-traces.ts";
 
 /** The observability trait's metrics store, as far as shipping reads it. */
 export interface MetricsSource {
@@ -56,8 +60,10 @@ export interface LogSource {
 }
 
 export interface Shipping {
-  /** What is configured: `remoteWrite` and/or `loki`. Empty when the environment names neither. */
-  readonly targets: readonly ("remoteWrite" | "loki")[];
+  /** What is configured. Empty when the environment names nothing. */
+  readonly targets: readonly ("remoteWrite" | "loki" | "traces")[];
+  /** The span of each request, with `OTLP_URL`. */
+  readonly traces: TraceExporter | null;
   start(): void;
   /** Pushes a last snapshot, flushes the log buffer and stops. */
   stop(): Promise<void>;
@@ -106,6 +112,22 @@ function basicAuth(name: string, raw: string | undefined) {
   const at = raw.indexOf(":");
   if (at < 1) throw new Error(`${name} must be "user:password".`);
   return { username: raw.slice(0, at), password: raw.slice(at + 1) };
+}
+
+/** `name=value,name=value` with percent-encoded values (OTEL_EXPORTER_OTLP_HEADERS' format). */
+function headerList(name: string, raw: string | undefined): Record<string, string> {
+  const headers = new Headers();
+  for (const pair of (raw ?? "").split(",").filter((p) => p.trim())) {
+    const at = pair.indexOf("=");
+    try {
+      if (at < 1) throw new Error();
+      headers.set(pair.slice(0, at).trim(), decodeURIComponent(pair.slice(at + 1).trim()));
+    } catch {
+      // The value is a credential: it is not repeated.
+      throw new Error(`${name} must be "name=value,name=value", with percent-encoded values.`);
+    }
+  }
+  return Object.fromEntries(headers);
 }
 
 /**
@@ -170,6 +192,21 @@ export async function configureShipping(options: {
     }
   }
 
+  let traces: TraceExporter | null = null;
+  const otlpUrl = env("OTLP_URL");
+  if (otlpUrl) {
+    await checkOutboundUrl(otlpUrl, policy);
+    const { endpoint, path = "/v1/traces" } = splitUrl(otlpUrl);
+    traces = traceExporter({
+      url: endpoint + path,
+      headers: headerList("OTLP_HEADERS", env("OTLP_HEADERS")),
+      serviceName: env("OTEL_SERVICE_NAME") ?? "zenith",
+      appId: options.appId,
+      send,
+      warn: (m) => options.logger ? options.logger.warn(m) : console.warn(m),
+    });
+  }
+
   const push = async () => {
     if (!writer) return;
     writer.push(metricsToTimeSeries(options.metrics, labels));
@@ -177,8 +214,14 @@ export async function configureShipping(options: {
   };
 
   return {
-    targets: [...(writer ? ["remoteWrite" as const] : []), ...(loki ? ["loki" as const] : [])],
+    targets: [
+      ...(writer ? ["remoteWrite" as const] : []),
+      ...(loki ? ["loki" as const] : []),
+      ...(traces ? ["traces" as const] : []),
+    ],
+    traces,
     start() {
+      traces?.start();
       if (writer && pushTimer === null) {
         // One snapshot per interval: the writer's own timer is not started, this one pushes and flushes.
         pushTimer = setInterval(() => void push().catch(() => {}), intervalMs);
@@ -203,6 +246,7 @@ export async function configureShipping(options: {
       await Promise.allSettled([
         writer ? push().then(() => writer!.stop()) : Promise.resolve(),
         loki ? loki.stop() : Promise.resolve(),
+        traces?.stop(),
       ]);
     },
   };

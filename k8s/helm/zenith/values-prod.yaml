@@ -151,10 +151,9 @@ env:
     value: production
   - name: LOG_LEVEL
     value: info
-  - name: OTEL_EXPORTER_OTLP_ENDPOINT
-    value: http://otel-collector.monitoring.svc.cluster.local:4317
-  - name: OTEL_SERVICE_NAME
-    value: zenith-backend
+  # Traces, one span per request (docs/users/13-produccion.md): an https collector, OTLP over HTTP.
+  # - name: OTLP_URL
+  #   value: https://otel-collector.monitoring.svc.cluster.local:4318
   - name: PROMETHEUS_REMOTE_WRITE_URL
     value: http://prometheus.monitoring.svc.cluster.local:9090/api/v1/write
   - name: LOKI_PUSH_URL

@@ -1,7 +1,12 @@
 import { assertEquals } from "@std/assert";
+import { ZenCloud } from "../../src/core/cloud.ts";
+import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
+import { fakeDb } from "./_fake_db.ts";
 import {
   DEFAULT_JOB_STATUS_RETENTION_DAYS,
+  failDeadRuns,
   JOB_STATUS_CLASS,
+  jobLease,
   type JobStatusDb,
   jobStatusRetentionDays,
   purgeJobStatus,
@@ -79,4 +84,75 @@ Deno.test("retention: ZENITH_JOB_STATUS_RETENTION_DAYS, 0 for forever, a bad val
     assertEquals(jobStatusRetentionDays(bad, warn), 30);
   }
   assertEquals(warnings.length, 4);
+});
+
+Deno.test("dead runs: only a run whose server stopped renewing it is marked failed", async () => {
+  const db = fakeDb();
+  const lease = (ms: number) => new Date(NOW + ms).toISOString();
+  for (
+    const row of [
+      { objectId: "dead", status: "running", leaseUntil: lease(-1000) },
+      { objectId: "alive", status: "running", leaseUntil: lease(1000) },
+      { objectId: "ended", status: "succeeded", leaseUntil: lease(-1000) },
+      { objectId: "before", status: "running" },
+    ]
+  ) await db.create(JOB_STATUS_CLASS, row);
+  assertEquals(await failDeadRuns(db, NOW), 1);
+  assertEquals(await failDeadRuns(db, NOW), 0);
+  assertEquals(
+    Object.fromEntries(db.rows[JOB_STATUS_CLASS].map((r) => [r.objectId, r.status])),
+    { dead: "failed", alive: "running", ended: "succeeded", before: "running" },
+  );
+  assertEquals(db.rows[JOB_STATUS_CLASS][0].finishedAt, new Date(NOW).toISOString());
+});
+
+Deno.test("dead runs: one renewed between the look and the mark stays running", async () => {
+  const db = fakeDb();
+  await db.create(JOB_STATUS_CLASS, {
+    objectId: "r",
+    status: "running",
+    leaseUntil: new Date(NOW - 1).toISOString(),
+  });
+  const racing = {
+    ...db,
+    find: async (...a: Parameters<typeof db.find>) => {
+      const rows = await db.find(...a);
+      await db.update(JOB_STATUS_CLASS, "r", { leaseUntil: jobLease(NOW) });
+      return rows;
+    },
+  };
+  assertEquals(await failDeadRuns(racing, NOW), 0);
+  assertEquals(db.rows[JOB_STATUS_CLASS][0].status, "running");
+});
+
+Deno.test("a job at work renews its record, and stops when it ends", async () => {
+  const beats: Array<() => void> = [];
+  let cleared = 0;
+  const { setInterval: set, clearInterval: clear } = globalThis;
+  const db = fakeDb();
+  const end = Promise.withResolvers<void>();
+  const name = `beats${crypto.randomUUID().slice(0, 8)}`;
+  ZenCloud.job(name, () => end.promise);
+  // deno-lint-ignore no-explicit-any
+  const { cloud } = (CloudCodeTrait as any).create({ traits: { db } });
+  try {
+    // deno-lint-ignore no-explicit-any
+    globalThis.setInterval = ((fn: () => void) => (beats.push(fn), set(() => {}, 1e6))) as any;
+    // deno-lint-ignore no-explicit-any
+    globalThis.clearInterval = ((id: number) => (cleared++, clear(id))) as any;
+    const { done } = await cloud.startJob(name);
+    await new Promise((r) => setTimeout(r, 5));
+    const row = db.rows[JOB_STATUS_CLASS][0];
+    row.leaseUntil = "2000-01-01T00:00:00.000Z";
+    assertEquals(beats.length, 1);
+    beats[0]();
+    await new Promise((r) => setTimeout(r, 5));
+    assertEquals(row.leaseUntil > new Date().toISOString(), true);
+    end.resolve();
+    await done;
+    assertEquals([row.status, cleared], ["succeeded", 1]);
+  } finally {
+    globalThis.setInterval = set;
+    globalThis.clearInterval = clear;
+  }
 });
