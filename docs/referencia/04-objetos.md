@@ -64,16 +64,17 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** pública, sin credenciales.
 
-No es una transacción: cada operación se aplica por su cuenta.
+Cada operación se aplica por su cuenta. Con transaction: true se guardan todas o ninguna, y la respuesta es el error de la primera que falla; necesita MongoDB como replica set (108 sin él).
 
 **Cuerpo** (`application/json`)
 
-| Nombre              | Tipo                                   | Requerido | Descripción       |
-| ------------------- | -------------------------------------- | --------- | ----------------- |
-| `requests`          | `object[]`                             | Sí        |                   |
-| `requests[].method` | `"GET" \| "POST" \| "PUT" \| "DELETE"` | Sí        |                   |
-| `requests[].path`   | `string`                               | Sí        | /classes/Task/abc |
-| `requests[].body`   | `object`                               | No        |                   |
+| Nombre              | Tipo                                   | Requerido | Descripción                     |
+| ------------------- | -------------------------------------- | --------- | ------------------------------- |
+| `requests`          | `object[]`                             | Sí        |                                 |
+| `requests[].method` | `"GET" \| "POST" \| "PUT" \| "DELETE"` | Sí        |                                 |
+| `requests[].path`   | `string`                               | Sí        | /classes/Task/abc               |
+| `requests[].body`   | `object`                               | No        |                                 |
+| `transaction`       | `boolean`                              | No        | Todas las operaciones o ninguna |
 
 **Respuestas**
 
@@ -200,16 +201,18 @@ curl -X PUT "http://localhost:1409/classes/_Installation/<objectId>" \
 
 **Parámetros**
 
-| Nombre      | En       | Tipo     | Requerido |
-| ----------- | -------- | -------- | --------- |
-| `className` | ruta     | `string` | Sí        |
-| `where`     | consulta | `string` | No        |
-| `limit`     | consulta | `string` | No        |
-| `skip`      | consulta | `string` | No        |
-| `order`     | consulta | `string` | No        |
-| `include`   | consulta | `string` | No        |
-| `keys`      | consulta | `string` | No        |
-| `count`     | consulta | `string` | No        |
+| Nombre        | En       | Tipo     | Requerido |
+| ------------- | -------- | -------- | --------- |
+| `className`   | ruta     | `string` | Sí        |
+| `where`       | consulta | `string` | No        |
+| `limit`       | consulta | `string` | No        |
+| `skip`        | consulta | `string` | No        |
+| `order`       | consulta | `string` | No        |
+| `include`     | consulta | `string` | No        |
+| `includeAll`  | consulta | `string` | No        |
+| `keys`        | consulta | `string` | No        |
+| `excludeKeys` | consulta | `string` | No        |
+| `count`       | consulta | `string` | No        |
 
 **Respuestas**
 
@@ -257,11 +260,14 @@ curl -X POST "http://localhost:1409/classes/<className>" \
 
 **Parámetros**
 
-| Nombre      | En       | Tipo     | Requerido |
-| ----------- | -------- | -------- | --------- |
-| `className` | ruta     | `string` | Sí        |
-| `objectId`  | ruta     | `string` | Sí        |
-| `include`   | consulta | `string` | No        |
+| Nombre        | En       | Tipo     | Requerido |
+| ------------- | -------- | -------- | --------- |
+| `className`   | ruta     | `string` | Sí        |
+| `objectId`    | ruta     | `string` | Sí        |
+| `include`     | consulta | `string` | No        |
+| `includeAll`  | consulta | `string` | No        |
+| `keys`        | consulta | `string` | No        |
+| `excludeKeys` | consulta | `string` | No        |
 
 **Respuestas**
 

@@ -71,6 +71,7 @@ function buildQueryKey(query: ZenithQuery): string {
       skip: q._skip,
       include: q._include,
       keys: q._keys,
+      exclude: q._exclude,
     });
   } catch {
     // Fallback: className is always public

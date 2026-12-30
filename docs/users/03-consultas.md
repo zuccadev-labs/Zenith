@@ -218,6 +218,18 @@ const titles = await new ZenithQuery("Todo").select(["title", "done"]).find();
 --data-urlencode 'keys=title,done'
 ```
 
+`excludeKeys` (en el SDK, `exclude`) hace lo contrario: trae todos los campos menos los que nombras. `objectId`, `createdAt`,
+`updatedAt` y `ACL` no se pueden excluir.
+
+Un punto llega dentro de un [objeto incluido](#incluir-objetos-relacionados):
+
+```ts title="SDK"
+await new ZenithQuery("Post").include("author").select(["title", "author.name"]).find();
+await new ZenithQuery("Post").includeAll().exclude(["body", "author.email"]).find();
+```
+
+Nombrar un campo protegido no lo enseña. Las dos opciones valen también al leer un objeto por su id.
+
 ## Contar
 
 ```ts title="SDK"
@@ -256,7 +268,9 @@ se queda como puntero. `GET /classes/Todo/<objectId>?include=owner` también lo 
 - Un punto baja un nivel: `include=project.owner` trae el proyecto y, dentro, su dueño. Incluye también `project`,
   como en Parse.
 - Un campo con una lista de punteros se incluye entero: cada puntero que puedes leer se cambia por su objeto.
-- Cada objeto incluido pasa por el permiso de clase `get` y por su ACL, igual que si lo leyeras solo.
+- `include=*` o `includeAll=true` (en el SDK, `includeAll()`) incluye todos los punteros del objeto, un nivel.
+- Cada objeto incluido pasa por el permiso de clase `get`, por su ACL y por los campos protegidos de su clase, igual que si
+  lo leyeras solo.
 - Hasta 20 rutas por consulta y 2000 objetos incluidos por respuesta; más responde 400 con el código 102.
 
 ## Agregar y valores distintos

@@ -151,13 +151,20 @@ env:
     value: production
   - name: LOG_LEVEL
     value: info
+  # The uploaded files, in a bucket every replica shares: put yours. On AWS the pod's role (serviceAccount) gives access.
+  - name: ZENITH_FILES_S3_BUCKET
+    value: zenith-prod-files
+  - name: ZENITH_FILES_S3_REGION
+    value: us-east-1
+  # Prometheus scrapes the pods (serviceMonitor) and the log goes to stdout. To push instead, only https: in production
+  # an http address here stops the boot. The NetworkPolicy opens by itself to a cluster service named here.
+  # - name: PROMETHEUS_REMOTE_WRITE_URL
+  #   value: https://prometheus.monitoring.svc.cluster.local:9090/api/v1/write
+  # - name: LOKI_URL
+  #   value: https://loki.monitoring.svc.cluster.local:3100
   # Traces, one span per request (docs/users/13-produccion.md): an https collector, OTLP over HTTP.
   # - name: OTLP_URL
   #   value: https://otel-collector.monitoring.svc.cluster.local:4318
-  - name: PROMETHEUS_REMOTE_WRITE_URL
-    value: http://prometheus.monitoring.svc.cluster.local:9090/api/v1/write
-  - name: LOKI_PUSH_URL
-    value: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
 
 # ── Service Monitor ──────────────────────────────────────────────────────────
 serviceMonitor:

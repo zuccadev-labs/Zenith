@@ -119,7 +119,9 @@ aparte de una micro-app.
   `Cookie`.
 - **La red.** El chart de Helm trae la `NetworkPolicy` encendida: la API solo recibe del controlador de ingress y
   de su namespace, gRPC solo de las otras réplicas, y la salida a Internet nunca llega a `169.254.169.254` ni a las
-  redes privadas. Declara tu base de datos en `networkPolicy.egress.mongodb.hosts` (por etiqueta o por CIDR).
+  redes privadas. Declara tu base de datos en `networkPolicy.egress.mongodb.hosts` (por etiqueta o
+  por CIDR), y Redis en `egress.redis.hosts`. Un servicio del clúster que nombres por URL en `env` se abre solo; uno que solo
+  esté en un Secret, no.
 
 ## Reiniciar sin cortes
 
@@ -148,7 +150,10 @@ Para correr varias copias del servidor detrás de un balanceador, revisa esta li
   ellos en tu política de retención y en las copias de seguridad de la base.
 - **`FILE_SIGNING_KEY` y `AUDIT_SIGNING_KEY`**, iguales en todas: si no, una URL firmada por una réplica no vale en
   otra.
-- **`ZENITH_FILES_DIR`** en una carpeta compartida por todas las réplicas ([Archivos](./06-archivos.md)).
+- **Los archivos subidos** en un [bucket S3](./06-archivos.md#en-un-bucket-s3) (`ZENITH_FILES_S3_BUCKET`), o
+  `ZENITH_FILES_DIR` en una carpeta compartida por todas. Si no, un archivo subido a una réplica no está en las demás. El
+  chart de Helm no se genera con más de una réplica si no le dices dónde los comparten.
+- **Las [celdas](./11-celdas.md)** con el proveedor `workerd`: en `local`, cada réplica tiene las suyas.
 - **`WEBHOOK_SECRETS_KEY`**, igual en todas, para que cada réplica lea los secretos de los webhooks.
 - **`ZENITH_CHANNEL_SECRETS_KEY`**, igual en todas, si usas [buzones o calendarios](./68-correo-y-calendario.md#las-credenciales-cifradas).
 - **`engineAuth.sessionKey`**, igual en todas, para que cualquier réplica abra las sesiones
@@ -216,7 +221,7 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 | `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`                                                                                                                                            | `rateLimit.store`                                                           |
 | `ZENITH_RATE_LIMIT_PER_MINUTE`                 | Peticiones por minuto desde una IP, sin API key; manda sobre `rateLimit.requestsPerMinute`. Súbelo si mucha gente comparte IP (una oficina, una red móvil). El de iniciar sesión sigue en 10 | 100                                                                         |
 | `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault                                                                                                                                | Apagado en producción sin Vault                                             |
-| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez (por proceso)                                                                                                                                   | Vale hasta que caduca                                                       |
+| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez, entre todas las réplicas                                                                                                                       | Vale hasta que caduca                                                       |
 | `ZENITH_MASTER_KEY_HTTP`                       | `on`/`off`: la API acepta o no la master key; manda sobre la config                                                                                                                          | `masterKeyOverHttp`; si no, encendida en desarrollo y apagada en producción |
 | `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`                                                                                                                                         | `maxBodyBytes`, 1 MiB                                                       |
 | `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`                                                                                                                                  | `hsts`, encendido                                                           |
@@ -276,8 +281,9 @@ con un aviso. `/ready` lo comprueba.
 | `OTLP_URL`, `OTLP_HEADERS`, `OTEL_SERVICE_NAME`                                                                                          | Manda la traza de cada petición a un colector de OpenTelemetry                                      | Sin trazas                                     |
 | `ZENITH_REQUEST_LOG`                                                                                                                     | `on`/`off`: una línea por petición (método, ruta y Application ID, nunca la query ni las cabeceras) | Encendida en desarrollo, apagada en producción |
 
-En producción, Prometheus, Loki y el colector solo aceptan URLs `https`. Más detalle en
-[Métricas](../development/04-metricas.md).
+En producción, Prometheus, Loki y el colector solo aceptan URLs `https`: con una `http`, el servidor no arranca. Más
+detalle en [Métricas](../development/04-metricas.md). Qué hacer cuando salta cada alerta está en
+[Alertas](./74-alertas.md).
 
 Con `OTLP_URL=https://otel.example:4318`, cada petición manda un _span_ por OTLP/HTTP en JSON a `/v1/traces` (o a la
 ruta que pongas). `OTLP_HEADERS` lleva las credenciales del colector, como `authorization=Bearer%20<token>`.
@@ -311,6 +317,8 @@ comprueba el pin del servidor en el handshake, y el servidor el del cliente ante
 
 ## Relacionado
 
+- [Actualizar y soporte](./75-actualizar-y-soporte.md): cambiar de versión y volver atrás.
+- [Configuración](../referencia/00-configuracion.md): cada clave de `zen.config.ts`.
 - [El comando zen](./19-cli-zen.md): `zen compile`, `zen deploy` y `zen plugins-lock`.
 - [Seguridad](./05-seguridad.md): master key, API keys y `Zen-Internal-Token`.
 - [ADR-007](../investigations/adr/07-production-readiness.md) y [ADR-002](../investigations/adr/02-mtls.md).

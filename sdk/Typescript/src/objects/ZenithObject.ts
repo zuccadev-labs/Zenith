@@ -16,13 +16,26 @@ interface FieldOperation {
 type Given<F> = [F][F extends unknown ? 0 : never];
 
 /**
+ * What the server gets for a value: a ZenithObject, or an object that `include()` brought, goes as its Pointer; also
+ * inside a list and in what `addUnique` and `remove` name.
+ */
+function toWire(value: any): any {
+  if (Array.isArray(value)) return value.map(toWire);
+  if (value instanceof ZenithObject) return value.toPointer();
+  if (value?.__type === "Object" && value.className && value.objectId) {
+    return ZenithObject.pointer(value.className, value.objectId);
+  }
+  return Array.isArray(value?.objects) && value.__op ? { ...value, objects: value.objects.map(toWire) } : value;
+}
+
+/**
  * @class ZenithObject
  * Core data model for Zenith. Full parity with Parse.Object.
  * 
  * @example
  * const score = new ZenithObject("GameScore");
  * score.set("score", 1337);
- * score.set("player", Zenith.Object.createPointer("_User", userId));
+ * score.set("player", user); // a saved object goes as its Pointer; without it: ZenithObject.pointer("_User", userId)
  * await score.save();
  *
  * `F` says the fields of the class; without it any name goes and values are `any`. `zen types` writes it from the
@@ -74,7 +87,7 @@ export class ZenithObject<F extends object = Record<string, any>> {
    * Deserializes a JSON object (from REST response or toJSON) into a ZenithObject.
    */
   public static fromJSON(json: Record<string, any>): ZenithObject {
-    const { className, objectId, createdAt, updatedAt, ...rest } = json;
+    const { __type: _type, className, objectId, createdAt, updatedAt, ...rest } = json;
     const obj = new ZenithObject(className || "_Object");
     if (objectId)  obj.objectId  = objectId;
     if (createdAt) obj.createdAt = ZenithObject.parseApiDate(createdAt);
@@ -105,6 +118,19 @@ export class ZenithObject<F extends object = Record<string, any>> {
     if (key === "createdAt") return this.createdAt;
     if (key === "updatedAt") return this.updatedAt;
     return this._attributes[key];
+  }
+
+  /**
+   * The object a Pointer field points to: with its fields if the query brought it (`include`), else only its class and
+   * id, to `fetch()`. `undefined` when the field holds no pointer.
+   * @example
+   * const author = await post.getObject("author")?.fetch();
+   */
+  public getObject(key: FieldName<F>): ZenithObject | undefined {
+    const value: any = this._attributes[key];
+    if (value instanceof ZenithObject) return value;
+    const points = value?.__type === "Pointer" || value?.__type === "Object";
+    return points && value.className ? ZenithObject.fromJSON(value) : undefined;
   }
 
   public set<K extends WritableName<F>>(key: K, value: WritableValue<F[K]>): this;
@@ -213,9 +239,9 @@ export class ZenithObject<F extends object = Record<string, any>> {
     // Only dirty fields for updates (bandwidth optimization)
     for (const key of this._dirty) {
       if (this._pendingOps[key]) {
-        payload[key] = this._pendingOps[key];
+        payload[key] = toWire(this._pendingOps[key]);
       } else {
-        payload[key] = this._attributes[key];
+        payload[key] = toWire(this._attributes[key]);
       }
     }
 
@@ -224,7 +250,8 @@ export class ZenithObject<F extends object = Record<string, any>> {
       if (res.updatedAt) this.updatedAt = new Date(res.updatedAt);
     } else {
       // For new objects, send all attributes
-      const res = await RESTController.request("POST", `/classes/${this.className}`, { ...this._attributes, ...payload }, options);
+      const all = Object.fromEntries(Object.entries(this._attributes).map(([k, v]) => [k, toWire(v)]));
+      const res = await RESTController.request("POST", `/classes/${this.className}`, { ...all, ...payload }, options);
       this._hydrate(res);
     }
 

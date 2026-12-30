@@ -20,12 +20,41 @@
   revoking or suspending any of them, by route, `/admin` or `Zen.Licenses.set`, does it to all of them.
 - **Compliance:** `encryptPII` returned a field that must be encrypted in clear when there was neither the
   `fieldEncryption` piece nor Vault, and always when its value was `0`, `false` or empty. Now it throws, or encrypts it.
+- **Cloud Code validators:** `fields: ["a"]`, `requireUserKeys` and a function as the validator were ignored without a word, so
+  a trigger that used them was not protected. They apply now. An empty role list on a trigger refuses, as in Parse. None
+  of them opens a function to users: that still takes `requireUser`, a role list or `public`.
+- **`request.headers` in Cloud functions** no longer carries credentials (session token, master key, API keys,
+  `Authorization`, cookies).
 
 ### Added
 
 - **Traces** (`OTLP_URL`, `OTLP_HEADERS`, `OTEL_SERVICE_NAME`): one span per request to an OpenTelemetry collector, over
   OTLP/HTTP in JSON, in the caller's trace (W3C `traceparent`), which also goes out with `Zen.Cloud.httpRequest` and the
   engine's own calls to outside URLs. By route, never by URL. Off by default.
+- **`/batch` with `transaction: true`** stores every operation or none, on a MongoDB replica set; it was ignored. `afterSave`,
+  events and LiveQuery wait until it is stored. Where it cannot run (one server, another database, `fieldEncryption`, class
+  databases) it answers 108 before writing.
+- **Queries:** `include=*`, `includeAll`, `excludeKeys`, and `keys` inside an included object (`keys=author.name`). CLP, ACL and
+  protected fields of each class apply as before.
+- **`request.context`** goes from `beforeSave` to `afterSave` and from `beforeDelete` to `afterDelete`, and starts with what the
+  client sends (`X-Parse-Cloud-Context`, `_context`). Triggers also get `ip`, `installationId` and `headers`, and functions
+  `installationId`.
+- **SDK for TypeScript:** `set("author", object)` sends a Pointer, `getObject("author")` gives the object of a Pointer to `fetch()`,
+  and queries have `includeAll()` and `exclude()`.
+- **Runbook:** each Prometheus alert links to its section of a new page: what it means, where to look and what to do.
+- **Configuration reference**, generated from `ZenithConfig`: each key with its type, and the ones that nothing reads.
+- **Upgrades and support:** a page on what versions mean, how to upgrade and go back, and what the CI tests against.
+
+### Changed
+
+- **Pointers:** a whole object (`{"__type": "Object", …}`) saved in a field is stored as its Pointer; it was stored whole.
+- **Validators:** `type` also takes a constructor (`String`, `Date`), `options` one value, and a check that returns nothing
+  accepts, as in Parse. A key Zenith does not know is said once in the log.
+- **Helm chart: several replicas need shared files.** Uploaded files lived in each pod's `emptyDir`: a file sent to one replica
+  was missing in the others and lost with its pod. The chart no longer renders with more than one replica unless `env` has
+  `ZENITH_FILES_S3_BUCKET`, `persistence.existingClaim` names a volume or `persistence.shared` is `true`. The default is now
+  one replica with autoscaling off (it was two, with autoscaling), and `helm install` warns while the files are not kept.
+  **Before you upgrade** a release that ran on the default values, set one of those and your `replicaCount` or `autoscaling`.
 
 ### Fixed
 
@@ -36,12 +65,22 @@
   while any replica runs them, not only this one.
 - **Jobs:** a run cut by a restart stayed `running` for ever in `_JobStatus`. A run now renews `leaseUntil` while it works,
   and one that stopped renewing it is marked `failed`. Those left by an earlier version stay as they are.
+- **Helm chart, NetworkPolicy:** the services of the cluster that `env` names by URL (engine-auth, an OpenTelemetry collector,
+  Redis…) are now reachable, only on their port and namespace; so are the databases in `networkPolicy.egress.redis.hosts`, the
+  other replicas by gRPC, and Vault with `vault.enabled`.
+- **Helm chart, `values-prod.yaml`:** it sent metrics to an `http` address, which stops the boot in production, and named
+  `LOKI_PUSH_URL`, which nothing reads. Prometheus already scrapes the pods; both are now commented examples with `https`.
+- The alerts and the Grafana dashboard linked to a site that does not exist.
 
 ### Removed
 
 - **The tracer that did nothing:** `observability` said it exported OpenTelemetry traces, and its functions were empty.
   Gone are the `openTelemetry` option, which nothing read, the `tracer` capability, `observability.otel` and
   `telemetry.withSpan`.
+- Unused social sign-in adapters that no entry point exported; the Apple one did not verify signatures. Sign-in
+  goes through engine-auth, as before.
+- `tools/dr-drill`, a disaster recovery script for servers that do not exist. `zen backup` and `zen restore` are the way to
+  rehearse one.
 
 ## [0.15.0] — 2026-12-29
 

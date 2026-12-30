@@ -82,7 +82,8 @@ Zen.Cloud.define("quota", (req: ZenCloudRequest) => {
 | `principal`            | Quién llama: `user` (con `roles`, `tenantId`, `tenantRole`, `mfa` y `authTime`), `apiKey`, `device`, `inbound`, `oauth` o `master` |
 | `tenantId`             | El cliente de la petición, con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md))                                           |
 | `license`              | La licencia en vigor de la micro-app: `{ app, plan, status, limits, expiresAt? }` (`ZenEffectiveLicense`)                          |
-| `headers`, `ip`, `log` | Las cabeceras de la petición, la IP del cliente y un registro con `info` y `error`                                                 |
+| `headers`, `ip`, `log` | Las cabeceras de la petición sin credenciales, la IP del cliente y un registro con `info` y `error`                                |
+| `context`              | Lo que manda el cliente como contexto ([más abajo](#el-contexto-que-manda-el-cliente))                                             |
 
 `tenantRole` es el papel del usuario en ese cliente (`_TenantMember.role`,
 `member` por defecto). `license` falta fuera de una micro-app o sin la pieza
@@ -242,17 +243,51 @@ Zen.Cloud.define("addComment", async (req) => {/* … */}, {
 });
 ```
 
-| Opción     | Qué hace                                                        |
-| ---------- | --------------------------------------------------------------- |
-| `required` | El campo tiene que venir                                        |
-| `type`     | Su tipo (`"string"`, `"number"`…)                               |
-| `default`  | El valor si no viene                                            |
-| `options`  | Una lista de valores válidos, o una función que devuelve `true` |
-| `constant` | En un update, el campo recupera su valor original               |
-| `error`    | El mensaje si falla                                             |
+| Opción     | Qué hace                                                                             |
+| ---------- | ------------------------------------------------------------------------------------ |
+| `required` | El campo tiene que venir                                                             |
+| `type`     | Su tipo: un constructor, como en Parse (`String`, `Date`…), o su nombre (`"string"`) |
+| `default`  | El valor si no viene                                                                 |
+| `options`  | Un valor, una lista de valores válidos, o una función que lanza o devuelve `false`   |
+| `constant` | En un update, el campo recupera su valor original; al crear, toma su `default`       |
+| `error`    | El mensaje si falla                                                                  |
+
+Si solo quieres que vengan, basta una lista: `fields: ["text", "tone"]`.
 
 Si falla, responde 400 con el código 142 y el texto «Validation failed. …». La
 master key se salta el validador, salvo con `validateMasterKey: true`.
+
+### Comprobar al usuario o con tu propio código
+
+- **`requireUserKeys`** comprueba el `_User` de quien llama: una lista de campos
+  que tiene que tener, o reglas por campo, como en `fields`.
+- **Una función** como validador recibe la petición y la rechaza si lanza un
+  error. Lo que devuelva no cuenta, y corre también con la master key, como en
+  Parse. Para combinarla con otras reglas, ponla en `validate`.
+
+```ts
+Zen.Cloud.define("exportar", async (req) => {/* … */}, {
+  requireUser: true,
+  requireUserKeys: { plan: { options: ["pro"], error: "Solo con el plan pro." } },
+  validate: (req) => {
+    if (!req.params.from) throw "Falta la fecha.";
+  },
+});
+
+Zen.Cloud.beforeSave("Todo", guardar, (req) => {
+  if (!req.object.title) throw "Falta el título.";
+});
+```
+
+:::caution
+`requireUserKeys`, los roles dados con una función y un validador que es una
+función no abren una función a los usuarios: sin `requireUser` ni `public`,
+sigue siendo solo de la master key. En un trigger, una lista de roles vacía lo
+rechaza todo.
+:::
+
+Una clave que Zenith no conoce, como `rateLimit` de Parse, sale una vez en el
+log y no se aplica. Parse Server no arranca con una clave desconocida.
 
 ### Parámetros sensibles en el log
 
@@ -572,6 +607,10 @@ Zen.Cloud.beforeSave("Todo", (req) => {
 - **`afterSave` y `afterDelete`**: el objeto ya está guardado, así que un error
   se registra en el log y no llega al cliente. `afterFind` sí puede rechazar la
   lectura.
+- **`req.context`** es el mismo objeto en toda la operación: lo que pones en
+  `beforeSave` lo lees en `afterSave`, y lo mismo al borrar. En un lote, cada
+  operación tiene el suyo.
+- **`req.ip`, `req.installationId` y `req.headers`** son los de la petición.
 - **Sin bucles:** lo que un trigger escribe con `Zen.DB` sobre lo que vigila no
   lo vuelve a disparar. Mientras corre un `beforeSave` o un `afterSave` de una
   clase, guardar en esa clase no corre sus triggers de guardado; mientras corre
@@ -586,6 +625,23 @@ Zen.Cloud.beforeSave("Todo", (req) => {
   rechaza.
 
 Funcionan igual en `zen dev` y en un binario compilado.
+
+### El contexto que manda el cliente
+
+Como en Parse, el cliente puede mandar un contexto inicial: el SDK de Parse para
+JS con `save(null, { context: { origen: "app" } })`, y por HTTP en la cabecera
+`X-Parse-Cloud-Context`, con un objeto JSON (otra cosa responde 107). Llega en
+`req.context` a los triggers y a las funciones.
+
+:::caution
+Es un dato del cliente, como los parámetros: puede traer cualquier cosa. No
+decidas con él quién puede hacer algo. Para eso están `req.user` y `req.master`.
+:::
+
+:::note[Diferente de Parse]
+`req.headers` no trae credenciales: ni el token de sesión, ni la master key, ni
+las API keys, ni `Authorization`, ni las cookies. Parse Server las entrega todas.
+:::
 
 ## Clases definidas en código
 

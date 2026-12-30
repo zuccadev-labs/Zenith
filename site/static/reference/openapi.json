@@ -37841,7 +37841,7 @@
       "post": {
         "operationId": "post_batch",
         "summary": "Hasta 50 operaciones en una petición",
-        "description": "No es una transacción: cada operación se aplica por su cuenta.",
+        "description": "Cada operación se aplica por su cuenta. Con transaction: true se guardan todas o ninguna, y la respuesta es el error de la primera que falla; necesita MongoDB como replica set (108 sin él).",
         "tags": [
           "CRUD"
         ],
@@ -37880,6 +37880,10 @@
                         "method"
                       ]
                     }
+                  },
+                  "transaction": {
+                    "type": "boolean",
+                    "description": "Todas las operaciones o ninguna"
                   }
                 },
                 "required": [
@@ -39437,7 +39441,21 @@
             }
           },
           {
+            "name": "includeAll",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "keys",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "excludeKeys",
             "in": "query",
             "schema": {
               "type": "string"
@@ -39711,6 +39729,27 @@
           },
           {
             "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeAll",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keys",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "excludeKeys",
             "in": "query",
             "schema": {
               "type": "string"

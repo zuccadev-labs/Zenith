@@ -1,14 +1,16 @@
-import { assertEquals, assertRejects } from "@std/assert";
+// deno-lint-ignore-file no-explicit-any
+import { assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { ZenCloud } from "../../src/core/cloud.ts";
 import { ZenithRouter } from "../../src/core/router.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
+import { clientContext, requestInfo } from "../../src/traits/cloud/request-info.ts";
 import {
+  asValidator,
   checkValidator,
   CloudValidationError,
   functionAccess,
 } from "../../src/traits/cloud/validator.ts";
 
-// deno-lint-ignore no-explicit-any
 const cloudTrait = () => (CloudCodeTrait as any).create({ traits: {} });
 
 Deno.test("cloud validator: who may call a function (master-only unless the validator opens it)", () => {
@@ -277,5 +279,159 @@ Deno.test("cloud triggers: Zen.Cloud file triggers run on storage writes and can
   } finally {
     ZenCloud.beforeSaveFile(() => {});
     ZenCloud.afterSaveFile(() => {});
+  }
+});
+
+Deno.test("cloud validator: the shapes Parse takes for fields, types and options", async () => {
+  const user = { master: false, user: { objectId: "u1", roles: [] } };
+  const run = (v: any, data: Record<string, unknown>, original?: Record<string, unknown> | null) =>
+    checkValidator(v, user, data, original).then(() => data);
+  const fail = (v: any, data: Record<string, unknown>, msg: string) =>
+    assertRejects(() => run(v, data), CloudValidationError, msg);
+
+  await fail({ fields: ["a", "b"] }, { a: 1 }, "Please specify data for b.");
+  await run({ fields: ["a", "b"] }, { a: 1, b: false });
+
+  const at = { __type: "Date", iso: "2026-01-01T00:00:00.000Z" };
+  const good: [unknown, unknown][] = [
+    [String, "x"],
+    [Number, 1],
+    [Boolean, false],
+    [Array, []],
+    [Object, {}],
+    [Date, at],
+    [Date, at.iso],
+    [Date, new Date()],
+  ];
+  for (const [type, value] of good) await run({ fields: { f: { type } } }, { f: value });
+  await fail({ fields: { f: { type: String } } }, { f: 1 }, "Expected: string");
+  await fail({ fields: { f: { type: Object } } }, { f: [] }, "Expected: object");
+  await fail({ fields: { f: { type: Date } } }, { f: "tomorrow" }, "Expected: date");
+
+  await run({ fields: { f: { options: "x" } } }, { f: "x" });
+  await fail({ fields: { f: { options: "x" } } }, { f: "y" }, "Invalid option for f.");
+  await run({ fields: { f: { options: () => {} } } }, { f: 1 });
+
+  // constant: what is stored stays, and a new object takes the default.
+  const constant = { fields: { owner: { constant: true, default: "me" } } };
+  assertEquals(await run(constant, { owner: "x" }, { owner: "ana" }), { owner: "ana" });
+  assertEquals(await run(constant, { owner: "x" }, null), { owner: "me" });
+});
+
+Deno.test("cloud validator: requireUserKeys reads the caller's own _User", async () => {
+  const caller = (profile: Record<string, unknown> | null) => ({
+    master: false,
+    user: { objectId: "u1", roles: [] },
+    profile: () => Promise.resolve(profile),
+  });
+  const refused = (v: any, c: any, msg: string) =>
+    assertRejects(() => checkValidator(v, c, {}), CloudValidationError, msg);
+  const list = { requireUserKeys: ["plan"] };
+  const rules = { requireUserKeys: { plan: { options: ["pro"], error: "Only for pro." } } };
+  await checkValidator(list, caller({ plan: "free" }), {});
+  await checkValidator(rules, caller({ plan: "pro" }), {});
+  await checkValidator(rules, { master: true }, {});
+  await refused(list, caller({}), "Please set data for plan on your account.");
+  await refused(rules, caller({ plan: "free" }), "Only for pro.");
+  await refused(rules, caller({}), "Only for pro.");
+  await refused(list, caller(null), "Please login");
+  await refused(list, { master: false }, "Please login");
+  await refused(list, { master: false, apiKey: true }, "Please login");
+  await refused({ ...list, requireUser: true }, { master: false, apiKey: true }, "Please login");
+});
+
+Deno.test("cloud validator: new shapes open no function, and an unknown key is said once", () => {
+  assertEquals(functionAccess({ requireUserKeys: ["plan"] }), "master");
+  assertEquals(functionAccess({ requireAnyUserRoles: () => ["staff"] }), "master");
+  assertEquals(functionAccess({ requireAnyUserRoles: [] }), "master");
+  assertEquals(functionAccess(asValidator("f", () => {})), "master");
+  const said: string[] = [];
+  const warn = console.warn;
+  console.warn = (m: string) => void said.push(m);
+  try {
+    const v = { requireUser: true, rateLimit: {}, fields: { a: { requird: true } } } as any;
+    asValidator("typo", v);
+    asValidator("typo", v);
+    asValidator("fine", { requireUser: true, fields: { a: { type: String } } });
+  } finally {
+    console.warn = warn;
+  }
+  assertEquals(said.length, 2);
+  assertEquals(said[0].includes("rateLimit") && said[1].includes("fields.a.requird"), true);
+});
+
+Deno.test("cloud validator: a function refuses by throwing, on functions and triggers, with the master key too", async () => {
+  const { cloud } = cloudTrait();
+  const cls = `VF_${crypto.randomUUID().slice(0, 8)}`;
+  let ran = 0;
+  ZenCloud.beforeSave(cls, () => void ran++, (r) => {
+    if (!r.object.title) throw "no title";
+  });
+  const e = await assertRejects(
+    () => cloud.runBeforeSave(cls, { object: {}, master: true }),
+    Error,
+    "no title",
+  );
+  assertEquals((e as { code?: number }).code, 142);
+  await cloud.runBeforeSave(cls, { object: { title: "x" }, master: true });
+  assertEquals(ran, 1);
+  // A list of roles nobody can meet refuses, instead of protecting nothing.
+  await assertRejects(
+    () =>
+      checkValidator({ requireAnyUserRoles: [] }, { master: false, user: { objectId: "u" } }, {}),
+    CloudValidationError,
+    "required roles",
+  );
+});
+
+Deno.test("cloud triggers: context set in one reaches the next; headers go without credentials", async () => {
+  const { cloud } = cloudTrait();
+  const cls = `VC_${crypto.randomUUID().slice(0, 8)}`;
+  const seen: unknown[] = [];
+  ZenCloud.beforeSave(cls, (r) => {
+    r.context.step = 1;
+  });
+  ZenCloud.afterSave(cls, (r) => void seen.push({ ...r.context }));
+  const context = {};
+  await cloud.runBeforeSave(cls, { object: {}, master: true, context });
+  await cloud.runAfterSave(cls, { object: {}, master: true, context });
+  // Replaced instead of changed, as Parse code often does.
+  ZenCloud.beforeSave(cls, (r) => {
+    (r as { context: unknown }).context = { step: 2 };
+  });
+  await cloud.runBeforeSave(cls, { object: {}, master: true, context });
+  await cloud.runAfterSave(cls, { object: {}, master: true, context });
+  assertEquals(seen, [{ step: 1 }, { step: 2 }]);
+
+  const info = requestInfo(
+    new Request("http://x", {
+      headers: {
+        "X-Parse-Session-Token": "r:1",
+        "X-Parse-Master-Key": "m",
+        "X-Parse-REST-API-Key": "k",
+        "Zen-Internal-Token": "t",
+        "X-API-Key": "k",
+        Authorization: "Bearer x",
+        Cookie: "a=b",
+        "Accept-Language": "es",
+        "X-Parse-Installation-Id": "i1",
+        "X-Parse-Cloud-Context": '{"from":"app","__proto__":{"admin":true}}',
+      },
+    }),
+    { clientIp: "198.51.100.7", installationId: "i1" },
+  );
+  assertEquals(Object.keys(info.headers).sort(), [
+    "accept-language",
+    "x-parse-cloud-context",
+    "x-parse-installation-id",
+  ]);
+  assertEquals([info.ip, info.installationId, info.context?.from], ["198.51.100.7", "i1", "app"]);
+  assertEquals(clientContext(info.context).admin, undefined);
+  for (const bad of ["{", "[]", "3", "null"]) {
+    assertThrows(
+      () => requestInfo(new Request("http://x", { headers: { "X-Parse-Cloud-Context": bad } })),
+      Error,
+      "Invalid object for context.",
+    );
   }
 });

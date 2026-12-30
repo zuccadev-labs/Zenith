@@ -31,8 +31,9 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
 
 `vault_keywrap` 0.3.0 y `vault` 1.3.0 (engine-vault 0.3.0, con `keyring_hashicorp` 0.1.0), publicados y firmados en
 registry.zucca.dev, más `keyring.check` de `vault_keywrap` 0.4.0. La prueba de integración pasa con engine-vault 0.3.1
-(`vault_keywrap` 0.3.1, `keyring_hashicorp` 0.1.1) y 0.3.2 (`vault_keywrap` 0.4.0, `vault` 1.3.1,
-`keyring_hashicorp` 0.1.2). Entre la 0.3.1 y la 0.3.2 el esquema de cada operación que usa Zenith es el mismo
+(`vault_keywrap` 0.3.1, `keyring_hashicorp` 0.1.1), 0.3.2 (`vault_keywrap` 0.4.0, `vault` 1.3.1,
+`keyring_hashicorp` 0.1.2) y, en el CI, 0.10.1 (`vault_keywrap` 0.6.0, `vault` 1.3.2, `keyring_hashicorp` 0.2.0). Entre la
+0.3.1 y la 0.3.2 el esquema de cada operación que usa Zenith es el mismo
 (`features.json` de las dos, comparado): solo se añade `keyring.check`. JSON por `Feature.call`/`callAsync` de
 `@zuccadev-labs/syncbin-ffi`:
 

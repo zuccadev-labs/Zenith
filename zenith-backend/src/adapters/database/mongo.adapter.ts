@@ -9,7 +9,8 @@ import type { StoredIndex } from "../../traits/db/db.trait.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
-import { type Db, ObjectId } from "mongodb";
+import { type ClientSession, type Db, MongoError, ObjectId } from "mongodb";
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   fromAggregate,
   fromStored,
@@ -60,6 +61,11 @@ export interface MongoExtras {
   ): Promise<void>;
   distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
   aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
+  /**
+   * Runs `fn` in one MongoDB transaction: every call of this adapter made inside it is stored, or none. `fn` runs
+   * again when another write got in the way, up to {@link MAX_TRANSACTION_RUNS} times. 108 without a replica set.
+   */
+  transaction<T>(fn: () => Promise<T>): Promise<T>;
   /** Migrations 002 and 004, on the collections `only` accepts (all by default): see normalizeStoredValues. */
   normalizeStoredValues(
     only?: (collection: string) => boolean,
@@ -74,6 +80,22 @@ const isTextRefusal = (e: unknown): boolean => {
   const { code, message } = e as { code?: number; message?: string };
   return code === 291 || (code === 2 && /\btext\b/i.test(message ?? ""));
 };
+
+/** How many times a transaction runs while other writes get in its way (Parse Server's retries). */
+export const MAX_TRANSACTION_RUNS = 6;
+/** An index made inside a transaction waits for the locks the transaction itself may hold: not for longer than this. */
+const TRANSACTION_INDEX_MS = 5000;
+
+/** The transaction the running code belongs to. */
+interface Transaction {
+  session: ClientSession;
+  /** A session runs one operation at a time: each one waits for the one before. */
+  last: Promise<unknown>;
+  /** MongoDB undid the transaction because of another write, whatever the code above made of the error. */
+  conflict?: unknown;
+  /** Code nobody waited for may outlive it: its operations go on without the transaction. */
+  ended?: boolean;
+}
 
 /** Default server-side time limit of a read, in ms. */
 export const DEFAULT_MONGO_MAX_TIME_MS = 15_000;
@@ -103,6 +125,31 @@ export function createMongoAdapter(
 ): DatabaseAdapter & MongoExtras {
   // Every read (find, findOne, count, distinct, aggregate) stops on the server after this long.
   const maxTimeMS = opts.maxTimeMS ?? mongoMaxTimeMS();
+  const running = new AsyncLocalStorage<Transaction>();
+  const inTransaction = () => {
+    const t = running.getStore();
+    return t && !t.ended ? t : undefined;
+  };
+  /** Runs one driver call, in the transaction of the running code if there is one. */
+  const op = <T>(fn: (s: { session?: ClientSession }) => Promise<T>): Promise<T> => {
+    const t = inTransaction();
+    if (!t) return fn({});
+    const run = t.last.then(() => fn({ session: t.session }));
+    t.last = run.catch((e) => {
+      if (e instanceof MongoError && e.hasErrorLabel("TransientTransactionError")) t.conflict ??= e;
+    });
+    return run;
+  };
+  const indexLimit = () => inTransaction() ? { maxTimeMS: TRANSACTION_INDEX_MS } : {};
+  let replicated: Promise<boolean> | undefined;
+  const isReplicated = () =>
+    replicated ??= db.command({ hello: 1 }).then(
+      (h) => !!h.setName || h.msg === "isdbgrid",
+      (e) => {
+        replicated = undefined;
+        throw e;
+      },
+    );
   /** Relation changes of an update, in `_Join:<key>:<collection>` (owningId, relatedId), as Parse Server keeps them. */
   const writeRelations = async (
     collection: string,
@@ -112,14 +159,18 @@ export function createMongoAdapter(
     for (const r of relations) {
       const join = db.collection(`_Join:${r.key}:${collection}`);
       for (const relatedId of new Set(r.add)) {
-        await join.updateOne(
-          { owningId: objectId, relatedId },
-          { $setOnInsert: { owningId: objectId, relatedId } },
-          { upsert: true },
+        await op((s) =>
+          join.updateOne(
+            { owningId: objectId, relatedId },
+            { $setOnInsert: { owningId: objectId, relatedId } },
+            { upsert: true, ...s },
+          )
         );
       }
       if (r.remove.length) {
-        await join.deleteMany({ owningId: objectId, relatedId: { $in: [...new Set(r.remove)] } });
+        await op((s) =>
+          join.deleteMany({ owningId: objectId, relatedId: { $in: [...new Set(r.remove)] } }, s)
+        );
       }
     }
   };
@@ -228,10 +279,12 @@ export function createMongoAdapter(
     };
     let fields = await indexed();
     if (!fields) {
-      await col.createIndex({ [field]: "text" }, { name: `${field}_text` }).catch((e) => {
-        // Another request made one meanwhile, of another field.
-        if (![85, 86].includes((e as { code?: number }).code ?? 0)) throw e;
-      });
+      await col.createIndex({ [field]: "text" }, { name: `${field}_text`, ...indexLimit() }).catch(
+        (e) => {
+          // Another request made one meanwhile, of another field.
+          if (![85, 86].includes((e as { code?: number }).code ?? 0)) throw e;
+        },
+      );
       fields = await indexed() ?? {};
     }
     if (!(field in fields) && !("$**" in fields)) {
@@ -269,7 +322,9 @@ export function createMongoAdapter(
       }
       const fields = nearFields(where);
       if (!fields.length || !isMissingGeoIndex(e)) throw e;
-      for (const f of fields) await db.collection(collection).createIndex({ [f]: "2dsphere" });
+      for (const f of fields) {
+        await db.collection(collection).createIndex({ [f]: "2dsphere" }, indexLimit());
+      }
       return await timed(fn);
     }
   };
@@ -313,15 +368,18 @@ export function createMongoAdapter(
         throw ZenithErrors.invalidQuery("$score needs a $text in the query.");
       }
       return await withIndexes(collection, query.where, async () => {
-        let cursor = db.collection(collection).find(filter, {
-          maxTimeMS,
-          ...(query.textScore ? { projection: { score: TEXT_SCORE } } : {}),
+        const docs = await op((s) => {
+          let cursor = db.collection(collection).find(filter, {
+            maxTimeMS,
+            ...(query.textScore ? { projection: { score: TEXT_SCORE } } : {}),
+            ...s,
+          });
+          if (query.limit) cursor = cursor.limit(query.limit);
+          if (query.skip) cursor = cursor.skip(query.skip);
+          const sort = sortOf(query.order);
+          if (sort) cursor = cursor.sort(sort);
+          return cursor.toArray();
         });
-        if (query.limit) cursor = cursor.limit(query.limit);
-        if (query.skip) cursor = cursor.skip(query.skip);
-        const sort = sortOf(query.order);
-        if (sort) cursor = cursor.sort(sort);
-        const docs = await cursor.toArray();
         return docs.map((d) => fromStoredDoc(d)) as unknown as ZenithObject[];
       });
     },
@@ -331,7 +389,7 @@ export function createMongoAdapter(
       const doc = await withIndexes(
         collection,
         query.where,
-        () => db.collection(collection).findOne(filter, { maxTimeMS }),
+        () => op((s) => db.collection(collection).findOne(filter, { maxTimeMS, ...s })),
       );
       return fromStoredDoc(doc) as unknown as ZenithObject | null;
     },
@@ -341,7 +399,7 @@ export function createMongoAdapter(
       return await withIndexes(
         collection,
         where,
-        () => db.collection(collection).countDocuments(filter, { maxTimeMS }),
+        () => op((s) => db.collection(collection).countDocuments(filter, { maxTimeMS, ...s })),
       );
     },
 
@@ -351,7 +409,9 @@ export function createMongoAdapter(
       const { objectId, ...rest } = data as ZenithObject & { objectId?: string };
       const stored = toStoredDoc(rest);
       const doc = objectId ? { _id: toId(objectId), ...stored } : stored;
-      const result = await db.collection(collection).insertOne(doc as Record<string, unknown>);
+      const result = await op((s) =>
+        db.collection(collection).insertOne(doc as Record<string, unknown>, s)
+      );
       return { ...data, objectId: result.insertedId.toString() };
     },
 
@@ -361,14 +421,19 @@ export function createMongoAdapter(
       data: Partial<ZenithObject>,
     ): Promise<ZenithObject> => {
       const relations: RelationWrite[] = [];
-      const r = await db.collection(collection).updateOne(
-        { _id: toId(objectId) as ObjectId },
-        buildUpdatePayload(data, relations),
+      const r = await op((s) =>
+        db.collection(collection).updateOne(
+          { _id: toId(objectId) as ObjectId },
+          buildUpdatePayload(data, relations),
+          s,
+        )
       );
       if (r.matchedCount) await writeRelations(collection, objectId, relations);
       const pull = r.matchedCount ? legacyPulls(data) : null;
       if (pull) {
-        await db.collection(collection).updateOne({ _id: toId(objectId) as ObjectId }, pull);
+        await op((s) =>
+          db.collection(collection).updateOne({ _id: toId(objectId) as ObjectId }, pull, s)
+        );
       }
       // Parse returns the updated fields; the db layer reads the object back when it needs it.
       return { objectId, ...data } as ZenithObject;
@@ -380,19 +445,23 @@ export function createMongoAdapter(
       data: Partial<ZenithObject>,
     ): Promise<ZenithObject | null> => {
       const relations: RelationWrite[] = [];
-      const doc = await db.collection(collection).findOneAndUpdate(
-        { _id: toId(objectId) as ObjectId },
-        buildUpdatePayload(data, relations),
-        { returnDocument: "after" },
+      const doc = await op((s) =>
+        db.collection(collection).findOneAndUpdate(
+          { _id: toId(objectId) as ObjectId },
+          buildUpdatePayload(data, relations),
+          { returnDocument: "after", ...s },
+        )
       );
       if (!doc) return null;
       await writeRelations(collection, objectId, relations);
       const pull = legacyPulls(data);
       const last = pull
-        ? await db.collection(collection).findOneAndUpdate(
-          { _id: toId(objectId) as ObjectId },
-          pull,
-          { returnDocument: "after" },
+        ? await op((s) =>
+          db.collection(collection).findOneAndUpdate(
+            { _id: toId(objectId) as ObjectId },
+            pull,
+            { returnDocument: "after", ...s },
+          )
         )
         : doc;
       return fromStoredDoc(last) as unknown as ZenithObject | null;
@@ -405,15 +474,20 @@ export function createMongoAdapter(
       data: Partial<ZenithObject>,
     ): Promise<ZenithObject | null> => {
       const relations: RelationWrite[] = [];
-      const result = await db.collection(collection).updateOne(
-        { ...filterOf(conditions), _id: toId(objectId) as ObjectId },
-        buildUpdatePayload(data, relations),
+      const result = await op((s) =>
+        db.collection(collection).updateOne(
+          { ...filterOf(conditions), _id: toId(objectId) as ObjectId },
+          buildUpdatePayload(data, relations),
+          s,
+        )
       );
       if (result.matchedCount === 0) return null;
       await writeRelations(collection, objectId, relations);
       const pull = legacyPulls(data);
       if (pull) {
-        await db.collection(collection).updateOne({ _id: toId(objectId) as ObjectId }, pull);
+        await op((s) =>
+          db.collection(collection).updateOne({ _id: toId(objectId) as ObjectId }, pull, s)
+        );
       }
       return { objectId, ...data } as ZenithObject;
     },
@@ -429,10 +503,12 @@ export function createMongoAdapter(
       field: string,
       amount: number,
     ): Promise<number | null> => {
-      const doc = await db.collection(collection).findOneAndUpdate(
-        { ...filterOf(conditions), _id: toId(objectId) as ObjectId },
-        { $inc: { [field]: amount }, $set: { updatedAt: new Date() } },
-        { returnDocument: "after", projection: { [field]: 1 } },
+      const doc = await op((s) =>
+        db.collection(collection).findOneAndUpdate(
+          { ...filterOf(conditions), _id: toId(objectId) as ObjectId },
+          { $inc: { [field]: amount }, $set: { updatedAt: new Date() } },
+          { returnDocument: "after", projection: { [field]: 1 }, ...s },
+        )
       );
       return doc ? Number((doc as Record<string, unknown>)[field]) : null;
     },
@@ -442,10 +518,12 @@ export function createMongoAdapter(
       objectId: string,
       conditions: Record<string, unknown>,
     ): Promise<boolean> => {
-      const r = await db.collection(collection).deleteOne({
-        ...filterOf(conditions),
-        _id: toId(objectId) as ObjectId,
-      });
+      const r = await op((s) =>
+        db.collection(collection).deleteOne({
+          ...filterOf(conditions),
+          _id: toId(objectId) as ObjectId,
+        }, s)
+      );
       return r.deletedCount === 1;
     },
 
@@ -459,11 +537,11 @@ export function createMongoAdapter(
       ).sort(),
 
     delete: async (collection: string, objectId: string): Promise<void> => {
-      await db.collection(collection).deleteOne({ _id: toId(objectId) as ObjectId });
+      await op((s) => db.collection(collection).deleteOne({ _id: toId(objectId) as ObjectId }, s));
     },
 
     createIndex: async (collection, spec, options = {}) =>
-      await db.collection(collection).createIndex(spec, options),
+      await db.collection(collection).createIndex(spec, { ...options, ...indexLimit() }),
 
     dropIndex: async (collection, name) => {
       await db.collection(collection).dropIndex(name);
@@ -478,9 +556,11 @@ export function createMongoAdapter(
       if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(field) || field === "objectId") {
         throw new Error(`invalid field: ${field}`);
       }
-      await db.collection(collection).updateMany({ [field]: { $exists: true } }, {
-        $unset: { [field]: "" },
-      });
+      await op((s) =>
+        db.collection(collection).updateMany({ [field]: { $exists: true } }, {
+          $unset: { [field]: "" },
+        }, s)
+      );
     },
 
     listIndexes: async (collection) => {
@@ -513,7 +593,7 @@ export function createMongoAdapter(
           .map((k) => [k, storedField(k, dates[k])]),
       );
       if (!Object.keys($set).length) return;
-      await db.collection(collection).updateOne(filterOf({ objectId }), { $set });
+      await op((s) => db.collection(collection).updateOne(filterOf({ objectId }), { $set }, s));
     },
 
     distinct: async (collection, field, where = {}) => {
@@ -522,9 +602,12 @@ export function createMongoAdapter(
         collection,
         where,
         () =>
-          db.collection(collection).distinct(field === "objectId" ? "_id" : field, filter, {
-            maxTimeMS,
-          }),
+          op((s) =>
+            db.collection(collection).distinct(field === "objectId" ? "_id" : field, filter, {
+              maxTimeMS,
+              ...s,
+            })
+          ),
       );
       return values.map((v) =>
         v instanceof ObjectId
@@ -556,8 +639,43 @@ export function createMongoAdapter(
       return (await withIndexes(
         collection,
         pipeline[0]?.$match as Record<string, unknown> | undefined,
-        () => db.collection(collection).aggregate(stages, { maxTimeMS }).toArray(),
+        () => op((s) => db.collection(collection).aggregate(stages, { maxTimeMS, ...s }).toArray()),
       )).map((d) => fromAggregate(d) as ZenithObject);
+    },
+
+    transaction: async <T>(fn: () => Promise<T>): Promise<T> => {
+      if (inTransaction()) return await fn();
+      if (!await isReplicated()) {
+        throw new ZenithError(
+          ZenithErrorCode.COMMAND_UNAVAILABLE,
+          "Transactions need MongoDB as a replica set, and this server is a standalone one: nothing was written.",
+          400,
+        );
+      }
+      let runs = 0;
+      return await db.client.withSession((session) =>
+        session.withTransaction(async () => {
+          runs++;
+          const t: Transaction = { session, last: Promise.resolve() };
+          try {
+            const out = await running.run(t, fn);
+            await t.last;
+            if (t.conflict) throw t.conflict;
+            return out;
+          } catch (e) {
+            // The driver runs it again on a conflict: here with a limit, and also when Cloud Code hid the error.
+            if (!t.conflict) throw e;
+            if (runs < MAX_TRANSACTION_RUNS) throw t.conflict;
+            throw new ZenithError(
+              ZenithErrorCode.OBJECT_CHANGED,
+              "Other writes kept changing the same objects: nothing was written. Try again.",
+              409,
+            );
+          } finally {
+            t.ended = true;
+          }
+        })
+      );
     },
 
     normalizeStoredValues: (only) => normalizeStoredValues(db, only),
@@ -727,6 +845,10 @@ export const DatabaseMongoTrait = createTraitDescriptor({
           adapter!.distinct!(col, field, where),
         aggregate: (col: string, pipeline: Record<string, unknown>[]) =>
           adapter!.aggregate!(col, pipeline),
+        // A getter: field encryption and the class databases have none, and `supports` has to see it.
+        get transaction() {
+          return adapter?.transaction;
+        },
         normalizeStoredValues: () => adapter!.normalizeStoredValues!(),
       },
     };

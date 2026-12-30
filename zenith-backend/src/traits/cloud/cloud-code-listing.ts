@@ -94,7 +94,10 @@ const REASONS: Record<Exclude<SourceState, null>, string> = {
 
 /** Who may call a function, in one word, and what it declares. */
 function describe(name: string, v: CloudValidator | undefined) {
-  const roles = [...v?.requireAnyUserRoles ?? [], ...v?.requireAllUserRoles ?? []];
+  const roles = [v?.requireAnyUserRoles, v?.requireAllUserRoles].flatMap((r) =>
+    Array.isArray(r) ? r : []
+  );
+  const fields = v?.fields ?? {};
   const app = appOfFunction(name)?.id;
   return {
     name,
@@ -102,11 +105,15 @@ function describe(name: string, v: CloudValidator | undefined) {
     ...(roles.length ? { roles } : {}),
     ...(app ? { app } : {}),
     ...(v?.mcp ? { mcp: true } : {}),
-    params: Object.entries(v?.fields ?? {}).map(([param, f]) => ({
-      name: param,
-      ...(f.type ? { type: f.type } : {}),
-      required: f.required === true,
-    })),
+    params: Array.isArray(fields)
+      ? fields.map((param) => ({ name: param, required: true }))
+      : Object.entries(fields).map(([param, f]) =>
+        typeof f === "string" ? { name: f, required: true } : {
+          name: param,
+          ...(f?.type ? { type: typeof f.type === "string" ? f.type : f.type.name } : {}),
+          required: f?.required === true,
+        }
+      ),
   };
 }
 

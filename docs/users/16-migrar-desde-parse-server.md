@@ -33,25 +33,28 @@ de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-pa
 
 ## Lo que cambia a propósito
 
-| En Parse Server                                     | En Zenith                                              |
-| --------------------------------------------------- | ------------------------------------------------------ |
-| La master key vale desde cualquier sitio            | Solo desde la máquina del servidor                     |
-| Un cliente crea una clase al guardar en ella        | La clase tiene que estar definida antes                |
-| Un objeto sin ACL es público                        | Es solo de quien lo crea                               |
-| Una función de Cloud Code la llama cualquiera       | Solo la master key, salvo que la abras                 |
-| Las contraseñas están en `_User`                    | Las cuentas están en engine-auth; `_User` es el perfil |
-| La master key crea usuarios en `/classes/_User`     | La cuenta se crea con `POST /users`; `password` da 501 |
-| `GET /login?username=…`                             | Solo `POST /login`: responde 405 a `GET`               |
-| Una REST API key única                              | API keys con scopes, lista de IP y rotación            |
-| Crear y actualizar responden con unos pocos campos  | Responden con el objeto entero                         |
-| Un hook `after*` que falla puede romper la petición | Se registra en el log y no deshace nada                |
-| Sin sesión se lee un objeto sin ACL                 | Sin sesión solo se lee lo que tiene `*` en el ACL      |
-| El CLP por defecto deja escribir sin sesión         | Escribir sin sesión pide un CLP `*` puesto a propósito |
-| La URL de un archivo vale para siempre              | Es firmada, caduca en una hora y se renueva al leer    |
-| Un archivo lo lee quien tenga su URL                | Solo quien sube, salvo `files.publicRead` o su ACL     |
-| Cambiar la contraseña con `PUT /users/<id>`         | Responde 501: la contraseña está en engine-auth        |
-| El registro (`POST /users`) cabe en un `/batch`     | Se manda solo: dentro de un lote responde 119          |
-| Escucha en el puerto 1337 por defecto               | En el 1409 (`ZENITH_PORT` lo cambia)                   |
+| En Parse Server                                      | En Zenith                                              |
+| ---------------------------------------------------- | ------------------------------------------------------ |
+| La master key vale desde cualquier sitio             | Solo desde la máquina del servidor                     |
+| Un cliente crea una clase al guardar en ella         | La clase tiene que estar definida antes                |
+| Un objeto sin ACL es público                         | Es solo de quien lo crea                               |
+| Una función de Cloud Code la llama cualquiera        | Solo la master key, salvo que la abras                 |
+| Las contraseñas están en `_User`                     | Las cuentas están en engine-auth; `_User` es el perfil |
+| La master key crea usuarios en `/classes/_User`      | La cuenta se crea con `POST /users`; `password` da 501 |
+| `GET /login?username=…`                              | Solo `POST /login`: responde 405 a `GET`               |
+| Una REST API key única                               | API keys con scopes, lista de IP y rotación            |
+| Crear y actualizar responden con unos pocos campos   | Responden con el objeto entero                         |
+| Un hook `after*` que falla puede romper la petición  | Se registra en el log y no deshace nada                |
+| Sin sesión se lee un objeto sin ACL                  | Sin sesión solo se lee lo que tiene `*` en el ACL      |
+| El CLP por defecto deja escribir sin sesión          | Escribir sin sesión pide un CLP `*` puesto a propósito |
+| La URL de un archivo vale para siempre               | Es firmada, caduca en una hora y se renueva al leer    |
+| Un archivo lo lee quien tenga su URL                 | Solo quien sube, salvo `files.publicRead` o su ACL     |
+| Cambiar la contraseña con `PUT /users/<id>`          | Responde 501: la contraseña está en engine-auth        |
+| El registro (`POST /users`) cabe en un `/batch`      | Se manda solo: dentro de un lote responde 119          |
+| Escucha en el puerto 1337 por defecto                | En el 1409 (`ZENITH_PORT` lo cambia)                   |
+| `request.headers` trae todas las cabeceras           | Llega sin credenciales                                 |
+| El primer valor de un campo fija su tipo             | Solo se comprueba lo que declara el esquema            |
+| Un `{"__type": "Object"}` donde va un puntero da 111 | Se guarda como su puntero                              |
 
 Cada fila tiene su explicación en la página del tema: [Seguridad](./05-seguridad.md) para la master key, el ACL,
 los CLP, las lecturas sin sesión y las API keys; [Objetos](./02-objetos.md) para las respuestas;
@@ -86,7 +89,8 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 | --------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | Registro sin email y usuarios anónimos              | No existen: engine-auth pide el email al registrar                                 |
 | `authData` de un proveedor que engine-auth no tiene | 252, o 501 si está en la lista y engine-auth no                                    |
-| Lotes de más de 50 operaciones                      | Responden 400; un lote no es una transacción                                       |
+| Lotes de más de 50 operaciones                      | Responden 400. `transaction: true` pide MongoDB como replica set (108 sin él)      |
+| `rateLimit` en un validador de Cloud Code           | No se aplica, y el log lo avisa                                                    |
 | Listar `/sessions`                                  | No existe: las sesiones están en engine-auth                                       |
 | Esquema GraphQL de Parse                            | Está ([GraphQL](./63-graphql.md)), salvo `challenge` y `createUser` sin master key |
 
@@ -297,8 +301,10 @@ de usuario, sin contraseña y sin avisos.
 9. **Compara los códigos de error** que tu app trata a mano con [Errores](./18-errores.md#diferencias-con-parse-server).
 
 :::caution
-`zen parse import` está probado con una base que imita la de Parse Server, no con una escrita por un Parse Server de
-verdad. Servir con Zenith una base de Parse Server sin pasarla por `zen parse import` no está probado.
+`zen parse import` lo probé el 2026-12-25 con una base escrita por Parse Server 9.11.0 (1201 objetos con todos los tipos,
+relaciones, roles, permisos y cuentas): los objetos salen iguales salvo la dirección de los archivos, y cada usuario entra
+con su contraseña. No lo he probado con la base de una app en producción. Servir con Zenith una base de
+Parse Server sin pasarla por `zen parse import` no está probado.
 :::
 
 ## Lo que no he comprobado

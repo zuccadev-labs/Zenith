@@ -13,7 +13,11 @@ import type {
   CloudFunctionRequest,
   CloudTriggerRequest,
 } from "../../core/cloud.ts";
-import type { CloudValidator, ZenEffectiveLicense } from "../../core/cloud.ts";
+import type {
+  CloudValidator,
+  CloudValidatorFunction,
+  ZenEffectiveLicense,
+} from "../../core/cloud.ts";
 import {
   _cloudCodeRegistry,
   type CustomRouteConfig,
@@ -54,12 +58,19 @@ import type { ZenithPrincipal } from "../../core/types.ts";
 import { ZenithError } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import {
+  asValidator,
   checkValidator,
   CloudValidationError,
   functionAccess,
   triggerFailure,
 } from "./validator.ts";
-import { runRegistryTrigger, type TriggerRequest, validateTrigger } from "./registry-triggers.ts";
+import {
+  profileOf,
+  runRegistryTrigger,
+  type TriggerRequest,
+  validateTrigger,
+} from "./registry-triggers.ts";
+import { clientContext, requestInfo } from "./request-info.ts";
 
 export type { CloudFunctionHandler, CloudFunctionResponse } from "../../core/cloud.ts";
 
@@ -131,10 +142,13 @@ export const CloudCodeTrait = createTraitDescriptor({
     const guarded = <F extends (r: AnyRequest) => unknown>(
       category: Category,
       fn: F,
-      v?: CloudValidator,
-    ) => (v
-      ? (async (r: AnyRequest) => (await validate(v, category, r), fn(r))) as unknown as F
-      : fn);
+      given?: CloudValidator | CloudValidatorFunction,
+    ) => {
+      const v = asValidator(category, given);
+      return v
+        ? (async (r: AnyRequest) => (await validate(v, category, r), fn(r))) as unknown as F
+        : fn;
+    };
     /**
      * The object triggers running in this async context: `save:<class>` while a beforeSave or afterSave of the class
      * runs, `delete:<class>/<objectId>` while a beforeDelete or afterDelete of that object runs. A write the trigger
@@ -278,11 +292,15 @@ export const CloudCodeTrait = createTraitDescriptor({
     });
 
     const traitApi = {
-      define: (name: string, fn: CloudFunctionHandler, validator?: CloudValidator) => {
+      define: (
+        name: string,
+        fn: CloudFunctionHandler,
+        validator?: CloudValidator | CloudValidatorFunction,
+      ) => {
         if (typeof name !== "string" || typeof fn !== "function") {
           throw new Error("define(name, fn): both required");
         }
-        registeredFunctions.set(name, { fn, validator });
+        registeredFunctions.set(name, { fn, validator: asValidator(name, validator) });
         return { name, registeredAt: new Date().toISOString() };
       },
 
@@ -300,11 +318,6 @@ export const CloudCodeTrait = createTraitDescriptor({
         const fn = entry.fn;
         // A copy: defaults set by the validator must not leak into the caller's object.
         params = { ...params };
-        await checkValidator(entry.validator, {
-          master: (context.master as boolean) || false,
-          user: context.user as { objectId: string; roles?: string[] } | undefined,
-          apiKey: !!context.apiKey,
-        }, params);
         const request: CloudFunctionRequest = {
           params,
           user: context.user as { objectId: string; username?: string } | undefined,
@@ -316,12 +329,26 @@ export const CloudCodeTrait = createTraitDescriptor({
           headers: (context.headers as Record<string, string>) || {},
           auth: context.auth as { userId: string; roles: string[] } | undefined,
           installationId: context.installationId as string | undefined,
+          context: clientContext(context.context),
           ...(context.principal ? { principal: context.principal as ZenithPrincipal } : {}),
           ...(context.tenantId ? { tenantId: String(context.tenantId) } : {}),
           ...(context.license ? { license: context.license as ZenEffectiveLicense } : {}),
           // Objects logged through request.log go out with sensitive params redacted (Z18).
           log: functionLog(name, entry.validator?.redact ?? [], params),
         };
+        const user = context.user as { objectId: string; roles?: string[] } | undefined;
+        await checkValidator(
+          entry.validator,
+          {
+            master: (context.master as boolean) || false,
+            user,
+            apiKey: !!context.apiKey,
+            ...(user ? { profile: () => profileOf(user.objectId) } : {}),
+          },
+          params,
+          undefined,
+          request,
+        );
         // The second argument is Parse's `response`: callable as `response(code, message)`, with `.error()` and
         // `.success()`. The code is a Parse error code, not an HTTP status.
         const keyScopes = context.keyScopes;
@@ -341,31 +368,51 @@ export const CloudCodeTrait = createTraitDescriptor({
         );
       },
 
-      beforeSave: (className: string, fn: CloudTriggerHandler, validator?: CloudValidator) => {
+      beforeSave: (
+        className: string,
+        fn: CloudTriggerHandler,
+        validator?: CloudValidator | CloudValidatorFunction,
+      ) => {
         if (!beforeSaveTriggers.has(className)) beforeSaveTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
         beforeSaveTriggers.get(className)!.push(guarded("beforeSave", fn as any, validator) as any);
       },
 
-      afterSave: (className: string, fn: CloudTriggerHandler, validator?: CloudValidator) => {
+      afterSave: (
+        className: string,
+        fn: CloudTriggerHandler,
+        validator?: CloudValidator | CloudValidatorFunction,
+      ) => {
         if (!afterSaveTriggers.has(className)) afterSaveTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
         afterSaveTriggers.get(className)!.push(guarded("afterSave", fn as any, validator) as any);
       },
 
-      beforeFind: (className: string, fn: CloudBeforeFindHandler, validator?: CloudValidator) => {
+      beforeFind: (
+        className: string,
+        fn: CloudBeforeFindHandler,
+        validator?: CloudValidator | CloudValidatorFunction,
+      ) => {
         if (!beforeFindTriggers.has(className)) beforeFindTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
         beforeFindTriggers.get(className)!.push(guarded("beforeFind", fn as any, validator) as any);
       },
 
-      afterFind: (className: string, fn: CloudAfterFindHandler, validator?: CloudValidator) => {
+      afterFind: (
+        className: string,
+        fn: CloudAfterFindHandler,
+        validator?: CloudValidator | CloudValidatorFunction,
+      ) => {
         if (!afterFindTriggers.has(className)) afterFindTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
         afterFindTriggers.get(className)!.push(guarded("afterFind", fn as any, validator) as any);
       },
 
-      beforeDelete: (className: string, fn: CloudTriggerHandler, validator?: CloudValidator) => {
+      beforeDelete: (
+        className: string,
+        fn: CloudTriggerHandler,
+        validator?: CloudValidator | CloudValidatorFunction,
+      ) => {
         if (!beforeDeleteTriggers.has(className)) beforeDeleteTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
         beforeDeleteTriggers.get(className)!.push(
@@ -373,7 +420,11 @@ export const CloudCodeTrait = createTraitDescriptor({
         );
       },
 
-      afterDelete: (className: string, fn: CloudTriggerHandler, validator?: CloudValidator) => {
+      afterDelete: (
+        className: string,
+        fn: CloudTriggerHandler,
+        validator?: CloudValidator | CloudValidatorFunction,
+      ) => {
         if (!afterDeleteTriggers.has(className)) afterDeleteTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
         afterDeleteTriggers.get(className)!.push(
@@ -758,9 +809,8 @@ export const CloudCodeTrait = createTraitDescriptor({
               ...(ctx?.apiKey && ctx?.master !== true && ctx?.masterKey !== true
                 ? { keyScopes: ctx.apiKey.scopes ?? [] }
                 : {}),
-              ip: ctx?.clientIp,
+              ...requestInfo(req, ctx),
               ipSource: ctx?.clientIpSource,
-              headers: Object.fromEntries(req.headers),
               principal: ctx?.principal,
               tenantId: ctx?.tenantId,
               license: ctx?.license,
