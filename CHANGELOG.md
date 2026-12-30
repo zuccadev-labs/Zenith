@@ -32,6 +32,9 @@
   each app under its path, with its database, keys and Cloud Code, as two `ParseServer` on one Express app. `mountZenith`
   gives the same as a handler, to put inside `Deno.serve`, Hono or Express. `/prod` does not catch `/production` and the
   longest path wins. Two apps with one `appId` stop the boot; two on one database are warned of.
+- **PostgreSQL**, with FerretDB 2 in front: the integration tests run on it too. On a server that speaks MongoDB's protocol
+  without capped or time-series collections, LiveQuery between replicas reads an ordinary collection every 250 ms and the
+  series go in an ordinary one. A write that PostgreSQL undoes for a deadlock runs again.
 - **`zen dev` and `zen compile` with several apps:** `zen.config.ts` can export the list that `serveZenith` takes. A
   different `config.port` in each app gives each its own port, also in `serveZenith`.
 - **Cloud Code of one app** (`cloud` there and in `createZenithApp(config, { cloud })`): a function, or a module that exports

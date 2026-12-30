@@ -90,6 +90,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Claves de dispositivo](./23-claves-de-dispositivo.md)         | ¿Cómo da acceso una persona a su CLI, su portátil o su móvil?        |
 | [Roles y segmentos](./24-roles-y-segmentos.md)                 | ¿Cómo sabe una app qué roles y segmentos tiene su usuario?           |
 | [Varias bases de datos](./25-varias-bases-de-datos.md)         | ¿Cómo guardo unas clases en otra base de datos?                      |
+| [PostgreSQL](./77-postgresql.md)                               | ¿Puedo usar PostgreSQL en lugar de MongoDB?                          |
 | [Varias apps en un servidor](./76-varias-apps.md)              | ¿Cómo sirvo varias apps desde un solo servidor?                      |
 | [CMS](./26-cms.md)                                             | ¿Cómo publico contenido con borradores, versiones e idiomas?         |
 | [Imágenes](./47-imagenes.md)                                   | ¿Cómo sirvo imágenes a su tamaño?                                    |

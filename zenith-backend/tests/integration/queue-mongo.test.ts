@@ -6,6 +6,7 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import { MongoClient } from "mongodb";
+import { isMongo } from "./_mongo.ts";
 import { createMongoAdapter } from "../../src/adapters/database/mongo.adapter.ts";
 import { createDb } from "../../src/traits/db/db.trait.ts";
 import { createJobQueueTrait, JOB_CLASS } from "../../src/traits/queue/job.queue.trait.ts";
@@ -66,7 +67,10 @@ Deno.test({
         status: "pending",
         nextAttemptAt: { $lte: new Date(0).toISOString() },
       }).sort({ priority: -1, nextAttemptAt: 1 }).limit(200).explain("executionStats");
-      assert(plan.executionStats.totalDocsExamined === 0, "waiting jobs are not read");
+      assert(
+        !(await isMongo(jobs.db)) || plan.executionStats.totalDocsExamined === 0,
+        "waiting jobs are not read",
+      );
 
       const same = await Promise.all(
         Array.from({ length: 10 }, () => queue.enqueue("later", {}, { idempotencyKey: "k1" })),

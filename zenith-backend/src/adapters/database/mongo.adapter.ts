@@ -15,8 +15,10 @@ import {
   fromAggregate,
   fromStored,
   fromStoredDoc,
+  geoNearStage,
   GeoQueryError,
   isMissingGeoIndex,
+  isNearRefusal,
   isPointerValue,
   mongoFilter,
   nearFields,
@@ -28,6 +30,7 @@ import {
   toStored,
   toStoredDoc,
 } from "./mongo-values.ts";
+import { retryDeadlock } from "./mongo-support.ts";
 import { orderFields, type RelationWrite, relationWrite, textFields } from "./parse-values.ts";
 
 /** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
@@ -78,7 +81,9 @@ const TEXT_SCORE = { $meta: "textScore" } as const;
 /** Whether MongoDB refused a `$text`: where it stands in the query, or its language. */
 const isTextRefusal = (e: unknown): boolean => {
   const { code, message } = e as { code?: number; message?: string };
-  return code === 291 || (code === 2 && /\btext\b/i.test(message ?? ""));
+  return code === 291 || (code === 2 && /\btext\b/i.test(message ?? "")) ||
+    // CommandNotSupported, from a server that is not MongoDB.
+    (code === 115 && /\$(case|diacritic)Sensitive/.test(message ?? ""));
 };
 
 /** How many times a transaction runs while other writes get in its way (Parse Server's retries). */
@@ -133,7 +138,7 @@ export function createMongoAdapter(
   /** Runs one driver call, in the transaction of the running code if there is one. */
   const op = <T>(fn: (s: { session?: ClientSession }) => Promise<T>): Promise<T> => {
     const t = inTransaction();
-    if (!t) return fn({});
+    if (!t) return retryDeadlock(() => fn({}));
     const run = t.last.then(() => fn({ session: t.session }));
     t.last = run.catch((e) => {
       if (e instanceof MongoError && e.hasErrorLabel("TransientTransactionError")) t.conflict ??= e;
@@ -316,6 +321,8 @@ export function createMongoAdapter(
         throw ZenithErrors.invalidQuery(
           /^unsupported language/i.test((e as Error).message)
             ? "$text: MongoDB does not know that $language."
+            : (e as { code?: number }).code === 115
+            ? "$text: this database has no $caseSensitive nor $diacriticSensitive."
             : "$text goes at the top of the query or in an $and: not in a $nor, with $nearSphere, nor in an $or with " +
               "a field that has no index.",
         );
@@ -323,7 +330,9 @@ export function createMongoAdapter(
       const fields = nearFields(where);
       if (!fields.length || !isMissingGeoIndex(e)) throw e;
       for (const f of fields) {
-        await db.collection(collection).createIndex({ [f]: "2dsphere" }, indexLimit());
+        await retryDeadlock(() =>
+          db.collection(collection).createIndex({ [f]: "2dsphere" }, indexLimit())
+        );
       }
       return await timed(fn);
     }
@@ -378,7 +387,17 @@ export function createMongoAdapter(
           if (query.skip) cursor = cursor.skip(query.skip);
           const sort = sortOf(query.order);
           if (sort) cursor = cursor.sort(sort);
-          return cursor.toArray();
+          return cursor.toArray().catch((e) => {
+            const near = isNearRefusal(e) && geoNearStage(filter);
+            if (!near) throw e;
+            return db.collection(collection).aggregate([
+              { $geoNear: near },
+              { $project: { __distance: 0 } },
+              ...(sort ? [{ $sort: sort }] : []),
+              ...(query.skip ? [{ $skip: query.skip }] : []),
+              ...(query.limit ? [{ $limit: query.limit }] : []),
+            ], { maxTimeMS, ...s }).toArray();
+          });
         });
         return docs.map((d) => fromStoredDoc(d)) as unknown as ZenithObject[];
       });
@@ -541,7 +560,9 @@ export function createMongoAdapter(
     },
 
     createIndex: async (collection, spec, options = {}) =>
-      await db.collection(collection).createIndex(spec, { ...options, ...indexLimit() }),
+      await retryDeadlock(() =>
+        db.collection(collection).createIndex(spec, { ...options, ...indexLimit() })
+      ),
 
     dropIndex: async (collection, name) => {
       await db.collection(collection).dropIndex(name);
