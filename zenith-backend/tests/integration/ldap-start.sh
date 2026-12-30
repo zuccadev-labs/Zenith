@@ -42,9 +42,12 @@ as ldapmodify > /dev/null <<LDIF
 dn: $base
 changetype: modify
 add: aci
-aci: (targetattr="objectClass || uid || cn || mail || memberOf || nsUniqueId")(version 3.0; acl "reader"; allow (read,search,compare) userdn="ldap:///uid=reader,ou=services,$base";)
+aci: (targetattr="objectClass || uid || cn || mail || memberOf || nsUniqueId || nsAccountLock")(version 3.0; acl "reader"; allow (read,search,compare) userdn="ldap:///uid=reader,ou=services,$base";)
 LDIF
 run dsidm localhost -b "$base" account lock "uid=locked,ou=people,$base" > /dev/null
+# The test changes the directory with it: LDIF on its standard input.
+(umask 077 && printf '#!/bin/sh\nexec docker exec -i %s ldapmodify -x -H ldap://localhost:3389 -D "cn=Directory Manager" -w %s\n' \
+  "$name" "$admin" > "$dir/modify.sh")
 echo "ZENITH_TEST_LDAP=ldaps://localhost:$port"
 echo "ZENITH_TEST_LDAP_DIR=$dir"
 (umask 077 && printf %s "$person" > "$dir/person.pw")

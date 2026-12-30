@@ -41,14 +41,14 @@ env:
   # REGISTRY_READ_PASSWORD). A bump changes these lines only: the version and, as `sha256sum -c` reads them, the
   # sha256 of its linux/amd64 manifest (its digest: the manifest whose signature syncbin checks with
   # `syncbin engine install engine-auth --from <ref> --require-signature`), of the binary and of each feature library.
-  ENGINE_AUTH_VERSION: "0.6.6"
+  ENGINE_AUTH_VERSION: "0.6.8"
   ENGINE_AUTH_SHA256: |
-    4d40a0c60eceb69cb52050a5a3a84cabd47d9ee96cd5a1a197a5d28af632361c  manifest.json
-    b246b112b57411535ee849b089bbf1dd46b666142e65f7aef7566e08b8e858e1  bin/engine-auth
+    6af5773177cffe8a0e9e79295f48a819ba291f9b2feffba609153cd284df922e  manifest.json
+    fd3a0bcafa0b31067552d8764052aaba1fe464e6873237c3c32bb4dc77d8ee4f  bin/engine-auth
     d0003425d2db27aef32bad2bca5023d93a7c07a469d26595eea362658d1ca234  features/libzutool_auth_core.so
     e431511dc7bd8d6344440c6408e91d4912d3584686ddc5e110dfaddce11afcd8  features/libzutool_auth_password.so
     65ee7146bdd04bf526946fd38b4a41a3c2f7802680b0ade5d2c73a412f0ea51c  features/libzutool_auth_totp.so
-    9d04f4a1b9242c7f9de90d5de401cc4dd8f66d1fa5fe210b4cf24ac89fd3c8d4  features/libzutool_auth_ldap.so
+    fe30bd4b16c323b1f1d07e3235bf2b9a3d657bc111299f955e19d1fcf12982a4  features/libzutool_auth_ldap.so
     a22c325c3ec27dda6eeabf08485eb0309f74cb564d4af4221431c446e115b6b6  features/libzutool_auth_oidc.so
     86e44cdd6026300902250946ebea4fd76150572f4ef862624871ac306daeaa44  features/libzutool_auth_webauthn.so
     b7d767f448598ea2204057047313a2a40dce1b89f839a4fcf3dc3407c11535e0  features/libzutool_sign.so
