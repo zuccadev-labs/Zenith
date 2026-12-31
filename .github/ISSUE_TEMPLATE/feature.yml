@@ -1,0 +1,15 @@
+name: Proposal
+description: Something Zenith does not do yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The problem, before the solution. If Parse Server does it, say how.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you imagine it
