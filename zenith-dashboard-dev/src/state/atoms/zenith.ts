@@ -153,6 +153,38 @@ export interface RuleRun {
 export const rulesAtom = list("/zen/automation/rules", (d) => results<Rule>(d));
 export const ruleActionsAtom = list("/zen/automation/actions", (d) => (d as { actions?: string[] }).actions ?? []);
 
+// Feature flags
+
+export interface Flag {
+  name: string;
+  description: string;
+  enabled: boolean;
+  rolloutPercentage: number;
+  targeting: { users?: string[]; roles?: string[]; segments?: string[]; beta?: boolean };
+  clientVisible: boolean;
+}
+export const flagsAtom = list("/zen/flags", (d) => results<Flag>(d));
+
+// IoT devices
+
+export interface Device {
+  deviceId: string;
+  name: string;
+  type: string;
+  lastSeen?: string;
+}
+/** The most `/iot/devices` gives at once. */
+export const devicesAtom = list("/iot/devices?limit=1000", (d) => (d as { devices?: Device[] }).devices ?? []);
+
+// A copy of the app
+
+export interface Inventory {
+  classes: { className: string; rows: number }[];
+  excluded: { className: string; rows: number; reason: string }[];
+  sensitive: string[];
+}
+export const backupAtom = list("/zen/backup", (d) => ({ classes: [], excluded: [], sensitive: [], ...(d as object) }) as Inventory);
+
 // The engine
 
 export interface QueueJob {

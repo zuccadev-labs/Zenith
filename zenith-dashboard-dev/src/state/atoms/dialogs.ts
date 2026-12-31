@@ -1,6 +1,6 @@
 import { atom } from "jotai";
 import type { ParseObject } from "@core/parse/types";
-import type { ApiKey, Endpoint, License, Rule, Tenant } from "./zenith";
+import type { ApiKey, Endpoint, Flag, License, Rule, Tenant } from "./zenith";
 import type { Script } from "./scripts";
 import type { Graph } from "@core/parse/graph";
 import type { FieldType } from "@core/parse/types";
@@ -48,6 +48,10 @@ export type Dialog =
   | { kind: "rule"; rule?: Rule }
   | { kind: "ruleRuns"; rule: Rule }
   | { kind: "tryRule"; rule: Rule }
+  | { kind: "flag"; flag?: Flag }
+  | { kind: "tryFlag"; flag: Flag }
+  | { kind: "device" }
+  | { kind: "erasePerson"; userId: string }
   | { kind: "tenant" }
   | { kind: "members"; tenant: Tenant }
   | { kind: "deleteTenant"; tenant: Tenant }

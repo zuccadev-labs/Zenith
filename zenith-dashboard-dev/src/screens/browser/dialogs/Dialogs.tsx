@@ -64,6 +64,10 @@ export default function Dialogs() {
     case "rule":
     case "ruleRuns":
     case "tryRule":
+    case "flag":
+    case "tryFlag":
+    case "device":
+    case "erasePerson":
     case "tenant":
     case "members":
     case "deleteTenant":

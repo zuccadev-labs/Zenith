@@ -2364,6 +2364,47 @@ describe("the server", () => {
     expect((await direct("GET", "/admin/system/jobs")).text + (await direct("GET", "/admin/system/schedules")).text).not.toContain("not-to-be-seen");
   });
 
+  it("a version is published for some computers and withdrawn, and a computer is told to update", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: "Versions", exact: true }).click();
+    await rowOf("1.2.0").getByText("Draft").waitFor();
+    await shot("apps-1440-light");
+    await page.getByRole("button", { name: "Publish 1.2.0 for linux-x64" }).click();
+    await page.getByRole("dialog").getByLabel("Reaches (%)").fill("130");
+    await page.getByRole("dialog").getByRole("button", { name: "Publish" }).click();
+    await page.getByRole("dialog").getByText("A whole number from 0 to 100").waitFor();
+    await page.getByRole("dialog").getByLabel("Reaches (%)").fill("25");
+    await page.getByRole("dialog").getByRole("button", { name: "Publish" }).click();
+    await told("1.2.0 is published");
+    await rowOf("1.2.0").getByText("25 %").waitFor();
+    await page.getByRole("button", { name: "Withdraw 1.1.0 for linux-x64" }).click();
+    await page.getByRole("dialog").getByLabel("Why").fill("It did not print");
+    await page.getByRole("dialog").getByRole("button", { name: "Withdraw" }).click();
+    await rowOf("1.1.0").getByText("Withdrawn").waitFor();
+    expect(await rowOf("1.1.0").getByRole("button").count()).toBe(0);
+    const { results: [{ releases }] } = JSON.parse((await direct("GET", "/admin/apps")).text);
+    expect(releases.map((r: { version: string; status: string; yanked: boolean; rolloutPercent: number }) => [r.version, r.status, r.yanked, r.rolloutPercent]).sort())
+      .toEqual([["1.0.0", "published", false, 100], ["1.1.0", "published", true, 100], ["1.2.0", "published", false, 25]]);
+    await page.getByRole("link", { name: "Devices", exact: true }).click();
+    await rowOf("Showroom till").getByText("lumen-desk 1.0.0").waitFor();
+    await shot("devices-1440-light");
+    await page.getByRole("button", { name: "Update Showroom till" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Update" }).click();
+    await told("The order is waiting for Showroom till");
+  });
+
+  it("who sees everything publishes nothing and orders nothing", async () => {
+    await open();
+    await enter("vera");
+    await page.getByRole("link", { name: "Versions", exact: true }).click();
+    await rowOf("1.0.0").waitFor();
+    expect(await page.getByRole("button", { name: /^(Publish|Change|Withdraw)/ }).count()).toBe(0);
+    for (const [m, p] of [["PUT", "/admin/apps/releases/x"], ["DELETE", "/admin/apps/releases/x"], ["POST", "/admin/devices/x/update"]] as const) {
+      expect([p, (await direct(m, p)).status]).toEqual([p, 403]);
+    }
+  });
+
   it("the log is searched, without credentials", async () => {
     await open();
     await enter("sofia");
@@ -2404,7 +2445,7 @@ describe("the server", () => {
       await page.locator("input[name=password]").fill(PASSWORD);
       await page.locator("button[type=submit]").click();
       await ledger().waitFor();
-      for (const path of ["server", "background", "server-log"]) {
+      for (const path of ["server", "background", "server-log", "app-versions", "devices"]) {
         await page.goto(`${url}/apps/lumen/${path}`);
         await page.locator("h1").waitFor();
         await page.waitForLoadState("networkidle");

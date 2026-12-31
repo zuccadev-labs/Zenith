@@ -24,6 +24,9 @@ const ICONS: Record<SectionId, ComponentProps<typeof SidebarItem>["icon"]> = {
   webhooks: "paper-airplane",
   automation: "arrow-path",
   engine: "cpu-chip",
+  flags: "power",
+  devices: "computer-desktop",
+  data: "archive-box",
   customers: "building-office",
 };
 

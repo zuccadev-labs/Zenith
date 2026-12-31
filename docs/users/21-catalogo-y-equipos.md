@@ -122,7 +122,8 @@ Con la pieza `admin` encendida, un panel con la sesión del usuario llega a las
 mismas funciones por `/admin/…`. Cada ruta pide un permiso
 ([Roles y permisos](./05-seguridad.md#roles-y-permisos)), corre la función de la
 pieza con la sesión del que llama (queda como `createdBy` o `requestedBy`) y
-deja su línea de auditoría. Si la pieza está apagada, responde 404.
+deja su línea de auditoría. Si la pieza está apagada, responde 404. El
+[panel del negocio](./60-panel-del-negocio.md) ya trae las pantallas.
 
 | Ruta                                          | Permiso          | Cuerpo o parámetros → respuesta                                                                      |
 | --------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |

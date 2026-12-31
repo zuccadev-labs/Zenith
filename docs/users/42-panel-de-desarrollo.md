@@ -241,13 +241,20 @@ Bajo «Zenith» están las secciones que Parse Dashboard no tiene. Cada una sale
 - **API keys**: crearlas con sus permisos, rotarlas y revocarlas. La clave se ve una sola vez.
 - **Webhooks**: direcciones, verificación, envíos de prueba, entregas con su respuesta y rotación del secreto.
 - **Automatizaciones**: reglas, sus ejecuciones y una prueba. La prueba **ejecuta las acciones de verdad**.
+- **Interruptores de función**: crearlos, encenderlos, elegir a quién llegan (porcentaje, personas, roles, segmentos o la
+  beta) y probar qué recibiría una persona ([la guía](./31-interruptores-de-funcion.md)).
+- **Dispositivos IoT**: registrarlos y cambiar su token, que se ve una sola vez
+  ([la guía](./38-dispositivos-y-alertas.md)).
+- **Datos**: qué entra en una copia de la app y qué se queda fuera
+  ([la copia la hace `zen backup`](./48-copias-y-restauracion.md)); y, con la pieza `segmentation`, descargar todo lo de
+  una persona o borrarla. El borrado pide escribir su id y no se puede deshacer.
 - **Motor**: la cola, las migraciones, las células, los límites de peticiones, el cifrado de campos y la auditoría.
 - **Clientes**: tenants y sus miembros, licencias de tus micro-apps y el uso medido.
 - **Asistente**: preguntas a un modelo que conoce los nombres y tipos de tus clases, no tus datos ni tus ajustes, y que
   no cambia nada. Sale si la pieza `ai` tiene un proveedor; lo que escribes le llega a él. Con `apps[].agent` hace
   [bastante más](#el-agente-de-datos).
 
-Quien solo mira no tiene Registros, API keys ni Asistente.
+Quien solo mira no tiene Registros, API keys, Datos ni Asistente.
 
 ### Vistas y gráficos
 
