@@ -10,6 +10,10 @@
 
 ### Added
 
+- **Developer dashboard:** sections for feature flags (create, aim, try for a person), IoT devices (register, change the
+  token) and data: what a copy of the app takes, and downloading or erasing everything about a person.
+- **Business dashboard:** the versions of the apps the business gives out (publish for a percentage of computers, change it,
+  withdraw) and the computers they are on, with the order to update one. `/admin/me` lists the `apps` and `devices` pieces.
 - **Parse parity:** `response.status()` and `response.header()` in Cloud Functions, `POST /schemas` with the class name in the
   body, and `GET /files/:appId/metadata/:filename` for whoever may read the file.
 - **Secrets from Vault on Kubernetes:** `vault.secretPath` in the chart turns the keys of a Vault secret into the variables of the pod.

@@ -25,6 +25,9 @@ const Keys = lazy(() => import("./screens/zenith/Keys"));
 const Webhooks = lazy(() => import("./screens/zenith/Webhooks"));
 const Automation = lazy(() => import("./screens/zenith/Automation"));
 const Engine = lazy(() => import("./screens/zenith/Engine"));
+const Flags = lazy(() => import("./screens/zenith/Flags"));
+const Devices = lazy(() => import("./screens/zenith/Devices"));
+const Data = lazy(() => import("./screens/zenith/Data"));
 const Customers = lazy(() => import("./screens/zenith/Customers"));
 
 function LocationSync() {
@@ -73,6 +76,9 @@ function InApp() {
           <Route path="webhooks" element={<Webhooks />} />
           <Route path="automation" element={<Automation />} />
           <Route path="engine/:tab?" element={<Engine />} />
+          <Route path="flags" element={<Flags />} />
+          <Route path="devices" element={<Devices />} />
+          <Route path="data/:tab?" element={<Data />} />
           <Route path="customers/:tab?" element={<Customers />} />
           <Route path="" element={<Navigate to="browser" replace />} />
           <Route path="*" element={<NotFound title={t("pageNotFound")} nested />} />

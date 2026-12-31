@@ -78,7 +78,7 @@ const { handler, engine } = await createZenithApp({
   ...(storage && s3 ? { files: { tenantStorage: { libDir: storage, allowHosts: [s3] } } } : {}),
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"ai":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"push":true,"segmentation":true,"featureFlags":true,"captcha":true,"saas":true}',
+      '{"admin":true,"ai":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"push":true,"segmentation":true,"featureFlags":true,"captcha":true,"saas":true,"apps":true,"devices":true}',
   ),
   // Without them the engine does not let anyone change their password: it has to tell them by mail.
   email: { from: "Lumen <no-reply@example.test>", adapter: nowhere },
@@ -170,6 +170,34 @@ const PEOPLE: Record<string, string | null> = {
   pilar: "viewer",
 };
 
+/** An app of the business with three versions, and carla's computer with the first. */
+async function given(carla: string) {
+  await call("POST", "/functions/createApp", {
+    appId: "lumen-desk",
+    name: "Lumen Desk",
+    kind: "desktop",
+    description: "The till of the showroom.",
+  });
+  for (const [version, publish] of [["1.0.0", true], ["1.1.0", true], ["1.2.0", false]]) {
+    await call("POST", "/functions/createAppRelease", {
+      appId: "lumen-desk",
+      version,
+      platform: "linux-x64",
+      artifactUrl: `https://downloads.example.test/lumen-desk-${version}.tar.gz`,
+      sha256: "ab".repeat(32),
+      notes: `What changes in ${version}`,
+      publish,
+    });
+  }
+  await call("POST", "/functions/registerDevice", {
+    deviceId: "showroom-1",
+    name: "Showroom till",
+    platform: "linux",
+    arch: "x86_64",
+    apps: [{ appId: "lumen-desk", version: "1.0.0" }],
+  }, carla);
+}
+
 async function seed() {
   await call("POST", "/roles", {
     name: "must-have-code",
@@ -208,6 +236,7 @@ async function seed() {
   await business(sofia, ids);
   await content(sofia);
   await around(sofia, carla, ids);
+  await given(carla);
   const { results: [writer] } = await call(
     "GET",
     `/roles?where=${encodeURIComponent('{"name":"writer"}')}`,

@@ -21,9 +21,13 @@ export type SectionId =
   | "webhooks"
   | "automation"
   | "engine"
+  | "flags"
+  | "devices"
+  | "data"
   | "customers";
 
 export type EngineTab = "queue" | "migrations" | "cells" | "limits" | "encryption" | "audit";
+export type DataTab = "backup" | "person";
 export type CustomersTab = "tenants" | "licenses" | "usage";
 
 const when = <T>(yes: unknown, ...ids: T[]): T[] => (yes ? ids : []);
@@ -45,6 +49,16 @@ export const customersTabsAtom = atom((get): CustomersTab[] => {
     ...when<CustomersTab>(has("multiTenant"), "tenants"),
     ...when<CustomersTab>(has("licenses"), "licenses"),
     ...when<CustomersTab>(has("metering"), "usage"),
+  ];
+});
+
+/** Both take data out whole, which Zenith does not open to read-only access. */
+export const dataTabsAtom = atom((get): DataTab[] => {
+  const has = get(hasPieceAtom);
+  const canWrite = get(canWriteAtom);
+  return [
+    ...when<DataTab>(canWrite && has("backup"), "backup"),
+    ...when<DataTab>(canWrite && has("segmentation"), "person"),
   ];
 });
 
@@ -74,6 +88,9 @@ export const sectionsAtom = atom((get): { parse: SectionId[]; zenith: SectionId[
       ...when<SectionId>(canWrite && get(piecesAtom).data?.length, "keys"),
       ...when<SectionId>(has("webhooks"), "webhooks"),
       ...when<SectionId>(has("automation"), "automation"),
+      ...when<SectionId>(has("featureFlags"), "flags"),
+      ...when<SectionId>(has("iot"), "devices"),
+      ...when<SectionId>(get(dataTabsAtom).length, "data"),
       ...when<SectionId>(get(engineTabsAtom).length, "engine"),
       ...when<SectionId>(get(customersTabsAtom).length, "customers"),
     ],

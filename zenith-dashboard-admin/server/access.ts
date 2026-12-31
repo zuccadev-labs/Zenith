@@ -80,6 +80,9 @@ const ROUTES: Record<string, string[]> = {
     "/admin/push",
     "/admin/push/audiences",
     "/admin/push/reach",
+    // The apps the business gives out.
+    "/admin/apps",
+    "/admin/devices",
     // The server.
     "/admin/logs",
     "/admin/system",
@@ -118,6 +121,7 @@ const ROUTES: Record<string, string[]> = {
     "/admin/system/jobs/*/retry",
     "/admin/system/schedules/*/run",
     "/admin/push",
+    "/admin/devices/*/update",
     "/admin/community/categories",
     "/admin/workspaces/*/members",
     "/admin/roles",
@@ -166,6 +170,7 @@ const ROUTES: Record<string, string[]> = {
     "/admin/community/premium/*",
     "/admin/community/threads/*",
     "/admin/workspaces/members/*",
+    "/admin/apps/releases/*",
     "/admin/roles/*",
     "/admin/users/*/account",
     ENTRY,
@@ -183,6 +188,7 @@ const ROUTES: Record<string, string[]> = {
     "/admin/plans/*/*",
     "/admin/automations/*",
     "/admin/push/*",
+    "/admin/apps/releases/*",
     "/admin/community/posts/*",
     "/admin/community/premium/*",
     "/admin/community/replies/*",

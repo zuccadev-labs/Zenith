@@ -45,6 +45,8 @@ const Workspace = lazy(() => import("./engage/WorkspacePage"));
 const Server = lazy(() => import("./operate/ServerPage"));
 const Background = lazy(() => import("./operate/BackgroundPage"));
 const ServerLog = lazy(() => import("./operate/LogPage"));
+const AppVersions = lazy(() => import("./apps/AppsPage"));
+const Devices = lazy(() => import("./apps/DevicesPage"));
 const People = lazy(() => import("./team/PeoplePage"));
 const Person = lazy(() => import("./team/PersonPage"));
 const Roles = lazy(() => import("./team/RolesPage"));
@@ -125,6 +127,8 @@ function InApp() {
             <Route index element={<Workflows />} />
             <Route path=":name" element={<Workflow />} />
           </Route>
+          <Route path="app-versions" element={<AppVersions />} />
+          <Route path="devices" element={<Devices />} />
           <Route path="campaigns" element={<Campaigns />} />
           <Route path="blog">
             <Route index element={<Blog />} />

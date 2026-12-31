@@ -121,6 +121,10 @@ Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se no
 - **Comunidad y automatización**: moderar el blog y el foro, los espacios de trabajo, tareas que se crean solas, los
   procesos de la app y los mensajes a los móviles. Tienen la suya:
   [¿Cómo automatizo tareas, aviso y modero?](./72-automatizacion-y-comunidad.md).
+- **Apps que repartes**: publicar una versión para una parte de los equipos, ampliarla o retirarla, y mandar a un equipo
+  que se actualice. Pide las piezas `apps` y `devices` y los permisos `apps:read`, `apps:publish`, `devices:read` y
+  `devices:manage` ([catálogo y equipos](./21-catalogo-y-equipos.md)). Las versiones se crean desde tu proceso de
+  publicación, no aquí.
 - **Personas y seguridad**: quién tiene cuenta, qué permite cada rol, las sesiones de otra persona y lo que ha hecho el
   equipo. Tiene la suya: [¿Cómo decido quién puede hacer qué?](./71-personas-y-permisos.md).
 - **Servidor**: si funciona, qué falla, los trabajos en segundo plano y su registro. Tiene la suya:

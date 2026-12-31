@@ -1092,3 +1092,8 @@
     border-inline-start: 0;
   }
 }
+
+/* Wide enough for a whole objectId. */
+.page__id {
+  inline-size: min(28rem, 100%);
+}

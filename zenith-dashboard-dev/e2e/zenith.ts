@@ -86,7 +86,7 @@ const { engine, handler } = await createZenithApp({
   },
   features: JSON.parse(
     Deno.env.get("E2E_FEATURES") ??
-      '{"admin":true,"push":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"ai":true,"captcha":true}',
+      '{"admin":true,"push":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"ai":true,"captcha":true,"gdpr":true,"iot":true}',
   ),
   ...(ea
     ? {
@@ -197,7 +197,7 @@ async function seed() {
     actions: [{ type: "add_tag", params: { tag: "new" } }],
   });
   if (ea) {
-    for (const username of ["ana", "luis"]) {
+    for (const username of ["ana", "luis", "zoe"]) {
       await call("POST", "/users", { username, email: `${username}@example.test`, password: "una frase larga y fácil" }, false);
     }
   }

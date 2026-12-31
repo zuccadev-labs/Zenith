@@ -750,6 +750,72 @@ describe("Zenith's own sections", () => {
     await dialog().getByText("__test__").waitFor();
   });
 
+  it("makes a feature flag, tries it for a person and turns it on", async () => {
+    await open();
+    await enter();
+    await section("flags");
+    await page.getByRole("button", { name: "New flag" }).first().click();
+    await dialog().getByLabel("Name").fill("new-cart");
+    await dialog().getByLabel("Percentage of people").fill("0");
+    await dialog().getByLabel("People", { exact: true }).fill("ana1, bob2");
+    await dialog().getByLabel("Roles").fill("Early birds, staff");
+    await dialog().getByRole("button", { name: "New flag" }).click();
+    await page.getByText("0 %, 2 people, Early birds, staff").waitFor();
+    await page.getByRole("switch", { name: "new-cart" }).click();
+    await page.getByRole("switch", { name: "new-cart", checked: true }).waitFor();
+    expect((await zenith("/zen/flags")).results).toMatchObject([
+      { name: "new-cart", enabled: true, rolloutPercentage: 0, targeting: { users: ["ana1", "bob2"], roles: ["Early birds", "staff"] }, clientVisible: false },
+    ]);
+    const act = async (name: string) => {
+      await page.getByRole("button", { name: "Actions for new-cart" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await act("Try it for someone");
+    await dialog().getByLabel("Person").fill("ana1");
+    await dialog().getByRole("button", { name: "Try it for someone" }).click();
+    await dialog().getByText("Yes", { exact: true }).waitFor();
+    await dialog().getByLabel("Person").fill("someone");
+    await dialog().getByRole("button", { name: "Try it for someone" }).click();
+    await dialog().getByText("They fall outside the percentage.").waitFor();
+    await dialog().getByRole("button", { name: "Cancel" }).click();
+    await shot("flags");
+    await act("Edit");
+    await dialog().getByLabel("Percentage of people").fill("100");
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("Everyone", { exact: true }).waitFor();
+    await act("Delete");
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("No feature flags").waitFor();
+  });
+
+  it("registers a device and changes its token", async () => {
+    await open();
+    await enter();
+    await section("devices");
+    await page.getByRole("button", { name: "New device" }).first().click();
+    await dialog().getByLabel("Identifier").fill("cellar-1");
+    await dialog().getByLabel("Name").fill("Cellar");
+    await dialog().getByLabel("Type").fill("thermometer");
+    await dialog().getByRole("button", { name: "New device" }).click();
+    const first = await dialog().locator("pre").innerText();
+    await dialog().getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "Actions for Cellar" }).click();
+    await page.getByRole("menuitem", { name: "New token" }).click();
+    await dialog().getByRole("button", { name: "New token" }).click();
+    await dialog().getByText("Device token").first().waitFor();
+    expect(await dialog().locator("pre").innerText()).not.toBe(first);
+    await dialog().getByRole("button", { name: "Done" }).click();
+    await shot("devices");
+  });
+
+  it("says what a copy takes and what it leaves out", async () => {
+    await open();
+    await enter();
+    await section("data");
+    await page.locator("tbody tr").filter({ hasText: "Supplier" }).first().waitFor();
+    await shot("backup");
+  });
+
   it("applies the pending migrations, and reads the rest of the engine", async () => {
     await open();
     await enter();
@@ -768,6 +834,26 @@ describe("Zenith's own sections", () => {
     await page.getByText(/requests? in the current minute/).waitFor();
     await section("engine/audit");
     await page.getByText("Nothing recorded").waitFor();
+  });
+
+  // After the engine's, which expects an empty audit trail: this leaves its trace there.
+  it.runIf(inject("withUsers"))("downloads and erases a person", async () => {
+    await open();
+    await enter();
+    const zoe = () => zenith(`/classes/_User?where=${encodeURIComponent('{"username":"zoe"}')}`);
+    const { objectId } = (await zoe()).results[0];
+    await section("data/person");
+    await page.getByLabel("Person").fill(objectId);
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download their data" }).click()]);
+    expect(file.suggestedFilename()).toBe(`${objectId}.json`);
+    await shot("person");
+    await page.getByRole("button", { name: "Erase them" }).click();
+    const erase = dialog().getByRole("button", { name: "Erase them" });
+    expect(await erase.isDisabled()).toBe(true);
+    await dialog().getByLabel(/^Type /).fill(objectId);
+    await erase.click();
+    await page.getByText(`${objectId} is erased`).first().waitFor();
+    expect((await zoe()).results).toEqual([]);
   });
 
   it("suspends a customer and changes its licence", async () => {
@@ -793,7 +879,7 @@ describe("Zenith's own sections", () => {
   it("lets a read-only account look and change nothing", async () => {
     await open();
     await enter("viewer");
-    for (const path of ["pieces", "keys", "webhooks", "automation", "engine/migrations", "customers"]) {
+    for (const path of ["pieces", "keys", "webhooks", "flags", "devices", "data", "automation", "engine/migrations", "customers"]) {
       await section(path);
       await page.waitForTimeout(400);
       expect(await page.getByRole("button", { name: /^(New |Apply )/ }).count()).toBe(0);

@@ -1,6 +1,6 @@
 import { atom, useAtom, useAtomValue, useSetAtom, type WritableAtom } from "jotai";
 import { type ReactNode, useEffect, useState } from "react";
-import { Badge, Button, Checkbox, CheckboxGroup, CodeBlock, Field, Input, Modal, Select, Textarea } from "@zuccadev-labs/zuix/zui";
+import { Badge, Button, Checkbox, CheckboxGroup, CodeBlock, Field, Input, Modal, Select, Textarea, useToast } from "@zuccadev-labs/zuix/zui";
 import { type Resource, resourceAtom } from "@core/state/resource";
 import { useAction } from "@core/ui/use-action";
 import {
@@ -10,9 +10,12 @@ import {
   canWriteAtom,
   classNamesAtom,
   type Dialog,
+  devicesAtom,
   dialogAtom,
   endpointsAtom,
+  flagsAtom,
   licensesAtom,
+  hasPieceAtom,
   type Message,
   microAppsAtom,
   operatorAtom,
@@ -53,6 +56,14 @@ export default function ZenithDialogs({ dialog }: { dialog: Dialog }) {
       return <RuleRuns dialog={dialog} />;
     case "tryRule":
       return <TryRule dialog={dialog} />;
+    case "flag":
+      return <FlagForm dialog={dialog} />;
+    case "tryFlag":
+      return <TryFlag dialog={dialog} />;
+    case "device":
+      return <NewDevice />;
+    case "erasePerson":
+      return <ErasePerson dialog={dialog} />;
     case "tenant":
       return <NewTenant />;
     case "members":
@@ -143,6 +154,7 @@ function RotateKey({ dialog: { apiKey } }: { dialog: { apiKey: ApiKey } }) {
   return <FormModal size="sm" title={z("rotateKey", { name: apiKey.name })} description={z("rotateHint")} action={z("rotate")} busy={go.busy} error={go.error} onSubmit={() => void go.start()} />;
 }
 
+const names = (text: string) => text.split(",").map((s) => s.trim()).filter(Boolean);
 const words = (text: string) => text.split(/[\s,]+/).filter(Boolean);
 
 function EndpointForm({ dialog: { endpoint } }: { dialog: Of<"endpoint"> }) {
@@ -174,6 +186,129 @@ function EndpointForm({ dialog: { endpoint } }: { dialog: Of<"endpoint"> }) {
       <Field label={t("name")}><Input autoFocus maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label={z("url")}><Input type="url" inputMode="url" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} /></Field>
       <Field label={z("events")} hint={z("eventsHint")}><Input mono spellCheck={false} value={events} onChange={(e) => setEvents(e.target.value)} /></Field>
+    </FormModal>
+  );
+}
+
+function FlagForm({ dialog: { flag } }: { dialog: Of<"flag"> }) {
+  const z = zen.useText();
+  const t = tools.useText();
+  const open = useOpen();
+  const call = useCall();
+  const segmentation = useAtomValue(hasPieceAtom)("segmentation");
+  const aimed = flag?.targeting ?? {};
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState(flag?.description ?? "");
+  const [percent, setPercent] = useState(String(flag?.rolloutPercentage ?? 100));
+  const [users, setUsers] = useState(aimed.users?.join(", ") ?? "");
+  // A role or a segment may have spaces in its name.
+  const [roles, setRoles] = useState(aimed.roles?.join(", ") ?? "");
+  const [segments, setSegments] = useState(aimed.segments?.join(", ") ?? "");
+  const [beta, setBeta] = useState(aimed.beta === true);
+  const [clientVisible, setClientVisible] = useState(flag?.clientVisible === true);
+  const rolloutPercentage = Number(percent);
+  const wrong = !percent.trim() || !(rolloutPercentage >= 0 && rolloutPercentage <= 100);
+  const save = useAction(async () => {
+    const body = {
+      description: description.trim(),
+      rolloutPercentage,
+      targeting: { users: words(users), roles: names(roles), segments: names(segments), beta },
+      clientVisible,
+    };
+    if (flag) await call(`/zen/flags/${encodeURIComponent(flag.name)}`, "PUT", body, [flagsAtom]);
+    else await call("/zen/flags", "POST", { name: name.trim(), ...body }, [flagsAtom]);
+    open(null);
+  });
+  return (
+    <FormModal
+      title={flag ? z("editFlag", { name: flag.name }) : z("newFlag")}
+      description={flag ? undefined : z("newFlagHint")}
+      action={flag ? t("save") : z("newFlag")}
+      busy={save.busy}
+      error={save.error}
+      disabled={(!flag && !/^[\w.-]{1,128}$/.test(name.trim())) || wrong}
+      onSubmit={() => void save.start()}
+    >
+      {flag ? null : <Field label={t("name")} hint={z("flagNameHint")}><Input autoFocus mono spellCheck={false} maxLength={128} value={name} onChange={(e) => setName(e.target.value)} /></Field>}
+      <Field label={z("description")} hint={t("optional")}><Input maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Field label={z("flagPercent")} hint={z("flagPercentHint")}><Input type="number" min={0} max={100} step="any" value={percent} onChange={(e) => setPercent(e.target.value)} /></Field>
+      <Field label={z("flagUserIds")} hint={z("flagUserIdsHint")}><Input mono spellCheck={false} value={users} onChange={(e) => setUsers(e.target.value)} /></Field>
+      <Field label={z("flagRoles")} hint={z("byCommas")}><Input spellCheck={false} value={roles} onChange={(e) => setRoles(e.target.value)} /></Field>
+      {segmentation || segments ? <Field label={z("flagSegments")} hint={z("byCommas")}><Input spellCheck={false} value={segments} onChange={(e) => setSegments(e.target.value)} /></Field> : null}
+      <Checkbox checked={beta} onCheckedChange={(v) => setBeta(v === true)}>{z("flagBetaToo")}</Checkbox>
+      <Checkbox checked={clientVisible} onCheckedChange={(v) => setClientVisible(v === true)}>{z("flagClientVisible")}</Checkbox>
+    </FormModal>
+  );
+}
+
+function TryFlag({ dialog: { flag } }: { dialog: Of<"tryFlag"> }) {
+  const z = zen.useText();
+  const call = useCall();
+  const [userId, setUserId] = useState("");
+  const [answer, setAnswer] = useState<{ enabled: boolean; reason: string }>();
+  const go = useAction(async () => {
+    setAnswer(undefined);
+    setAnswer(await call(`/zen/flags/${encodeURIComponent(flag.name)}/evaluate?userId=${encodeURIComponent(userId.trim())}`, "GET"));
+  });
+  const reasons = ["off", "everyone", "target", "rollout", "not-included"];
+  return (
+    <FormModal size="sm" title={z("tryFlagOf", { name: flag.name })} action={z("tryFlag")} busy={go.busy} error={go.error} disabled={!userId.trim()} onSubmit={() => void go.start()}>
+      <Field label={z("personId")}><Input autoFocus mono autoComplete="off" spellCheck={false} value={userId} onChange={(e) => setUserId(e.target.value)} /></Field>
+      <div role="status">
+        {answer
+          ? (
+            <p>
+              <Badge tone={answer.enabled ? "success" : "neutral"}>{z(answer.enabled ? "flagYes" : "flagNo")}</Badge>{" "}
+              {reasons.includes(answer.reason) ? z(`flag_${answer.reason}` as ZenKey) : answer.reason}
+            </p>
+          )
+          : null}
+      </div>
+    </FormModal>
+  );
+}
+
+function NewDevice() {
+  const z = zen.useText();
+  const t = tools.useText();
+  const open = useOpen();
+  const call = useCall();
+  const [deviceId, setDeviceId] = useState("");
+  const [name, setName] = useState("");
+  const [type, setType] = useState("");
+  const body = { deviceId: deviceId.trim(), name: name.trim(), type: type.trim() };
+  const save = useAction(async () => {
+    const { deviceToken } = await call<{ deviceToken: string }>("/iot/devices", "POST", body, [devicesAtom]);
+    open({ kind: "secret", title: z("yourToken"), value: deviceToken });
+  });
+  return (
+    <FormModal title={z("newDevice")} action={z("newDevice")} busy={save.busy} error={save.error} disabled={!body.deviceId || !body.name || !body.type} onSubmit={() => void save.start()}>
+      <Field label={z("deviceId")} hint={z("deviceIdHint")}><Input autoFocus mono spellCheck={false} value={deviceId} onChange={(e) => setDeviceId(e.target.value)} /></Field>
+      <Field label={t("name")}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label={z("deviceType")} hint={z("deviceTypeHint")}><Input spellCheck={false} value={type} onChange={(e) => setType(e.target.value)} /></Field>
+    </FormModal>
+  );
+}
+
+/** It cannot be undone, so the id is typed again. */
+function ErasePerson({ dialog: { userId } }: { dialog: Of<"erasePerson"> }) {
+  const z = zen.useText();
+  const open = useOpen();
+  const call = useCall();
+  const { toast } = useToast();
+  const [again, setAgain] = useState("");
+  const go = useAction(async () => {
+    const { deletedFrom, files, keptFiles } = await call<{ deletedFrom: string[]; files: number; keptFiles: number }>(`/gdpr/user/${encodeURIComponent(userId)}`, "DELETE");
+    toast({
+      title: z("personErased", { userId }),
+      description: [z("personErasedFrom", { classes: deletedFrom.join(", "), files }), ...(keptFiles ? [z("personKept", { files: keptFiles })] : [])].join(" "),
+      intent: "success",
+    });
+    open(null);
+  });
+  return (
+    <FormModal size="sm" danger title={z("personEraseOf", { userId })} description={z("personEraseHint")} action={z("personErase")} busy={go.busy} error={go.error} disabled={again.trim() !== userId} onSubmit={() => void go.start()}>
+      <Field label={z("personAgain", { userId })}><Input autoFocus mono autoComplete="off" spellCheck={false} value={again} onChange={(e) => setAgain(e.target.value)} /></Field>
     </FormModal>
   );
 }

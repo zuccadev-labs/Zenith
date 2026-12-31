@@ -459,6 +459,10 @@ export const AdminTrait = createTraitDescriptor({
         const id = features?.featureOf(capability);
         if (id && deps.traits[capability].length && features!.isEnabled(id)) ids.add(id);
       }
+      // They have Cloud Code functions instead of routes, and `/admin` has routes for them.
+      for (const [capability, id] of [["apps-catalog", "apps"], ["devices", "devices"]]) {
+        if (isOn(capability)) ids.add(id);
+      }
       return [...ids].sort();
     };
 
