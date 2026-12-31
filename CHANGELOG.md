@@ -10,6 +10,8 @@
 
 ### Added
 
+- **Secrets from Vault on Kubernetes:** `vault.secretPath` in the chart turns the keys of a Vault secret into the variables of the pod.
+  Before, `vault.enabled` started the agent and delivered nothing. `VAULT_TOKEN_FILE` reads the token an agent keeps renewed.
 - **Audit trail:** with MongoDB or FerretDB each entry of `_AuditLog` has a number, so a deleted one leaves a hole.
   `GET /compliance/audit/check` says which are missing or altered, and the business dashboard warns. An entry recorded inside a
   transaction that is undone now stays.
@@ -52,6 +54,9 @@
 
 ### Fixed
 
+- **Vault token:** it was never renewed, so Zenith lost Vault when it expired. It is now renewed at 80 % of its life, and every 30
+  seconds while that fails.
+- **Chart, `values-prod.yaml`:** the MongoDB port was inside the labels.
 - **Business dashboard:** a file downloaded from it arrives byte by byte (a CSV or a text could come with parts hidden), and the
   people who hold a permission through an inherited role show in the team.
 - **Developer dashboard:** the lists of audit, job runs and pushes say when they are cut, and every API key scope can be chosen.

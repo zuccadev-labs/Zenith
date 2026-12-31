@@ -127,7 +127,7 @@ networkPolicy:
       hosts:
         - labels:
             app: mongodb
-            port: 27017
+          port: 27017
     vault:
       namespace: vault
       port: 8200
@@ -144,6 +144,8 @@ zenith:
 vault:
   enabled: true
   role: zenith-prod
+  # A KV v2 secret with every key (APP1_MASTER_KEY, MONGO_URI…): with it, `envFrom: []` and no Kubernetes Secret.
+  # secretPath: secret/data/zenith-prod
 
 # ── Env vars ─────────────────────────────────────────────────────────────────
 env:

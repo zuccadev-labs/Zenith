@@ -105,6 +105,24 @@ Los pods llegan al DNS, al puerto 443 de internet, a las otras réplicas por gRP
 - **Vault:** con `vault.enabled`, o con `networkPolicy.egress.vault`.
 - **Lo demás,** y cualquier dirección que solo esté en un Secret: `networkPolicy.egress.extra`, reglas tal cual.
 
+### Secretos desde Vault
+
+Con el [inyector de Vault](https://developer.hashicorp.com/vault/docs/platform/k8s/injector) en el clúster, los secretos no pasan
+por un Secret de Kubernetes. Guárdalos en un secreto KV v2, con un nombre de variable por clave, y di dónde está:
+
+```yaml
+vault:
+  enabled: true
+  role: zenith                      # el rol de Kubernetes en Vault, con permiso para leer ese secreto
+  secretPath: secret/data/zenith
+envFrom: []                         # sin zenith-secrets
+```
+
+- El pod los lee al arrancar: si cambias uno, reinicia los pods (`kubectl rollout restart deployment/zenith`).
+- Cada clave tiene que servir como nombre de variable (`MONGO_URI`, no `mongo-uri`): si no, el contenedor no arranca.
+- El inyector también mantiene un token renovado. Con `VAULT_ADDR` (`https`) en `env`, Zenith lo usa para Transit y para la clave de
+  `Zen-Internal-Token`.
+
 ## Variables de entorno
 
 Para arrancar tus aplicaciones, pon en `extraConfig` un archivo `apps.config.ts` y su Cloud Code: se montan en
@@ -159,7 +177,8 @@ helm install zenith k8s/helm/zenith \
 ```
 
 La imagen lee `APP1_MASTER_KEY` y `APP2_MASTER_KEY` (64 caracteres o más, `zenith-backend/apps.config.ts`) y las
-URIs de las bases de datos del entorno. Desplegar el `values-prod.yaml` completo (ingress-nginx, Vault,
+URIs de las bases de datos del entorno. Los secretos desde Vault se han probado en un
+clúster de kind con el inyector 1.8.0. Desplegar el `values-prod.yaml` completo (ingress-nginx,
 cert-manager) en un clúster de pruebas sigue pendiente (`docs/development/10-lo-que-falta.md`).
 
 ## Actualizar

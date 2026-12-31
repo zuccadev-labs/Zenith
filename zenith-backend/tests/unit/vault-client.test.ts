@@ -704,6 +704,64 @@ Deno.test("VaultClient: User-Agent set", async () => {
   assert(calls[0].headers["User-Agent"]?.startsWith("zenith-core/"));
 });
 
+Deno.test("VaultClient: a login is renewed before it expires, again after a failure, and never at once", async () => {
+  const real = globalThis.setTimeout;
+  const waits: { ms: number; run: () => Promise<void> }[] = [];
+  // Only the renewals wait longer than the 10 s limit of a request.
+  globalThis.setTimeout = ((run: () => Promise<void>, ms = 0) => {
+    if (ms <= 10_000) return real(run, ms);
+    waits.push({ ms, run });
+    return 0;
+  }) as unknown as typeof setTimeout;
+  try {
+    let down = false;
+    const { fetchImpl } = makeMockFetch((req) =>
+      down ? new Response("{}", { status: 400 }) : Response.json({
+        // What Vault really answers to a login and to a renewal: no `ttl`.
+        auth: {
+          client_token: "hvs.t",
+          lease_duration: req.url.endsWith("renew-self") ? 2_764_800 : 100,
+          renewable: true,
+        },
+      })
+    );
+    const client = new VaultClient({ address: "https://vault:8200", fetchImpl, logger: silent });
+    assertEquals((await client.loginAppRole("r", "s")).ttl, 100);
+    down = true;
+    await waits[0].run();
+    down = false;
+    await waits[1].run();
+    // 32 days: 80% of it is more than a timer holds, and it would fire at once.
+    assertEquals(waits.map((w) => w.ms), [80_000, 30_000, 2 ** 31 - 1]);
+    client.stop();
+  } finally {
+    globalThis.setTimeout = real;
+  }
+});
+
+Deno.test("VaultClient: tokenFile is read on every request and nobody here renews it", async () => {
+  const tokenFile = await Deno.makeTempFile();
+  try {
+    const { fetchImpl, calls } = makeMockFetch(() =>
+      Response.json({ data: { ttl: 100, renewable: true } })
+    );
+    const client = new VaultClient({
+      address: "https://vault:8200",
+      token: "old",
+      tokenFile,
+      fetchImpl,
+      logger: silent,
+    });
+    for (const token of ["hvs.one", "hvs.two"]) {
+      await Deno.writeTextFile(tokenFile, `${token}\n`);
+      await client.lookupSelf(); // a timer left behind would fail this test
+    }
+    assertEquals(calls.map((c) => c.headers["X-Vault-Token"]), ["hvs.one", "hvs.two"]);
+  } finally {
+    await Deno.remove(tokenFile);
+  }
+});
+
 // ── Integration tests (requieren Vault real) ───────────────────────────────
 
 const TEST_ADDR = Deno.env.get("VAULT_TEST_ADDR");
@@ -757,6 +815,20 @@ if (!HAS_VAULT) {
     const root = await new VaultClient({ address: TEST_ADDR!, token: TEST_TOKEN!, logger: silent })
       .lookupSelf();
     assertEquals(root.ttl, 0, "the root token does not expire");
+  });
+
+  Deno.test("VaultClient: a short token outlives its first term on real Vault", async () => {
+    const created = await fetch(`${TEST_ADDR}/v1/auth/token/create`, {
+      method: "POST",
+      headers: { "X-Vault-Token": TEST_TOKEN!, "content-type": "application/json" },
+      body: JSON.stringify({ ttl: "4s", policies: ["default"] }),
+    });
+    const child = (await created.json()).auth.client_token as string;
+    const client = new VaultClient({ address: TEST_ADDR!, token: child, logger: silent });
+    await client.lookupSelf();
+    await new Promise((r) => setTimeout(r, 7_000));
+    assert((await client.lookupSelf()).ttl > 0);
+    client.stop();
   });
 
   Deno.test("VaultClient: kvList returns keys", async () => {

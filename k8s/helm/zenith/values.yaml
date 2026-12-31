@@ -305,5 +305,12 @@ networkPolicy:
       hosts: []
     # extra: raw NetworkPolicy egress rules (ScyllaDB, an SMTP relay, a Service whose targetPort is another…)
     extra: []
+# The Vault Agent injector (installed in the cluster) logs in with the pod's service account and leaves in the pod a token
+# that it keeps renewed. For the transit engine and the key of Zen-Internal-Token, put VAULT_ADDR (https) in `env` too.
 vault:
   enabled: false
+  # The role of Vault's Kubernetes auth. Empty: the name of the release.
+  role: ""
+  # A KV v2 secret (secret/data/zenith) whose keys become environment variables, instead of `zenith-secrets`: then
+  # leave `envFrom: []`. A change in it reaches the server when its pods restart.
+  secretPath: ""

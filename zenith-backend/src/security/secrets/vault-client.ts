@@ -41,6 +41,9 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_RETRIES = 3;
 const MAX_BACKOFF_MS = 5_000;
 const TOKEN_RENEW_MARGIN_PCT = 20; // renueva 20% antes de expirar
+const RENEW_RETRY_MS = 30_000;
+/** The longest `setTimeout` takes: more fires at once, and a 32-day token would renew without stopping. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** Settings of a {@link VaultClient}. */
 export interface VaultConfig {
@@ -48,6 +51,8 @@ export interface VaultConfig {
   address: string;
   /** Initial token (optional when an auth method logs in). */
   token?: string;
+  /** A file with the token, read on every request: a Vault Agent keeps it renewed. It goes before `token`. */
+  tokenFile?: string;
   /** Namespace (Vault Enterprise multi-tenancy). */
   namespace?: string;
   /** Mount path of the KV v2 secrets engine. Default: `secret`. */
@@ -82,7 +87,7 @@ export interface VaultLogger {
 export interface TokenInfo {
   /** The token's accessor. */
   accessor: string;
-  /** Unix seconds */
+  /** Seconds it has left. */
   ttl: number;
   /** Policies attached to the token. */
   policies: string[];
@@ -112,9 +117,10 @@ export interface TokenInfo {
  */
 export class VaultClient {
   private readonly cfg:
-    & Required<Omit<VaultConfig, "token" | "namespace" | "logger" | "fetchImpl">>
+    & Required<Omit<VaultConfig, "token" | "tokenFile" | "namespace" | "logger" | "fetchImpl">>
     & {
       token: string | null;
+      tokenFile: string | undefined;
       namespace: string | undefined;
       logger: VaultLogger;
       fetchImpl: typeof fetch;
@@ -134,6 +140,7 @@ export class VaultClient {
     this.cfg = {
       address: config.address.replace(/\/+$/, ""),
       token: config.token ?? null,
+      tokenFile: config.tokenFile,
       namespace: config.namespace,
       kvMountPath: config.kvMountPath ?? "secret",
       pkiMountPath: config.pkiMountPath ?? "pki",
@@ -209,11 +216,12 @@ export class VaultClient {
   }
 
   /**
-   * Looks up the current token, to check it has not been revoked.
+   * Looks up the current token, to check it has not been revoked, and from then on renews it while renewable.
    */
   async lookupSelf(): Promise<TokenInfo> {
     const res = await this.rawRequest("GET", "/v1/auth/token/lookup-self", undefined, true);
     this.tokenInfo = this.parseTokenInfo(res.data);
+    this.scheduleRenewal();
     return this.tokenInfo;
   }
 
@@ -521,28 +529,35 @@ export class VaultClient {
   /** Schedules the next token renewal, 20% before the token expires. */
   private scheduleRenewal(): void {
     if (this.renewalTimer !== null) clearTimeout(this.renewalTimer);
-    if (!this.tokenInfo || !this.tokenInfo.renewable) return;
+    this.renewalTimer = null;
+    // Whoever writes the file renews it.
+    if (!this.tokenInfo?.renewable || this.cfg.tokenFile) return;
 
     // Renueva a (ttl - margen%). Si ttl es muy corto, no programa.
     const renewalDelaySec = Math.max(0, this.tokenInfo.ttl * (1 - TOKEN_RENEW_MARGIN_PCT / 100));
     if (renewalDelaySec <= 0) return;
 
+    this.renewIn(renewalDelaySec * 1000);
+  }
+
+  private renewIn(ms: number): void {
     this.renewalTimer = setTimeout(async () => {
       try {
         await this.renewSelf();
       } catch (e) {
         this.cfg.logger.error("[vault] Token renewal failed", { error: String(e) });
-        // Backoff y reintento
-        this.renewalTimer = setTimeout(() => this.scheduleRenewal(), 30_000);
+        this.renewIn(RENEW_RETRY_MS);
       }
-    }, renewalDelaySec * 1000);
+    }, Math.min(ms, MAX_TIMER_MS));
+    Deno.unrefTimer(this.renewalTimer as unknown as number);
   }
 
   /** Reads a login or lookup answer into a {@link TokenInfo}. */
   private parseTokenInfo(auth: any): TokenInfo {
     return {
       accessor: auth.accessor ?? "",
-      ttl: auth.ttl ?? 0,
+      // A login and a renewal say `lease_duration`; a lookup, `ttl`.
+      ttl: auth.ttl ?? auth.lease_duration ?? 0,
       policies: auth.policies ?? [],
       renewable: auth.renewable ?? false,
       expireTime: auth.expire_time ?? 0,
@@ -566,8 +581,11 @@ export class VaultClient {
       "User-Agent": "zenith-core/1.0",
     };
     if (requireAuth) {
-      if (!this.cfg.token) throw new Error("[vault] No token set. Call login*() first.");
-      headers["X-Vault-Token"] = this.cfg.token;
+      const token = this.cfg.tokenFile
+        ? (await Deno.readTextFile(this.cfg.tokenFile)).trim()
+        : this.cfg.token;
+      if (!token) throw new Error("[vault] No token set. Call login*() first.");
+      headers["X-Vault-Token"] = token;
     }
     if (this.cfg.namespace) headers["X-Vault-Namespace"] = this.cfg.namespace;
 
