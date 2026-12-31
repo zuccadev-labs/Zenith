@@ -14,6 +14,12 @@ import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { isDuplicate } from "../../core/trait-utils.ts";
 
+/** The compliance piece (`compliance` in the configuration, with `features.compliance`). */
+export interface ComplianceConfig {
+  /** Audit entries older than this many days are deleted, oldest first. Without it they stay. */
+  readonly retentionDays?: number;
+}
+
 /** An entry of the audit trail, persisted in `_AuditLog`. */
 export interface AuditEntry {
   /** Unique id generated when the entry is recorded. */
@@ -92,6 +98,8 @@ export type AuditCheck = "valid" | "altered" | "unknown";
 export interface AuditTrailCheck {
   /** The last number given to an entry. */
   last: number;
+  /** The first number still kept: `retentionDays` deleted the ones before, which are not missing. */
+  keptFrom: number;
   /**
    * What keeps that number: `valid`; `altered`, somebody changed it; `restarted`, it was missing or altered and was
    * made again from the entries left, so the last ones may have been deleted; `unknown`, there is no key to check it.
@@ -110,8 +118,9 @@ export interface AuditTrailCheck {
 /** The one document that keeps the last number: only the engine touches its class. */
 const HEAD = "_AuditHead";
 const HEAD_ID = "head";
-type Head = { seq: number; restartedAt?: string; signature?: string };
-const headText = (h: Head): string => JSON.stringify([HEAD_ID, h.seq, h.restartedAt ?? null]);
+type Head = { seq: number; keptFrom: number; restartedAt?: string; signature?: string };
+const headText = (h: Head): string =>
+  JSON.stringify([HEAD_ID, h.seq, h.keptFrom, h.restartedAt ?? null]);
 /** The database refuses a second entry with the same number, because it is its id. */
 const numberedId = (seq: number): string => `audit-${seq}`;
 /** Entries one `checkAudit` reads, and how many holes or altered ones it lists. */
@@ -119,6 +128,8 @@ const MAX_CHECKED = 50_000;
 const MAX_LISTED = 100;
 /** Other replicas may take the number first this many times in a row. */
 const NUMBER_ATTEMPTS = 50;
+const DAY = 86_400_000;
+const RETENTION_EVERY = 6 * 3_600_000;
 
 const SIGNED = [
   "objectId",
@@ -230,6 +241,8 @@ export const ComplianceTrait = createTraitDescriptor({
     };
 
     const readHead = (): Promise<Head | null> => db.findOne(HEAD, { objectId: HEAD_ID });
+    const firstStored = async (): Promise<number> =>
+      (await db.find("_AuditLog", { seq: { $gte: 1 } }, { order: "seq", limit: 1 }))[0]?.seq ?? 1;
     const lastStored = async (): Promise<number> =>
       (await db.find("_AuditLog", { seq: { $gte: 1 } }, { order: "-seq", limit: 1 }))[0]?.seq ?? 0;
 
@@ -241,6 +254,8 @@ export const ComplianceTrait = createTraitDescriptor({
         const seq = await lastStored();
         const head: Head = {
           seq,
+          // The ones before are a hole unless something is meant to delete them.
+          keptFrom: retentionDays ? await firstStored() : 1,
           ...(found || seq ? { restartedAt: new Date().toISOString() } : {}),
         };
         head.signature = await sign(headText(head));
@@ -252,6 +267,20 @@ export const ComplianceTrait = createTraitDescriptor({
         }
       }
       throw new Error("The counter of the audit trail could not be made.");
+    };
+
+    /** `keptFrom` goes in the condition: what is signed must be what stays, and another replica may be deleting old ones. */
+    const changeHead = async (change: (head: Head) => Head | null): Promise<void> => {
+      for (let i = 0; i < NUMBER_ATTEMPTS; i++) {
+        const { seq, keptFrom, restartedAt } = await goodHead();
+        const next = change({ seq, keptFrom, ...(restartedAt ? { restartedAt } : {}) });
+        if (!next) return;
+        const signature = await sign(headText(next));
+        if (await db.updateIf(HEAD, HEAD_ID, { seq, keptFrom }, { ...next, signature })) return;
+      }
+      throw new Error(
+        "The counter of the audit trail could not be changed: too many writes at once.",
+      );
     };
 
     const storeNumbered = async (entry: AuditEntry): Promise<AuditEntry> => {
@@ -267,21 +296,44 @@ export const ComplianceTrait = createTraitDescriptor({
           seq = Math.max(seq, await lastStored()) + 1;
           continue;
         }
-        const next: Head = {
-          seq,
-          ...(head.restartedAt ? { restartedAt: head.restartedAt } : {}),
-        };
         // After the entry: if this fails, the next one finds the number taken and goes on from there.
-        await db.updateIf(HEAD, HEAD_ID, { seq: { $lt: seq } }, {
-          ...next,
-          signature: await sign(headText(next)),
-        });
+        await changeHead((h) => h.seq < seq ? { ...h, seq } : null);
         return full;
       }
       throw new Error("The audit entry could not get a number: too many writes at once.");
     };
     /** One at a time in this process: only other replicas compete for a number. */
     let queue: Promise<unknown> = Promise.resolve();
+    const inOrder = <T>(work: () => Promise<T>): Promise<T> => {
+      const done = queue.then(work);
+      queue = done.catch(() => {});
+      return done;
+    };
+
+    let retentionDays: number | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+
+    /** Deletes what matches, 20 at a time. shortcut: one by one, until the adapters can delete by a query. */
+    const deleteAll = async (where: Record<string, unknown>): Promise<number> => {
+      let deleted = 0, first: string | undefined;
+      for (;;) {
+        const page: AuditEntry[] = await db.find("_AuditLog", where, { limit: MAX_AUDIT_PAGE });
+        for (let i = 0; i < page.length; i += 20) {
+          await Promise.all(
+            page.slice(i, i + 20).map(async (e) => {
+              // Another replica may be deleting the same ones: each counts its own.
+              const mine = db.supports?.("deleteIf")
+                ? await db.deleteIf("_AuditLog", e.objectId, {})
+                : (await db.delete("_AuditLog", e.objectId), true);
+              if (mine) deleted++;
+            }),
+          );
+        }
+        // The same page again: the database does not delete them, and this would never end.
+        if (page.length < MAX_AUDIT_PAGE || page[0].objectId === first) return deleted;
+        first = page[0].objectId;
+      }
+    };
 
     const traitApi: any = {
       piiFields: new Map<string, PII_Field[]>(),
@@ -297,9 +349,7 @@ export const ComplianceTrait = createTraitDescriptor({
         if (numbered()) {
           return await outside(async () => {
             await indexes();
-            const stored = queue.then(() => storeNumbered(fullEntry));
-            queue = stored.catch(() => {});
-            return await stored;
+            return await inOrder(() => storeNumbered(fullEntry));
           });
         }
         fullEntry.signature = await sign(signedText(fullEntry));
@@ -307,6 +357,70 @@ export const ComplianceTrait = createTraitDescriptor({
         // A failed write rejects: an action must not go on believing it left a trace.
         await db.create("_AuditLog", fullEntry);
         return fullEntry;
+      },
+
+      configure: (c: ComplianceConfig): void => {
+        if (
+          c.retentionDays !== undefined &&
+          !(Number.isInteger(c.retentionDays) && c.retentionDays > 0)
+        ) {
+          throw new Error("compliance.retentionDays must be a whole number from 1.");
+        }
+        retentionDays = c.retentionDays;
+      },
+
+      /** Deletes the entries older than `retentionDays` and leaves an entry that says how many. */
+      expireAudit: async (now = Date.now()): Promise<number> => {
+        if (!retentionDays) return 0;
+        const before = new Date(now - retentionDays * DAY).toISOString();
+        const old = { timestamp: { $lt: before } };
+        let deleted = 0;
+        await indexes();
+        if (numbered()) {
+          const { keptFrom } = await goodHead();
+          const [newest]: AuditEntry[] = await db.find("_AuditLog", {
+            ...old,
+            seq: { $gte: keptFrom },
+          }, { order: "-seq", limit: 1 });
+          // Its signed date answers for all the ones before: changing dates by hand must not get entries deleted.
+          if (newest && await traitApi.verifyAudit(newest) === "altered") {
+            throw new Error(`entry ${newest.seq} was altered; nothing was deleted.`);
+          }
+          // First what is kept, then the deletion: cut short, it goes on the next time and leaves no hole.
+          const from = newest ? newest.seq! + 1 : keptFrom;
+          if (from > keptFrom) {
+            await inOrder(() =>
+              changeHead((h) => h.keptFrom < from ? { ...h, keptFrom: from } : null)
+            );
+          }
+          deleted = await deleteAll({ seq: { $gte: 1, $lt: from } });
+        }
+        deleted += await deleteAll(numbered() ? { ...old, seq: { $exists: false } } : old);
+        if (deleted) {
+          await traitApi.recordAudit({
+            actor: "zenith",
+            action: "expire",
+            resource: "_AuditLog",
+            resourceId: before,
+            metadata: { deleted, retentionDays },
+          });
+        }
+        return deleted;
+      },
+
+      startBackground: (): void => {
+        if (!retentionDays || timer !== undefined) return;
+        const expire = () =>
+          void traitApi.expireAudit().catch((e: Error) =>
+            console.error(`[compliance] old audit entries were not deleted: ${e.message}`)
+          );
+        expire();
+        timer = setInterval(expire, RETENTION_EVERY);
+        Deno.unrefTimer(timer);
+      },
+      stopBackground: (): void => {
+        clearInterval(timer);
+        timer = undefined;
       },
 
       /** Whether an entry is as it was signed. `checkAudit` says which ones were deleted. */
@@ -330,8 +444,11 @@ export const ComplianceTrait = createTraitDescriptor({
         const head = await readHead();
         const last = Math.max(head?.seq ?? 0, await lastStored());
         const signed = head ? await check(head.signature, [headText(head)]) : undefined;
+        // Only a counter as it was signed may say that the first ones are not missing.
+        const keptFrom = signed && signed !== "altered" ? head!.keptFrom : 1;
         const out: AuditTrailCheck = {
           last,
+          keptFrom,
           counter: signed === undefined
             ? (last ? "altered" : "valid")
             : signed === "altered"
@@ -343,7 +460,7 @@ export const ComplianceTrait = createTraitDescriptor({
           missing: [],
           altered: [],
         };
-        let expected = from;
+        let expected = Math.max(from, keptFrom);
         const hole = (to: number) => {
           if (to >= expected && out.missing.length < MAX_LISTED) {
             out.missing.push({ from: expected, to });
@@ -377,9 +494,11 @@ export const ComplianceTrait = createTraitDescriptor({
       missingAudit: async (): Promise<number> => {
         if (!numbered()) return 0;
         await indexes();
-        const last = (await readHead())?.seq ?? 0;
-        return last &&
-          Math.max(0, last - await db.count("_AuditLog", { seq: { $gte: 1, $lte: last } }));
+        const head = await readHead();
+        if (!head) return 0;
+        const { seq, keptFrom } = head;
+        const kept = await db.count("_AuditLog", { seq: { $gte: keptFrom, $lte: seq } });
+        return Math.max(0, seq - keptFrom + 1 - kept);
       },
 
       /**
@@ -585,6 +704,7 @@ export const ComplianceTrait = createTraitDescriptor({
       }, { required: ["entries"] }),
       "GET /compliance/audit/check": object({
         last: "integer!",
+        keptFrom: "integer! El primero que se guarda: los anteriores los borró retentionDays",
         counter: "string! valid, altered, restarted o unknown",
         checked: "integer!",
         missing: listOf(object({ from: "integer!", to: "integer!" })),

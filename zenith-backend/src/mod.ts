@@ -130,6 +130,7 @@ import { mongoPresence } from "./traits/realtime/channel-presence.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
 import type { NotificationsConfig } from "./traits/notifications/notifications.trait.ts";
+import type { ComplianceConfig } from "./traits/compliance/compliance.trait.ts";
 import type { EventsConfig } from "./traits/events/events.trait.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
@@ -562,6 +563,7 @@ export type {
   TimeSeriesQuery,
 } from "./adapters/timeseries/scylla.timeseries.adapter.ts";
 export type { GrpcConfig };
+export type { ComplianceConfig } from "./traits/compliance/compliance.trait.ts";
 export type { EventsConfig } from "./traits/events/events.trait.ts";
 export type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
 export type { NotificationsConfig } from "./traits/notifications/notifications.trait.ts";
@@ -1418,6 +1420,11 @@ async function bootZenithApp(
     });
     const rustfsPlugin = createRustFSAdapter(s3Client, `${config.appId}-storage`);
     optionalCall(engine, "injectRustFSPlugin", rustfsPlugin);
+
+    if (config.features?.compliance) {
+      (engine["compliance"] as { configure?: (c: ComplianceConfig) => void } | undefined)
+        ?.configure?.(config.compliance ?? {});
+    }
 
     if (config.features?.events) {
       const events = engine["eventStore"] as

@@ -43748,6 +43748,10 @@
                     "last": {
                       "type": "integer"
                     },
+                    "keptFrom": {
+                      "type": "integer",
+                      "description": "El primero que se guarda: los anteriores los borró retentionDays"
+                    },
                     "counter": {
                       "type": "string",
                       "description": "valid, altered, restarted o unknown"
@@ -43785,6 +43789,7 @@
                   },
                   "required": [
                     "last",
+                    "keptFrom",
                     "counter",
                     "checked",
                     "missing",

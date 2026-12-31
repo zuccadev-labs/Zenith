@@ -8,7 +8,7 @@ generado: tools/docs-coverage.ts
 
 # Configuración
 
-Las 60 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
+Las 61 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
 Un tipo con nombre, como `SmsConfig`, lo explica la guía de su pieza. Las variables de entorno están en [Producción](../users/13-produccion.md#variables-de-entorno).
 
 **0 claves no hacen nada:** el motor las admite y no las lee. .
@@ -359,6 +359,12 @@ External stores of micro-apps (features.externalStores, ADR-022), by name. Crede
 `TimeSeriesConfig`, opcional.
 
 The timeseries piece: where its points live (the app's MongoDB, or ScyllaDB) and for how long.
+
+## compliance
+
+`ComplianceConfig`, opcional.
+
+The compliance piece (features.compliance): how long the audit trail is kept.
 
 ## events
 

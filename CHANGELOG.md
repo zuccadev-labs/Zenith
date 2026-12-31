@@ -10,6 +10,8 @@
 
 ### Added
 
+- **`compliance.retentionDays`:** deletes the audit entries older than that, oldest first. They do not read as missing: the
+  signed counter keeps the first number still there, and `GET /compliance/audit/check` answers it in `keptFrom`.
 - **`apiDocs: "master"`:** closes `/openapi.json` to anyone without master access and removes `/swagger`.
 - **Developer dashboard:** sections for feature flags (create, aim, try for a person), IoT devices (register, change the
   token) and data: what a copy of the app takes, and downloading or erasing everything about a person.
