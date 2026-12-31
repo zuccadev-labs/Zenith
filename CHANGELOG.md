@@ -40,6 +40,9 @@
 
 ### Fixed
 
+- **FerretDB:** many writes of the same unique value at once could answer 500 after half a minute instead of 409: PostgreSQL
+  undoes one a second, and Zenith ran it again while the others were still waiting, which never let them finish. It now
+  comes back when they are out.
 - **Erasing a person** (`DELETE /gdpr/user/:userId`) also deletes their account in engine-auth, sessions, keys, push
   subscriptions and files, can be repeated after a failure and leaves an audit entry; the export lists their files and no
   longer carries session tokens.
