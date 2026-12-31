@@ -196,6 +196,33 @@ accountLinks: {
   (`mail.<dominio>`), y conviene una política DMARC.
 - **El mismo adaptador** sirve `Zen.Cloud.sendEmail`.
 
+## Cambiar una clave del entorno
+
+Estas cinco se cambian sin perder lo que ya cifraron o firmaron: `WEBHOOK_SECRETS_KEY`, `ZENITH_CHANNEL_SECRETS_KEY`,
+`ZENITH_SFU_SECRETS_KEY`, `FILE_SIGNING_KEY` y `AUDIT_SIGNING_KEY`.
+
+1. Pon la clave nueva en su variable y la que había en la misma con `_PREVIOUS`:
+
+   ```sh
+   WEBHOOK_SECRETS_KEY=…            # la nueva: openssl rand -hex 32
+   WEBHOOK_SECRETS_KEY_PREVIOUS=…   # la que había
+   ```
+
+2. Reinicia todas las réplicas. Al arrancar, Zenith vuelve a cifrar con la nueva lo que guardó con la otra y lo dice en el log:
+   `[webhooks] WEBHOOK_SECRETS_KEY: 3 endpoint(s) sealed with the new key.`
+3. Quita la variable `_PREVIOUS` y reinicia. Cuándo, según la clave:
+
+| Clave                                                  | Cuándo quitar la anterior                                                               |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `ZENITH_CHANNEL_SECRETS_KEY`, `ZENITH_SFU_SECRETS_KEY` | Cuando el arranque haya terminado en todas las réplicas                                 |
+| `WEBHOOK_SECRETS_KEY`                                  | A los 4 días: hasta entonces puede quedar un evento por entregar cifrado con ella       |
+| `FILE_SIGNING_KEY`                                     | Cuando caduquen las URLs ya entregadas: 7 días como mucho                               |
+| `AUDIT_SIGNING_KEY`                                    | Cuando ya no necesites comprobar las entradas firmadas con ella: no se vuelven a firmar |
+
+Mientras se reinician una a una, una réplica que aún no tiene la clave nueva no abre lo que otra ya ha vuelto a cifrar: los
+webhooks se reintentan solos, y un buzón puede fallar esos minutos. Si la clave se ha filtrado, cambia también lo que
+protegía: los secretos de los webhooks y las credenciales de los buzones.
+
 ## Variables de entorno
 
 Las que lee el motor en cualquier proyecto. Las de un proyecto `zen` (`ZENITH_APP_ID`, `ZENITH_MASTER_KEY`,

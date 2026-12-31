@@ -42,7 +42,14 @@ import {
   pathParams,
   sortResults,
 } from "../../core/trait-utils.ts";
-import { isSealed, randomBytes, seal, toBase64Url, unseal } from "../../core/crypto.ts";
+import {
+  isSealed,
+  previousKey,
+  randomBytes,
+  seal,
+  toBase64Url,
+  unsealEither,
+} from "../../core/crypto.ts";
 import {
   generateChallenge,
   generateWebhookSecret,
@@ -148,6 +155,8 @@ export interface WebhookManagerOptions {
   readonly policy?: OutboundPolicy;
   /** Clave de cifrado de los secretos. Por defecto, `WEBHOOK_SECRETS_KEY`. */
   readonly secretsKey?: string;
+  /** The one before, while it changes. By default, `WEBHOOK_SECRETS_KEY_PREVIOUS`. */
+  readonly formerSecretsKey?: string;
   readonly fetcher?: DeliveryDeps["fetcher"];
   readonly now?: () => number;
   /** Production rules (no plaintext secrets, `ZENITH_WEBHOOKS_ALLOW_PRIVATE` ignored). Default: the boot's mode. */
@@ -185,6 +194,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
       const production = options.production ?? productionMode();
       const policy: OutboundPolicy = options.policy ?? webhookOutboundPolicy(production, envFlag);
       const secretsKey = options.secretsKey ?? envFlag("WEBHOOK_SECRETS_KEY");
+      const formerKey = options.formerSecretsKey ?? previousKey("WEBHOOK_SECRETS_KEY");
       if (!secretsKey && production) {
         console.warn(
           "[webhooks] WEBHOOK_SECRETS_KEY is not set: creating a webhook endpoint or rotating its secret is refused in production.",
@@ -226,7 +236,34 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         if (!secretsKey) {
           throw new Error("A webhook secret is encrypted but WEBHOOK_SECRETS_KEY is not set.");
         }
-        return await unseal(secretsKey, value, `webhook:${endpointId}`);
+        return (await unsealEither(secretsKey, formerKey, value, `webhook:${endpointId}`)).text;
+      };
+      /** Seals with the key of now the endpoint secrets the key before sealed, so that one can be taken away. */
+      const renewSecrets = async () => {
+        if (!secretsKey || !formerKey) return;
+        let renewed = 0;
+        for (const ep of await db.find(ENDPOINT_CLASS, {}, { limit: 100_000 })) {
+          let changed = false;
+          const secrets = await Promise.all((ep.secrets ?? []).map(async (s: any) => {
+            if (!isSealed(s.value)) return s;
+            const { text, old } = await unsealEither(
+              secretsKey,
+              formerKey,
+              s.value,
+              `webhook:${ep.objectId}`,
+            );
+            changed ||= old;
+            return old ? { ...s, value: await protect(text, ep.objectId) } : s;
+          }));
+          // Only over what was read: a rotation made meanwhile stays.
+          if (
+            changed &&
+            await db.updateIf(ENDPOINT_CLASS, ep.objectId, { updatedAt: ep.updatedAt }, { secrets })
+          ) renewed++;
+        }
+        console.log(
+          `[webhooks] WEBHOOK_SECRETS_KEY: ${renewed} endpoint(s) sealed with the new key.`,
+        );
       };
       const secretsOf = async (endpoint: any): Promise<string[]> => {
         const t = clock();
@@ -364,7 +401,12 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           if (!secretsKey) {
             throw new Error("A webhook message is encrypted but WEBHOOK_SECRETS_KEY is not set.");
           }
-          return await unseal(secretsKey, m.body, `webhook-message:${m.messageId}`);
+          return (await unsealEither(
+            secretsKey,
+            formerKey,
+            m.body,
+            `webhook-message:${m.messageId}`,
+          )).text;
         },
         policy,
         emit: (event, payload) => {
@@ -420,6 +462,9 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         startBackground() {
           if (timer !== null) return;
           void ensureIndexes(db, "webhooks", WEBHOOK_INDEXES);
+          void renewSecrets().catch((e) =>
+            console.warn(`[webhooks] the secrets keep the key before: ${(e as Error).message}`)
+          );
           timer = setInterval(
             () =>
               void runOnce().catch((e) =>

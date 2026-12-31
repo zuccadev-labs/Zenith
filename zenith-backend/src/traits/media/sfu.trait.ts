@@ -28,7 +28,14 @@
  * for, taken once each, and count the seconds each person was connected (metering piece, `media:seconds`).
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { hmacSha256Hex, randomHex, seal, sha256Hex, unseal } from "../../core/crypto.ts";
+import {
+  hmacSha256Hex,
+  previousKey,
+  randomHex,
+  seal,
+  sha256Hex,
+  unsealEither,
+} from "../../core/crypto.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import {
@@ -314,9 +321,9 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
       )).slice(0, 40);
 
     // ── Servers ──────────────────────────────────────────────────────────────
+    const readEnv = (n: string) => (settings().env ?? ((x: string) => Deno.env.get(x)))(n);
     const secretsKey = () => {
-      const read = settings().env ?? ((n: string) => Deno.env.get(n));
-      const key = read(SFU_SECRETS_KEY_ENV)?.trim();
+      const key = readEnv(SFU_SECRETS_KEY_ENV)?.trim();
       if (!key || key.length < 32) {
         throw refuse(
           ZenithErrorCode.NOT_INITIALIZED,
@@ -334,11 +341,36 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
         allowInsecure: !settings().production,
         now: settings().now,
       });
+    const openServer = (s: { tenantId: string; secret: string }) =>
+      unsealEither(
+        secretsKey(),
+        previousKey(SFU_SECRETS_KEY_ENV, readEnv),
+        s.secret,
+        `media-server:${s.tenantId}`,
+      );
+    /** Seals with the key of now what the key before sealed, so that one can be taken away. */
+    const renewServers = async () => {
+      if (!previousKey(SFU_SECRETS_KEY_ENV, readEnv)) return;
+      let renewed = 0;
+      for (const s of await db.find(MEDIA_SERVER_CLASS, {}, { limit: 100_000 })) {
+        if (!s.secret) continue; // the namespace
+        const { text, old } = await openServer(s);
+        if (!old) continue;
+        const secret = await seal(secretsKey(), text, `media-server:${s.tenantId}`);
+        // Only over what was read: a server saved meanwhile stays.
+        if (await db.updateIf(MEDIA_SERVER_CLASS, s.objectId, { secret: s.secret }, { secret })) {
+          renewed++;
+        }
+      }
+      console.log(
+        `[media-sfu] ${SFU_SECRETS_KEY_ENV}: ${renewed} server(s) sealed with the new key.`,
+      );
+    };
     const ownServer = async (tenantId: string): Promise<SfuProvider | null> => {
       const id = await serverId(tenantId);
       const s = await db.read(MEDIA_SERVER_CLASS, id);
       if (!s) return null;
-      const secret = await unseal(secretsKey(), s.secret, `media-server:${tenantId}`);
+      const secret = (await openServer({ tenantId, secret: s.secret })).text;
       return await build({
         type: "livekit",
         url: s.url,
@@ -1293,6 +1325,9 @@ export const MediaSfuTrait: AnyTraitDescriptor = createTraitDescriptor({
           if (!cfg) return;
           timer ??= setInterval(run, cfg.recheckMs);
           Deno.unrefTimer(timer as unknown as number);
+          void renewServers().catch((e) =>
+            console.warn(`[media-sfu] servers keep the key before: ${(e as Error).message}`)
+          );
           await ensureIndexes(db, "media-sfu", [
             [MEDIA_SESSION_CLASS, { room: 1, status: 1 }],
             [MEDIA_SESSION_CLASS, { status: 1, leaseUntil: 1 }],
