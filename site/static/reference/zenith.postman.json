@@ -10119,6 +10119,410 @@
       ]
     },
     {
+      "name": "Files",
+      "item": [
+        {
+          "name": "Lee los metadatos propios de un archivo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/files/:appId/metadata/:filename",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "files",
+                ":appId",
+                "metadata",
+                ":filename"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista tus archivos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consulta el bucket propio de un cliente, sin su clave",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                "tenants",
+                ":tenantId",
+                "bucket"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guarda el bucket propio de un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                "tenants",
+                ":tenantId",
+                "bucket"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita el bucket propio de un cliente y su clave",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                "tenants",
+                ":tenantId",
+                "bucket"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un archivo que puedes escribir",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/:filename",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                ":filename"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sustituye la ACL de un archivo",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/:filename/acl",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                ":filename",
+                "acl"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea una URL de descarga firmada",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/files/:filename/url",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "files",
+                ":filename",
+                "url"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Empieza una subida reanudable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Dice por dónde va una subida reanudable",
+          "request": {
+            "method": "HEAD",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads",
+                ":uploadId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Añade bytes a una subida reanudable",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads",
+                ":uploadId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancela una subida reanudable",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads",
+                ":uploadId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH, HEAD o DELETE de una subida para quien no puede mandarlos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "uploads",
+                ":uploadId"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Storage",
       "item": [
         {
@@ -13073,6 +13477,45 @@
     {
       "name": "Schema",
       "item": [
+        {
+          "name": "Crea el esquema de la clase que dice el cuerpo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/schemas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "schemas"
+              ]
+            }
+          },
+          "response": []
+        },
         {
           "name": "Lista los esquemas",
           "request": {
@@ -21040,385 +21483,6 @@
                 "zen",
                 "features",
                 ":id"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Files",
-      "item": [
-        {
-          "name": "Lista tus archivos",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/zen/files",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "files"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Consulta el bucket propio de un cliente, sin su clave",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "files",
-                "tenants",
-                ":tenantId",
-                "bucket"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Guarda el bucket propio de un cliente",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "files",
-                "tenants",
-                ":tenantId",
-                "bucket"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Quita el bucket propio de un cliente y su clave",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/zen/files/tenants/:tenantId/bucket",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "files",
-                "tenants",
-                ":tenantId",
-                "bucket"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Borra un archivo que puedes escribir",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/zen/files/:filename",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "files",
-                ":filename"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Sustituye la ACL de un archivo",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/zen/files/:filename/acl",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "files",
-                ":filename",
-                "acl"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Crea una URL de descarga firmada",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/zen/files/:filename/url",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "files",
-                ":filename",
-                "url"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Empieza una subida reanudable",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/zen/uploads",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "uploads"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Dice por dónde va una subida reanudable",
-          "request": {
-            "method": "HEAD",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "uploads",
-                ":uploadId"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Añade bytes a una subida reanudable",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "uploads",
-                ":uploadId"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Cancela una subida reanudable",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "uploads",
-                ":uploadId"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "PATCH, HEAD o DELETE de una subida para quien no puede mandarlos",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/zen/uploads/:uploadId",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "zen",
-                "uploads",
-                ":uploadId"
               ]
             }
           },

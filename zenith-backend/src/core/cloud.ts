@@ -263,7 +263,10 @@ export interface CloudBeforeFindRequest {
  *   {@link ZenithError}: the client gets HTTP 400 with that Parse code (141 when only a message is given).
  * - `response.success(value)` sets the result; it wins over what the handler returns.
  *
- * Both only count while the handler runs: the handler has to return (or await) its work. A `success` or `error`
+ * - `response.status(201)` and `response.header("Location", url)`, which can be chained, go with the result over HTTP.
+ *   An error keeps its own status, and a call from code or MCP has no HTTP answer to put them on.
+ *
+ * They only count while the handler runs: the handler has to return (or await) its work. A `success` or `error`
  * called later, from a callback the handler did not wait for, is logged and ignored.
  */
 export interface CloudFunctionResponse {
@@ -278,7 +281,23 @@ export interface CloudFunctionResponse {
   ): never;
   /** Sets the function's result; it wins over what the handler returns. */
   success(value?: unknown): void;
+  /** The HTTP status that goes with the result: from 200 to 599. */
+  status(code: number): CloudFunctionResponse;
+  /** An HTTP header that goes with the result. Not the type nor the length: the body is always the JSON result. */
+  header(name: string, value: string): CloudFunctionResponse;
 }
+
+/** What a function sets on its HTTP answer besides the result. */
+export interface CloudFunctionHead {
+  status: number;
+  headers: Headers;
+}
+const BODY_HEADERS = new Set([
+  "content-type",
+  "content-length",
+  "content-encoding",
+  "transfer-encoding",
+]);
 
 /** A Cloud Function handler: `(request, response)`; declaring `response` is optional. */
 export type CloudFunctionHandler = (
@@ -295,6 +314,7 @@ export async function invokeCloudFunction(
   request: CloudFunctionRequest,
   name = "function",
   timeoutMs?: number,
+  head: CloudFunctionHead = { status: 200, headers: new Headers() },
 ): Promise<unknown> {
   let running = true;
   let succeeded = false;
@@ -323,6 +343,23 @@ export async function invokeCloudFunction(
     }
     succeeded = true;
     result = value;
+  };
+  response.status = (code) => {
+    if (!Number.isInteger(code) || code < 200 || code > 599) {
+      throw new TypeError(`response.status takes a number from 200 to 599, not ${code}.`);
+    }
+    if (running) head.status = code;
+    return response;
+  };
+  response.header = (key, value) => {
+    if (BODY_HEADERS.has(key.toLowerCase())) {
+      throw new TypeError(`response.header cannot set ${key}: the body is the JSON result.`);
+    }
+    if (!running) return response;
+    // Each cookie is a header of its own.
+    if (key.toLowerCase() === "set-cookie") head.headers.append(key, value);
+    else head.headers.set(key, value);
+    return response;
   };
   // The function's micro-app, for what it emits (Zen.Events): known from its name, never from the caller.
   const app = appOfFunction(name)?.id;

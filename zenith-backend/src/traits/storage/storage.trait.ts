@@ -968,6 +968,28 @@ export const FileStorageTrait = createTraitDescriptor({
       },
       {
         method: "GET" as const,
+        path: "/files/:appId/metadata/:filename",
+        access: "public" as const,
+        readOnly: false,
+        _openapi: {
+          summary: "Lee los metadatos propios de un archivo",
+          description:
+            "Los que puso quien lo subió (`Parse.File.addMetadata`), si quien pregunta puede leer el archivo por su ACL. Si no puede, o no existe, responde `{}`: no dice cuál de las dos.",
+          tags: ["Files"],
+        },
+        handler: async (_req: Request, ctx: any) => {
+          const name = decodeURIComponent(String(ctx?.params?.filename ?? ""));
+          const [file] = await db.find("_File", { name });
+          const metadata = file && reaches(file, "r", ctx)
+            ? file.metadata?.custom ?? {}
+            : undefined;
+          return new Response(wireJson(metadata ? { metadata } : {}), {
+            headers: { "content-type": "application/json", "cache-control": PRIVATE_NO_STORE },
+          });
+        },
+      },
+      {
+        method: "GET" as const,
         path: "/zen/files",
         access: "user" as const,
         scope: "files:read" as const,
@@ -1277,6 +1299,7 @@ export const FileStorageTrait = createTraitDescriptor({
       [`GET ${BUCKET_PATH}`]: bucketAnswer,
       [`PUT ${BUCKET_PATH}`]: bucketAnswer,
       [`DELETE ${BUCKET_PATH}`]: object({ removed: "boolean!" }),
+      "GET /files/:appId/metadata/:filename": object({ metadata: "object" }),
       "GET /zen/files": results(object({
         __type: "string!",
         name: "string!",

@@ -60,6 +60,10 @@ Deno.test({
         Zen.Cloud.define("hello", (r: Any) => `hello ${r.params.name}, ${r.user?.id ?? "nobody"}`, {
           requireUser: true,
         });
+        Zen.Cloud.define("made", (_r: Any, response: Any) => {
+          response.status(201).header("Location", "/orders/7").header("X-Total", "3");
+          return { id: 7 };
+        }, { requireUser: true });
         Zen.Cloud.define("twice", () => "ok", {
           requireUser: true,
           rateLimit: { requestCount: 2, requestTimeWindow: 3_600_000, zone: "user" },
@@ -140,6 +144,20 @@ Deno.test({
           addField: {},
         });
         await s.save(master);
+        const schemas = async (body: unknown, key = masterKey) => {
+          const res = await fetch(`${base}/schemas`, {
+            method: "POST",
+            headers: { "X-Parse-Application-Id": appId, "X-Parse-Master-Key": key },
+            body: JSON.stringify(body),
+          });
+          return [res.status, await res.json()] as [number, Any];
+        };
+        const named = { className: "Named", fields: { n: { type: "Number" } } };
+        const [ok, schema] = await schemas(named);
+        assertEquals([ok, schema.className, schema.fields.n], [200, "Named", { type: "Number" }]);
+        assertEquals((await schemas(named))[1].code, 103);
+        assertEquals((await schemas({ fields: {} }))[1].code, 135);
+        assertEquals((await schemas({ className: "Other" }, "wrong"))[0], 401);
         assertEquals(
           (await new Parse.Schema("Post").get(master)).fields.author.targetClass,
           "_User",
@@ -336,6 +354,22 @@ Deno.test({
         });
         const [newest] = (await list.json()).results;
         assertEquals([newest.metadata, newest.tags], [{ from: "añil" }, { kind: "note" }]);
+        const metadata = async (name: string, headers = {}) => {
+          const res = await fetch(
+            `${base}/files/${appId}/metadata/${encodeURIComponent(name)}`,
+            { headers: { "X-Parse-Application-Id": appId, ...headers } },
+          );
+          return [res.status, await res.json()];
+        };
+        assertEquals(
+          await metadata(tagged.name(), { "X-Parse-Session-Token": ana.getSessionToken() }),
+          [
+            200,
+            { metadata: { from: "añil" } },
+          ],
+        );
+        assertEquals(await metadata(tagged.name()), [200, {}], "ana's file says nothing to others");
+        assertEquals(await metadata("none.txt"), [200, {}]);
         const p = await post("with file", { cover: file }).save(null, as(ana));
         const cover = async (o: Any) =>
           (await new Parse.Query("Post").get(p.id, o)).get("cover").url();
@@ -350,6 +384,20 @@ Deno.test({
           await Parse.Cloud.run("hello", { name: "ana" }, as(ana)),
           `hello ana, ${ana.id}`,
         );
+        assertEquals(await Parse.Cloud.run("made", {}, as(ana)), { id: 7 });
+        const made = await fetch(`${base}/functions/made`, {
+          method: "POST",
+          headers: {
+            "X-Parse-Application-Id": appId,
+            "X-Parse-Session-Token": ana.getSessionToken(),
+          },
+          body: "{}",
+        });
+        assertEquals([made.status, await made.json()], [201, { result: { id: 7 } }]);
+        assertEquals([made.headers.get("location"), made.headers.get("x-total")], [
+          "/orders/7",
+          "3",
+        ]);
         for (const want of ["ok", "ok"]) {
           assertEquals(await Parse.Cloud.run("twice", {}, as(ana)), want);
         }

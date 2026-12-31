@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 712 rutas con todas las piezas: 369 se montan con las piezas por defecto y 343 son de piezas opcionales, marcadas en su página.
+Documenta 714 rutas con todas las piezas: 371 se montan con las piezas por defecto y 343 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 246 son master, 377 son de usuario y 89 son públicas.
+De ellas, 247 son master, 377 son de usuario y 90 son públicas.
 
 ## Errores
 
@@ -46,9 +46,9 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Recuperación de cuenta](./02-recuperacion-de-cuenta.md)   | 9     | Restablecer la contraseña y verificar el email. Todavía responden 501.                                             |
 | [API keys](./03-api-keys.md)                               | 4     | Crear, listar, revocar y rotar las API keys de la app.                                                             |
 | [Objetos](./04-objetos.md)                                 | 12    | Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote e instalaciones de dispositivos.  |
-| [Esquemas y migraciones](./05-esquemas-y-migraciones.md)   | 9     | Clases, campos y CLP de cada clase; aplicar y revertir migraciones.                                                |
+| [Esquemas y migraciones](./05-esquemas-y-migraciones.md)   | 10    | Clases, campos y CLP de cada clase; aplicar y revertir migraciones.                                                |
 | [Archivos](./06-archivos.md)                               | 4     | Subir, descargar y borrar archivos, y descargarlos con una URL firmada.                                            |
-| [Permisos de archivos](./07-permisos-de-archivos.md)       | 12    | Cambiar la ACL de un archivo y crear una URL de descarga firmada.                                                  |
+| [Permisos de archivos](./07-permisos-de-archivos.md)       | 13    | Cambiar la ACL de un archivo y crear una URL de descarga firmada.                                                  |
 | [Cloud Code](./08-cloud-code.md)                           | 6     | Ejecutar funciones de Cloud Code y encolar jobs.                                                                   |
 | [Hooks de Parse Server](./09-hooks-de-parse-server.md)     | 8     | Hooks de funciones y de triggers que llaman a una URL externa, como en Parse Server.                               |
 | [Webhooks](./10-webhooks.md)                               | 14    | Endpoints de webhook firmados: alta, pausa, reenvío, rotación del secreto e historial de entregas.                 |

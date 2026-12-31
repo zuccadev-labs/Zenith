@@ -30,14 +30,16 @@ function boot() {
   const route = (caps["cloudcode-routes"] as any[]).find((r) =>
     r.path === "/functions/:functionName"
   );
-  const call = async (name: string, params: unknown = {}) => {
-    const res: Response = await route.handler(
+  const send = (name: string, params: unknown = {}): Promise<Response> =>
+    route.handler(
       new Request(`http://x/functions/${name}`, { method: "POST", body: JSON.stringify(params) }),
       { masterKey: true, master: true },
     );
+  const call = async (name: string, params: unknown = {}) => {
+    const res = await send(name, params);
     return { status: res.status, body: await res.json() };
   };
-  return { cloud: caps.cloud, call };
+  return { cloud: caps.cloud, call, send };
 }
 
 Deno.test("cloud response: response.error(code, message) answers 400 with that Parse code", async () => {
@@ -150,4 +152,46 @@ Deno.test("the fields a ZenithError adds reach the caller of a function, never o
     status: 400,
     body: { reason: "why", code: 142, error: "no" },
   });
+});
+
+Deno.test("cloud response: status and headers go with the result, never with an error nor over the body", async () => {
+  const { cloud } = boot();
+  const head = () => ({ status: 200, headers: new Headers() });
+  const run = async (name: string) => {
+    const h = head();
+    const out = await cloud.run(name, {}, { master: true, head: h });
+    return [out, h.status, [...h.headers]];
+  };
+  cloud.define(
+    "made",
+    (_r: unknown, response: any) =>
+      response.status(201).header("X-Total", "1").header("x-total", "3")
+        .header("Set-Cookie", "a=1").header("Set-Cookie", "b=2") && "ok",
+  );
+  assertEquals(await run("made"), [
+    "ok",
+    201,
+    [["set-cookie", "a=1"], ["set-cookie", "b=2"], ["x-total", "3"]],
+  ]);
+  for (const bad of [100, 600, 200.5, "201"]) {
+    cloud.define("bad", (_r: unknown, response: any) => response.status(bad));
+    await assertRejects(() => run("bad"), TypeError);
+  }
+  cloud.define(
+    "type",
+    (_r: unknown, response: any) => response.header("Content-Type", "text/html"),
+  );
+  await assertRejects(() => run("type"), TypeError);
+});
+
+Deno.test("cloud response: over HTTP", async () => {
+  const caps = boot();
+  caps.cloud.define("none", (_r: unknown, response: any) => void response.status(204));
+  caps.cloud.define("refused", (_r: unknown, response: any) => {
+    response.status(201);
+    response.error(137, "Duplicated");
+  });
+  const res = await caps.send("none");
+  assertEquals([res.status, await res.text()], [204, ""]);
+  assertEquals((await caps.send("refused")).status, 400);
 });

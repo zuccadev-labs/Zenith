@@ -21,6 +21,7 @@ import type {
 } from "../../core/cloud.ts";
 import {
   _cloudCodeRegistry,
+  type CloudFunctionHead,
   type CustomRouteConfig,
   customRoutes,
   functionLog,
@@ -368,9 +369,10 @@ export const CloudCodeTrait = createTraitDescriptor({
         // The second argument is Parse's `response`: callable as `response(code, message)`, with `.error()` and
         // `.success()`. The code is a Parse error code, not an HTTP status.
         const keyScopes = context.keyScopes;
+        const head = context.head as CloudFunctionHead | undefined;
         // A public function starts no chain: it serves an API key as it serves an anonymous caller, helpers included.
         if (!Array.isArray(keyScopes) || functionAccess(entry.validator) === "public") {
-          return await invokeCloudFunction(fn, request, name, entry.validator?.timeoutMs);
+          return await invokeCloudFunction(fn, request, name, entry.validator?.timeoutMs, head);
         }
         // An API key invoked this function: the chain it starts keeps the key's scopes, so every Zen.Cloud.run in
         // it reaches only what the key covers (core/context.ts keyChain). HTTP and MCP both run through here.
@@ -380,7 +382,7 @@ export const CloudCodeTrait = createTraitDescriptor({
             ...(store ?? { appId: appToUse("cloud.run") ?? "" }),
             keyChain: { scopes: keyScopes.map(String) },
           },
-          () => invokeCloudFunction(fn, request, name, entry.validator?.timeoutMs),
+          () => invokeCloudFunction(fn, request, name, entry.validator?.timeoutMs, head),
         );
       },
 
@@ -817,7 +819,9 @@ export const CloudCodeTrait = createTraitDescriptor({
               headers: { "content-type": "application/json" },
             });
           try {
+            const head: CloudFunctionHead = { status: 200, headers: new Headers() };
             const result = await traitApi.run(functionName, body, {
+              head,
               user: ctx?.user,
               master: ctx?.master === true || ctx?.masterKey === true,
               apiKey: !!ctx?.apiKey && !ctx?.user,
@@ -832,7 +836,11 @@ export const CloudCodeTrait = createTraitDescriptor({
               tenantId: ctx?.tenantId,
               license: ctx?.license,
             });
-            return json(200, { result });
+            head.headers.set("content-type", "application/json");
+            return new Response(
+              [204, 205, 304].includes(head.status) ? null : wireJson({ result }),
+              head,
+            );
           } catch (e: unknown) {
             // Parse Server: HTTP 400 with the Parse error code (142 validation, 141 script failed or unknown
             // function, or whatever code the function chose with response.error). Before, the code was used as

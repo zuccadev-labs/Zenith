@@ -10,6 +10,8 @@
 
 ### Added
 
+- **Parse parity:** `response.status()` and `response.header()` in Cloud Functions, `POST /schemas` with the class name in the
+  body, and `GET /files/:appId/metadata/:filename` for whoever may read the file.
 - **Secrets from Vault on Kubernetes:** `vault.secretPath` in the chart turns the keys of a Vault secret into the variables of the pod.
   Before, `vault.enabled` started the agent and delivered nothing. `VAULT_TOKEN_FILE` reads the token an agent keeps renewed.
 - **Audit trail:** with MongoDB or FerretDB each entry of `_AuditLog` has a number, so a deleted one leaves a hole.
@@ -19,6 +21,11 @@
   `order`, which were refused with a 102.
 - **SDK (zenith-client):** `containsAllStartingWith`, `ZenithBatch.run(…, { transaction: true })`, and `matchesQuery` keeps the limit
   and the order of the query inside; it dropped them. With a server before 0.18.0, a subquery that has them answers 102.
+- **Audit trail:** with MongoDB or FerretDB each entry of `_AuditLog` has a number, so a deleted one leaves a hole.
+  `GET /compliance/audit/check` says which are missing or altered, and the business dashboard warns. An entry recorded inside a
+  transaction that is undone now stays.
+- **Secrets from Vault on Kubernetes:** `vault.secretPath` in the chart turns the keys of a Vault secret into the variables of the pod.
+  Before, `vault.enabled` started the agent and delivered nothing. `VAULT_TOKEN_FILE` reads the token an agent keeps renewed.
 - **`GET /sessions` and `Parse.Query("_Session")`:** a signed-in user lists their own sessions, without the `sessionToken` (only its
   hash is stored).
 - **LiveQuery `watch`** (`query.watch("field")`): an update or a creation is sent only if it touches one of those fields.
@@ -54,6 +61,16 @@
 
 ### Fixed
 
+- **Vault token:** it was never renewed, so Zenith lost Vault when it expired. It is now renewed at 80 % of its life, and every 30
+  seconds while that fails.
+- **Chart, `values-prod.yaml`:** the MongoDB port was inside the labels.
+- **Chart:** a pod has one hour to start instead of 150 seconds, so the migrations of a large database can end.
+- **Erasing a person** (`DELETE /gdpr/user/:userId`) also deletes their account in engine-auth, sessions, keys, push
+  subscriptions and files, can be repeated after a failure and leaves an audit entry; the export lists their files and no
+  longer carries session tokens.
+- **SDK (zenith-client):** `ZenithERP`, `ZenithAutomation`, `ZenithCSV.import` and `ZenithCalendar.bookSlot` call routes of the master key
+  and never sent it, so they were always refused. A server that has it in `Zenith.initialize` can now use them.
+  `ZenithERP.Orders` and `Invoices` read as the signed-in person unless told `{ useMasterKey: true }`.
 - **SDK (zenith-client):** `ZenithERP`, `ZenithAutomation`, `ZenithCSV.import` and `ZenithCalendar.bookSlot` call routes of the master key
   and never sent it, so they were always refused. A server that has it in `Zenith.initialize` can now use them.
   `ZenithERP.Orders` and `Invoices` read as the signed-in person unless told `{ useMasterKey: true }`.

@@ -13,6 +13,7 @@ Cambiar la ACL de un archivo y crear una URL de descarga firmada.
 
 | Operación                                                                                       | Ruta                                          | Acceso  |
 | ----------------------------------------------------------------------------------------------- | --------------------------------------------- | ------- |
+| [Lee los metadatos propios de un archivo](#get-files-appid-metadata-filename)                   | `GET /files/{appId}/metadata/{filename}`      | Pública |
 | [Lista tus archivos](#get-zen-files)                                                            | `GET /zen/files`                              | Usuario |
 | [Borra un archivo que puedes escribir](#delete-zen-files-filename)                              | `DELETE /zen/files/{filename}`                | Usuario |
 | [Sustituye la ACL de un archivo](#put-zen-files-filename-acl)                                   | `PUT /zen/files/{filename}/acl`               | Usuario |
@@ -25,6 +26,31 @@ Cambiar la ACL de un archivo y crear una URL de descarga firmada.
 | [PATCH, HEAD o DELETE de una subida para quien no puede mandarlos](#post-zen-uploads-uploadid)  | `POST /zen/uploads/{uploadId}`                | Pública |
 | [Añade bytes a una subida reanudable](#patch-zen-uploads-uploadid)                              | `PATCH /zen/uploads/{uploadId}`               | Pública |
 | [Cancela una subida reanudable](#delete-zen-uploads-uploadid)                                   | `DELETE /zen/uploads/{uploadId}`              | Pública |
+
+## Lee los metadatos propios de un archivo {#get-files-appid-metadata-filename}
+
+`GET /files/{appId}/metadata/{filename}`
+
+**Acceso:** pública, sin credenciales.
+
+Los que puso quien lo subió (`Parse.File.addMetadata`), si quien pregunta puede leer el archivo por su ACL. Si no puede, o no existe, responde `{}`: no dice cuál de las dos.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `appId`    | ruta | `string` | Sí        |
+| `filename` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `metadata`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/files/<appId>/metadata/<filename>" \
+  -H "X-Parse-Application-Id: miapp"
+```
 
 ## Lista tus archivos {#get-zen-files}
 

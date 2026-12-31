@@ -14,6 +14,7 @@ Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
 | Operación                                                                                   | Ruta                               | Acceso |
 | ------------------------------------------------------------------------------------------- | ---------------------------------- | ------ |
 | [Lista los esquemas](#get-schemas)                                                          | `GET /schemas`                     | Master |
+| [Crea el esquema de la clase que dice el cuerpo](#post-schemas)                             | `POST /schemas`                    | Master |
 | [Lee el esquema de una clase](#get-schemas-classname)                                       | `GET /schemas/{className}`         | Master |
 | [Crea el esquema de una clase](#post-schemas-classname)                                     | `POST /schemas/{className}`        | Master |
 | [Actualiza un esquema](#put-schemas-classname)                                              | `PUT /schemas/{className}`         | Master |
@@ -38,6 +39,40 @@ Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
 curl "http://localhost:1409/schemas" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Crea el esquema de la clase que dice el cuerpo {#post-schemas}
+
+`POST /schemas`
+
+**Acceso:** master key.
+
+Como `POST /schemas/:className`, con el nombre en `className` del cuerpo.
+
+**Cuerpo** (`application/json`)
+
+| Nombre                  | Tipo     | Requerido |
+| ----------------------- | -------- | --------- |
+| `fields`                | `object` | No        |
+| `classLevelPermissions` | `object` | No        |
+| `clp`                   | `object` | No        |
+| `indexes`               | `object` | No        |
+
+**Respuestas**
+
+- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `systemClass`, `definedBy`, `createdAt`, `updatedAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/schemas" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
