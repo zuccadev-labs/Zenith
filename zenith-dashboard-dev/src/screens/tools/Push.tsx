@@ -7,7 +7,7 @@ import { useAction } from "@core/ui/use-action";
 import { appAtom, audiencesAtom, canWriteAtom, dialogAtom, operatorAtom, pushesAtom, serverFeaturesAtom } from "../../state";
 import { tools } from "../../i18n/tools";
 import { useSlug } from "../../ui/navigation";
-import { Loaded, Page, Refresh } from "../../ui/Page";
+import { LatestOnly, Loaded, Page, Refresh } from "../../ui/Page";
 import { StatusBadge } from "./Cloud";
 import { readObject, useDates } from "./format";
 
@@ -240,6 +240,8 @@ function Sent() {
     return typeof alert === "string" ? alert : payload;
   };
   return (
+    <>
+    <LatestOnly rows={pushes.data} max={100} />
     <Loaded of={pushes} reload={reload}>
       {(rows) =>
         rows.length
@@ -275,6 +277,7 @@ function Sent() {
           )
           : <EmptyState icon="paper-airplane" headingLevel={2} title={t("noPushes")} />}
     </Loaded>
+    </>
   );
 }
 

@@ -949,7 +949,7 @@ jobs:
             helm template zenith zenith $many --set persistence.shared=true > /dev/null
           done
           # With Vault, the container reads the secret before it starts, and Zenith the token the agent renews.
-          helm template zenith zenith --set vault.enabled=true,vault.secretPath=secret/data/zenith > "$RUNNER_TEMP/chart/vault.yaml"
+          helm template zenith zenith -n zenith --set vault.enabled=true,vault.secretPath=secret/data/zenith > "$RUNNER_TEMP/chart/vault.yaml"
           for part in "export {{ \$k }}=" ". /vault/secrets/env; exec /app/zenith-server" "value: /vault/secrets/token" "agent-inject-token: \"true\""; do
             grep -qF -- "$part" "$RUNNER_TEMP/chart/vault.yaml" || { echo "::error::the chart with Vault lacks: $part"; exit 1; }
           done
@@ -976,7 +976,7 @@ jobs:
               -cache /schemas \
               -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-              /m/values.yaml /m/values-prod.yaml
+              /m/values.yaml /m/values-prod.yaml /m/vault.yaml
           }
           check || { sleep 20; check; } || { sleep 60; check; }
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

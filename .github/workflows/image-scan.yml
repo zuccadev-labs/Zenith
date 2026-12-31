@@ -1,0 +1,27 @@
+# The image that is published, scanned every week: a vulnerability found after its release does not show in CI, which
+# only scans what it builds. A red run means: publish a new version.
+name: image scan
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    name: published image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: The version published last
+        id: version
+        run: echo "version=$(curl -fsS https://jsr.io/@zuccadev-labs/zenith/meta.json | jq -er .latest)" >> "$GITHUB_OUTPUT"
+      - name: Trivy (CRITICAL/HIGH with a fix available)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/zuccadev-labs/zenith-backend:${{ steps.version.outputs.version }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH

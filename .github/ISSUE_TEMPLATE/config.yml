@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://zuccadev-labs.github.io/Zenith/
+    about: Guides, reference and common problems.
+  - name: Security problem
+    url: https://github.com/zuccadev-labs/Zenith/security/advisories/new
+    about: Report it in private.
