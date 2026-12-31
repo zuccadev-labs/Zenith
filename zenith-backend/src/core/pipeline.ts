@@ -28,6 +28,7 @@ import {
   verifyInternalToken,
 } from "../security/internal-token.ts";
 import { audit } from "../security/api-keys/audit.ts";
+import { ipAllowed, parseCidr } from "./net.ts";
 import {
   auditInternalGrantUsed,
   auditMasterKeyRefused,
@@ -177,8 +178,12 @@ export function proxyBootWarnings(
   production: boolean,
   env: string | undefined = Deno.env.get("ZENITH_MASTER_KEY_HTTP"),
 ): string[] {
-  if (!production) return [];
-  const out: string[] = [];
+  const out = (config.trustedProxies ?? []).filter((p) => !parseCidr(p)).map((p) =>
+    `[ZenithBoot] trustedProxies: ${
+      JSON.stringify(p)
+    } is not an address nor a range (10.0.0.0/16) and is ignored.`
+  );
+  if (!production) return out;
   if (!config.trustedProxies?.length) {
     out.push(
       "[ZenithBoot] trustedProxies is empty: client addresses come from the socket. Behind a reverse proxy, list " +
@@ -287,7 +292,7 @@ export function extractContext(
     let resolvedClientIp = socketIp;
 
     let forwardedAddress = false;
-    if (proxies.length > 0 && proxies.includes(socketIp)) {
+    if (proxies.length > 0 && ipAllowed(socketIp, proxies)) {
       // Only behind a trusted proxy. X-Forwarded-For is "client-supplied…, hop, hop": proxies append, so
       // the leftmost entries are whatever the client sent. Walk from the right and take the first address
       // that is not one of our proxies. Before, the leftmost entry won, so `X-Forwarded-For: 127.0.0.1`
@@ -297,7 +302,7 @@ export function extractContext(
       let client: string | undefined;
       for (let i = hops.length - 1; i >= 0; i--) {
         client = hops[i];
-        if (!proxies.includes(hops[i])) break;
+        if (!ipAllowed(hops[i], proxies)) break;
       }
       client ??= headers.get("CF-Connecting-IP")?.trim() || undefined;
       if (client) {
@@ -896,7 +901,7 @@ export function viaHttps(req: Request, trustedProxies: string[] = []): boolean {
   const socketIp: string | undefined = (req as { __socketAddr?: { hostname?: string } })
     .__socketAddr
     ?.hostname;
-  if (!socketIp || !trustedProxies.includes(socketIp)) return false;
+  if (!ipAllowed(socketIp, trustedProxies)) return false;
   // A chain of proxies writes "https, http": the first entry is what the client used.
   const proto = (req.headers.get("X-Forwarded-Proto") ?? "").split(",")[0].trim().toLowerCase();
   return proto === "https";

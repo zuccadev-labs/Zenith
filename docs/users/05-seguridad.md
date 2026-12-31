@@ -516,7 +516,8 @@ trustedProxies: ["10.0.0.2"],
 ```
 
 Solo entonces se lee la IP del cliente de `X-Forwarded-For` (el salto más a la derecha que no es uno de tus
-proxies). Sin ella, la IP de cada petición es la del proxy: todos los clientes comparten el límite por IP y la lista
+proxies). Vale también un rango, `"10.0.8.0/24"`, para un _ingress_ cuyos pods cambian de dirección: pon solo rangos donde no
+haya nada más que tus proxies. Sin `trustedProxies`, la IP de cada petición es la del proxy: todos los clientes comparten el límite por IP y la lista
 de IP de una API key ve el proxy. En producción, el arranque avisa si `trustedProxies` está vacío. En la imagen del
 servidor multi-app, `ZENITH_TRUSTED_PROXIES` lleva la lista separada por comas.
 

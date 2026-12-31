@@ -121,7 +121,8 @@ The image's configuration (`zenith-backend/apps.config.ts`) reads these. Plain v
 | `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE` | env | Required when `ENGINE_AUTH_ISSUER` is set: without them the boot stops |
 | `ENGINE_AUTH_PROVIDER` | env | Password provider for `/login`: `local` (default) or the id of an LDAP provider |
 | `ENGINE_AUTH_SESSION_KEY` | secret | Seals the refresh tokens kept in `_Session`; same value in every replica. Required with `ENGINE_AUTH_ISSUER` |
-| `ZENITH_TRUSTED_PROXIES` | env | Comma-separated IPs of the ingress controller. Only from them is `X-Forwarded-For` read; without it every client shares the controller's IP for rate limits |
+| `APP1_SERVER_URL`, `APP2_SERVER_URL` | env | The public address of each app |
+| `ZENITH_TRUSTED_PROXIES` | env | Comma-separated IPs or ranges (`10.0.8.0/24`) of the ingress controller. Only from them is `X-Forwarded-For` read; without it every client shares the controller's IP for rate limits |
 | `ZENITH_INTERNAL_TOKEN_KEYSTORE` | env | `mongo` turns `Zen-Internal-Token` on in production without Vault, with its signing key in MongoDB. Without Vault and without it, network master access is off |
 | `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | secret | Object storage credentials. In production, without them the S3 client has no credentials and storage fails when used |
 | `ZENITH_FILES_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_PREFIX`, `_PATH_STYLE` | env | Keep the uploaded files in an S3 bucket instead of `/data/files`, which replicas do not share by default |

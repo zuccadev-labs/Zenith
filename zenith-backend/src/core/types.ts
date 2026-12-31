@@ -136,7 +136,8 @@ export interface ZenithConfig {
    * address is used. The client is the rightmost X-Forwarded-For hop that is not one of these proxies,
    * and a forwarded address never counts as localhost. Prevents bypassing IP restrictions with forged
    * headers. Behind a proxy that is not listed, every client shares the proxy's address in the per-IP limits;
-   * production warns at boot when the list is empty.
+   * production warns at boot when the list is empty. Each entry is an address or a CIDR range (`10.0.0.0/16`);
+   * list only ranges where nothing but your proxies runs, because whatever is in them says who the client is.
    */
   readonly trustedProxies?: string[];
 

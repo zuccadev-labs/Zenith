@@ -109,8 +109,8 @@ aparte de una micro-app.
 - **El tamaño de las peticiones.** `maxBodyBytes` vale 1 MiB por defecto. Súbelo solo si tus objetos lo necesitan.
 - **HSTS.** El motor lo pone en las peticiones `https:`, también las que un proxy de `trustedProxies` marca con
   `X-Forwarded-Proto: https`. Si el proxy ya lo hace, `ZENITH_HSTS=off`.
-- **MongoDB.** Tiene que ser un _replica set_ (aunque sea de un nodo): las API keys se recargan con un _change
-  stream_. Las keys viven en otra base, `zenith_api_keys`, así que el usuario de Zenith necesita `readWrite` en las
+- **MongoDB.** Tiene que ser un _replica set_ (aunque sea de un nodo): lo piden las transacciones y LiveQuery entre
+  réplicas. Las keys viven en otra base, `zenith_api_keys`, así que el usuario de Zenith necesita `readWrite` en las
   dos.
 - **El puerto.** El servidor escucha en todas las interfaces; detrás de un proxy en la misma máquina, cierra su
   puerto en el firewall.

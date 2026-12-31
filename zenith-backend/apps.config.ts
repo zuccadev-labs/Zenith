@@ -34,7 +34,7 @@ function engineAuthFromEnv(app: string): ZenithConfig["engineAuth"] {
   };
 }
 
-/** Reverse proxies whose X-Forwarded-For is trusted (ZENITH_TRUSTED_PROXIES, comma-separated IPs). */
+/** Reverse proxies whose X-Forwarded-For is trusted (ZENITH_TRUSTED_PROXIES, comma-separated IPs or CIDR ranges). */
 const TRUSTED_PROXIES = (Deno.env.get("ZENITH_TRUSTED_PROXIES") ?? "").split(",").map((s) =>
   s.trim()
 )
@@ -72,9 +72,10 @@ export const apps: ZenithAppDefinition[] = [
     config: {
       appId: "myAppId1",
       masterKey: requireEnv("APP1_MASTER_KEY", { minLength: 64 }),
-      serverURL: "http://localhost:1409/parse/app1",
+      serverURL: Deno.env.get("APP1_SERVER_URL") ?? "http://localhost:1409/parse/app1",
       port: PORT,
-      allowClientClassCreation: true,
+      // Clients create classes only while you try it: in production, your schemas do.
+      allowClientClassCreation: Deno.env.get("ZENITH_ENV") !== "production",
       cloudCodePath: "./cloud/main.ts",
       engineAuth: engineAuthFromEnv("APP1"),
       trustedProxies: TRUSTED_PROXIES,
@@ -100,7 +101,7 @@ export const apps: ZenithAppDefinition[] = [
     config: {
       appId: "myAppId2",
       masterKey: requireEnv("APP2_MASTER_KEY", { minLength: 64 }),
-      serverURL: "http://localhost:1409/parse/app2",
+      serverURL: Deno.env.get("APP2_SERVER_URL") ?? "http://localhost:1409/parse/app2",
       port: PORT,
       allowClientClassCreation: false, // Prod app
       engineAuth: engineAuthFromEnv("APP2"),

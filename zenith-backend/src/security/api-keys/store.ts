@@ -212,7 +212,6 @@ export class MongoDBStore implements IApiKeyStore {
     const { MongoClient } = await import("mongodb");
     this.client = new MongoClient(this.cfg.uri, {
       writeConcern: { w: "majority" },
-      retryWrites: true,
       serverSelectionTimeoutMS: 5_000,
     });
     await this.client.connect();

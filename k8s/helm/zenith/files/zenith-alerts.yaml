@@ -20,7 +20,7 @@ groups:
           description: "Zenith has been unreachable for 2 minutes. Customer impact is likely."
 
       - alert: ZenithAllInstancesDown
-        expr: sum(up{job="zenith"}) == 0
+        expr: sum(up{job="zenith"}) == 0 or absent(up{job="zenith"})
         for: 30s
         labels:
           severity: critical
@@ -52,7 +52,7 @@ groups:
             sum(rate(http_requests_total{job="zenith",code=~"5.."}[1h]))
             /
             sum(rate(http_requests_total{job="zenith"}[1h]))
-          ) > (14.4 * 0.001)
+          ) > (14.4 * 0.0005)
         for: 2m
         labels:
           severity: critical
@@ -67,7 +67,7 @@ groups:
             sum(rate(http_requests_total{job="zenith",code=~"5.."}[6h]))
             /
             sum(rate(http_requests_total{job="zenith"}[6h]))
-          ) > (6 * 0.001)
+          ) > (6 * 0.0005)
         for: 5m
         labels:
           severity: warning
@@ -155,7 +155,10 @@ groups:
           summary: "Zenith pod {{ $labels.pod }} memory > 90% for 10m"
 
       - alert: ZenithOOMKilled
-        expr: increase(kube_pod_container_status_last_terminated_reason{reason="OOMKilled",pod=~"zenith-.*"}[15m]) > 0
+        expr: |
+          (kube_pod_container_status_last_terminated_reason{reason="OOMKilled",pod=~"zenith-.*"} == 1)
+          and on (namespace, pod, container)
+          (increase(kube_pod_container_status_restarts_total{pod=~"zenith-.*"}[15m]) > 0)
         for: 1m
         labels:
           severity: critical

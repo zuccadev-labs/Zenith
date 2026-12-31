@@ -11,11 +11,9 @@ module "s3_uploads" {
 
   versioning = { enabled = true }
   lifecycle_rule = [{
-    id      = "expire-old-uploads"
+    # Never an expiration: the database keeps pointing at these files.
+    id      = "old-uploads-to-infrequent-access"
     enabled = true
-    expiration = {
-      days = 365
-    }
     transition = [{
       days          = 90
       storage_class = "STANDARD_IA"
