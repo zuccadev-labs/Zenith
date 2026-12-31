@@ -4,6 +4,7 @@
  * that, like LiveKit, keeps letting in whoever holds a token it gave. tests/integration/media-sfu-livekit.test.ts does
  * it with LiveKit.
  */
+import { seal, unseal } from "../../src/core/crypto.ts";
 import { assert, assertEquals, assertMatch, assertNotEquals, assertRejects } from "@std/assert";
 import { fakeDb } from "./_fake_db.ts";
 import { serve, wsClient } from "../integration/_ws.ts";
@@ -876,6 +877,22 @@ test("a room of another Zenith on the same media server is not touched", {}, asy
 });
 
 // ── A customer's own server ──────────────────────────────────────────────────
+
+test("a new ZENITH_SFU_SECRETS_KEY takes over what the one before sealed", {}, async (r) => {
+  const context = "media-server:acme", old = await seal("o".repeat(40), "its secret", context);
+  await r.db.create("_MediaServer", { objectId: "s1", tenantId: "acme", secret: old });
+  const env = (n: string) => n.endsWith("_PREVIOUS") ? "o".repeat(40) : "n".repeat(40);
+  await r.piece.configure({}, { appId: "app", production: true, env });
+  await r.piece.startBackground();
+  try {
+    const sealed = () =>
+      r.db.rows["_MediaServer"].find((x) => x.objectId === "s1")!.secret as string;
+    for (let i = 0; i < 400 && sealed() === old; i++) await new Promise((w) => setTimeout(w, 5));
+    assertEquals(await unseal("n".repeat(40), sealed(), context), "its secret");
+  } finally {
+    await r.piece.stopBackground();
+  }
+});
 
 test(
   "a customer's server is set with that customer's admin key only, and an internal address is refused",

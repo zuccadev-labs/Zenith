@@ -9384,6 +9384,34 @@
           "response": []
         },
         {
+          "name": "Recorre el registro de auditoría y dice qué entradas faltan o han cambiado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/compliance/audit/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "compliance",
+                "audit",
+                "check"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Registra un campo con datos personales (PII)",
           "request": {
             "method": "POST",

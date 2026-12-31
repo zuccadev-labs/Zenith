@@ -42,6 +42,7 @@ export function createPostalAdapter(options: PostalAdapterOptions): EmailAdapter
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(30_000),
     });
 
     if (!res.ok) {

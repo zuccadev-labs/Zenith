@@ -42,6 +42,19 @@ spec:
         {{- if .Values.vault.enabled }}
         vault.hashicorp.com/agent-inject: "true"
         vault.hashicorp.com/role: {{ .Values.vault.role | default (include "zenith.fullname" .) | quote }}
+        # As the user of the image, or it could not read what the agent writes.
+        vault.hashicorp.com/agent-run-as-user: {{ .Values.podSecurityContext.runAsUser | default 10001 | quote }}
+        vault.hashicorp.com/agent-run-as-group: {{ .Values.podSecurityContext.runAsGroup | default 10001 | quote }}
+        # /vault/secrets/token, which the agent keeps renewed (VAULT_TOKEN_FILE).
+        vault.hashicorp.com/agent-inject-token: "true"
+        {{- with .Values.vault.secretPath }}
+        # Each key of the secret, as an environment variable: the container reads this file before it starts.
+        vault.hashicorp.com/agent-inject-secret-env: {{ . | quote }}
+        vault.hashicorp.com/agent-inject-template-env: |
+          {{ printf "{{- with secret %q }}{{ range $k, $v := .Data.data }}" . }}
+          {{ `export {{ $k }}='{{ printf "%v" $v | replaceAll "'" "'\\''" }}'` }}
+          {{ `{{- end }}{{ end }}` }}
+        {{- end }}
         {{- end }}
     spec:
       serviceAccountName: {{ include "zenith.serviceAccountName" . }}
@@ -64,6 +77,11 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
+        {{- if .Values.extraConfig }}
+        - name: config
+          configMap:
+            name: {{ include "zenith.fullname" . }}-config
+        {{- end }}
         {{- with .Values.volumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -71,6 +89,9 @@ spec:
         - name: zenith
           image: {{ include "zenith.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if and .Values.vault.enabled .Values.vault.secretPath }}
+          command: ["/bin/sh", "-ec", ". /vault/secrets/env; exec /app/zenith-server"]
+          {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           ports:
@@ -91,6 +112,16 @@ spec:
             # Images before 0.5.1 do not set it, and the root filesystem is read-only.
             - name: ZENITH_CELLS_DIR
               value: /data/cells
+            {{- range .Values.extraConfig }}
+            {{- if eq .name "apps.config.ts" }}
+            - name: ZENITH_APPS_CONFIG
+              value: /etc/zenith/apps.config.ts
+            {{- end }}
+            {{- end }}
+            {{- if .Values.vault.enabled }}
+            - name: VAULT_TOKEN_FILE
+              value: /vault/secrets/token
+            {{- end }}
             # The scrape listener (src/observability/metrics-server.ts): GET /metrics, every app, no credentials.
             - name: ZENITH_PORT
               value: {{ .Values.zenith.port | quote }}
@@ -117,6 +148,11 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.extraConfig }}
+            - name: config
+              mountPath: /etc/zenith
+              readOnly: true
+            {{- end }}
             {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

@@ -127,7 +127,7 @@ networkPolicy:
       hosts:
         - labels:
             app: mongodb
-            port: 27017
+          port: 27017
     vault:
       namespace: vault
       port: 8200
@@ -144,6 +144,8 @@ zenith:
 vault:
   enabled: true
   role: zenith-prod
+  # A KV v2 secret with every key (APP1_MASTER_KEY, MONGO_URI…): with it, `envFrom: []` and no Kubernetes Secret.
+  # secretPath: secret/data/zenith-prod
 
 # ── Env vars ─────────────────────────────────────────────────────────────────
 env:
@@ -232,6 +234,8 @@ readinessProbe:
   failureThreshold: 3
   successThreshold: 1
 
+# One hour: after an update, the engine's migrations run before it listens, and on a large database they take a while. A
+# boot that fails ends the process and restarts at once: it does not wait for this.
 startupProbe:
   httpGet:
     path: /health
@@ -239,7 +243,7 @@ startupProbe:
   initialDelaySeconds: 10
   periodSeconds: 5
   timeoutSeconds: 3
-  failureThreshold: 30
+  failureThreshold: 720
   successThreshold: 1
 
 # ── Security Context ─────────────────────────────────────────────────────────

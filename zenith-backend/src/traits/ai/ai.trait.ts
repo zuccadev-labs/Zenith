@@ -413,6 +413,9 @@ export const AITrait = createTraitDescriptor({
         if (providers.has(TENANT_PROVIDER)) throw reservedName();
         const own = ai.tenantConnections === true ? {} : ai.tenantConnections;
         customers = tenantAi(deps.traits["db"], await openLlmEngine(own.libDir), own);
+        void customers.sealStored().catch((e) =>
+          console.warn(`[ai] connections keep the key before: ${(e as Error).message}`)
+        );
       }
       const vectordb = deps.traits["vectordb"] as VectorDBApi | undefined;
       if (

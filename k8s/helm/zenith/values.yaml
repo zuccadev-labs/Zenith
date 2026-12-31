@@ -82,8 +82,9 @@ podDisruptionBudget:
 
 # ── Zenith App Configuration ─────────────────────────────────────────────────
 zenith:
-  # The port the server listens on. Everything else about the apps (which pieces are on, databases, models) is in
-  # the image's apps.config.ts, which reads the environment variables of `env` and `zenith-secrets`.
+  # The port the server listens on. Everything else about the apps (which pieces are on, databases, models) is in your
+  # apps.config.ts (`extraConfig`). Without one, the image starts its two demo apps, which read the environment
+  # variables of `env` and `zenith-secrets`.
   port: 1409
 
 # ── Environment Variables ────────────────────────────────────────────────────
@@ -167,11 +168,13 @@ readinessProbe:
   timeoutSeconds: 3
   failureThreshold: 3
 
+# One hour: after an update, the engine's migrations run before it listens, and on a large database they take a while. A
+# boot that fails ends the process and restarts at once: it does not wait for this.
 startupProbe:
   httpGet:
     path: /health
     port: http
-  failureThreshold: 30
+  failureThreshold: 720
   periodSeconds: 5
 
 # ── Pod Security ──────────────────────────────────────────────────────────────
@@ -260,7 +263,23 @@ terminationGracePeriodSeconds: 60
 # terminationGracePeriodSeconds: the rest of the period is Zenith's own graceful shutdown.
 preStopSleepSeconds: 10
 topologySpreadConstraints: []
+# Files mounted read-only in /etc/zenith. One named apps.config.ts is the configuration of your apps; the others, their
+# Cloud Code (`cloud`, a file that exports `(Zen) => { … }`). No secrets here: read them with Deno.env.get.
 extraConfig: []
+# - name: apps.config.ts
+#   content: |
+#     export const apps = [{
+#       mountPath: "/",
+#       config: {
+#         appId: "shop",
+#         masterKey: Deno.env.get("SHOP_MASTER_KEY"),
+#         port: Number(Deno.env.get("ZENITH_PORT")),
+#         serverURL: "https://api.example.com",
+#         databaseURI: Deno.env.get("SHOP_MONGO_URI"),
+#         features: {},
+#       },
+#       cloud: "/etc/zenith/cloud.ts",
+#     }];
 networkPolicy:
   # On by default: the pods accept the HTTP API from the ingress controller and this namespace, gRPC from the
   # other Zenith replicas and metrics from the monitoring namespace, and reach DNS, HTTPS on the internet and the
@@ -286,5 +305,12 @@ networkPolicy:
       hosts: []
     # extra: raw NetworkPolicy egress rules (ScyllaDB, an SMTP relay, a Service whose targetPort is another…)
     extra: []
+# The Vault Agent injector (installed in the cluster) logs in with the pod's service account and leaves in the pod a token
+# that it keeps renewed. For the transit engine and the key of Zen-Internal-Token, put VAULT_ADDR (https) in `env` too.
 vault:
   enabled: false
+  # The role of Vault's Kubernetes auth. Empty: the name of the release.
+  role: ""
+  # A KV v2 secret (secret/data/zenith) whose keys become environment variables, instead of `zenith-secrets`: then
+  # leave `envFrom: []`. A change in it reaches the server when its pods restart.
+  secretPath: ""

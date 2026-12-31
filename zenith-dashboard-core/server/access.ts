@@ -113,6 +113,7 @@ const RESERVED = [
   "_TenantKey",
   "_TenantKeyShred",
   "_AuditKey",
+  "_AuditHead",
   "_SessionHandoff",
   "_DeviceAuthorization",
   "_FieldEncryptionState",

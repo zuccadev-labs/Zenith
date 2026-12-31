@@ -85,6 +85,7 @@
  *
  * @barrits-runtime deno
  */
+import { resolve, toFileUrl } from "@std/path";
 import { composeZenith } from "./core/compose.ts";
 import { DEFAULT_DATABASE_URI, DEFAULT_PORT } from "./core/defaults.ts";
 import { serveMetrics } from "./observability/metrics-server.ts";
@@ -1569,10 +1570,14 @@ async function bootZenithApp(
       if (!ZenPlugins.Vault?.isActive()) {
         throw new Error(
           "[ZenithBoot] VAULT_ADDR is set but Vault plugin is not active. " +
-            "Check VAULT_TOKEN or AppRole credentials in environment.",
+            "Check VAULT_TOKEN or VAULT_TOKEN_FILE in environment.",
         );
       }
       const vaultClient = ZenPlugins.Vault.client();
+      // Keeps the token renewed. A policy that forbids the lookup still lets the server work until it expires.
+      await vaultClient.lookupSelf().catch((e: Error) =>
+        console.warn(`[ZenithBoot] Vault: the token will not be renewed: ${e.message}`)
+      );
       const path = `zenith/${config.appId}/jwt-keys`;
       const { keys, created } = await loadOrCreateAppKeys({
         read: async () => appKeysOf((await vaultClient.kvGet(path))?.data),
@@ -1936,16 +1941,31 @@ export async function serveZenith(
 if (import.meta.main) {
   // The monorepo's multi-app boot (Docker image, `deno task start`). These files are not part of the
   // published package; projects boot through `zen dev` / `zen compile` instead.
-  const { apps } = await import(new URL("../apps.config.ts", import.meta.url).href);
+  // ZENITH_APPS_CONFIG: your own file, mounted in the image, in place of the demo one it carries.
+  const own = Deno.env.get("ZENITH_APPS_CONFIG");
+  const { apps } = await import(
+    own ? toFileUrl(resolve(own)).href : new URL("../apps.config.ts", import.meta.url).href
+  );
+  if (
+    !Array.isArray(apps) || !apps.length ||
+    !apps.every((a) => typeof a?.mountPath === "string" && a.config)
+  ) {
+    throw new Error(
+      `[Zenith] ${
+        own ?? "apps.config.ts"
+      } must export \`apps\`: a list of { mountPath, config, cloud? }.`,
+    );
+  }
   const { RuntimeMode } = await import(new URL("../config-loader.ts", import.meta.url).href);
 
   if (RuntimeMode.isProduction) {
     console.log("[Zenith] 🔒 Production mode — fail-closed security enforced.");
   }
   await serveZenith(
-    apps.map((a: { mountPath: string; config: ZenithConfig }) => ({
+    apps.map((a: { mountPath: string; config: ZenithConfig; cloud?: ZenithCloud }) => ({
       path: a.mountPath,
       config: a.config,
+      cloud: a.cloud,
     })),
   );
 }

@@ -3,7 +3,12 @@
  * Parse Server-compatible file storage: multipart upload, download, delete, with content-type detection, ACL, cloud triggers (beforeSaveFile/afterSaveFile), presigned URLs.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
+import {
+  hmacSha256Hex,
+  previousKey,
+  signingKey,
+  timingSafeEqualString,
+} from "../../core/crypto.ts";
 import { callerFields, denied } from "../../core/router.ts";
 import { aclAllows, type Caller, normalizeAcl } from "../rest/crud.guard.ts";
 import { callerOf } from "../rest/crud.trait.ts";
@@ -75,11 +80,12 @@ export function filesDir(): string {
 export const TRIGGER_DATA_BYTES = 32 * 1024 * 1024;
 
 /** HMAC-SHA256 of `objectId:expires`, truncated to 128 bits (hex). */
-export async function signFile(objectId: string, expiresMs: number): Promise<string> {
-  return (await hmacSha256Hex(signingKey("FILE_SIGNING_KEY"), `${objectId}:${expiresMs}`)).slice(
-    0,
-    32,
-  );
+export async function signFile(
+  objectId: string,
+  expiresMs: number,
+  key: string = signingKey("FILE_SIGNING_KEY"),
+): Promise<string> {
+  return (await hmacSha256Hex(key, `${objectId}:${expiresMs}`)).slice(0, 32);
 }
 
 /**
@@ -95,7 +101,9 @@ export async function verifyFileSignature(
   if (!expires || !sig || !/^\d{1,16}$/.test(expires) || !/^[0-9a-f]{32}$/.test(sig)) return false;
   const at = Number(expires);
   if (at <= nowMs || at - nowMs > MAX_SIGNED_URL_SECONDS * 1000) return false;
-  return await timingSafeEqualString(await signFile(objectId, at), sig);
+  if (await timingSafeEqualString(await signFile(objectId, at), sig)) return true;
+  const before = previousKey("FILE_SIGNING_KEY");
+  return !!before && await timingSafeEqualString(await signFile(objectId, at, before), sig);
 }
 
 /** Life of the URLs Zenith hands out for files (upload answer and objects read back): one hour. */
@@ -368,6 +376,36 @@ export const FileStorageTrait = createTraitDescriptor({
         });
       }
       return record;
+    };
+
+    /**
+     * Deletes every file `where` matches, content first: if one fails it throws and that file's record stays, so
+     * repeating it finishes the work. What a customer's own bucket does not let go is logged and left there. No
+     * triggers run. Answers how many it deleted.
+     */
+    const eraseFiles = async (where: Doc): Promise<number> => {
+      let n = 0;
+      for (;;) {
+        const rows: Doc[] = await db.find("_File", where, { limit: 500 });
+        if (!rows.length) return n;
+        for (let i = 0; i < rows.length; i += 20) {
+          await Promise.all(
+            rows.slice(i, i + 20).map(async (file) => {
+              if (isPublicFile(file)) await publicUrls?.retire(file);
+              await images?.forget(file);
+              try {
+                await storeOf(file).remove(contentId(file));
+              } catch (e) {
+                // The bucket is the customer's: one that no longer lets us in must not stop its deletion here.
+                if (file.store !== "tenant") throw e;
+                console.warn(`[Files] A content stays in a bucket: ${(e as Error).message}`);
+              }
+              await db.delete("_File", { objectId: file.objectId });
+            }),
+          );
+        }
+        n += rows.length;
+      }
     };
 
     const traitApi: any = {
@@ -644,34 +682,20 @@ export const FileStorageTrait = createTraitDescriptor({
         return true;
       },
 
-      /**
-       * Deletes every file of a customer, content first: if one fails it throws and that file's record stays, so
-       * repeating it finishes the work. What the customer's own bucket does not let go is logged and left there. No triggers run. Answers how many it deleted.
-       */
+      /** Deletes every file of a customer, unfinished uploads too ({@link eraseFiles}). */
       eraseTenant: async (tenantId: string): Promise<number> => {
         await uploads.eraseTenant(tenantId);
-        let n = 0;
-        for (;;) {
-          const rows: Doc[] = await db.find("_File", { tenantId }, { limit: 500 });
-          if (!rows.length) return n;
-          for (let i = 0; i < rows.length; i += 20) {
-            await Promise.all(
-              rows.slice(i, i + 20).map(async (file) => {
-                if (isPublicFile(file)) await publicUrls?.retire(file);
-                await images?.forget(file);
-                try {
-                  await storeOf(file).remove(contentId(file));
-                } catch (e) {
-                  // The bucket is the customer's: one that no longer lets us in must not stop its deletion here.
-                  if (file.store !== "tenant") throw e;
-                  console.warn(`[Files] A content stays in a bucket: ${(e as Error).message}`);
-                }
-                await db.delete("_File", { objectId: file.objectId });
-              }),
-            );
-          }
-          n += rows.length;
-        }
+        return await eraseFiles({ tenantId });
+      },
+
+      /** The records of the files a person uploaded with their session. */
+      filesOfUser: (userId: string): Promise<Doc[]> =>
+        db.find("_File", { "metadata.owner": userId }),
+
+      /** Deletes them, unfinished uploads too, but not those uploaded for a customer: they are the customer's. */
+      eraseUser: async (userId: string): Promise<number> => {
+        await uploads.eraseUser(userId);
+        return await eraseFiles({ "metadata.owner": userId, tenantId: null });
       },
 
       /**
@@ -777,6 +801,9 @@ export const FileStorageTrait = createTraitDescriptor({
           ["_File", { "metadata.owner": 1 }],
         ]);
         uploads.start();
+        await customers?.sealStored().catch((e) =>
+          console.warn(`[Files] connections keep the key before: ${(e as Error).message}`)
+        );
       },
       stopBackground: uploads.stop,
     });
