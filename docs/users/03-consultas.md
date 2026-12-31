@@ -198,10 +198,10 @@ Un `-` delante ordena de mayor a menor. Puedes ordenar por varios campos, separa
 const page3 = await new ZenithQuery("Todo").ascending("createdAt").skip(40).limit(20).find();
 ```
 
-| Parámetro | Por defecto | Rango                                               |
-| --------- | ----------- | --------------------------------------------------- |
-| `limit`   | 100         | Un valor mayor que 1000 se queda en 1000            |
-| `skip`    | 0           | De 0 a 100 000; fuera de ahí, 400 con el código 118 |
+| Parámetro | Por defecto | Rango                                                                       |
+| --------- | ----------- | --------------------------------------------------------------------------- |
+| `limit`   | 100         | Más de 1000 se queda en 1000 (`maxLimit`); la master key recibe lo que pide |
+| `skip`    | 0           | De 0 a 100 000; fuera de ahí, 400 con el código 118                         |
 
 Un `limit` que no es un entero no negativo responde 400 con el código 117. Para recorrer muchos objetos,
 `query.each(callback)` pide páginas de 100 hasta acabar.

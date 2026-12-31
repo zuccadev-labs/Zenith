@@ -145,6 +145,12 @@ const DEFAULT_CLP = {
   protectedFields: {},
 };
 
+/** Parse Server answers an operation its stored CLP does not name as master only; Zenith, as open. */
+const closeMissingOps = (clp: Doc): Doc => ({
+  ...Object.fromEntries(Object.keys(DEFAULT_CLP).map((op) => [op, {}])),
+  ...clp,
+});
+
 const INDEX_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 const INDEX_KINDS = new Set<unknown>([1, -1, "text", "2dsphere"]);
 const TIMESTAMP_FIELDS: Record<string, string> = {
@@ -199,7 +205,7 @@ export function convertSchema(doc: Doc): {
     record: {
       className,
       fields,
-      clp: isPlain(meta.class_permissions) ? meta.class_permissions : DEFAULT_CLP,
+      clp: isPlain(meta.class_permissions) ? closeMissingOps(meta.class_permissions) : DEFAULT_CLP,
       indexes,
       createdAt: now,
       updatedAt: now,

@@ -68,6 +68,7 @@ import {
   joinClass,
   keyList,
   MAX_BATCH,
+  MAX_LIMIT,
   normalizeCloudAcl,
   opsOnCreate,
   readFilter,
@@ -329,6 +330,7 @@ export const RestCrudTrait = createTraitDescriptor({
     const schema = deps.traits["schema"];
     const cloud = deps.traits["cloud"];
     let allowClientClassCreation = false;
+    let maxLimit = MAX_LIMIT;
     let idempotency: false | { ttlSeconds?: number } = {};
 
     /** The request of a trigger, without its object. One per operation: its before and after triggers share `context`. */
@@ -1363,6 +1365,16 @@ export const RestCrudTrait = createTraitDescriptor({
       const unchanged = whileUnchanged(className, existing, ctx);
       const request = { ...hooks(caller, ctx), object: existing };
       if (triggers) await cloud.runBeforeDelete(className, request);
+      // As in Parse, deleting a user takes the login with it. Cloud Code's own deletes come from engine-auth's (purge).
+      const deleteLogin = deps.traits["user-manager"]?.deleteLogin;
+      if (className === USER && caller.master && !cw && typeof deleteLogin === "function") {
+        if (committing.getStore()) {
+          throw forbidden(
+            "A user cannot be deleted in a transaction: engine-auth is not part of it.",
+          );
+        }
+        await deleteLogin(objectId);
+      }
       if (unchanged && db.supports?.("deleteIf")) {
         const still = { ...unchanged, ...(scoped ? { tenantId: caller.requestTenant! } : {}) };
         if (!await db.deleteIf(className, objectId, still)) throw objectChanged(className);
@@ -1382,15 +1394,43 @@ export const RestCrudTrait = createTraitDescriptor({
       return {};
     };
 
+    /** The filter a `beforeFind` left. Anything that is not one stops the read: ignoring it would answer too much. */
+    const triggerWhere = (className: string, query: Doc | undefined): Doc => {
+      const where = query?.where ?? {};
+      if (!query || typeof where !== "object" || Array.isArray(where)) {
+        throw ZenithErrors.invalidRequest(
+          `beforeFind ${className} left a query that is not valid.`,
+        );
+      }
+      return where as Doc;
+    };
+
+    /** One push per phone: a reinstalled app keeps its token under a new installation, so the older rows go, as in Parse. */
+    const dropSameToken = async (objectId: string, body: Doc) => {
+      if (typeof body.deviceToken !== "string" || !body.deviceToken) return;
+      const saved = await db.read(INSTALLATION, objectId);
+      if (!saved?.deviceToken) return;
+      await db.delete(INSTALLATION, {
+        deviceToken: saved.deviceToken,
+        objectId: { $ne: objectId },
+        ...(saved.appIdentifier ? { appIdentifier: saved.appIdentifier } : {}),
+      });
+    };
+
     const traitApi: any = {
       /** `allowClientClassCreation` (default false): users may create classes that do not exist yet. */
       configure: (
         cfg: {
           allowClientClassCreation?: boolean;
           idempotency?: false | { ttlSeconds?: number };
+          maxLimit?: number;
         } = {},
       ) => {
         allowClientClassCreation = cfg.allowClientClassCreation === true;
+        maxLimit = cfg.maxLimit ?? MAX_LIMIT;
+        if (!Number.isInteger(maxLimit) || maxLimit <= 0) {
+          throw new Error("maxLimit must be a whole number above 0.");
+        }
         idempotency = cfg.idempotency ?? {};
         const ttl = idempotency && idempotency.ttlSeconds;
         if (ttl && (!Number.isInteger(ttl) || ttl <= 0)) {
@@ -1408,8 +1448,8 @@ export const RestCrudTrait = createTraitDescriptor({
         const def = await classFor(className, "find", caller);
         const clp = await clpFor(className, caller, def);
         if (wantCount) await classFor(className, "count", caller);
-        const order = clientOrder(query.order);
-        const where = await whereFor(className, query.where, caller, order);
+        let order = clientOrder(query.order);
+        let where = await whereFor(className, query.where, caller, order);
         if (caller.readOnly && order) {
           checkReadOnlyComparison(
             className,
@@ -1418,7 +1458,9 @@ export const RestCrudTrait = createTraitDescriptor({
           );
         }
         checkProtectedQuery(className, clp, caller, where, order);
-        const { limit, skip } = clientPaging(query.limit, query.skip);
+        // The master key gets what it asks for, as in Parse: a job that reads in batches takes a short one as the last.
+        const max = caller.master ? Infinity : maxLimit;
+        let { limit, skip } = clientPaging(query.limit, query.skip, max);
         // The master key's: through an index that leaves objects out, a client would learn which lack a hidden field.
         const hint = caller.master ? clientHint(query.hint) : undefined;
         const explain = clientExplain(query.explain);
@@ -1432,8 +1474,16 @@ export const RestCrudTrait = createTraitDescriptor({
           ...query,
           keys: asked.map((k) => k === "$score" ? "score" : k).join(","),
         });
-        const request = { ...hooks(caller, ctx), query: { where, order, limit, skip } };
+        const request = {
+          ...hooks(caller, ctx),
+          isGet: false,
+          query: { where, order, limit, skip } as Doc,
+        };
         await cloud.runBeforeFind(className, request);
+        // The trigger's word, whether it changed the query or put another in its place.
+        where = triggerWhere(className, request.query);
+        order = clientOrder(request.query.order);
+        ({ limit, skip } = clientPaging(request.query.limit, request.query.skip, Infinity));
 
         const resolved = await resolveSubqueries(className, where, caller);
         const filter = readFilter(className, resolved, caller, def, "find");
@@ -1488,9 +1538,23 @@ export const RestCrudTrait = createTraitDescriptor({
         const def = await classFor(className, "get", caller);
         const clp = await clpFor(className, caller, def);
         const q = shape(query);
-        const request = { ...hooks(caller, ctx), objectId, query };
+        const request = {
+          ...hooks(caller, ctx),
+          objectId,
+          isGet: true,
+          query: { ...query, where: { objectId } } as Doc,
+        };
         await cloud.runBeforeFind(className, request);
         const read = await readFor(className, objectId, "get", caller, def, ctx);
+        // A trigger that narrows the query narrows a read by id too.
+        const where = triggerWhere(className, request.query);
+        if (Object.keys(where).length !== 1 || where.objectId !== objectId) {
+          const narrowed = await resolveSubqueries(className, where, caller);
+          const [match] = await db.find(className, { $and: [{ objectId }, narrowed] }, {
+            limit: 1,
+          });
+          if (!match) throw ZenithErrors.notFound(className, objectId);
+        }
         const keys = await include([read], q, caller);
         const obj = forClient(
           shown(className, clp, caller, read, await hiddenOf(className, caller)),
@@ -1551,15 +1615,14 @@ export const RestCrudTrait = createTraitDescriptor({
         }
         if (!data.deviceType) throw ZenithErrors.validationFailed("deviceType is required.");
         try {
-          return {
-            object: await insert(
-              INSTALLATION,
-              opsOnCreate({ ...data, ACL: installationAcl(caller) }),
-              caller,
-              ctx,
-            ),
-            created: true,
-          };
+          const object = await insert(
+            INSTALLATION,
+            opsOnCreate({ ...data, ACL: installationAcl(caller) }),
+            caller,
+            ctx,
+          );
+          await dropSameToken(object.objectId, data);
+          return { object, created: true };
         } catch (e) {
           // Another registration of the same device won the race (unique index on installationId, see mod.ts):
           // answer as if it had arrived second, through the update path and its ownership check.
@@ -1568,11 +1631,22 @@ export const RestCrudTrait = createTraitDescriptor({
         }
       },
 
-      createObject: (className: string, body: Record<string, any>, ctx: any) =>
-        create(className, body, ctx, callerOf(ctx)),
+      createObject: async (className: string, body: Record<string, any>, ctx: any) => {
+        const object = await create(className, body, ctx, callerOf(ctx));
+        if (className === INSTALLATION) await dropSameToken(object.objectId, body);
+        return object;
+      },
 
-      updateObject: (className: string, objectId: string, body: Record<string, any>, ctx: any) =>
-        update(className, objectId, body, ctx, callerOf(ctx)),
+      updateObject: async (
+        className: string,
+        objectId: string,
+        body: Record<string, any>,
+        ctx: any,
+      ) => {
+        const object = await update(className, objectId, body, ctx, callerOf(ctx));
+        if (className === INSTALLATION) await dropSameToken(objectId, body);
+        return object;
+      },
 
       deleteObject: (className: string, objectId: string, ctx: any) =>
         remove(className, objectId, ctx, callerOf(ctx)),

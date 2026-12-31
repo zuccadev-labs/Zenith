@@ -65,7 +65,9 @@ Deno.test("parse import: a _SCHEMA entry becomes Zenith's record (fields, CLP, i
   assertEquals(record.fields.player, { type: "Pointer", targetClass: "_User" });
   assertEquals(record.fields.friends, { type: "Relation", targetClass: "_User" });
   assertEquals(record.fields.ACL, { type: "ACL" });
-  assertEquals(record.clp, clp);
+  // Parse closes what a stored CLP does not name; Zenith would leave it open.
+  const closed = { count: {}, get: {}, update: {}, delete: {}, addField: {}, protectedFields: {} };
+  assertEquals(record.clp, { ...closed, ...clp });
   assertEquals(record.indexes, { score_1: { score: 1 }, by_date: { createdAt: -1 } });
   assertEquals(unknownTypes, ["odd"]);
   assertEquals(skippedIndexes, ["p"]);

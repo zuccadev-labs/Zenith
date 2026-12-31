@@ -3,7 +3,7 @@ import { fieldFor, parseCsv, planCsv, planJson, toCsv } from "../../src/parse/cs
 import { type Filter, filterFromCell, readFilters, relatedClasses, toWhere, uniqueField } from "../../src/parse/filters";
 import { readFormula } from "../../src/parse/formula";
 import { drawGraph, readGraph } from "../../src/parse/graph";
-import { aclRows, clpRows, toAcl, toClp } from "../../src/parse/permissions";
+import { aclRows, CLP_OPERATIONS, clpRows, SIGNED_IN, toAcl, toClp } from "../../src/parse/permissions";
 import type { Field, FieldType, ParseObject } from "../../src/parse/types";
 import { fromText, InvalidValue, toText, typeOf } from "../../src/parse/values";
 
@@ -161,16 +161,24 @@ describe("permissions", () => {
       "role:Admin": { read: true, write: true },
     });
   });
-  it("shows an operation without a rule as open, and writes closed ones as empty", () => {
+  const open = Object.fromEntries(CLP_OPERATIONS.map((op) => [op, { "*": true }]));
+  const mayDo = (rows: ReturnType<typeof clpRows>, who: string) => [...rows.find((r) => r.who === who)!.allow];
+  it("shows an operation without a rule as Zenith applies it: reads open, writes for who signed in", () => {
     const rows = clpRows({ find: { "role:Admin": true }, get: {} });
-    const everyone = rows.find((r) => r.who === "*")!;
-    expect(everyone.allow.has("find")).toBe(false);
-    expect(everyone.allow.has("create")).toBe(true);
-    const clp = toClp(rows, { "*": ["email"] });
-    expect(clp.find).toEqual({ "role:Admin": true });
-    expect(clp.get).toEqual({});
-    expect(clp.create).toEqual({ "*": true });
-    expect(clp.protectedFields).toEqual({ "*": ["email"] });
+    expect(mayDo(rows, "*")).toEqual(["count"]);
+    expect(mayDo(rows, SIGNED_IN)).toEqual(["create", "update", "delete", "addField"]);
+    expect(clpRows(open)).toEqual(clpRows(undefined));
+    // Somebody chose this one: its writes are open to anybody.
+    expect(mayDo(clpRows({ ...open, find: {} }), "*")).toContain("create");
+  });
+  it("sends only the operations that changed, closed ones as empty", () => {
+    const before = clpRows(open);
+    // Closing the searches of a class with the default permissions must not say anything about its writes.
+    const closed = before.map((r) => ({ who: r.who, allow: new Set([...r.allow].filter((op) => op !== "find")) }));
+    expect(toClp(closed, {}, before)).toEqual({ find: {}, protectedFields: {} });
+    expect(toClp(before, { "*": ["email"] }, before)).toEqual({ protectedFields: { "*": ["email"] } });
+    const opened = before.map((r) => r.who === "*" ? { ...r, allow: new Set([...r.allow, "create" as const]) } : r);
+    expect(toClp(opened, {}, before).create).toEqual({ "*": true, [SIGNED_IN]: true });
   });
 });
 

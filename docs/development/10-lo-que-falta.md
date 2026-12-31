@@ -30,8 +30,8 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   `$exists` y los campos con punto, que usan las ACL y los roles, y las piezas que crean índices únicos.
 
 - **PostgreSQL:** funciona a través de FerretDB desde la 0.16.0 y el CI lo prueba en cada cambio, pero sin transacciones
-  (código 108) y con las diferencias que cuenta [PostgreSQL](../users/77-postgresql.md). No he medido su rendimiento, ni he
-  pasado a él los datos de una app que ya use MongoDB.
+  (código 108) y con las diferencias que cuenta [PostgreSQL](../users/77-postgresql.md). El 2026-12-31 le pasé 20.000 objetos de MongoDB y
+  medí su velocidad; faltan una base grande y un despliegue de producción.
 
 ## Lo que espera a engine-auth
 

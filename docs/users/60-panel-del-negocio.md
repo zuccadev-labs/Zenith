@@ -102,7 +102,7 @@ Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde
 | `viewer`     | Lo ve todo, sin cambiarlo                                         | Lo ve todo menos los empleados, sin cambiarlo      |
 | Ninguno      | Nada del negocio; solo sus avisos y cuenta                        | Nada                                               |
 
-Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*`, `cms:*`, `audit:read`, `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*` y `logs:read`.
+Zenith no toca los roles que ya existen: si tu `admin` es de antes, añádele `crm:*`, `erp:*`, `employees:*`, `cms:*`, `audit:read`, `automation:*`, `push:*`, `community:*`, `workspaces:*`, `system:*`, `logs:read`, `accounts:manage` y `payments:refund`.
 
 Un rol tuyo también vale: cuentan sus permisos, no su nombre. Los cambios se notan al abrir la siguiente pantalla.
 

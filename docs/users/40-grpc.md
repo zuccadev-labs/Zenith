@@ -8,10 +8,10 @@ tipo: guia
 Añade `"grpc"` a la topología. La app escucha en un puerto propio y sirve por gRPC las mismas rutas que por HTTP:
 
 ```ts title="zen.config.ts"
-export default defineConfig({
+export default {
   topology: ["http", "graphql", "grpc"],
   grpc: { port: 50051 },
-});
+};
 ```
 
 El servicio es `zenith.ZenithFederation` y su definición está en

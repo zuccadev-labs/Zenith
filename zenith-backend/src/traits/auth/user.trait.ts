@@ -279,6 +279,18 @@ export const UserManagementTrait = createTraitDescriptor({
         }
       },
       /**
+       * Deletes the account behind a `_User` the CRUD is about to delete, and what hangs from it: with only the
+       * profile gone, the person could still sign in. Without engine-auth's account socket there is none to reach.
+       */
+      deleteLogin: async (objectId: string) => {
+        try {
+          await accountAdmin?.removeLogin(objectId);
+        } catch (e) {
+          if (e instanceof ParseError) throw new ZenithError(e.code as never, e.message, e.status);
+          throw e;
+        }
+      },
+      /**
        * Wires the administration of other people's accounts (account-admin.ts, after `configure`): `api` is
        * engine-auth's account socket. Without it `/account/users…` answers 501.
        */
@@ -293,7 +305,8 @@ export const UserManagementTrait = createTraitDescriptor({
           flows: () => account,
           createProfile: (id, seed) => f.createProfile(id, seed),
           endSessions,
-          forget: (id) => forgetAccount({ endSessions, crud, tenant }, id),
+          forget: (id, keepProfile) =>
+            forgetAccount({ endSessions, crud, tenant }, id, keepProfile),
         });
       },
       /**
