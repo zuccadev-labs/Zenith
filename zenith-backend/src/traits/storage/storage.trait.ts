@@ -378,6 +378,36 @@ export const FileStorageTrait = createTraitDescriptor({
       return record;
     };
 
+    /**
+     * Deletes every file `where` matches, content first: if one fails it throws and that file's record stays, so
+     * repeating it finishes the work. What a customer's own bucket does not let go is logged and left there. No
+     * triggers run. Answers how many it deleted.
+     */
+    const eraseFiles = async (where: Doc): Promise<number> => {
+      let n = 0;
+      for (;;) {
+        const rows: Doc[] = await db.find("_File", where, { limit: 500 });
+        if (!rows.length) return n;
+        for (let i = 0; i < rows.length; i += 20) {
+          await Promise.all(
+            rows.slice(i, i + 20).map(async (file) => {
+              if (isPublicFile(file)) await publicUrls?.retire(file);
+              await images?.forget(file);
+              try {
+                await storeOf(file).remove(contentId(file));
+              } catch (e) {
+                // The bucket is the customer's: one that no longer lets us in must not stop its deletion here.
+                if (file.store !== "tenant") throw e;
+                console.warn(`[Files] A content stays in a bucket: ${(e as Error).message}`);
+              }
+              await db.delete("_File", { objectId: file.objectId });
+            }),
+          );
+        }
+        n += rows.length;
+      }
+    };
+
     const traitApi: any = {
       defaultBucket: "zenith-files",
 
@@ -652,34 +682,20 @@ export const FileStorageTrait = createTraitDescriptor({
         return true;
       },
 
-      /**
-       * Deletes every file of a customer, content first: if one fails it throws and that file's record stays, so
-       * repeating it finishes the work. What the customer's own bucket does not let go is logged and left there. No triggers run. Answers how many it deleted.
-       */
+      /** Deletes every file of a customer, unfinished uploads too ({@link eraseFiles}). */
       eraseTenant: async (tenantId: string): Promise<number> => {
         await uploads.eraseTenant(tenantId);
-        let n = 0;
-        for (;;) {
-          const rows: Doc[] = await db.find("_File", { tenantId }, { limit: 500 });
-          if (!rows.length) return n;
-          for (let i = 0; i < rows.length; i += 20) {
-            await Promise.all(
-              rows.slice(i, i + 20).map(async (file) => {
-                if (isPublicFile(file)) await publicUrls?.retire(file);
-                await images?.forget(file);
-                try {
-                  await storeOf(file).remove(contentId(file));
-                } catch (e) {
-                  // The bucket is the customer's: one that no longer lets us in must not stop its deletion here.
-                  if (file.store !== "tenant") throw e;
-                  console.warn(`[Files] A content stays in a bucket: ${(e as Error).message}`);
-                }
-                await db.delete("_File", { objectId: file.objectId });
-              }),
-            );
-          }
-          n += rows.length;
-        }
+        return await eraseFiles({ tenantId });
+      },
+
+      /** The records of the files a person uploaded with their session. */
+      filesOfUser: (userId: string): Promise<Doc[]> =>
+        db.find("_File", { "metadata.owner": userId }),
+
+      /** Deletes them, unfinished uploads too, but not those uploaded for a customer: they are the customer's. */
+      eraseUser: async (userId: string): Promise<number> => {
+        await uploads.eraseUser(userId);
+        return await eraseFiles({ "metadata.owner": userId, tenantId: null });
       },
 
       /**
