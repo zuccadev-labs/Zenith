@@ -10,10 +10,10 @@ Con la pieza de eventos: `features: { events: true }`. Las piezas de Zenith avis
 Kafka para que otros servicios lo usen.
 
 ```ts title="zen.config.ts"
-export default defineConfig({
+export default {
   features: { events: true },
   events: { retentionDays: 30 },
-});
+};
 ```
 
 Sin `retentionDays`, los eventos no se borran nunca.

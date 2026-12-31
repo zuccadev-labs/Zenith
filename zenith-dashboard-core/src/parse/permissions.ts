@@ -1,5 +1,5 @@
 /** Object ACLs and class-level permissions as rows a person can edit, and back. */
-import type { Acl, ClassLevelPermissions } from "./types";
+import type { Acl, ClassLevelPermissions, ClpRule } from "./types";
 
 export interface AclRow {
   /** `*`, a user's objectId, `role:<name>` or `tenant:<id>`. */
@@ -37,12 +37,26 @@ export interface ClpRow {
   allow: ReadonlySet<ClpOperation>;
 }
 
-/** One row per principal, public and signed-in first. An operation without a rule is open to everyone, as in Parse. */
-export function clpRows(clp: ClassLevelPermissions | undefined): ClpRow[] {
+const WRITES: ReadonlySet<ClpOperation> = new Set(["create", "update", "delete", "addField"]);
+
+/** What `POST /schemas` stores without a CLP, everything at `*`: Zenith does not open writes to anonymous callers by it. */
+const isDefault = (clp: ClassLevelPermissions) =>
+  !Object.keys(clp.protectedFields ?? {}).length &&
+  CLP_OPERATIONS.every((op) => {
+    const rule = (clp[op] ?? {}) as ClpRule;
+    return Object.keys(rule).length === 1 && rule["*"] === true;
+  });
+
+/**
+ * One row per principal, public and signed-in first. An operation without a rule is open: a read, to everyone; a
+ * write, to who signed in.
+ */
+export function clpRows(given: ClassLevelPermissions | undefined): ClpRow[] {
+  const clp = given && isDefault(given) ? undefined : given;
   const rows = new Map<string, Set<ClpOperation>>([["*", new Set()], [SIGNED_IN, new Set()]]);
   for (const op of CLP_OPERATIONS) {
     const rule = clp?.[op];
-    if (!rule) rows.get("*")!.add(op);
+    if (!rule) rows.get(WRITES.has(op) ? SIGNED_IN : "*")!.add(op);
     for (const [who, allowed] of Object.entries(rule ?? {})) {
       if (allowed !== true) continue;
       if (!rows.has(who)) rows.set(who, new Set());
@@ -52,13 +66,21 @@ export function clpRows(clp: ClassLevelPermissions | undefined): ClpRow[] {
   return [...rows].map(([who, allow]) => ({ who, allow }));
 }
 
-/** Every operation is written, also the empty ones: Zenith merges what it receives with what it has. */
+const allowed = (rows: readonly ClpRow[], op: ClpOperation) =>
+  rows.filter((r) => r.allow.has(op)).map((r) => r.who).sort().join();
+
+/**
+ * Only the operations that changed from `before`, also the ones left empty: Zenith merges them with what it has, and
+ * writing the others would turn its default into permissions somebody chose.
+ */
 export function toClp(
   rows: readonly ClpRow[],
   protectedFields: Record<string, string[]>,
+  before: readonly ClpRow[],
 ): ClassLevelPermissions {
   const clp: ClassLevelPermissions = {};
   for (const op of CLP_OPERATIONS) {
+    if (allowed(rows, op) === allowed(before, op)) continue;
     clp[op] = Object.fromEntries(rows.filter((r) => r.allow.has(op)).map((r) => [r.who, true]));
   }
   clp.protectedFields = protectedFields;

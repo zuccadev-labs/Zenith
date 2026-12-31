@@ -31,7 +31,7 @@ export function PermissionsDialog() {
     [fields],
   );
   const save = useAction(async () => {
-    await zenith.setPermissions(className, { ...toClp(rows, hidden), ...(byPointer ? pointers : {}) });
+    await zenith.setPermissions(className, { ...toClp(rows, hidden, clpRows(clp)), ...(byPointer ? pointers : {}) });
     store.set(schemasAtom);
     toast({ title: t("permissionsSaved"), intent: "success" });
     store.set(dialogAtom, null);

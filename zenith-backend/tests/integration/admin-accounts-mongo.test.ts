@@ -204,6 +204,23 @@ Deno.test({
           );
         },
       );
+
+      await t.step("deleting the _User row with the master key takes the login too", async () => {
+        const nora = await signup("nora");
+        const row = `/classes/_User/${nora.id}`;
+        assertEquals((await call("GET", "/users/me", { token: nora.token })).status, 200);
+        assertEquals((await call("DELETE", row, { token: nora.token })).status >= 400, true);
+        assertEquals(
+          (await call("GET", "/users/me", { token: nora.token })).status,
+          200,
+          "refused",
+        );
+        assertEquals((await asMaster("DELETE", row)).code, undefined);
+        assert((await call("GET", "/users/me", { token: nora.token })).status >= 400);
+        const again = await admin("POST", "/admin/users", { email: "nora@example.test" });
+        assertEquals(again.status, 201, "the address is free: the account is gone");
+        assertEquals((await call("DELETE", row, { master: true })).status, 404);
+      });
     } finally {
       await lab.close();
     }

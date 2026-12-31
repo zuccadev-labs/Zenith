@@ -228,7 +228,7 @@ export interface CloudTriggerRequest<T = ZenithObject> {
 export interface CloudBeforeFindRequest {
   /** Nombre de la clase */
   readonly className: string;
-  /** Query actual (se puede mutar) */
+  /** The query: `where`, `order`, `limit` and `skip`. Change it or assign another; in a read by id, only `where` counts. */
   query: Record<string, unknown>;
   /** Usuario autenticado */
   readonly user?: { objectId: string; username?: string };
@@ -252,7 +252,7 @@ export interface CloudBeforeFindRequest {
     info: (msg: string, metadata?: any) => void;
     error: (msg: string, metadata?: any) => void;
   };
-  /** Indica si la consulta es un GET por ID (Parse Parity) */
+  /** Whether it is a read by id. */
   readonly isGet?: boolean;
 }
 

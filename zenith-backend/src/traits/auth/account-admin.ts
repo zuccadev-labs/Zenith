@@ -39,7 +39,7 @@ export interface AccountAdminOptions {
   /** Revokes the keys the user's devices hold; how many. */
   readonly revokeKeys: (userId: string, reason: string) => Promise<number>;
   /** Deletes what Zenith keeps of the account. */
-  readonly forget: (userId: string) => Promise<PurgeCleanup>;
+  readonly forget: (userId: string, keepProfile?: boolean) => Promise<PurgeCleanup>;
   readonly log?: (msg: string) => void;
 }
 
@@ -136,6 +136,13 @@ export class AccountAdmin {
     const cleaned = await this.#o.forget(userId);
     if (!deleted && !cleaned.user) throw notFound();
     return { deleted: true, ...cleaned };
+  }
+
+  /** {@link remove} for whoever is deleting the `_User` itself (`DELETE /classes/_User/:objectId`). */
+  async removeLogin(userId: string): Promise<void> {
+    await this.#call(() => this.#o.api.deleteAccount({ userId }));
+    await this.#o.revokeKeys(userId, "account deleted");
+    await this.#o.forget(userId, true);
   }
 
   #mails() {

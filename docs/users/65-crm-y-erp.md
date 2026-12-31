@@ -198,7 +198,7 @@ Para que tu personal lleve los registros de todos, con permisos y sin la master 
 
 - **No es un programa de facturación legal.** Numera las facturas al enviarlas, correlativas y sin huecos
   ([series](./61-ventas-y-gestion.md)), pero no las firma ni las presenta a nadie.
-- No hay rutas para los cobros: marca la factura con `PUT /zen/erp/invoices/<id>` y `{ "status": "paid" }`.
+- `/zen/erp` no tiene rutas para los cobros (el [panel del negocio](./61-ventas-y-gestion.md) sí, con pagos parciales y devoluciones): marca la factura con `PUT /zen/erp/invoices/<id>` y `{ "status": "paid" }`.
 - **La lista de movimientos y lo que hay en un almacén** necesitan MongoDB, que es la base de datos con la que arranca Zenith.
 - **Al actualizar varias réplicas**, espera a que todas tengan esta versión para entregar pedidos y para crear el primer almacén: las
   anteriores no conocen `fulfilling` y solo miran el total del stock.

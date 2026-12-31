@@ -1302,6 +1302,7 @@ async function bootZenithApp(
     crud?.configure?.({
       allowClientClassCreation: config.allowClientClassCreation === true,
       idempotency: config.idempotency,
+      maxLimit: config.maxLimit,
     });
 
     // What GET /serverInfo says of this server: the values in force, environment overrides applied.

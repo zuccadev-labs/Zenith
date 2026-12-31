@@ -9,7 +9,7 @@ Backend as a service (BaaS) for Deno, compatible with the Parse Server SDKs and 
 off in the project configuration.
 
 The packages have been published since 2026-11-19: the engine and the CLI on JSR, and the client SDK and
-`create-zenith` on npm. The versions are in [Publicación](docs/package/README.md). The documentation is written in
+`@zuccadev-labs/create-zenith` on npm. The versions are in [Publicación](docs/package/README.md). The documentation is written in
 Spanish, published at https://zuccadev-labs.github.io/Zenith/ with its source in `docs/`; this file and the package
 READMEs are in English, each with a Spanish version next to it (`README.es.md`).
 

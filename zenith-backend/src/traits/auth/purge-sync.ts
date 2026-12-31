@@ -273,8 +273,13 @@ const notFound = (e: unknown) => (e as { code?: number })?.code === 101;
 /**
  * Deletes Zenith's side of an account engine-auth deleted: sessions, linked installations, memberships and pending
  * invitations it sent, then its `_User` through the CRUD (triggers and LiveQuery). Already gone is not an error.
+ * `keepProfile`: the caller is already deleting the `_User`.
  */
-export async function forgetAccount(deps: ForgetDeps, userId: string): Promise<PurgeCleanup> {
+export async function forgetAccount(
+  deps: ForgetDeps,
+  userId: string,
+  keepProfile = false,
+): Promise<PurgeCleanup> {
   const out: PurgeCleanup = {
     user: false,
     sessions: 0,
@@ -305,7 +310,7 @@ export async function forgetAccount(deps: ForgetDeps, userId: string): Promise<P
   }
   const t = await deps.tenant?.forgetUser?.(userId);
   if (t) Object.assign(out, t);
-  if (deps.crud) {
+  if (deps.crud && !keepProfile) {
     try {
       await deps.crud.cloudDelete("_User", userId, SERVER, {});
       out.user = true;

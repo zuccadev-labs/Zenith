@@ -49,8 +49,12 @@ function memDb() {
       apply(r, data);
       return structuredClone(r);
     },
-    delete: async (c: string, id: string) => {
-      rows[c] = t(c).filter((r) => r.objectId !== id);
+    delete: async (c: string, w: string | Doc) => {
+      const hit = (r: Doc) =>
+        typeof w === "string"
+          ? r.objectId === w
+          : Object.entries(w).every(([k, v]) => v?.$ne !== undefined ? r[k] !== v.$ne : r[k] === v);
+      rows[c] = t(c).filter((r) => !hit(r));
     },
   };
 }
@@ -238,4 +242,31 @@ Deno.test("installations: two first registrations of one device racing end as on
   ]);
   assertEquals([a.status, b.status].sort(), [200, 201]);
   assertEquals(db.rows._Installation.length, 1);
+});
+
+Deno.test("installations: a phone that changes installation keeps one row per token, as in Parse", async () => {
+  const { db, call } = setup();
+  const ids = () => db.rows._Installation.map((r) => r.installationId).sort();
+  await call(device("old"), "POST", "/installations", reg({ appIdentifier: "com.a" }));
+  await call(device("other-app"), "POST", "/installations", reg({ appIdentifier: "com.b" }));
+  await call(device("other-phone"), "POST", "/installations", reg({ deviceToken: "tok-2" }));
+  const added = await call(
+    device("new"),
+    "POST",
+    "/installations",
+    reg({ appIdentifier: "com.a" }),
+  );
+  assertEquals(added.status, 201);
+  assertEquals(ids(), ["new", "other-app", "other-phone"]);
+
+  // The token may also arrive later, in an update.
+  const late = await call(device("late"), "POST", "/installations", {
+    deviceType: "android",
+    appIdentifier: "com.a",
+  });
+  assertEquals(ids().length, 4, "no token, nothing to compare");
+  await call(device("late"), "PUT", `/installations/${late.body.objectId}`, {
+    deviceToken: "tok-1",
+  });
+  assertEquals(ids(), ["late", "other-app", "other-phone"]);
 });

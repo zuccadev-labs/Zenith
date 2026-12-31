@@ -22,7 +22,7 @@ Todo esto son piezas que vienen apagadas. Un proyecto que no vende micro-apps no
 
 ```ts
 // zen.config.ts
-export default defineConfig({
+export default {
   appId: "ecosistema",
   publicServerURL: "https://api.example.com",
   features: {
@@ -35,7 +35,7 @@ export default defineConfig({
   },
   mcp: { allowedOrigins: [] },
   stores: { memory: { kind: "surrealdb", url: "http://surrealdb:8000", namespace: "memory" } },
-});
+};
 ```
 
 ## 1. Clientes
@@ -804,7 +804,7 @@ zenith-apps/               proyecto anfitrión: zen.config.ts, deno.json, .env
 
 ```ts
 // zen.config.ts del anfitrión
-export default defineConfig({
+export default {
   // En este orden: una micro-app que usa al importarse clases o funciones de otra va detrás de ella.
   cloudCodePath: [
     "./apps/inventario/cloud/main.ts",
@@ -812,7 +812,7 @@ export default defineConfig({
     "./apps/soporte/cloud/main.ts",
   ],
   // …
-});
+};
 ```
 
 - **Import map.** Cada micro-app conserva el suyo en su `deno.json`: el workspace resuelve sus dependencias por

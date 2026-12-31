@@ -39,15 +39,15 @@ Si listas una clase que nadie ha definido, el arranque lo avisa en el log: suele
 
 ## Qué funciona entre bases
 
-| Operación                                                | Entre dos bases                                                  |
-| -------------------------------------------------------- | ---------------------------------------------------------------- |
-| `include`                                                | Sí                                                               |
-| `$inQuery`, `$notInQuery`, `$select`, `$dontSelect`      | Sí                                                               |
-| Relaciones y `$relatedTo`                                | Sí. Los miembros se guardan con la clase que tiene el campo      |
-| LiveQuery                                                | Sí. Los avisos salen de Zenith, no de la base                    |
-| Migraciones, exportar y borrar los datos de una persona  | Sí, sobre las clases de cada base                                |
-| `/aggregate` con `$lookup`, `$graphLookup`, `$unionWith` | Solo entre clases de la misma base; si no, 400 con el código 102 |
-| Transacciones                                            | No. Zenith no las tiene, tampoco dentro de una base              |
+| Operación                                                | Entre dos bases                                                                              |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `include`                                                | Sí                                                                                           |
+| `$inQuery`, `$notInQuery`, `$select`, `$dontSelect`      | Sí                                                                                           |
+| Relaciones y `$relatedTo`                                | Sí. Los miembros se guardan con la clase que tiene el campo                                  |
+| LiveQuery                                                | Sí. Los avisos salen de Zenith, no de la base                                                |
+| Migraciones, exportar y borrar los datos de una persona  | Sí, sobre las clases de cada base                                                            |
+| `/aggregate` con `$lookup`, `$graphLookup`, `$unionWith` | Solo entre clases de la misma base; si no, 400 con el código 102                             |
+| Transacciones                                            | Un lote con `transaction: true`, solo entre clases de una base; si no, 400 con el código 108 |
 
 Zenith resuelve `include`, las subconsultas y las relaciones clase por clase, con los permisos de quien pregunta. Por
 eso funcionan entre bases, pero cada clase es una consulta más. Una escritura que toca dos clases son dos escrituras:
