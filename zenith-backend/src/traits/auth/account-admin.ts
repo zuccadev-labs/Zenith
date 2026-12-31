@@ -140,7 +140,12 @@ export class AccountAdmin {
 
   /** {@link remove} for whoever is deleting the `_User` itself (`DELETE /classes/_User/:objectId`). */
   async removeLogin(userId: string): Promise<void> {
-    await this.#call(() => this.#o.api.deleteAccount({ userId }));
+    try {
+      await this.#call(() => this.#o.api.deleteAccount({ userId }));
+    } catch (e) {
+      // Already gone, as when a deletion that stopped half way is repeated: what hangs from it goes all the same.
+      if (!(e instanceof ParseError && e.status === 404)) throw e;
+    }
     await this.#o.revokeKeys(userId, "account deleted");
     await this.#o.forget(userId, true);
   }

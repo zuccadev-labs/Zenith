@@ -40,6 +40,9 @@
 
 ### Fixed
 
+- **Erasing a person** (`DELETE /gdpr/user/:userId`) also deletes their account in engine-auth, sessions, keys, push
+  subscriptions and files, can be repeated after a failure and leaves an audit entry; the export lists their files and no
+  longer carries session tokens.
 - **Chart, `values-prod.yaml`:** the pods were rejected on a standard cluster (`SysctlForbidden`): it no longer sets
   `net.core.somaxconn`.
 - **`/schemas` with a `2dsphere` index on a `GeoPoint` field** answered 500: Zenith already makes that index, and it is now

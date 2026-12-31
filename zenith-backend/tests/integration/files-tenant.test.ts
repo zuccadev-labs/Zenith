@@ -67,6 +67,22 @@ Deno.test("files - the customer comes from the request, and only its requests re
   }
 });
 
+Deno.test("files - erasing a person takes their own files, not the ones they uploaded for a customer", async () => {
+  const r = await rig();
+  try {
+    await r.upload(as("ana"));
+    await r.upload(as("bob"));
+    const company = await r.upload(as("ana", "acme"));
+    assertEquals(r.stored(), 3);
+    assertEquals(await r.traits.storage.eraseUser("ana"), 1);
+    assertEquals(r.stored(), 2, "the content too");
+    const kept = await r.traits.storage.filesOfUser("ana");
+    assertEquals(kept.map((f: any) => f.name), [company]);
+  } finally {
+    await r.cleanup();
+  }
+});
+
 Deno.test("files - an object read for another customer gets no URL; a file without customer works as before", async () => {
   const r = await rig();
   try {

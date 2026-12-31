@@ -267,7 +267,7 @@ export const SegmentationTrait = createTraitDescriptor({
       exportUserData: async (userId: string): Promise<Record<string, any>> => {
         const user = await db.read("_User", userId);
         if (!user) throw new Error("user not found");
-        const { passwordHash, mfaSecret, passwordResetToken, ...safeUser } = user;
+        const { passwordHash, mfaSecret, passwordResetToken, _hashed_password, ...safeUser } = user;
         const allClasses = await db.listClasses();
         const data: Record<string, any> = {
           user: safeUser,
@@ -276,15 +276,40 @@ export const SegmentationTrait = createTraitDescriptor({
         for (const className of allClasses) {
           if (className === "_User") continue;
           const userRelated = await rowsOfUser(className, userId);
+          // A session's token is a credential, not a datum of the person.
+          if (className === "_Session") { for (const s of userRelated) delete s.sessionToken; }
           if (userRelated.length > 0) (data.relatedObjects as any)[className] = userRelated;
         }
+        const files = await deps.traits["storage"]?.filesOfUser?.(userId) ?? [];
+        if (files.length) data.relatedObjects._File = files;
         return data;
       },
 
-      deleteUserData: async (userId: string): Promise<{ deletedFrom: string[] }> => {
+      /**
+       * Erases a person: the account in engine-auth with what hangs from it (sessions, keys, installations,
+       * memberships), their push subscriptions, their own files, their rows and, last, their `_User`. A failure
+       * throws, and repeating it finishes the work. No triggers run on the rows. `keptFiles` are the ones they
+       * uploaded for a customer (`tenantId`): they are the customer's. With `compliance`, it leaves a trace.
+       */
+      deleteUserData: async (
+        userId: string,
+        by: { actor?: string; ipAddress?: string } = {},
+      ): Promise<{ deletedFrom: string[]; files: number; keptFiles: number }> => {
         const deletedFrom: string[] = [];
-        await db.delete("_User", { objectId: userId });
-        deletedFrom.push("_User");
+        await deps.traits["user-manager"]?.deleteLogin?.(userId);
+        const push = deps.traits["enginePush"];
+        if (push?.enabled) {
+          // The piece is on by itself: without the engine's socket on this machine there is nobody to ask.
+          if (await Deno.stat(push.client.socket).then(() => true, () => false)) {
+            await push.purgeUser(userId);
+          } else {console.warn(
+              "[segmentation] engine-push is not running here: its subscriptions stay.",
+            );}
+        }
+        const storage = deps.traits["storage"];
+        const files: number = await storage?.eraseUser?.(userId) ?? 0;
+        if (files) deletedFrom.push("_File");
+        const keptFiles: number = (await storage?.filesOfUser?.(userId) ?? []).length;
         const allClasses = await db.listClasses();
         for (const className of allClasses) {
           if (className === "_User") continue;
@@ -294,8 +319,22 @@ export const SegmentationTrait = createTraitDescriptor({
           }
           if (userRelated.length > 0) deletedFrom.push(className);
         }
-        if (events) events.emit("user.gdpr.erased", { userId, deletedFrom });
-        return { deletedFrom };
+        await db.delete("_User", { objectId: userId });
+        deletedFrom.push("_User");
+        traitApi.segmentCache.clear();
+        // The data is gone already: a trace that cannot be written is said in the log and does not undo it.
+        await deps.traits["compliance"]?.recordAudit?.({
+          actor: by.actor ?? "master",
+          action: "user.erased",
+          resource: "_User",
+          resourceId: userId,
+          ...(by.ipAddress ? { ipAddress: by.ipAddress } : {}),
+          metadata: { deletedFrom, files, keptFiles },
+        })?.catch((e: Error) =>
+          console.error(`[segmentation] an erasure left no trace in _AuditLog: ${e.message}`)
+        );
+        if (events) events.emit("user.gdpr.erased", { userId, deletedFrom, files, keptFiles });
+        return { deletedFrom, files, keptFiles };
       },
     };
 
@@ -373,12 +412,16 @@ export const SegmentationTrait = createTraitDescriptor({
         path: "/gdpr/user/:userId",
         _openapi: {
           summary: "Borra todos los datos de un usuario",
-          description: "Derecho al olvido.",
+          description:
+            "Derecho al olvido: su cuenta de acceso, sus archivos, sus objetos (userId o user) y su _User. Repetirla termina lo que se quedó a medias.",
           parameters: [{ name: "userId", in: "path", required: true, schema: { type: "string" } }],
         },
-        handler: async (req: Request) => {
+        handler: async (req: Request, ctx: any) => {
           const userId = new URL(req.url).pathname.split("/")[3];
-          const result = await traitApi.deleteUserData(userId);
+          const result = await traitApi.deleteUserData(userId, {
+            actor: ctx?.apiKey?.id ? `key:${ctx.apiKey.id}` : "master",
+            ipAddress: typeof ctx?.clientIp === "string" ? ctx.clientIp : undefined,
+          });
           return new Response(JSON.stringify(result), {
             status: 200,
             headers: { "content-type": "application/json" },
@@ -409,7 +452,11 @@ export const SegmentationTrait = createTraitDescriptor({
           "Sus objetos, por clase",
         ),
       }, { required: ["relatedObjects"] }),
-      "DELETE /gdpr/user/:userId": object({ deletedFrom: "string[]! Las clases con algo suyo" }),
+      "DELETE /gdpr/user/:userId": object({
+        deletedFrom: "string[]! Las clases con algo suyo",
+        files: "integer! Los archivos suyos borrados",
+        keptFiles: "integer! Los que subió para un cliente: son del cliente y se quedan",
+      }),
     });
 
     return {
