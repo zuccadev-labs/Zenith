@@ -16,6 +16,8 @@
 - **`readPreference`** on `GET /classes/<Class>` (`query.readPreference("SECONDARY")`): reads and counts from a MongoDB replica.
 - **Metadata and tags of a `Parse.File`** (`addMetadata`, `addTag`) are kept, and come back in `GET /zen/files`. Without the Parse
   SDK, the `Zen-File-Data` header.
+- **Leaked passwords:** engine-auth 0.6.9 refuses them, and the answer is a 142 with `reason: "breached_password"` and a text a
+  person understands, on sign-up and on every change of password.
 - **`rateLimit` on `beforeSave`, `beforeFind` and `beforeDelete`**, as on a function: it was ignored with a warning. An app that
   already had one there now applies it (155, 429), and one with wrong values stops the start.
 

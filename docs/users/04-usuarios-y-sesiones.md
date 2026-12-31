@@ -87,17 +87,18 @@ Responde 201:
 La cuenta se crea en engine-auth y el perfil en la clase `_User`. Su `objectId` es el identificador de la cuenta en
 engine-auth (el `sub` de sus tokens), así que las ACL y los punteros a `_User` funcionan como siempre.
 
-| Falta o sobra                                                                     | Respuesta               |
-| --------------------------------------------------------------------------------- | ----------------------- |
-| Sin `email`                                                                       | 400, 204                |
-| Sin `password`                                                                    | 400, 201                |
-| `authData.anonymous` (usuario anónimo de Parse)                                   | 400, 252                |
-| `authData` de otro proveedor ([abajo](#iniciar-sesión-con-un-proveedor-authdata)) | Inicio de sesión con él |
-| Un campo que empieza por `_` o lleva `$` o `.`                                    | 400, 105                |
-| Más de 10 intentos por minuto desde la misma IP                                   | 429, 155                |
-| Un `username` que engine-auth no acepta (abajo)                                   | 400, 142, con `reason`  |
-| Un `username` que ya tiene otra cuenta                                            | 400, 202                |
-| Un `email` que ya tiene otra cuenta                                               | 400, 202 o 203          |
+| Falta o sobra                                                                     | Respuesta                                   |
+| --------------------------------------------------------------------------------- | ------------------------------------------- |
+| Sin `email`                                                                       | 400, 204                                    |
+| Sin `password`                                                                    | 400, 201                                    |
+| `authData.anonymous` (usuario anónimo de Parse)                                   | 400, 252                                    |
+| `authData` de otro proveedor ([abajo](#iniciar-sesión-con-un-proveedor-authdata)) | Inicio de sesión con él                     |
+| Un campo que empieza por `_` o lleva `$` o `.`                                    | 400, 105                                    |
+| Más de 10 intentos por minuto desde la misma IP                                   | 429, 155                                    |
+| Un `username` que engine-auth no acepta (abajo)                                   | 400, 142, con `reason`                      |
+| Un `username` que ya tiene otra cuenta                                            | 400, 202                                    |
+| Una contraseña que está en listas de filtradas (engine-auth 0.6.9)                | 400, 142, con `reason: "breached_password"` |
+| Un `email` que ya tiene otra cuenta                                               | 400, 202 o 203                              |
 
 :::note[Diferente de Parse]
 
@@ -598,6 +599,11 @@ Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, q
   dirección, y de 10 por hora y IP.
 - **La contraseña** necesita al menos los caracteres de `engineAuth.passwordMinLength` (8 por defecto). Cambiar la
   contraseña o el correo pide la actual: una sesión robada no basta para quedarse con la cuenta.
+- **Contraseñas filtradas.** Con engine-auth 0.6.9 o posterior, una contraseña nueva que está en las listas públicas de
+  filtradas se rechaza, al registrarse y al cambiarla: 142 con `reason: "breached_password"`. engine-auth lo pregunta a Have I
+  Been Pwned, y de tu servidor solo salen los 5 primeros caracteres de su huella SHA-1. Si en 3 segundos no contesta, la
+  acepta. Quien ya tenía una filtrada sigue entrando. Se apaga en la configuración de engine-auth con
+  `"breachedPasswords": {"check": false}`; quita esa línea antes de volver a una versión anterior, que con ella no arranca.
 - **`Zen.Cloud.beforePasswordResetRequest`** corre antes de enviar el enlace: si lanza un error, la petición se
   rechaza con ese mensaje.
 - **Los límites por IP necesitan saber la IP.** Si el servidor no la conoce (no le llega la dirección del socket) o la
@@ -1420,7 +1426,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 - El segundo factor con un proveedor LDAP en `mfa.providers`: las pruebas de punta a punta usan cuentas `local` de
-  engine-auth (0.6.8 en el CI).
+  engine-auth (0.6.9 en el CI).
 - La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
   roles se cubren en las unitarias.
 
