@@ -10,6 +10,8 @@
 
 ### Added
 
+- **Secrets from Vault on Kubernetes:** `vault.secretPath` in the chart turns the keys of a Vault secret into the variables of the pod.
+  Before, `vault.enabled` started the agent and delivered nothing. `VAULT_TOKEN_FILE` reads the token an agent keeps renewed.
 - **`GET /sessions` and `Parse.Query("_Session")`:** a signed-in user lists their own sessions, without the `sessionToken` (only its
   hash is stored).
 - **LiveQuery `watch`** (`query.watch("field")`): an update or a creation is sent only if it touches one of those fields.
@@ -42,6 +44,9 @@
 
 ### Fixed
 
+- **Vault token:** it was never renewed, so Zenith lost Vault when it expired. It is now renewed at 80 % of its life, and every 30
+  seconds while that fails.
+- **Chart, `values-prod.yaml`:** the MongoDB port was inside the labels.
 - **Chart:** a pod has one hour to start instead of 150 seconds, so the migrations of a large database can end.
 - **Erasing a person** (`DELETE /gdpr/user/:userId`) also deletes their account in engine-auth, sessions, keys, push
   subscriptions and files, can be repeated after a failure and leaves an audit entry; the export lists their files and no

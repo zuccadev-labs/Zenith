@@ -1570,10 +1570,14 @@ async function bootZenithApp(
       if (!ZenPlugins.Vault?.isActive()) {
         throw new Error(
           "[ZenithBoot] VAULT_ADDR is set but Vault plugin is not active. " +
-            "Check VAULT_TOKEN or AppRole credentials in environment.",
+            "Check VAULT_TOKEN or VAULT_TOKEN_FILE in environment.",
         );
       }
       const vaultClient = ZenPlugins.Vault.client();
+      // Keeps the token renewed. A policy that forbids the lookup still lets the server work until it expires.
+      await vaultClient.lookupSelf().catch((e: Error) =>
+        console.warn(`[ZenithBoot] Vault: the token will not be renewed: ${e.message}`)
+      );
       const path = `zenith/${config.appId}/jwt-keys`;
       const { keys, created } = await loadOrCreateAppKeys({
         read: async () => appKeysOf((await vaultClient.kvGet(path))?.data),

@@ -104,6 +104,24 @@ The pods reach DNS, port 443 on the internet, the other replicas by gRPC, and wh
 - **Vault:** with `vault.enabled`, or `networkPolicy.egress.vault`.
 - **Anything else,** and any address that is only in a Secret: `networkPolicy.egress.extra`, raw rules.
 
+### Secrets from Vault
+
+With [Vault's injector](https://developer.hashicorp.com/vault/docs/platform/k8s/injector) in the cluster, the secrets skip the
+Kubernetes Secret. Keep them in a KV v2 secret, one variable name per key, and say where it is:
+
+```yaml
+vault:
+  enabled: true
+  role: zenith                      # the Kubernetes role in Vault, allowed to read that secret
+  secretPath: secret/data/zenith
+envFrom: []                         # no zenith-secrets
+```
+
+- The pod reads them when it starts: after changing one, restart the pods (`kubectl rollout restart deployment/zenith`).
+- Each key has to work as a variable name (`MONGO_URI`, not `mongo-uri`), or the container does not start.
+- The injector also keeps a token renewed. With `VAULT_ADDR` (`https`) in `env`, Zenith uses it for Transit and for the key of
+  `Zen-Internal-Token`.
+
 ## Environment variables
 
 To run your own apps, put an `apps.config.ts` file and their Cloud Code in `extraConfig`: they are mounted in
@@ -158,7 +176,8 @@ helm install zenith k8s/helm/zenith \
 ```
 
 The image reads `APP1_MASTER_KEY` and `APP2_MASTER_KEY` (64 characters or more, `zenith-backend/apps.config.ts`)
-and the database URIs from the environment. Deploying the full `values-prod.yaml` (ingress-nginx, Vault,
+and the database URIs from the environment. The secrets from Vault were tested on a kind
+cluster with injector 1.8.0. Deploying the full `values-prod.yaml` (ingress-nginx,
 cert-manager) on a test cluster is still pending (`docs/development/10-lo-que-falta.md`).
 
 ## Upgrading

@@ -948,6 +948,11 @@ jobs:
             # shellcheck disable=SC2086
             helm template zenith zenith $many --set persistence.shared=true > /dev/null
           done
+          # With Vault, the container reads the secret before it starts, and Zenith the token the agent renews.
+          helm template zenith zenith --set vault.enabled=true,vault.secretPath=secret/data/zenith > "$RUNNER_TEMP/chart/vault.yaml"
+          for part in "export {{ \$k }}=" ". /vault/secrets/env; exec /app/zenith-server" "value: /vault/secrets/token" "agent-inject-token: \"true\""; do
+            grep -qF -- "$part" "$RUNNER_TEMP/chart/vault.yaml" || { echo "::error::the chart with Vault lacks: $part"; exit 1; }
+          done
           # The egress follows the URLs of `env`: another namespace, this one, and nothing for a public host.
           helm template zenith zenith -n zenith -s templates/networkpolicy.yaml \
             --set 'env[0].name=A,env[0].value=http://collector.monitoring.svc.cluster.local:4317/x' \

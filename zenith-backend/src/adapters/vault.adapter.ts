@@ -19,7 +19,7 @@ import { zenithContext } from "../core/context.ts";
  *
  * ```bash
  * export VAULT_ADDR=https://vault.example.com:8200
- * export VAULT_TOKEN=hvs.xxxxx    # o usar AppRole/Kubernetes auth
+ * export VAULT_TOKEN=hvs.xxxxx    # o VAULT_TOKEN_FILE, el fichero que mantiene un Vault Agent
  * ```
  *
  * Si Vault no está disponible, el adapter queda inactivo y los callers
@@ -47,6 +47,7 @@ import { zenithContext } from "../core/context.ts";
 
 const VAULT_ADDR = Deno.env.get("VAULT_ADDR");
 const VAULT_TOKEN = Deno.env.get("VAULT_TOKEN");
+const VAULT_TOKEN_FILE = Deno.env.get("VAULT_TOKEN_FILE");
 const VAULT_NAMESPACE = Deno.env.get("VAULT_NAMESPACE");
 
 let _client: VaultClient | null = null;
@@ -55,6 +56,7 @@ if (VAULT_ADDR) {
   const cfg: VaultConfig = {
     address: VAULT_ADDR,
     token: VAULT_TOKEN,
+    tokenFile: VAULT_TOKEN_FILE,
     namespace: VAULT_NAMESPACE,
     logger: {
       info: (msg, meta) => ZenLogger.info(msg, meta),
