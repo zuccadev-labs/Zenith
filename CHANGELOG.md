@@ -20,6 +20,9 @@
   person understands, on sign-up and on every change of password.
 - **`rateLimit` on `beforeSave`, `beforeFind` and `beforeDelete`**, as on a function: it was ignored with a warning. An app that
   already had one there now applies it (155, 429), and one with wrong values stops the start.
+- **Changing a key of the environment without losing anything:** `WEBHOOK_SECRETS_KEY`, `ZENITH_CHANNEL_SECRETS_KEY`,
+  `ZENITH_SFU_SECRETS_KEY`, `FILE_SIGNING_KEY` and `AUDIT_SIGNING_KEY` take the one before in `<NAME>_PREVIOUS`; what is stored is
+  encrypted again with the new one at boot.
 - **The image runs your apps:** `ZENITH_APPS_CONFIG` names a mounted `apps.config.ts`, with `cloud` for its Cloud Code; in the chart,
   `extraConfig`, which was rendered and never mounted.
 - **`maxLimit`** in `zen.config.ts`: the most objects a client's query brings (1000 unless you say otherwise).
