@@ -938,6 +938,8 @@ jobs:
             yq 'select(.kind == "PrometheusRule") | .spec' "$RUNNER_TEMP/chart/$v.yaml" \
               > "$RUNNER_TEMP/chart/$v.rules.yaml"
             test -s "$RUNNER_TEMP/chart/$v.rules.yaml"
+            # A standard node rejects a pod with an unsafe sysctl, and nothing static says so.
+            if yq 'select(.kind == "Deployment") | .spec.template.spec.securityContext.sysctls // [] | .[].name' "$RUNNER_TEMP/chart/$v.yaml" | grep .; then echo "::error::$v.yaml sets sysctls"; exit 1; fi
           done
           # Several replicas with a /data each would lose uploaded files: the chart must refuse, and accept a shared place.
           for many in "--set replicaCount=2" "--set autoscaling.enabled=true"; do

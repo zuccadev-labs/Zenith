@@ -248,9 +248,8 @@ podSecurityContext:
   fsGroupChangePolicy: OnRootMismatch
   seccompProfile:
     type: RuntimeDefault
-  sysctls:
-    - name: net.core.somaxconn
-      value: "65535"
+  # No sysctls here: a node rejects the pod for any that Kubernetes does not list as safe (net.core.somaxconn), unless
+  # its kubelet runs with --allowed-unsafe-sysctls.
 
 securityContext:
   allowPrivilegeEscalation: false
