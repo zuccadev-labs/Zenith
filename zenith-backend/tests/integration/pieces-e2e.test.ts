@@ -211,10 +211,21 @@ Deno.test({
         (new Webhook(ep.body.secret).verify(d.body, d.headers) as any).type
       ).sort();
       assertEquals(types, ["GameScore.created", "GameScore.updated"]);
-      const messages = await db.collection("ZenithWebhookMessage").find({
-        endpointId: ep.body.objectId,
-      }).toArray();
-      assertEquals(messages.map((m) => m.status).sort(), ["succeeded", "succeeded"]);
+      // The receiver has the delivery a moment before the worker stores its result.
+      await waitFor(
+        async () =>
+          await db.collection("ZenithWebhookMessage").countDocuments({
+            endpointId: ep.body.objectId,
+            status: "succeeded",
+          }) === 2,
+        "both messages stored as succeeded",
+      );
+      assertEquals(
+        await db.collection("ZenithWebhookMessage").countDocuments({
+          endpointId: ep.body.objectId,
+        }),
+        2,
+      );
       const storedSecret =
         (await db.collection("ZenithWebhook").findOne({ _id: new ObjectId(ep.body.objectId) }))
           ?.secrets?.[0]?.value;

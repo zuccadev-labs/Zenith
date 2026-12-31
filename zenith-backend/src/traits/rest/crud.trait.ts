@@ -330,6 +330,7 @@ export const RestCrudTrait = createTraitDescriptor({
     const schema = deps.traits["schema"];
     const cloud = deps.traits["cloud"];
     let allowClientClassCreation = false;
+    let allowCustomObjectId = false;
     let maxLimit = MAX_LIMIT;
     let idempotency: false | { ttlSeconds?: number } = {};
 
@@ -1138,6 +1139,15 @@ export const RestCrudTrait = createTraitDescriptor({
       return { triggers: run.triggers !== false };
     };
 
+    const checkedObjectId = (id: unknown): string => {
+      if (typeof id === "string" && CHOSEN_OBJECT_ID.test(id)) return id;
+      throw new ZenithError(
+        ZenithErrorCode.INCORRECT_TYPE,
+        "objectId: 1 to 64 letters, digits, - or _.",
+        400,
+      );
+    };
+
     /**
      * The objectId Cloud Code passed to Zen.DB.insert: kept with useMasterKey (or in a job), refused (119) as a user
      * rather than dropped, so code that relies on it for idempotency does not silently create twins.
@@ -1147,14 +1157,20 @@ export const RestCrudTrait = createTraitDescriptor({
       if (!caller.master) {
         throw forbidden("Choosing the objectId of a new object needs useMasterKey.");
       }
-      if (typeof id !== "string" || !CHOSEN_OBJECT_ID.test(id)) {
+      return { objectId: checkedObjectId(id) };
+    };
+
+    /** The one a client passed, with `allowCustomObjectId`: as in Parse, it cannot leave it out. */
+    const clientObjectId = (className: string, id: unknown): { objectId?: string } => {
+      if (!allowCustomObjectId || className.startsWith("_")) return {};
+      if (id === undefined || id === null || id === "") {
         throw new ZenithError(
-          ZenithErrorCode.INCORRECT_TYPE,
-          "objectId: 1 to 64 letters, digits, - or _.",
+          ZenithErrorCode.MISSING_OBJECT_ID,
+          "objectId must not be empty, null or undefined",
           400,
         );
       }
-      return { objectId: id };
+      return { objectId: checkedObjectId(id) };
     };
 
     const objectChanged = (className: string) =>
@@ -1220,13 +1236,19 @@ export const RestCrudTrait = createTraitDescriptor({
         ctx,
         relations,
         // The id its request id gives it (idempotency.ts), so that a repeat never makes a twin.
-        !cw && ctx?.newObjectId ? { triggers: true, objectId: ctx.newObjectId } : cw && {
-          ...cw,
-          ...(typeof body?.createdAt === "string" || body?.createdAt instanceof Date
-            ? { createdAt: body.createdAt }
-            : {}),
-          ...chosenObjectId(body?.objectId, caller),
-        },
+        !cw
+          ? {
+            triggers: true,
+            objectId: ctx?.newObjectId,
+            ...clientObjectId(className, body?.objectId),
+          }
+          : {
+            ...cw,
+            ...(typeof body?.createdAt === "string" || body?.createdAt instanceof Date
+              ? { createdAt: body.createdAt }
+              : {}),
+            ...chosenObjectId(body?.objectId, caller),
+          },
       );
       return shown(className, await clpFor(className, caller, def), caller, created);
     };
@@ -1430,11 +1452,13 @@ export const RestCrudTrait = createTraitDescriptor({
       configure: (
         cfg: {
           allowClientClassCreation?: boolean;
+          allowCustomObjectId?: boolean;
           idempotency?: false | { ttlSeconds?: number };
           maxLimit?: number;
         } = {},
       ) => {
         allowClientClassCreation = cfg.allowClientClassCreation === true;
+        allowCustomObjectId = cfg.allowCustomObjectId === true;
         maxLimit = cfg.maxLimit ?? MAX_LIMIT;
         if (!Number.isInteger(maxLimit) || maxLimit <= 0) {
           throw new Error("maxLimit must be a whole number above 0.");

@@ -1077,6 +1077,19 @@ origen no lleva tus cabeceras.
 
 :::
 
+## Programas del servidor: `Zen.Shell`
+
+```ts title="cloud/main.ts"
+const { stdout } = await Zen.Shell.exec("git", ["rev-parse", "HEAD"], { cwd: "/srv/repo" });
+```
+
+Solo corre los programas de `allowedShellCommands`: sin configurarlo, `git`, `vault`, `kubectl` y `lux-db`; `[]` no
+deja ninguno, y es lo que conviene si no usas `Zen.Shell`. Otro programa es un error 600, y uno que termina mal, un 601.
+
+No hay una consola en medio, así que un argumento no puede encadenar otra orden. Pero la lista mira el programa, no lo que
+le pides: `git` y `kubectl` tienen opciones que ejecutan otras cosas. No les pases texto de quien llama sin validarlo, y
+recuerda que el programa recibe las variables de entorno del servidor, con sus secretos.
+
 ## Leer y escribir desde Cloud Code: `Zen.DB`
 
 `Zen.DB` lee y escribe como el usuario de la petición. Las escrituras comprueban

@@ -99,6 +99,7 @@ Un rol de Zenith. Al arrancar, Zenith crea estos, y se asignan desde
 | `admin`      | Todo menos cambiar los planes                                     | Todo, si el rol se creó con esta versión de Zenith |
 | `billing`    | Licencias, suscripciones, devoluciones y consumo; ve los clientes | Nada                                               |
 | `support`    | Ve los clientes                                                   | Nada                                               |
+| `developer`  | Nada; publica y retira las versiones de las apps que repartes     | Nada                                               |
 | `viewer`     | Lo ve todo, sin cambiarlo                                         | Lo ve todo menos los empleados, sin cambiarlo      |
 | Ninguno      | Nada del negocio; solo sus avisos y cuenta                        | Nada                                               |
 

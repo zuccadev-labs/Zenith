@@ -11,12 +11,13 @@ generado: zen generate docs
 
 Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.
 
-| Operación                                                          | Ruta              | Acceso  |
-| ------------------------------------------------------------------ | ----------------- | ------- |
-| [Lee los parámetros de la app](#get-config)                        | `GET /config`     | Pública |
-| [Cambia parámetros de la app](#put-config)                         | `PUT /config`     | Master  |
-| [Informe de seguridad del servidor, como en Parse](#get-security)  | `GET /security`   | Master  |
-| [Versión y funciones del servidor, como en Parse](#get-serverinfo) | `GET /serverInfo` | Master  |
+| Operación                                                          | Ruta                       | Acceso  |
+| ------------------------------------------------------------------ | -------------------------- | ------- |
+| [Lee los parámetros de la app](#get-config)                        | `GET /config`              | Pública |
+| [Cambia parámetros de la app](#put-config)                         | `PUT /config`              | Master  |
+| [Parse.Analytics](#post-events-eventname)                          | `POST /events/{eventName}` | Pública |
+| [Informe de seguridad del servidor, como en Parse](#get-security)  | `GET /security`            | Master  |
+| [Versión y funciones del servidor, como en Parse](#get-serverinfo) | `GET /serverInfo`          | Master  |
 
 ## Lee los parámetros de la app {#get-config}
 
@@ -69,6 +70,36 @@ curl -X PUT "http://localhost:1409/config" \
 :::info
 La master key solo se acepta desde localhost.
 :::
+
+## Parse.Analytics {#post-events-eventname}
+
+`POST /events/{eventName}`
+
+**Acceso:** pública, sin credenciales.
+
+Parse.Analytics: responde `{}` y no guarda nada, como Parse Server sin adaptador de analítica
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `eventName` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+dimensions y at, que nadie lee.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/events/<eventName>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
 
 ## Informe de seguridad del servidor, como en Parse {#get-security}
 

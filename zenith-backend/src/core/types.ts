@@ -111,6 +111,11 @@ export interface ZenithConfig {
   /** Whether clients may create classes by writing to them; false unless explicitly `true`. */
   readonly allowClientClassCreation?: boolean;
   /**
+   * Whether a client may choose the `objectId` of what it creates, as in Parse: then it always has to, and one that
+   * exists is a 137. Without it, the one a client sends is ignored. Not for the classes of the server (`_User`…).
+   */
+  readonly allowCustomObjectId?: boolean;
+  /**
    * The most objects a query of a client brings (default 1000); a larger `limit` is cut to it. The master key gets the
    * `limit` it asks for.
    */

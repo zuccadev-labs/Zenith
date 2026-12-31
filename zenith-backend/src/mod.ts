@@ -1306,6 +1306,7 @@ async function bootZenithApp(
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["crud"];
     crud?.configure?.({
       allowClientClassCreation: config.allowClientClassCreation === true,
+      allowCustomObjectId: config.allowCustomObjectId === true,
       idempotency: config.idempotency,
       maxLimit: config.maxLimit,
     });

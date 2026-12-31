@@ -14,6 +14,7 @@
  */
 import { describeAnswers, describeBodies, free, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { FALLBACK_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import type { RuntimeFeatures } from "../../core/runtime-features.ts";
@@ -113,7 +114,7 @@ export function visibleConfig(c: ParseConfig, master: boolean, readOnly = false)
 /**
  * @barrits-trait ZenithParseConfig
  * @barrits-summary ZenithParseConfig
- * @barrits-provides parse-config, parse-config-routes
+ * @barrits-provides parse-config, parse-config-routes, fallback-routes
  * @barrits-consumes db
  * @barrits-tags uses:runtime-features
  * @barrits-stability experimental
@@ -121,7 +122,7 @@ export function visibleConfig(c: ParseConfig, master: boolean, readOnly = false)
  */
 export const ParseConfigTrait = createTraitDescriptor({
   name: "ZenithParseConfig",
-  provides: ["parse-config", "parse-config-routes"],
+  provides: ["parse-config", "parse-config-routes", FALLBACK_ROUTES_CAPABILITY],
   consumes: ["db"],
   tags: ["uses:runtime-features"],
   runtimes: ["deno"],
@@ -327,6 +328,29 @@ export const ParseConfigTrait = createTraitDescriptor({
       }, { required: ["report"] }),
     });
 
-    return { "parse-config": api, "parse-config-routes": routes };
+    // Last of all: the events piece has `POST /events/emit`, and an app may have routes of its own there.
+    const fallback = [
+      {
+        method: "POST" as const,
+        path: "/events/:eventName",
+        access: "public" as const,
+        _openapi: {
+          tag: "Config",
+          summary:
+            "Parse.Analytics: responde {} y no guarda nada, como Parse Server sin adaptador de analítica",
+        },
+        handler: () => json({}),
+      },
+    ];
+    describeBodies(fallback, {
+      "POST /events/:eventName": free("dimensions y at, que nadie lee"),
+    });
+    describeAnswers(fallback, { "POST /events/:eventName": object({}) });
+
+    return {
+      "parse-config": api,
+      "parse-config-routes": routes,
+      [FALLBACK_ROUTES_CAPABILITY]: fallback,
+    };
   },
 });

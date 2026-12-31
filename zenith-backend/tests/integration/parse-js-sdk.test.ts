@@ -384,6 +384,7 @@ Deno.test({
           await Parse.Cloud.run("hello", { name: "ana" }, as(ana)),
           `hello ana, ${ana.id}`,
         );
+        assertEquals(await Parse.Analytics.track("AppOpened", { from: "push" }), {});
         assertEquals(await Parse.Cloud.run("made", {}, as(ana)), { id: 7 });
         const made = await fetch(`${base}/functions/made`, {
           method: "POST",

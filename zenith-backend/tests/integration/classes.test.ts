@@ -312,6 +312,32 @@ Deno.test({
         403,
       );
 
+      // allowCustomObjectId: the client chooses the id, always; one that exists is a 137, also when it cannot see it.
+      const chosen = await app(ea, `${appId}b`, master, {
+        allowClientClassCreation: true,
+        allowCustomObjectId: true,
+      });
+      const mine = { token: carl.body.sessionToken };
+      const made = await chosen("POST", "/classes/Fresh", {
+        ...mine,
+        body: { objectId: "mine-1", a: 2 },
+      });
+      assertEquals([made.status, made.body.objectId], [201, "mine-1"]);
+      for (
+        const [body, code] of [
+          [{ objectId: "mine-1", a: 3 }, 137],
+          [{ a: 3 }, 104],
+          [{ objectId: "no spaces" }, 111],
+          [{ objectId: { $ne: "" } }, 111],
+        ] as const
+      ) assertEquals((await chosen("POST", "/classes/Fresh", { ...mine, body })).body.code, code);
+      assertEquals((await chosen("GET", "/classes/Fresh/mine-1", mine)).body.a, 2);
+      const ignored = await open("POST", "/classes/Fresh", {
+        ...mine,
+        body: { objectId: "mine-2" },
+      });
+      assertEquals([ignored.status, ignored.body.objectId === "mine-2"], [201, false]);
+
       // A 2dsphere index of its own on a GeoPoint, which already gets one: the same index, not a 500.
       for (const method of ["POST", "PUT"]) {
         const place = await call(method, "/schemas/Place", {

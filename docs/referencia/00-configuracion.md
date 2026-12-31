@@ -8,7 +8,7 @@ generado: tools/docs-coverage.ts
 
 # Configuración
 
-Las 61 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
+Las 62 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
 Un tipo con nombre, como `SmsConfig`, lo explica la guía de su pieza. Las variables de entorno están en [Producción](../users/13-produccion.md#variables-de-entorno).
 
 **0 claves no hacen nada:** el motor las admite y no las lee. .
@@ -102,6 +102,12 @@ POST /shell/exec (`runner` piece): the directories its file commands may read. W
 `boolean`, opcional.
 
 Whether clients may create classes by writing to them; false unless explicitly `true`.
+
+## allowCustomObjectId
+
+`boolean`, opcional.
+
+Whether a client may choose the `objectId` of what it creates, as in Parse: then it always has to, and one that exists is a 137. Without it, the one a client sends is ignored. Not for the classes of the server (`_User`…).
 
 ## maxLimit
 

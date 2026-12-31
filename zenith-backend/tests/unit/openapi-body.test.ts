@@ -62,6 +62,7 @@ const NO_ANSWER: Record<string, string> = {
   "GET /t/:tenantId/mcp": "always 405, as /mcp",
   "GET /livequery": "101: from there on it is a WebSocket",
   "GET /media/:roomId": "101: from there on it is a WebSocket",
+  "POST /events/:eventName": "always {}, as Parse Server without an analytics adapter",
   "POST /zen/uploads": "201 with its Location in a header, as tus says",
   "POST /zen/uploads/:uploadId": "201 with its Location in a header, as tus says",
 };
