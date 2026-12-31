@@ -6,6 +6,7 @@ import { isMissing } from "@core/api/zenith";
 import { resourceAtom } from "@core/state/resource";
 import { useAction } from "@core/ui/use-action";
 import {
+  AUDIT_ROWS,
   auditAtom,
   auditFilterAtom,
   canWriteAtom,
@@ -22,7 +23,7 @@ import {
 } from "../../state";
 import { zen, type ZenKey } from "../../i18n/zenith";
 import { useSlug } from "../../ui/navigation";
-import { Loaded, Page, Refresh } from "../../ui/Page";
+import { LatestOnly, Loaded, Page, Refresh } from "../../ui/Page";
 import { StatusBadge } from "../tools/Cloud";
 import { useDates } from "../tools/format";
 import { Listing, type Reloadable, Rows, useCall, useOpen, useOperate } from "./parts";
@@ -389,6 +390,7 @@ function Audit() {
   const z = zen.useText();
   const { date } = useDates();
   const setFilter = useSetAtom(auditFilterAtom);
+  const entries = useAtomValue(auditAtom).data;
   const [actor, setActor] = useState("");
   const [resource, setResource] = useState("");
   return (
@@ -404,6 +406,7 @@ function Audit() {
         <Field label={z("resource")}><Input value={resource} onChange={(e) => setResource(e.target.value)} /></Field>
         <Button type="submit" icon="funnel">{z("look")}</Button>
       </form>
+      <LatestOnly rows={entries} max={AUDIT_ROWS} />
       <Listing
         atom={auditAtom}
         caption={z("tab_audit")}

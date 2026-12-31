@@ -42,6 +42,10 @@
 
 ### Fixed
 
+- **Business dashboard:** a file downloaded from it arrives byte by byte (a CSV or a text could come with parts hidden), and the
+  people who hold a permission through an inherited role show in the team.
+- **Developer dashboard:** the lists of audit, job runs and pushes say when they are cut, and every API key scope can be chosen.
+- **Postal, Novu and SurrealDB** stop waiting after 30 seconds.
 - **Chart:** a pod has one hour to start instead of 150 seconds, so the migrations of a large database can end.
 - **FerretDB:** many writes of the same unique value at once could answer 500 after half a minute instead of 409: PostgreSQL
   undoes one a second, and Zenith ran it again while the others were still waiting, which never let them finish. It now
