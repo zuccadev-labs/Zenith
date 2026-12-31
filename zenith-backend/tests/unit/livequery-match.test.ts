@@ -159,3 +159,13 @@ Deno.test("livequery match - a dotted path never walks into the prototype", () =
   assertEquals(matchesWhere({ a: {} }, { "a.constructor": { $exists: true } }), false);
   assertEquals(matchesWhere({ a: {} }, { "a.__proto__": { $exists: true } }), false);
 });
+
+Deno.test("livequery match - containsAllStartingWith and $relativeTime, read at the moment of each event", () => {
+  const all = (...p: string[]) => ({ tags: { $all: p.map((x) => ({ $regex: `^\\Q${x}\\E` })) } });
+  assertEquals(matchesWhere({ tags: ["wood", "metal"] }, all("wo", "me")), true);
+  assertEquals(matchesWhere({ tags: ["wood"] }, all("wo", "me")), false);
+  const at = (ms: number) => ({ at: new Date(Date.now() + ms).toISOString() });
+  const recent = { at: { $gt: { $relativeTime: "1 hour ago" } } };
+  assertEquals(matchesWhere(at(-60_000), recent), true);
+  assertEquals(matchesWhere(at(-7_200_000), recent), false);
+});

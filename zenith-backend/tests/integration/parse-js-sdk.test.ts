@@ -231,6 +231,38 @@ Deno.test({
           (await titles(q().matchesQuery("parent", q().equalTo("title", "first")))).length,
           5,
         );
+        // The two posts with most likes, and the posts about them: the subquery keeps its order and its limit.
+        const top = q().descending("likes").limit(2).select("title").include("author");
+        assertEquals(
+          await titles(q().matchesKeyInQuery("title", "title", top).ascending("title")),
+          [
+            "n3",
+            "n4",
+          ],
+        );
+        assertEquals(
+          (await titles(q().doesNotMatchKeyInQuery("title", "title", top))).length,
+          4,
+        );
+        await Parse.Object.saveAll([
+          post("t1", { tags: ["madera roble", "metal", "a.b"] }),
+          post("t2", { tags: ["madera pino"] }),
+        ], as(ana));
+        const starts = (...p: string[]) => titles(q().containsAllStartingWith("tags", p));
+        assertEquals(await starts("mad", "met"), ["t1"]);
+        assertEquals(await starts("a."), ["t1"], "the text is literal");
+        assertEquals((await starts("mad")).length, 2);
+        const when = (op: string, text: unknown) => {
+          const w = q().startsWith("title", "t");
+          w._addCondition("createdAt", op, { $relativeTime: text });
+          return titles(w);
+        };
+        assertEquals((await when("$gt", "1 hour ago")).length, 2);
+        assertEquals(await when("$gt", "in 2 days 3 hours"), []);
+        assertEquals((await when("$lte", "in 1 min")).length, 2);
+        assertEquals(await code(when("$gt", "yesterday")), 107);
+        assertEquals(await code(when("$eq", "now")), 107);
+        await Parse.Object.destroyAll(await q().startsWith("title", "t").find(), as(ana));
         assertEquals(
           await titles(q().near("place", new Parse.GeoPoint(41, -3)).limit(1)),
           ["first"],

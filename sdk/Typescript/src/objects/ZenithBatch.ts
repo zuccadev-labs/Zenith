@@ -16,18 +16,24 @@ export class ZenithBatch {
   public static readonly MAX = 50;
 
   /**
-   * Runs up to 50 operations in one call (`POST /batch`), each on its own, in order: it is not a transaction, so read
-   * every result. Creating and updating return the whole object, deleting `{}`, a list `{results}`. Sign-up
+   * Runs up to 50 operations in one call (`POST /batch`), each on its own, in order: read every
+   * result. Creating and updating return the whole object, deleting `{}`, a list `{results}`. Sign-up
    * (`POST /users`) and `/users/me` are refused per operation with 119. More than 50 rejects with code 102 before
    * sending.
+   *
+   * With `transaction: true` all of them are stored or none, and the promise rejects with the first refusal. It needs
+   * MongoDB as a replica set: 108 without it.
    */
-  public static async run<T = any>(requests: ZenithBatchRequest[], options?: RequestOptions): Promise<ZenithBatchResult<T>[]> {
+  public static async run<T = any>(
+    requests: ZenithBatchRequest[],
+    { transaction, ...options }: RequestOptions & { transaction?: boolean } = {},
+  ): Promise<ZenithBatchResult<T>[]> {
     if (requests.length === 0) return [];
     if (requests.length > ZenithBatch.MAX) {
       const { ZenithError, ZenithErrorCode } = await import("../core/ZenithError.js");
       throw new ZenithError(ZenithErrorCode.INVALID_QUERY, `A batch takes at most ${ZenithBatch.MAX} operations.`);
     }
-    const res = await RESTController.request("POST", "/batch", { requests }, options);
+    const res = await RESTController.request("POST", "/batch", { requests, ...(transaction ? { transaction } : {}) }, options);
     return Array.isArray(res) ? res : [];
   }
 }

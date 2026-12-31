@@ -86,6 +86,12 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
     return this;
   }
 
+  /** A list with, for each of `prefixes`, some text that starts with it (case matters, as in Parse). */
+  public containsAllStartingWith(key: QueryName<FieldsOf<T>>, prefixes: string[]): this {
+    this._where[key] = { $all: prefixes.map((p) => ({ $regex: `^\\Q${p.replace(/\\E/g, "\\E\\\\E\\Q")}\\E` })) };
+    return this;
+  }
+
   // ─── Existence Constraints ────────────────────────────────────────────────
 
   public exists(key: QueryName<FieldsOf<T>>): this {
@@ -120,8 +126,7 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   public matchesQuery(key: QueryName<FieldsOf<T>>, query: ZenithQuery<any>): this {
     this._where[key] = {
       $inQuery: {
-        className: query.className,
-        where: (query as any)._where,
+        ...query._asSubquery(),
       },
     };
     return this;
@@ -130,8 +135,7 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   public doesNotMatchQuery(key: QueryName<FieldsOf<T>>, query: ZenithQuery<any>): this {
     this._where[key] = {
       $notInQuery: {
-        className: query.className,
-        where: (query as any)._where,
+        ...query._asSubquery(),
       },
     };
     return this;
@@ -204,6 +208,18 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   }
 
   // ─── Query Execution ──────────────────────────────────────────────────────
+
+  /** This query inside another one: its `limit`, `skip` and order choose which objects count (Zenith 0.18.0 or later). */
+  private _asSubquery(): Record<string, any> {
+    const { where = {}, limit, skip, order } = this._buildParams();
+    return {
+      className: this.className,
+      where,
+      ...(limit === undefined ? {} : { limit }),
+      ...(skip === undefined ? {} : { skip }),
+      ...(order === undefined ? {} : { order }),
+    };
+  }
 
   private _buildParams(): Record<string, any> {
     const params: any = {};

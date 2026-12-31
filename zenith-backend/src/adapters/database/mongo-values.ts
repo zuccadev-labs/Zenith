@@ -27,12 +27,16 @@ import {
   GeoQueryError,
   geoWithinOf,
   intersectsOf,
+  isAllRegex,
   isGeoPoint,
   isoDate,
   isPlain,
   isPolygon,
+  isRelativeTime,
   lngLat,
   maxRadians,
+  RELATIVE_OPS,
+  relativeTimeOf,
   textOf,
   TIMESTAMPS,
 } from "./parse-values.ts";
@@ -234,6 +238,10 @@ function fieldCondition(key: string, cond: unknown, count: boolean): unknown {
       out[op] = v;
     } else if (key === "objectId" && ID_OPS.has(op)) {
       out[op] = Array.isArray(v) ? v.map(idValue) : idValue(v);
+    } else if (RELATIVE_OPS.has(op) && isRelativeTime(v)) {
+      out[op] = relativeTimeOf(v);
+    } else if (op === "$all" && isAllRegex(v)) {
+      out.$all = v.map((x) => ({ $elemMatch: { $regex: x.$regex } }));
     } else if (op === "$all" && Array.isArray(v) && v.some(isPointerValue)) {
       // Contains each of them: a pointer in any of its key orders.
       // MongoDB wants every item of such an `$all` as an `$elemMatch`.

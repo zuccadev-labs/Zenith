@@ -34,22 +34,23 @@ Responde `{"results": [ … ]}` con los objetos, en el orden pedido. `first()` d
 
 ## Restricciones
 
-| SDK                                    | Operador en `where`   | Encuentra                               |
-| -------------------------------------- | --------------------- | --------------------------------------- |
-| `equalTo("done", false)`               | `{"done": false}`     | Igual a                                 |
-| `notEqualTo("done", true)`             | `$ne`                 | Distinto de                             |
-| `greaterThan("priority", 1)`           | `$gt`                 | Mayor que                               |
-| `greaterThanOrEqualTo("priority", 1)`  | `$gte`                | Mayor o igual                           |
-| `lessThan("priority", 3)`              | `$lt`                 | Menor que                               |
-| `lessThanOrEqualTo("priority", 3)`     | `$lte`                | Menor o igual                           |
-| `containedIn("tags", ["casa"])`        | `$in`                 | Alguno de los valores                   |
-| `notContainedIn("tags", ["trabajo"])`  | `$nin`                | Ninguno de los valores                  |
-| `containsAll("tags", ["casa", "hoy"])` | `$all`                | Una lista que los tiene todos           |
-| `exists("owner")`                      | `{"$exists": true}`   | El campo tiene valor                    |
-| `doesNotExist("owner")`                | `{"$exists": false}`  | El campo no está                        |
-| `startsWith("title", "Com")`           | `$regex` con `^`      | Empieza por (sin distinguir mayúsculas) |
-| `contains("title", "leche")`           | `$regex`              | Contiene (sin distinguir mayúsculas)    |
-| `matches("title", /^com/i)`            | `$regex` y `$options` | Expresión regular                       |
+| SDK                                       | Operador en `where`   | Encuentra                                          |
+| ----------------------------------------- | --------------------- | -------------------------------------------------- |
+| `equalTo("done", false)`                  | `{"done": false}`     | Igual a                                            |
+| `notEqualTo("done", true)`                | `$ne`                 | Distinto de                                        |
+| `greaterThan("priority", 1)`              | `$gt`                 | Mayor que                                          |
+| `greaterThanOrEqualTo("priority", 1)`     | `$gte`                | Mayor o igual                                      |
+| `lessThan("priority", 3)`                 | `$lt`                 | Menor que                                          |
+| `lessThanOrEqualTo("priority", 3)`        | `$lte`                | Menor o igual                                      |
+| `containedIn("tags", ["casa"])`           | `$in`                 | Alguno de los valores                              |
+| `notContainedIn("tags", ["trabajo"])`     | `$nin`                | Ninguno de los valores                             |
+| `containsAll("tags", ["casa", "hoy"])`    | `$all`                | Una lista que los tiene todos                      |
+| `containsAllStartingWith("tags", ["ca"])` | `$all` con `$regex`   | Una lista con algún texto que empieza por cada uno |
+| `exists("owner")`                         | `{"$exists": true}`   | El campo tiene valor                               |
+| `doesNotExist("owner")`                   | `{"$exists": false}`  | El campo no está                                   |
+| `startsWith("title", "Com")`              | `$regex` con `^`      | Empieza por (sin distinguir mayúsculas)            |
+| `contains("title", "leche")`              | `$regex`              | Contiene (sin distinguir mayúsculas)               |
+| `matches("title", /^com/i)`               | `$regex` y `$options` | Expresión regular                                  |
 
 Varias restricciones en la misma consulta se cumplen todas a la vez. Para «una u otra», combina consultas:
 
@@ -92,6 +93,13 @@ Compara una fecha con otra en el formato de Parse, también `createdAt` y `updat
 
 `$lt`, `$lte`, `$gt`, `$gte`, `$ne`, `$in` y `$nin` aceptan fechas. Para `createdAt` y `updatedAt` vale también el
 texto ISO 8601.
+
+En `$lt`, `$lte`, `$gt` y `$gte` puedes dar la fecha en relación con el momento de la consulta: `now`, `in 2 weeks` o
+`1 day 3 hours ago`, con `year`, `week`, `day`, `hour`, `minute` y `second`. En LiveQuery cuenta desde cada evento.
+
+```json title="where"
+{ "createdAt": { "$gt": { "$relativeTime": "3 days ago" } } }
+```
 
 ### Consultas geográficas
 
@@ -355,7 +363,8 @@ de la subconsulta sin ese campo no aportan valor. Las fechas y los punteros se c
 `$inQuery`, la subconsulta corre con tus permisos: un objeto de `Team` que no puedes leer no aporta su ciudad, ni
 para incluir ni para excluir.
 
-`$select` lleva exactamente `query` y `key`, y `query` lleva solo `className` y `where`, igual que `$inQuery`. Otra
+`$select` lleva exactamente `query` y `key`. Tanto `query` como `$inQuery` llevan `className` y `where`, y si quieres `limit`,
+`skip` y `order`: así buscas los comentarios de los dos artículos con más votos. Otra
 forma responde 400 con el código 102; un `key` que no es un nombre de campo válido, o que es `ACL`, con el 105.
 
 - Hasta 5 subconsultas por consulta, contando las anidadas y las de `$select`.
