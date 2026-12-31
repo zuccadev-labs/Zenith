@@ -183,6 +183,30 @@ Deno.test({
         objectId: vera.id,
         username: "vera",
       }]);
+      // Dario's role allows nothing by itself, but it is inside vera's.
+      const dario = await signup("dario");
+      await role("trainees", [], dario.id);
+      const roleId = async (name: string) =>
+        (await call("GET", "/classes/_Role", { master: true })).body.results.find((r: any) =>
+          r.name === name
+        )
+          .objectId;
+      const inside = await call("PUT", `/classes/_Role/${await roleId("viewer")}`, {
+        master: true,
+        body: {
+          roles: {
+            __op: "AddRelation",
+            objects: [{
+              __type: "Pointer",
+              className: "_Role",
+              objectId: await roleId("trainees"),
+            }],
+          },
+        },
+      });
+      assertEquals(inside.status, 200, JSON.stringify(inside.body));
+      const heirs = (await call("GET", "/admin/crm/people", { token: t })).body.results;
+      assertEquals(heirs.map((p: any) => p.username), ["dario", "team", "vera"]);
 
       // ── ERP ──────────────────────────────────────────────────────────────────
       const product = await post("/admin/erp/products", {

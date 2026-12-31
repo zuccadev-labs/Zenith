@@ -468,7 +468,7 @@ it("migrations and personal data reach a routed class, and nothing else in its d
     const { segmentation } = (SegmentationTrait as Any).create({ traits });
     const data = await segmentation.exportUserData("u1");
     assertEquals(data.relatedObjects.Doc.map((x: Any) => x.t), ["old"]);
-    assertEquals((await segmentation.deleteUserData("u1")).deletedFrom, ["_User", "Doc"]);
+    assertEquals((await segmentation.deleteUserData("u1")).deletedFrom, ["Doc", "_User"]);
     assertEquals(await d.ai.collection("Doc").countDocuments(), 0);
   } finally {
     await close();

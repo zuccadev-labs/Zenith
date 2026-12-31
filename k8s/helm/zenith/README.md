@@ -106,7 +106,8 @@ The pods reach DNS, port 443 on the internet, the other replicas by gRPC, and wh
 
 ## Environment variables
 
-The image's configuration (`zenith-backend/apps.config.ts`) reads these. Plain values go in `env`, secrets in the
+To run your own apps, put an `apps.config.ts` file and their Cloud Code in `extraConfig`: they are mounted in
+`/etc/zenith`. Without it the image runs two demo apps, whose configuration (`zenith-backend/apps.config.ts`) reads these. Plain values go in `env`, secrets in the
 `zenith-secrets` Secret (`envFrom`). `values.yaml` lists them commented out.
 
 | Variable | Where | What it does |
