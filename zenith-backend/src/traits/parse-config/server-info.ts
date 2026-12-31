@@ -25,6 +25,7 @@ export interface ServerSettings {
     readonly maxBodyBytes: number;
     readonly maxUploadBytes: number;
     readonly requestsPerMinute: number;
+    readonly maxLimit: number;
   };
 }
 
@@ -47,6 +48,7 @@ export function serverSettings(config: ZenithConfig, production: boolean): Serve
       ),
       maxUploadBytes: config.files?.maxBytes ?? DEFAULT_MAX_UPLOAD_BYTES,
       requestsPerMinute: requestsPerMinute(config.rateLimit?.requestsPerMinute),
+      maxLimit: config.maxLimit ?? MAX_LIMIT,
     },
   };
 }
@@ -61,6 +63,7 @@ const DEFAULTS: ServerSettings = {
     maxBodyBytes: DEFAULT_MAX_BODY_BYTES,
     maxUploadBytes: DEFAULT_MAX_UPLOAD_BYTES,
     requestsPerMinute: requestsPerMinute(undefined, ""),
+    maxLimit: MAX_LIMIT,
   },
 };
 
@@ -115,7 +118,6 @@ export function serverInfo(o: {
       ...settings,
       limits: {
         ...limits,
-        maxLimit: MAX_LIMIT,
         maxSkip: MAX_SKIP,
         maxBatch: MAX_BATCH,
         maxIncludes: MAX_INCLUDES,

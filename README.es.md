@@ -8,7 +8,7 @@ Backend como servicio (BaaS) para Deno, compatible con los SDK de Parse Server y
 [barrits](https://jsr.io/@zuccadev-labs/barrits): cada capacidad del motor es un trait que se enciende o se apaga en
 la configuración del proyecto.
 
-Los paquetes están publicados desde el 2026-11-19: el motor y el CLI en JSR, y el SDK de cliente y `create-zenith`
+Los paquetes están publicados desde el 2026-11-19: el motor y el CLI en JSR, y el SDK de cliente y `@zuccadev-labs/create-zenith`
 en npm. Las versiones están en [Publicación](docs/package/README.md). La documentación, en español, está publicada
 en https://zuccadev-labs.github.io/Zenith/ y su fuente en `docs/`; este archivo y los README de los paquetes
 tienen una versión en inglés al lado (`README.md`).

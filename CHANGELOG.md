@@ -20,6 +20,23 @@
   person understands, on sign-up and on every change of password.
 - **`rateLimit` on `beforeSave`, `beforeFind` and `beforeDelete`**, as on a function: it was ignored with a warning. An app that
   already had one there now applies it (155, 429), and one with wrong values stops the start.
+- **`maxLimit`** in `zen.config.ts`: the most objects a client's query brings (1000 unless you say otherwise).
+
+### Changed
+
+- **`DELETE /classes/_User/<id>`** (and the row deleted in the developer dashboard) also deletes the account in engine-auth, its
+  sessions, installations and memberships, as in Parse. Before, the person could still sign in. In a transaction it is refused.
+- **The master key gets the `limit` it asks for:** it was cut to 1000 without notice, so `eachBatch` with larger batches ended early.
+- **A phone keeps one installation per token:** registering a `deviceToken` deletes the older installations that had it, as in Parse.
+
+### Security
+
+- **`beforeFind`:** a query the trigger replaced (`req.query.where = …`) was ignored, so a trigger that restricts by owner did not.
+  It now applies, also in a read by id (`req.isGet`). Check the triggers that relied on it.
+- **`zen parse import`:** an operation the class permissions of Parse did not name was closed there and came out open. If you
+  imported a database with an earlier version, look at the permissions of each class.
+- **Developer dashboard, class permissions:** saving any change on a class with the default permissions opened its writes to
+  callers without a session. It now sends only what you change. Look at the classes whose permissions you saved from it.
 
 ### Fixed
 

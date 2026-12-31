@@ -460,15 +460,15 @@ curl -X PUT http://localhost:1409/users/$USER_ID \
   -H "Content-Type: application/json" -d '{"nickname": "Ali"}'
 ```
 
-| Petición                                                            | Respuesta                              |
-| ------------------------------------------------------------------- | -------------------------------------- |
-| `GET` o `PUT /users/<su id>` con su sesión                          | 200, sin `authData` ni datos de acceso |
-| El perfil de otro usuario, también con `include`                    | 404, código 101                        |
-| `password`, `username` o `email`                                    | 501, código 108: van por `/account/*`  |
-| `emailVerified`, `authData`, `ACL`, `roles`, `sessionToken`         | 403, código 119                        |
-| Listar o borrar en `/users` o `/classes/_User`                      | Solo la master key                     |
-| `POST /classes/_User` sin la master key                             | Un registro, como `POST /users`        |
-| Un perfil cuyo ACL puso la master key y no deja escribir a su dueño | 404, código 101                        |
+| Petición                                                            | Respuesta                                                         |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `GET` o `PUT /users/<su id>` con su sesión                          | 200, sin `authData` ni datos de acceso                            |
+| El perfil de otro usuario, también con `include`                    | 404, código 101                                                   |
+| `password`, `username` o `email`                                    | 501, código 108: van por `/account/*`                             |
+| `emailVerified`, `authData`, `ACL`, `roles`, `sessionToken`         | 403, código 119                                                   |
+| Listar o borrar en `/users` o `/classes/_User`                      | Solo la master key; borrar quita también la cuenta y sus sesiones |
+| `POST /classes/_User` sin la master key                             | Un registro, como `POST /users`                                   |
+| Un perfil cuyo ACL puso la master key y no deja escribir a su dueño | 404, código 101                                                   |
 
 Lo mismo vale para `/users/<id>` dentro de un `/batch` ([Lotes](./02-objetos.md#lotes)).
 

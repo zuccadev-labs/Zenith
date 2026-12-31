@@ -220,7 +220,7 @@ No se perdió ningún evento. Por internet se suma el retraso de la red.
 
 :::caution
 
-Los SDK de Parse para Android e iOS no se han probado contra este servidor.
+El SDK de Parse para iOS no se ha probado contra este servidor. El de Android, sí, en un emulador.
 
 :::
 

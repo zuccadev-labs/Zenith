@@ -76,6 +76,28 @@ calla o falla:
 | `$containedBy` con otra condición del mismo campo                      | La otra condición se olvida          | Se cumplen las dos |
 | Un `Polygon` que no lo es, o con una latitud de más de 90              | 500, o lo guarda                     | 111                |
 
+### Cloud Code
+
+Tus archivos de `cloud/` no corren sin cambios. Los nombres son los mismos (`define`, `beforeSave`, `afterFind`…), pero no hay un
+`Parse` global y los objetos llegan como datos, no como `Parse.Object`:
+
+| En Parse Server                                        | En Zenith                                                                              |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `Parse.Cloud.define`, `Parse.Cloud.beforeSave`…        | `Zen.Cloud.define`, `Zen.Cloud.beforeSave`…                                            |
+| `req.object.get("title")`, `req.object.set("n", 1)`    | `req.object.title`, `req.object.n = 1`                                                 |
+| `req.object.id`                                        | `req.object.objectId`                                                                  |
+| `req.query.equalTo("owner", id)`                       | `req.query.where = { ...req.query.where, owner: id }`, o devolverlo así en `req.query` |
+| `new Parse.Query("Todo").equalTo("done", true).find()` | `Zen.DB.find("Todo", { where: { done: true } })`                                       |
+| `object.save(null, { useMasterKey: true })`            | `Zen.DB.create` y `Zen.DB.update`, con `{ useMasterKey: true }`                        |
+
+### Diferencias que no avisan
+
+| Qué                                           | En Parse Server                 | En Zenith                                                                         |
+| --------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------- |
+| Una operación que el CLP no nombra            | Solo la master key              | Abierta. `zen parse import` la cierra; en `POST /schemas`, escríbela tú como `{}` |
+| Un `limit` mayor que 1000 sin la master key   | Se cumple, salvo con `maxLimit` | Se queda en 1000; se cambia con `maxLimit` en `zen.config.ts`                     |
+| Un `objectId` elegido por el cliente al crear | 105, o se guarda si lo permites | Se ignora y el servidor pone el suyo                                              |
+
 ### ¿Por qué?
 
 Parse Server confía en que la master key no salga del servidor y en que el cliente no invente clases ni olvide un

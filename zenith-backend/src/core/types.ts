@@ -111,6 +111,11 @@ export interface ZenithConfig {
   /** Whether clients may create classes by writing to them; false unless explicitly `true`. */
   readonly allowClientClassCreation?: boolean;
   /**
+   * The most objects a query of a client brings (default 1000); a larger `limit` is cut to it. The master key gets the
+   * `limit` it asks for.
+   */
+  readonly maxLimit?: number;
+  /**
    * Writes with a request id (`Zen-Request-Id`, `X-Parse-Request-Id`) run once: how long an id is remembered (default
    * 30 days). `false` ignores the header, and a repeated request writes again.
    */

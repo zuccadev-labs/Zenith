@@ -154,7 +154,7 @@ curl -X PUT http://localhost:1409/schemas/Todo \
 | `addField`                   | Guardar un campo que el esquema de la clase no tiene |
 
 Cada operación admite `{"*": true}` (cualquiera), `{"requiresAuthentication": true}` (cualquier usuario con
-sesión), el `objectId` de un usuario o `role:<nombre>`. Una operación que no aparece queda abierta. Si el CLP no te
+sesión), el `objectId` de un usuario o `role:<nombre>`. Una operación que no aparece queda abierta (en Parse Server, cerrada). Si el CLP no te
 deja, la respuesta es 403 con el código 119; si lo que falta es la sesión que pide `requiresAuthentication`, 404 con el 101,
 como en Parse Server.
 

@@ -412,7 +412,12 @@ export function clientOrder(order: unknown): string | undefined {
   return order;
 }
 
-export function clientPaging(limit: unknown, skip: unknown): { limit: number; skip: number } {
+/** `max`: the most objects one answer brings; a larger `limit` is cut to it, as Parse Server does with `maxLimit`. */
+export function clientPaging(
+  limit: unknown,
+  skip: unknown,
+  max = MAX_LIMIT,
+): { limit: number; skip: number } {
   const l = limit === undefined || limit === "" ? DEFAULT_LIMIT : Number(limit);
   const s = skip === undefined || skip === "" ? 0 : Number(skip);
   if (!Number.isInteger(l) || l < 0) {
@@ -424,7 +429,7 @@ export function clientPaging(limit: unknown, skip: unknown): { limit: number; sk
       `skip must be an integer from 0 to ${MAX_SKIP}.`,
     );
   }
-  return { limit: Math.min(l, MAX_LIMIT), skip: s };
+  return { limit: Math.min(l, max), skip: s };
 }
 
 /** `hint`: an index by its name, or by its fields as JSON. */

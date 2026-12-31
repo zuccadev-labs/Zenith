@@ -9,10 +9,10 @@ Con la pieza `timeseries`. Una medida es un número con su hora y unas etiquetas
 CPU de una máquina. Luego pides los puntos, o su media, suma, mínimo, máximo o cuenta por intervalos.
 
 ```ts title="zen.config.ts"
-export default defineConfig({
+export default {
   features: { timeseries: true },
   timeseries: { retentionDays: 90 },
-});
+};
 ```
 
 Con eso, los puntos van a una colección de series temporales (`_TimeSeries`) en la base de MongoDB de la app: todas

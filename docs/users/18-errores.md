@@ -229,8 +229,7 @@ Comparado con `ParseError` del SDK de JavaScript de Parse, en el paquete `parse`
 | 255           | `CLASS_NOT_EMPTY`                                                                                                    | `INVALID_SCHEMA_OPERATION`                               |
 | 600, 601, 602 | `SHELL_COMMAND_NOT_ALLOWED`, `SHELL_EXECUTION_FAILED`, `PLUGIN_INITIALIZATION_ERROR`                                 | `AGGREGATE_ERROR`, `FILE_READ_ERROR`, `X_DOMAIN_REQUEST` |
 
-Parse tiene además códigos que Zenith no define, como 126 a 129 (cabeceras y tamaño de archivos), 159
-(`DUPLICATE_REQUEST`), 161, 162 y 250 a 252 (`authData` vinculada). De ellos, la fachada de engine-auth emite 252
+Parse tiene además códigos que Zenith no define, como 126 a 129 (cabeceras y tamaño de archivos), 161, 162 y 250 a 252 (`authData` vinculada). De ellos, la fachada de engine-auth emite 252
 (`UNSUPPORTED_SERVICE` en Parse) a un registro o inicio de sesión de usuario anónimo, como Parse Server con los
 anónimos apagados ([Usuarios anónimos](./04-usuarios-y-sesiones.md#usuarios-anónimos)), y a un `authData` de un
 proveedor que el servidor no acepta. Un `authData` que el proveedor rechaza responde 101 y una identidad que ya es de
@@ -240,8 +239,8 @@ authentication service refused the request.», nunca con la descripción de engi
 
 ## Códigos que todavía no llegan
 
-- De los rangos propios, hoy se emiten 301 y 303 (LiveQuery), 350, 352 y 355 (sala de medios) y 600 y 601
-  (`Zen.Shell`). Los demás están definidos y reservados.
+- De los rangos propios, hoy se emiten 301 y 303 (LiveQuery), 352 y 355 (sala de medios), 450 (CAPTCHA), 502 (un servicio
+  externo que falla), 600 y 601 (`Zen.Shell`) y 650 (sin conexión con la base). Los demás están definidos y reservados.
 - El SDK de cliente todavía no tiene los tres códigos del rango 600 (`SHELL_COMMAND_NOT_ALLOWED`,
   `SHELL_EXECUTION_FAILED` y `PLUGIN_INITIALIZATION_ERROR`).
 - El registro de usuarios responde 105 (`INVALID_KEY_NAME`) a un campo que empieza por `_` o contiene `$` o `.`.
