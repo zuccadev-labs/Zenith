@@ -6,7 +6,17 @@
 
 ---
 
-## Unreleased
+## [0.18.0] — 2026-12-31
+
+### Before you upgrade
+
+- **Look at your `beforeFind` triggers:** a query they replace is now applied; it was ignored.
+- **`rateLimit` on `beforeSave`, `beforeFind` or `beforeDelete`** now applies, and wrong values stop the start.
+- **`allowCustomObjectId: true` already in your configuration** did nothing. It now works as in Parse, so creating an object
+  without an `objectId` answers 104.
+- **Deleting a row of `_User`** also deletes the person's account.
+- **If you imported with `zen parse import`, or saved class permissions in the developer dashboard,** check the permissions of
+  those classes (see Security).
 
 ### Added
 
@@ -32,11 +42,6 @@
   `order`, which were refused with a 102.
 - **SDK (zenith-client):** `containsAllStartingWith`, `ZenithBatch.run(…, { transaction: true })`, and `matchesQuery` keeps the limit
   and the order of the query inside; it dropped them. With a server before 0.18.0, a subquery that has them answers 102.
-- **Audit trail:** with MongoDB or FerretDB each entry of `_AuditLog` has a number, so a deleted one leaves a hole.
-  `GET /compliance/audit/check` says which are missing or altered, and the business dashboard warns. An entry recorded inside a
-  transaction that is undone now stays.
-- **Secrets from Vault on Kubernetes:** `vault.secretPath` in the chart turns the keys of a Vault secret into the variables of the pod.
-  Before, `vault.enabled` started the agent and delivered nothing. `VAULT_TOKEN_FILE` reads the token an agent keeps renewed.
 - **`GET /sessions` and `Parse.Query("_Session")`:** a signed-in user lists their own sessions, without the `sessionToken` (only its
   hash is stored).
 - **LiveQuery `watch`** (`query.watch("field")`): an update or a creation is sent only if it touches one of those fields.
@@ -82,23 +87,13 @@
 - **SDK (zenith-client):** `ZenithERP`, `ZenithAutomation`, `ZenithCSV.import` and `ZenithCalendar.bookSlot` call routes of the master key
   and never sent it, so they were always refused. A server that has it in `Zenith.initialize` can now use them.
   `ZenithERP.Orders` and `Invoices` read as the signed-in person unless told `{ useMasterKey: true }`.
-- **SDK (zenith-client):** `ZenithERP`, `ZenithAutomation`, `ZenithCSV.import` and `ZenithCalendar.bookSlot` call routes of the master key
-  and never sent it, so they were always refused. A server that has it in `Zenith.initialize` can now use them.
-  `ZenithERP.Orders` and `Invoices` read as the signed-in person unless told `{ useMasterKey: true }`.
-- **Vault token:** it was never renewed, so Zenith lost Vault when it expired. It is now renewed at 80 % of its life, and every 30
-  seconds while that fails.
-- **Chart, `values-prod.yaml`:** the MongoDB port was inside the labels.
 - **Business dashboard:** a file downloaded from it arrives byte by byte (a CSV or a text could come with parts hidden), and the
   people who hold a permission through an inherited role show in the team.
 - **Developer dashboard:** the lists of audit, job runs and pushes say when they are cut, and every API key scope can be chosen.
 - **Postal, Novu and SurrealDB** stop waiting after 30 seconds.
-- **Chart:** a pod has one hour to start instead of 150 seconds, so the migrations of a large database can end.
 - **FerretDB:** many writes of the same unique value at once could answer 500 after half a minute instead of 409: PostgreSQL
   undoes one a second, and Zenith ran it again while the others were still waiting, which never let them finish. It now
   comes back when they are out.
-- **Erasing a person** (`DELETE /gdpr/user/:userId`) also deletes their account in engine-auth, sessions, keys, push
-  subscriptions and files, can be repeated after a failure and leaves an audit entry; the export lists their files and no
-  longer carries session tokens.
 - **`trustedProxies` takes ranges** (`10.0.8.0/24`), so a Kubernetes ingress whose pods change address works; an entry that is
   neither an address nor a range is warned about at boot.
 - **The demo image** no longer lets clients create classes in production, and takes `APP1_SERVER_URL` and `APP2_SERVER_URL`.
