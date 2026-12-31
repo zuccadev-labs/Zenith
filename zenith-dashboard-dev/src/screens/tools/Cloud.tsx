@@ -21,7 +21,7 @@ import {
 } from "../../state";
 import { tools, type ToolsKey } from "../../i18n/tools";
 import { useSlug } from "../../ui/navigation";
-import { Loaded, Page, Refresh } from "../../ui/Page";
+import { LatestOnly, Loaded, Page, Refresh } from "../../ui/Page";
 import { RowMenu } from "../../ui/RowMenu";
 import { useDates } from "./format";
 
@@ -347,6 +347,8 @@ function Runs() {
   const { date, took } = useDates();
   const [runs, reload] = useAtom(jobRunsAtom);
   return (
+    <>
+    <LatestOnly rows={runs.data} max={100} />
     <Loaded of={runs} reload={reload}>
       {(rows) =>
         rows.length
@@ -367,5 +369,6 @@ function Runs() {
           )
           : <EmptyState icon="clock" headingLevel={2} title={t("noRuns")} />}
     </Loaded>
+    </>
   );
 }

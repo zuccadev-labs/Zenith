@@ -172,7 +172,12 @@ const PEOPLE: Record<string, string | null> = {
 
 /** An app of the business with three versions, and carla's computer with the first. */
 async function given(carla: string) {
-  await call("POST", "/functions/createApp", { appId: "lumen-desk", name: "Lumen Desk", kind: "desktop", description: "The till of the showroom." });
+  await call("POST", "/functions/createApp", {
+    appId: "lumen-desk",
+    name: "Lumen Desk",
+    kind: "desktop",
+    description: "The till of the showroom.",
+  });
   for (const [version, publish] of [["1.0.0", true], ["1.1.0", true], ["1.2.0", false]]) {
     await call("POST", "/functions/createAppRelease", {
       appId: "lumen-desk",
