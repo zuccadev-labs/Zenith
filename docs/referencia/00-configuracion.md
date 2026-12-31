@@ -8,7 +8,7 @@ generado: tools/docs-coverage.ts
 
 # Configuración
 
-Las 59 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
+Las 60 claves de `ZenithConfig`, lo que recibe `createZenithApp` y exporta `zen.config.ts`. Sale del código (`zenith-backend/src/core/types.ts`) y no se edita a mano; las explicaciones son sus comentarios, en inglés casi todos.
 Un tipo con nombre, como `SmsConfig`, lo explica la guía de su pieza. Las variables de entorno están en [Producción](../users/13-produccion.md#variables-de-entorno).
 
 **0 claves no hacen nada:** el motor las admite y no las lee. .
@@ -150,6 +150,12 @@ Whether the static master key is accepted by the HTTP API (default `true`, and t
 `number`, opcional.
 
 Largest request body a route reads, in bytes (default 1 MiB, core/body-limit.ts): past it the request is a 413 (code 116) before the handler runs. File uploads keep their own `files.maxBytes`. `ZENITH_MAX_BODY_BYTES` overrides it.
+
+## apiDocs
+
+`"public" | "master"`, opcional.
+
+Who reads `/openapi.json`, which lists every route and Cloud Function: anyone (`public`, the default) or only master access. With `master`, `/swagger` is not mounted: a browser could not load the specification.
 
 ## hsts
 

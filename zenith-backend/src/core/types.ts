@@ -154,6 +154,11 @@ export interface ZenithConfig {
    * overrides it.
    */
   readonly maxBodyBytes?: number;
+  /**
+   * Who reads `/openapi.json`, which lists every route and Cloud Function: anyone (`public`, the default) or only
+   * master access. With `master`, `/swagger` is not mounted: a browser could not load the specification.
+   */
+  readonly apiDocs?: "public" | "master";
 
   /**
    * `Strict-Transport-Security` on responses to HTTPS requests (default `true`: one year, subdomains included).

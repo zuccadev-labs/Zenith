@@ -10,6 +10,7 @@
 
 ### Added
 
+- **`apiDocs: "master"`:** closes `/openapi.json` to anyone without master access and removes `/swagger`.
 - **Developer dashboard:** sections for feature flags (create, aim, try for a person), IoT devices (register, change the
   token) and data: what a copy of the app takes, and downloading or erasing everything about a person.
 - **Business dashboard:** the versions of the apps the business gives out (publish for a percentage of computers, change it,
