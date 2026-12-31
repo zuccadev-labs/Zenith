@@ -56,13 +56,14 @@ import { denied } from "../../core/router.ts";
 import { functionScope } from "../../security/api-keys/scopes.ts";
 import { outcomeOfCode } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
-import { sha256Hex } from "../../core/crypto.ts";
-import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import {
   asValidator,
+  type CallLimiter,
   checkValidator,
   CloudValidationError,
+  countCall,
   functionAccess,
   triggerFailure,
 } from "./validator.ts";
@@ -140,15 +141,22 @@ export const CloudCodeTrait = createTraitDescriptor({
       | "afterDelete";
     type AnyRequest = TriggerRequest;
     const validate = validateTrigger;
-    /** Wraps a handler so its validator runs first. */
+    const limiter = () => deps.traits?.["ratelimit"] as CallLimiter | undefined;
+    let guards = 0;
+    /** Wraps a handler so its validator runs first. Each handler of a class has its own `rateLimit` count. */
     const guarded = <F extends (r: AnyRequest) => unknown>(
       category: Category,
+      className: string,
       fn: F,
       given?: CloudValidator | CloudValidatorFunction,
     ) => {
-      const v = asValidator(category, given);
+      const limited = category.startsWith("before");
+      const v = asValidator(`${category} ${className}`, given, limited ? "limited" : "trigger");
+      const name = `${category}:${className}#${++guards}`;
       return v
-        ? (async (r: AnyRequest) => (await validate(v, category, r), fn(r))) as unknown as F
+        ? (async (
+          r: AnyRequest,
+        ) => (await validate(v, category, r, name, limiter()), fn(r))) as unknown as F
         : fn;
     };
     /**
@@ -174,7 +182,7 @@ export const CloudCodeTrait = createTraitDescriptor({
       const request = category === "afterFind"
         ? { ...r, objects: r.results ?? (r.object ? [r.object] : []) }
         : r;
-      const { out } = await runRegistryTrigger(category, className, request);
+      const { out } = await runRegistryTrigger(category, className, request, limiter());
       // afterFind may return the objects to answer with (Parse Server): they replace the results.
       if (category === "afterFind" && Array.isArray(out)) {
         if (Array.isArray(r.results)) r.results.splice(0, r.results.length, ...out);
@@ -346,24 +354,12 @@ export const CloudCodeTrait = createTraitDescriptor({
             user,
             apiKey: !!context.apiKey,
             ...(user ? { profile: () => profileOf(user.objectId) } : {}),
-            count: async (limit) => {
-              const { zone = "ip" } = limit, token = context.sessionToken;
-              const who = zone === "global"
-                ? "all"
-                : zone === "user" && user
-                ? `user:${user.objectId}`
-                : zone === "session" && token
-                ? `session:${await sha256Hex(String(token))}`
-                : `ip:${request.ip ?? "unknown"}`;
-              const limiter = deps.traits?.["ratelimit"];
-              if (!limiter?.limit) throw ZenithErrors.internal("rate limiter unavailable");
-              const { allowed } = await limiter.limit(
-                `fn:${name}:${who}`,
-                limit.requestCount,
-                limit.requestTimeWindow,
-              );
-              if (!allowed) throw ZenithErrors.rateLimited(limit.errorResponseMessage);
-            },
+            count: (limit) =>
+              countCall(deps.traits?.["ratelimit"], `fn:${name}`, limit, {
+                ip: request.ip,
+                userId: user?.objectId,
+                sessionToken: context.sessionToken,
+              }),
           },
           params,
           undefined,
@@ -395,7 +391,9 @@ export const CloudCodeTrait = createTraitDescriptor({
       ) => {
         if (!beforeSaveTriggers.has(className)) beforeSaveTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
-        beforeSaveTriggers.get(className)!.push(guarded("beforeSave", fn as any, validator) as any);
+        beforeSaveTriggers.get(className)!.push(
+          guarded("beforeSave", className, fn as any, validator) as any,
+        );
       },
 
       afterSave: (
@@ -405,7 +403,9 @@ export const CloudCodeTrait = createTraitDescriptor({
       ) => {
         if (!afterSaveTriggers.has(className)) afterSaveTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
-        afterSaveTriggers.get(className)!.push(guarded("afterSave", fn as any, validator) as any);
+        afterSaveTriggers.get(className)!.push(
+          guarded("afterSave", className, fn as any, validator) as any,
+        );
       },
 
       beforeFind: (
@@ -415,7 +415,9 @@ export const CloudCodeTrait = createTraitDescriptor({
       ) => {
         if (!beforeFindTriggers.has(className)) beforeFindTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
-        beforeFindTriggers.get(className)!.push(guarded("beforeFind", fn as any, validator) as any);
+        beforeFindTriggers.get(className)!.push(
+          guarded("beforeFind", className, fn as any, validator) as any,
+        );
       },
 
       afterFind: (
@@ -425,7 +427,9 @@ export const CloudCodeTrait = createTraitDescriptor({
       ) => {
         if (!afterFindTriggers.has(className)) afterFindTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
-        afterFindTriggers.get(className)!.push(guarded("afterFind", fn as any, validator) as any);
+        afterFindTriggers.get(className)!.push(
+          guarded("afterFind", className, fn as any, validator) as any,
+        );
       },
 
       beforeDelete: (
@@ -436,7 +440,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         if (!beforeDeleteTriggers.has(className)) beforeDeleteTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
         beforeDeleteTriggers.get(className)!.push(
-          guarded("beforeDelete", fn as any, validator) as any,
+          guarded("beforeDelete", className, fn as any, validator) as any,
         );
       },
 
@@ -448,7 +452,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         if (!afterDeleteTriggers.has(className)) afterDeleteTriggers.set(className, []);
         // deno-lint-ignore no-explicit-any
         afterDeleteTriggers.get(className)!.push(
-          guarded("afterDelete", fn as any, validator) as any,
+          guarded("afterDelete", className, fn as any, validator) as any,
         );
       },
 

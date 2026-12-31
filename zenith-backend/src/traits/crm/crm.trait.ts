@@ -497,6 +497,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     const hookCtx = (ctx: any) => ({
       user: ctx?.user,
       master: !!ctx?.master,
+      ip: ctx?.clientIp,
       ...(ctx?.readOnly ? { readOnly: true } : {}),
     });
 

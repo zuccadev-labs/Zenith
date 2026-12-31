@@ -6,7 +6,7 @@
  * It works the same in `zen dev` and in a compiled app: no copying at load time.
  */
 import { _cloudCodeRegistry, type CloudValidator, ZenDB } from "../../core/cloud.ts";
-import { checkValidator, type ValidatedCaller } from "./validator.ts";
+import { type CallLimiter, checkValidator, countCall, type ValidatedCaller } from "./validator.ts";
 
 // deno-lint-ignore no-explicit-any
 export type TriggerRequest = Record<string, any>;
@@ -34,20 +34,36 @@ export function callerOfRequest(r: TriggerRequest): ValidatedCaller {
   };
 }
 
-/** Applies a trigger's validator. Throws CloudValidationError. */
+/**
+ * Applies a trigger's validator. Throws CloudValidationError. Its `rateLimit` counts under `name`, and only what a
+ * client asked for: a read or write of Cloud Code has no address. The request does not carry the session token (Cloud
+ * Code would see it), so `session` counts by user.
+ */
 export async function validateTrigger(
   v: CloudValidator | undefined,
   category: string,
   r: TriggerRequest,
+  name = category,
+  limiter?: CallLimiter,
 ): Promise<void> {
   if (!v) return;
+  const caller = callerOfRequest(r), ip = r.ip as string | undefined;
+  if (ip) {
+    caller.count = (limit) =>
+      countCall(
+        limiter,
+        `trigger:${name}`,
+        limit.zone === "session" ? { ...limit, zone: "user" } : limit,
+        { ip, userId: caller.user?.objectId },
+      );
+  }
   const object = r.object && typeof r.object === "object" ? r.object : undefined;
   if (object && SAVES.has(category)) {
-    await checkValidator(v, callerOfRequest(r), object, r.original ?? null, r);
+    await checkValidator(v, caller, object, r.original ?? null, r);
   } else if (object && READS.has(category)) {
-    await checkValidator(v, callerOfRequest(r), { ...object }, undefined, r);
+    await checkValidator(v, caller, { ...object }, undefined, r);
   } else {
-    await checkValidator({ ...v, fields: undefined }, callerOfRequest(r), {}, undefined, r);
+    await checkValidator({ ...v, fields: undefined }, caller, {}, undefined, r);
   }
 }
 
@@ -59,6 +75,7 @@ export async function runRegistryTrigger(
   category: string,
   key: string,
   r: TriggerRequest,
+  limiter?: CallLimiter,
 ): Promise<{ ran: boolean; out?: unknown }> {
   const entry = _cloudCodeRegistry.getTrigger(category as never, key);
   if (!entry) return { ran: false };
@@ -71,7 +88,7 @@ export async function runRegistryTrigger(
       error: (...a: unknown[]) => console.error(`[Cloud:${category}:${key}]`, ...a),
     },
   }, Object.getOwnPropertyDescriptors(r)) as TriggerRequest;
-  await validateTrigger(entry.validator, category, request);
+  await validateTrigger(entry.validator, category, request, `${category}:${key}`, limiter);
   // deno-lint-ignore no-explicit-any
   const out = await (entry.handler as any)(request);
   // A handler may put another object in its place instead of adding to it (Parse merges it back).

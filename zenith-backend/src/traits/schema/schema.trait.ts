@@ -627,12 +627,17 @@ export const SchemaManagementTrait = createTraitDescriptor({
       ) => {
         if (typeof db.supports === "function" && !db.supports("createIndex")) return;
         if (typeof db.createIndex !== "function") return;
+        // The same index under another name serves as well: one declared on a GeoPoint is also made below, unnamed.
+        const create = (spec: Record<string, any>, options?: { name: string }) =>
+          db.createIndex(className, spec, options).catch((e: any) => {
+            if (e?.code !== 85 || !/different name/i.test(e.message)) throw e;
+          });
         for (const { name, spec } of specs) {
-          if (spec) await db.createIndex(className, spec, { name });
+          if (spec) await create(spec, { name });
           else await db.dropIndex(className, name).catch(() => {/* already gone */});
         }
         for (const [field, def] of Object.entries<any>(fields)) {
-          if (def?.type === "GeoPoint") await db.createIndex(className, { [field]: "2dsphere" });
+          if (def?.type === "GeoPoint") await create({ [field]: "2dsphere" });
         }
       },
 
