@@ -224,7 +224,7 @@ Deno.test("$select / $dontSelect: wrong shapes are 102, for users and for the ma
     { query: "Team", key: "city" },
     { query: { className: "Team", where: {} }, key: 5 },
     { query: { className: "Team", where: {} }, key: "city", extra: true },
-    { query: { className: "Team", where: {}, limit: 1 }, key: "city" },
+    { query: { className: "Team", where: {}, pipeline: [] }, key: "city" },
     { query: { className: "Team", where: { $where: "1" } }, key: "city" },
   ];
   for (const op of ["$select", "$dontSelect"]) {

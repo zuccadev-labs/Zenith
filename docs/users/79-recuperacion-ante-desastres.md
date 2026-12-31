@@ -83,6 +83,8 @@ entró puede tener las claves.
 | `engineAuth.sessionKey`                                                                         | Las sesiones abiertas no se pueden renovar                                                  | Volver a entrar                                             |
 | La master key                                                                                   | Nada se pierde                                                                              | Poner otra en el entorno                                    |
 
+Para cambiar una clave que sí tienes, sin perder nada: [Cambiar una clave del entorno](./13-produccion.md#cambiar-una-clave-del-entorno).
+
 ## Ensáyalo
 
 Una copia que nadie ha restaurado no es una copia. Cada tres meses, y después de cada cambio grande:

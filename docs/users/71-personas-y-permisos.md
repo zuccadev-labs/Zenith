@@ -114,8 +114,10 @@ Cada línea lleva una firma, que se comprueba al leerla:
 | No coincide           | Alguien la cambió en la base de datos, o `AUDIT_SIGNING_KEY` es otra                            |
 | No se puede comprobar | El servidor no tiene `AUDIT_SIGNING_KEY` y la firmó otro proceso, o el mismo antes de reiniciar |
 
-La firma **no detecta una línea borrada**. Quien puede escribir en tu base de datos puede quitarlas; si eso te preocupa,
-manda también el log del servidor (`event.dataset: zenith.admin`) a otro sitio.
+Con MongoDB o FerretDB, cada línea lleva además un número. Si alguien borra una, queda el hueco y el panel avisa de cuántas
+faltan. [Cuáles son](./70-cola-y-cache.md#comprobar-que-no-falta-nada) lo dice el servidor. Quien puede escribir en tu base de
+datos todavía puede cambiarla entera por una copia antigua; si eso te preocupa, manda también el log del servidor
+(`event.dataset: zenith.admin`) a otro sitio.
 
 ## Lo que no hace todavía
 
@@ -126,7 +128,7 @@ manda también el log del servidor (`event.dataset: zenith.admin`) a otro sitio.
 ## Lo que no he comprobado
 
 - El registro con millones de líneas. Tiene índices por fecha, por persona y por área.
-- El registro en ScyllaDB o SurrealDB: se ha probado con MongoDB.
+- El registro en ScyllaDB o SurrealDB: se ha probado con MongoDB y FerretDB. Allí las líneas no llevan número.
 - Dos personas que borran, en el mismo instante, los dos últimos roles que gestionan los roles. Si pasara, la master key
   vuelve a dar `superadmin`.
 

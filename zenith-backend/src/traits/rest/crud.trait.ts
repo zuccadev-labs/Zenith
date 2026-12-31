@@ -962,12 +962,14 @@ export const RestCrudTrait = createTraitDescriptor({
         throw ZenithErrors.invalidQuery(`${op} needs a subquery { className, where }.`);
       }
       const className = sub.className;
+      const order = clientOrder(sub.order);
+      const paging = clientPaging(sub.limit ?? MAX_SUBQUERY_RESULTS + 1, sub.skip, Infinity);
       const def = await classFor(className, "find", caller);
       const inner = await whereFor(
         className,
         sub.where,
         caller,
-        undefined,
+        order,
         selectKey ? [selectKey] : [],
       );
       // A subquery may not match on, or collect, a field the class protects from the caller.
@@ -976,7 +978,7 @@ export const RestCrudTrait = createTraitDescriptor({
         await clpFor(className, caller, def),
         caller,
         inner,
-        undefined,
+        order,
         selectKey ? [selectKey] : [],
       );
       const filter = readFilter(
@@ -986,7 +988,13 @@ export const RestCrudTrait = createTraitDescriptor({
         def,
         "find",
       );
-      const rows: Doc[] = await db.find(className, filter, { limit: MAX_SUBQUERY_RESULTS + 1 });
+      const limit = Math.min(paging.limit, MAX_SUBQUERY_RESULTS + 1);
+      // MongoDB reads a limit of 0 as none.
+      const rows: Doc[] = limit === 0 ? [] : await db.find(className, filter, {
+        limit,
+        ...(paging.skip ? { skip: paging.skip } : {}),
+        ...(order ? { order } : {}),
+      });
       if (rows.length > MAX_SUBQUERY_RESULTS) {
         throw ZenithErrors.invalidQuery(
           `A subquery on ${className} matches more than ${MAX_SUBQUERY_RESULTS} objects; narrow its where.`,

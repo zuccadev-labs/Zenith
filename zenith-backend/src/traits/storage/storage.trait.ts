@@ -3,7 +3,12 @@
  * Parse Server-compatible file storage: multipart upload, download, delete, with content-type detection, ACL, cloud triggers (beforeSaveFile/afterSaveFile), presigned URLs.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
+import {
+  hmacSha256Hex,
+  previousKey,
+  signingKey,
+  timingSafeEqualString,
+} from "../../core/crypto.ts";
 import { callerFields, denied } from "../../core/router.ts";
 import { aclAllows, type Caller, normalizeAcl } from "../rest/crud.guard.ts";
 import { callerOf } from "../rest/crud.trait.ts";
@@ -75,11 +80,12 @@ export function filesDir(): string {
 export const TRIGGER_DATA_BYTES = 32 * 1024 * 1024;
 
 /** HMAC-SHA256 of `objectId:expires`, truncated to 128 bits (hex). */
-export async function signFile(objectId: string, expiresMs: number): Promise<string> {
-  return (await hmacSha256Hex(signingKey("FILE_SIGNING_KEY"), `${objectId}:${expiresMs}`)).slice(
-    0,
-    32,
-  );
+export async function signFile(
+  objectId: string,
+  expiresMs: number,
+  key: string = signingKey("FILE_SIGNING_KEY"),
+): Promise<string> {
+  return (await hmacSha256Hex(key, `${objectId}:${expiresMs}`)).slice(0, 32);
 }
 
 /**
@@ -95,7 +101,9 @@ export async function verifyFileSignature(
   if (!expires || !sig || !/^\d{1,16}$/.test(expires) || !/^[0-9a-f]{32}$/.test(sig)) return false;
   const at = Number(expires);
   if (at <= nowMs || at - nowMs > MAX_SIGNED_URL_SECONDS * 1000) return false;
-  return await timingSafeEqualString(await signFile(objectId, at), sig);
+  if (await timingSafeEqualString(await signFile(objectId, at), sig)) return true;
+  const before = previousKey("FILE_SIGNING_KEY");
+  return !!before && await timingSafeEqualString(await signFile(objectId, at, before), sig);
 }
 
 /** Life of the URLs Zenith hands out for files (upload answer and objects read back): one hour. */
@@ -793,6 +801,9 @@ export const FileStorageTrait = createTraitDescriptor({
           ["_File", { "metadata.owner": 1 }],
         ]);
         uploads.start();
+        await customers?.sealStored().catch((e) =>
+          console.warn(`[Files] connections keep the key before: ${(e as Error).message}`)
+        );
       },
       stopBackground: uploads.stop,
     });

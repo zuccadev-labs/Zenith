@@ -15,9 +15,12 @@ import {
   GeoQueryError,
   inRing,
   intersectsOf,
+  isAllRegex,
   isGeoOperator,
   isGeoPoint,
   isPolygon,
+  isRelativeTime,
+  relativeTimeOf,
 } from "../../adapters/database/parse-values.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 
@@ -246,8 +249,9 @@ function condition(field: unknown, cond: unknown): boolean {
       case "$gt":
       case "$gte": {
         const values = Array.isArray(field) ? field : [field];
+        const limit = isRelativeTime(v) ? relativeTimeOf(v).getTime() : v;
         const ok = values.some((e) => {
-          const d = compare(e, v);
+          const d = compare(e, limit);
           if (d === null) return false;
           return op === "$lt" ? d < 0 : op === "$lte" ? d <= 0 : op === "$gt" ? d > 0 : d >= 0;
         });
@@ -262,6 +266,10 @@ function condition(field: unknown, cond: unknown): boolean {
         break;
       case "$all":
         if (!Array.isArray(field) || !Array.isArray(v)) return false;
+        if (isAllRegex(v)) {
+          if (!v.every((x) => condition(field, x))) return false;
+          break;
+        }
         if (!v.every((x) => field.some((e) => equal(e, x)))) return false;
         break;
       case "$exists":

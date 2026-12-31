@@ -70,6 +70,8 @@ export interface TenantFiles {
   store(tenantId: string): ContentStore;
   /** The same, or null if it has none. */
   current(tenantId: string): Promise<ContentStore | null>;
+  /** Encrypts with the key of now what is in clear or has the key before. */
+  sealStored(): Promise<number>;
 }
 
 type Key = { accessKeyId: string; secretAccessKey: string };
@@ -279,6 +281,7 @@ export function tenantFiles(
   };
   return {
     api,
+    sealStored: () => secrets.sealStored(),
     store,
     current: async (tenantId) => await find(tenantId) ? store(tenantId) : null,
   };

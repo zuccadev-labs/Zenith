@@ -36,6 +36,7 @@ export function createNovuAdapter(
           to: targetAudiences.map((subscriberId) => ({ subscriberId })),
           payload: payload.data,
         }),
+        signal: AbortSignal.timeout(30_000),
       });
 
       if (!response.ok) {

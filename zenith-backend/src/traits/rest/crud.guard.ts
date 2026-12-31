@@ -17,7 +17,15 @@
  * - ACLs have the Parse shape: `{"*" | <userId> | "role:<name>": {r?: true, w?: true}}`, plus `tenant:<id>`: the
  *   members of that customer (security/tenant-acl.ts).
  */
-import { containedByOf, intersectsOf, textOf } from "../../adapters/database/parse-values.ts";
+import {
+  containedByOf,
+  intersectsOf,
+  isAllRegex,
+  isRelativeTime,
+  RELATIVE_OPS,
+  relativeTimeOf,
+  textOf,
+} from "../../adapters/database/parse-values.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import type { ReadPreferenceMode } from "../../core/types.ts";
 import { isTenantEntry, TENANT_ACL_PREFIX, TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
@@ -83,7 +91,7 @@ const RESERVED_CLASSES = new Map([
   // Its prompts are hidden from read-only access, and each field is checked there.
   ["_AgentDefinition", "agents are defined in /agents"],
   ...[
-    ...["_AuditKey", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
+    ...["_AuditKey", "_AuditHead", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
     ...["_FieldEncryptionSettings", "_SessionHandoff", "_DeviceAuthorization", "_AuthPurgeSync"],
     ...["_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest", "_RateLimit"],
     ...["_FileUpload", "_FileVariant"],
@@ -214,16 +222,30 @@ const LOGIC_OPS = new Set(["$or", "$and", "$nor"]);
 export const SUBQUERY_OPS = new Set(["$inQuery", "$notInQuery", "$select", "$dontSelect"]);
 const SELECT_OPS = new Set(["$select", "$dontSelect"]);
 
-/** A `{ className, where }` subquery as a client may send it: 102 for another shape. */
+/** What a query of the Parse SDKs carries besides: which fields come back does not matter in a subquery. */
+const SUBQUERY_KEYS = new Set([
+  "className",
+  "where",
+  "limit",
+  "skip",
+  "order",
+  "keys",
+  "excludeKeys",
+  "include",
+]);
+
+/** A `{ className, where, limit?, skip?, order? }` subquery as a client may send it: 102 for another shape. */
 function checkSubquery(op: string, sub: unknown, shape: string, depth: number): void {
   if (!sub || typeof sub !== "object" || Array.isArray(sub)) {
     throw fail(ZenithErrorCode.INVALID_QUERY, `${op} takes ${shape}.`);
   }
-  const extra = Object.keys(sub).filter((k) => k !== "className" && k !== "where");
+  const extra = Object.keys(sub).filter((k) => !SUBQUERY_KEYS.has(k));
   if (extra.length) {
     throw fail(ZenithErrorCode.INVALID_QUERY, `${op} takes ${shape}, nothing else.`);
   }
   clientClassName((sub as Doc).className);
+  clientOrder((sub as Doc).order);
+  clientPaging((sub as Doc).limit, (sub as Doc).skip);
   clientWhere((sub as Doc).where, depth + 1);
 }
 
@@ -320,6 +342,26 @@ function checkCondition(field: string, cond: unknown, depth: number): void {
     }
     if (!FIELD_OPS.has(op)) {
       throw fail(ZenithErrorCode.INVALID_QUERY, `Operator ${op} is not allowed.`);
+    }
+    if (isRelativeTime(v)) {
+      if (!RELATIVE_OPS.has(op) || Object.keys(v).length > 1) {
+        throw fail(ZenithErrorCode.INVALID_JSON, "$relativeTime goes in $lt, $lte, $gt or $gte.");
+      }
+      relativeTimeOf(v);
+      continue;
+    }
+    // containsAllStartingWith: only literal beginnings, as in Parse Server.
+    if (op === "$all" && isAllRegex(v)) {
+      if (v.length > MAX_IN) {
+        throw fail(ZenithErrorCode.INVALID_QUERY, `At most ${MAX_IN} values per list.`);
+      }
+      if (v.some((x) => x.$regex.length > MAX_REGEX || !/^\^\\Q[^]*\\E$/.test(x.$regex))) {
+        throw fail(
+          ZenithErrorCode.INVALID_QUERY,
+          "$all takes $regex only as the beginning of a text: ^\\Q…\\E.",
+        );
+      }
+      continue;
     }
     if (op === "$regex" && (typeof v !== "string" || v.length > MAX_REGEX)) {
       throw fail(

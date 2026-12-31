@@ -167,7 +167,9 @@ export async function trail(db: any, compliance: any, filter: Doc, count: boolea
     names: Object.fromEntries(
       people.map((u) => [u.objectId, u.username ?? u.email ?? null]),
     ),
-    ...(count ? { count: await compliance.countAudit(filter) } : {}),
+    ...(count
+      ? { count: await compliance.countAudit(filter), missing: await compliance.missingAudit() }
+      : {}),
   };
 }
 

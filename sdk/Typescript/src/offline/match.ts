@@ -117,9 +117,11 @@ function condition(field: any, cond: any, rowsOf: RowsOf): boolean {
       const d = compare(e, v);
       return d !== null && ok(d);
     });
-  const inQuery = (v: Doc) =>
-    rowsOf(v.className).filter((r) => matches(r, v.where, rowsOf))
+  const inQuery = (v: Doc) => {
+    if (["limit", "skip", "order"].some((k) => k in v)) throw unknown("a subquery with limit, skip or order");
+    return rowsOf(v.className).filter((r) => matches(r, v.where, rowsOf))
       .some((r) => holds(field, { className: v.className, objectId: r.objectId, _localId: r._localId }));
+  };
   return Object.entries(cond).every(([op, v]) => {
     switch (op) {
       case "$eq": return holds(field, v);
@@ -130,7 +132,8 @@ function condition(field: any, cond: any, rowsOf: RowsOf): boolean {
       case "$gte": return some((d) => d >= 0, v);
       case "$in": return v.some((x: any) => holds(field, x));
       case "$nin": return !v.some((x: any) => holds(field, x));
-      case "$all": return Array.isArray(field) && v.every((x: any) => holds(field, x));
+      case "$all": return Array.isArray(field) &&
+        v.every((x: any) => isObject(x) && "$regex" in x ? field.some(regex(x.$regex, undefined)) : holds(field, x));
       case "$exists": return (field !== undefined) === v;
       case "$regex": return (Array.isArray(field) ? field : [field]).some(regex(v, cond.$options));
       case "$options": return true;
