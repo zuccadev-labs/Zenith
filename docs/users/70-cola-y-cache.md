@@ -125,7 +125,31 @@ lo dice el log). **Apunta lo que tú le digas** y, con la pieza `admin`, lo que 
 por `/admin`. No registra las lecturas ni los cambios de tus clases.
 
 `GET /compliance/audit` filtra por `actor`, `resource`, `from` y `to`, y da 100 entradas (1000 como mucho). No comprueba
-las firmas al leer: lo hacen `compliance.verifyAudit(entrada)` y `GET /admin/audit`. La firma detecta que alguien cambie una entrada, no que la borre.
+las firmas al leer: lo hacen `compliance.verifyAudit(entrada)` y `GET /admin/audit`.
+
+#### Comprobar que no falta nada
+
+Con MongoDB o FerretDB, cada entrada lleva un número, `seq`, uno más que la anterior. Si alguien borra una, queda el hueco:
+
+```bash title="curl"
+curl -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $MASTER_KEY" \
+  http://localhost:1409/compliance/audit/check
+```
+
+```json title="Respuesta"
+{ "last": 1204, "counter": "valid", "checked": 1202, "missing": [{ "from": 311, "to": 312 }], "altered": [] }
+```
+
+- `missing` son los números que ya no están y `altered` los de las entradas cuya firma no coincide, 100 como mucho en cada
+  lista.
+- `counter` dice cómo está el contador, que guarda `last`: `valid`; `altered`, alguien lo cambió o lo borró; `restarted`,
+  Zenith lo rehízo con lo que quedaba, así que pueden faltar las últimas; `unknown`, no hay `AUDIT_SIGNING_KEY`.
+- Lee 50 000 entradas por llamada. Si quedan más, `next` es el `from` de la siguiente.
+
+Las entradas de antes de la 0.18.0 no tienen número: su firma se comprueba, su borrado no. Tampoco se ve que alguien cambie
+el registro y el contador por una copia antigua de los dos. Para eso, guarda `last` en otro sitio y mira que nunca baje.
+
+Si apuntas una entrada dentro de un lote con `transaction: true` que se deshace, la entrada se queda.
 
 ### Lo que no está en Cloud Code
 

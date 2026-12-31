@@ -1,6 +1,7 @@
 /**
  * Audit trail stored in `_AuditLog` with a signature per entry, and a registry of the fields that hold personal data, with masking and encryption.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { describeAnswers, describeBodies, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../../core/crypto.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
+import { isDuplicate } from "../../core/trait-utils.ts";
 
 /** An entry of the audit trail, persisted in `_AuditLog`. */
 export interface AuditEntry {
@@ -32,6 +34,8 @@ export interface AuditEntry {
   userAgent?: string;
   /** Additional context about the action. */
   metadata?: Record<string, any>;
+  /** Its number, one after the entry before, so a deleted one leaves a hole. Only with MongoDB or FerretDB. */
+  seq?: number;
   /** HMAC-SHA256 (hex) of the entry, keyed with `AUDIT_SIGNING_KEY`, to detect tampering. */
   signature?: string;
 }
@@ -84,6 +88,38 @@ export interface AuditFilter {
  */
 export type AuditCheck = "valid" | "altered" | "unknown";
 
+/** What `checkAudit` finds in the trail. */
+export interface AuditTrailCheck {
+  /** The last number given to an entry. */
+  last: number;
+  /**
+   * What keeps that number: `valid`; `altered`, somebody changed it; `restarted`, it was missing or altered and was
+   * made again from the entries left, so the last ones may have been deleted; `unknown`, there is no key to check it.
+   */
+  counter: AuditCheck | "restarted";
+  /** How many entries this call read. */
+  checked: number;
+  /** The numbers without an entry, as ranges with both ends: at most 100. */
+  missing: { from: number; to: number }[];
+  /** The numbers of the entries whose signature does not match: at most 100. */
+  altered: number[];
+  /** Where to go on (`from`) when there was more than one call reads. */
+  next?: number;
+}
+
+/** The one document that keeps the last number: only the engine touches its class. */
+const HEAD = "_AuditHead";
+const HEAD_ID = "head";
+type Head = { seq: number; restartedAt?: string; signature?: string };
+const headText = (h: Head): string => JSON.stringify([HEAD_ID, h.seq, h.restartedAt ?? null]);
+/** The database refuses a second entry with the same number, because it is its id. */
+const numberedId = (seq: number): string => `audit-${seq}`;
+/** Entries one `checkAudit` reads, and how many holes or altered ones it lists. */
+const MAX_CHECKED = 50_000;
+const MAX_LISTED = 100;
+/** Other replicas may take the number first this many times in a row. */
+const NUMBER_ATTEMPTS = 50;
+
 const SIGNED = [
   "objectId",
   "timestamp",
@@ -103,7 +139,11 @@ const ordered = (v: unknown): unknown =>
     )
     : v;
 const signedText = (e: AuditEntry): string =>
-  JSON.stringify(SIGNED.map((k) => e[k] === undefined ? null : ordered(e[k])));
+  JSON.stringify([
+    ...SIGNED.map((k) => e[k] === undefined ? null : ordered(e[k])),
+    // Entries from before they had a number were signed without it.
+    ...(e.seq === undefined ? [] : [e.seq]),
+  ]);
 /** What was signed before `signedText`: the entry as it was given, which only a database that keeps the order returns. */
 const formerText = (
   { signature: _s, createdAt: _c, updatedAt: _u, ACL: _a, ...e }:
@@ -169,7 +209,79 @@ export const ComplianceTrait = createTraitDescriptor({
         ["_AuditLog", { timestamp: -1 }],
         ["_AuditLog", { actor: 1, timestamp: -1 }],
         ["_AuditLog", { resource: 1, timestamp: -1 }],
+        ["_AuditLog", { seq: 1 }],
       ]);
+
+    const numbered = () => db.supports?.("createIndex") === true && db.supports("updateIf");
+    /** Outside the transaction of the caller, if any: undoing it would leave a hole that looks like a deletion. */
+    const outside = AsyncLocalStorage.snapshot();
+    const sign = (text: string) => hmacSha256Hex(signingKey("AUDIT_SIGNING_KEY"), text);
+
+    const check = async (signature: unknown, texts: string[]): Promise<AuditCheck> => {
+      for (const key of [signingKey("AUDIT_SIGNING_KEY"), previousKey("AUDIT_SIGNING_KEY")]) {
+        if (!key || typeof signature !== "string") continue;
+        for (const text of texts) {
+          if (await timingSafeEqualString(signature, await hmacSha256Hex(key, text))) {
+            return "valid";
+          }
+        }
+      }
+      return Deno.env.get("AUDIT_SIGNING_KEY") ? "altered" : "unknown";
+    };
+
+    const readHead = (): Promise<Head | null> => db.findOne(HEAD, { objectId: HEAD_ID });
+    const lastStored = async (): Promise<number> =>
+      (await db.find("_AuditLog", { seq: { $gte: 1 } }, { order: "-seq", limit: 1 }))[0]?.seq ?? 0;
+
+    /** The counter to go on from. One that is missing or altered is made again, and says so from then on. */
+    const goodHead = async (): Promise<Head> => {
+      for (let i = 0; i < NUMBER_ATTEMPTS; i++) {
+        const found = await readHead();
+        if (found && await check(found.signature, [headText(found)]) !== "altered") return found;
+        const seq = await lastStored();
+        const head: Head = {
+          seq,
+          ...(found || seq ? { restartedAt: new Date().toISOString() } : {}),
+        };
+        head.signature = await sign(headText(head));
+        try {
+          if (!found) await db.create(HEAD, { objectId: HEAD_ID, ...head });
+          else await db.updateIf(HEAD, HEAD_ID, { signature: found.signature }, head);
+        } catch (e) {
+          if (!isDuplicate(e)) throw e; // another replica made it first
+        }
+      }
+      throw new Error("The counter of the audit trail could not be made.");
+    };
+
+    const storeNumbered = async (entry: AuditEntry): Promise<AuditEntry> => {
+      const head = await goodHead();
+      let seq = head.seq + 1;
+      for (let i = 0; i < NUMBER_ATTEMPTS; i++) {
+        const full: AuditEntry = { ...entry, objectId: numberedId(seq), seq };
+        full.signature = await sign(signedText(full));
+        try {
+          await db.create("_AuditLog", full);
+        } catch (e) {
+          if (!isDuplicate(e)) throw e;
+          seq = Math.max(seq, await lastStored()) + 1;
+          continue;
+        }
+        const next: Head = {
+          seq,
+          ...(head.restartedAt ? { restartedAt: head.restartedAt } : {}),
+        };
+        // After the entry: if this fails, the next one finds the number taken and goes on from there.
+        await db.updateIf(HEAD, HEAD_ID, { seq: { $lt: seq } }, {
+          ...next,
+          signature: await sign(headText(next)),
+        });
+        return full;
+      }
+      throw new Error("The audit entry could not get a number: too many writes at once.");
+    };
+    /** One at a time in this process: only other replicas compete for a number. */
+    let queue: Promise<unknown> = Promise.resolve();
 
     const traitApi: any = {
       piiFields: new Map<string, PII_Field[]>(),
@@ -182,27 +294,92 @@ export const ComplianceTrait = createTraitDescriptor({
         };
         // As JSON keeps it: what the database gives back is what was signed.
         if (fullEntry.metadata) fullEntry.metadata = JSON.parse(JSON.stringify(fullEntry.metadata));
-        fullEntry.signature = await hmacSha256Hex(
-          signingKey("AUDIT_SIGNING_KEY"),
-          signedText(fullEntry),
-        );
+        if (numbered()) {
+          return await outside(async () => {
+            await indexes();
+            const stored = queue.then(() => storeNumbered(fullEntry));
+            queue = stored.catch(() => {});
+            return await stored;
+          });
+        }
+        fullEntry.signature = await sign(signedText(fullEntry));
         await indexes();
         // A failed write rejects: an action must not go on believing it left a trace.
         await db.create("_AuditLog", fullEntry);
         return fullEntry;
       },
 
-      /** Whether an entry is as it was signed. It says nothing of one that was deleted. */
-      verifyAudit: async (entry: AuditEntry): Promise<AuditCheck> => {
-        for (const key of [signingKey("AUDIT_SIGNING_KEY"), previousKey("AUDIT_SIGNING_KEY")]) {
-          if (!key || typeof entry.signature !== "string") continue;
-          for (const text of [signedText(entry), formerText(entry as any)]) {
-            if (await timingSafeEqualString(entry.signature, await hmacSha256Hex(key, text))) {
-              return "valid";
-            }
+      /** Whether an entry is as it was signed. `checkAudit` says which ones were deleted. */
+      verifyAudit: (entry: AuditEntry): Promise<AuditCheck> =>
+        check(entry.signature, [signedText(entry), formerText(entry as any)]),
+
+      /**
+       * Reads the numbered entries in order, from the number `from`, and says which are missing or altered. It cannot
+       * see that somebody put back an old copy of the whole trail with its counter: for that, keep `last` elsewhere.
+       */
+      checkAudit: async (from = 1): Promise<AuditTrailCheck> => {
+        if (!numbered()) {
+          throw new ZenithError(
+            ZenithErrorCode.COMMAND_UNAVAILABLE,
+            "The audit trail has numbers only with MongoDB or FerretDB.",
+            400,
+          );
+        }
+        await indexes();
+        // Before the entries: one stored meanwhile is not a hole.
+        const head = await readHead();
+        const last = Math.max(head?.seq ?? 0, await lastStored());
+        const signed = head ? await check(head.signature, [headText(head)]) : undefined;
+        const out: AuditTrailCheck = {
+          last,
+          counter: signed === undefined
+            ? (last ? "altered" : "valid")
+            : signed === "altered"
+            ? "altered"
+            : head!.restartedAt
+            ? "restarted"
+            : signed,
+          checked: 0,
+          missing: [],
+          altered: [],
+        };
+        let expected = from;
+        const hole = (to: number) => {
+          if (to >= expected && out.missing.length < MAX_LISTED) {
+            out.missing.push({ from: expected, to });
+          }
+        };
+        while (expected <= last) {
+          if (out.checked >= MAX_CHECKED) return { ...out, next: expected };
+          const page: AuditEntry[] = await db.find("_AuditLog", {
+            seq: { $gte: expected, $lte: last },
+          }, { order: "seq", limit: MAX_AUDIT_PAGE });
+          for (const e of page) {
+            out.checked++;
+            const seq = e.seq!;
+            // Under another id, it is a copy made to fill a hole.
+            const good = e.objectId === numberedId(seq) &&
+              await traitApi.verifyAudit(e) !== "altered";
+            if (!good && out.altered.length < MAX_LISTED) out.altered.push(seq);
+            if (seq < expected) continue;
+            hole(seq - 1);
+            expected = seq + 1;
+          }
+          if (page.length < MAX_AUDIT_PAGE) {
+            hole(last);
+            break;
           }
         }
-        return Deno.env.get("AUDIT_SIGNING_KEY") ? "altered" : "unknown";
+        return out;
+      },
+
+      /** How many numbered entries are gone, counting and without checking signatures: 0 where they have no number. */
+      missingAudit: async (): Promise<number> => {
+        if (!numbered()) return 0;
+        await indexes();
+        const last = (await readHead())?.seq ?? 0;
+        return last &&
+          Math.max(0, last - await db.count("_AuditLog", { seq: { $gte: 1, $lte: last } }));
       },
 
       /**
@@ -327,6 +504,33 @@ export const ComplianceTrait = createTraitDescriptor({
         },
       },
       {
+        method: "GET" as const,
+        path: "/compliance/audit/check",
+        readOnly: true,
+        _openapi: {
+          summary: "Recorre el registro de auditoría y dice qué entradas faltan o han cambiado",
+          description:
+            "Lee hasta 50 000 entradas por llamada; si quedan más, next es el from de la siguiente. missing y altered dan 100 como mucho. counter: valid, altered (alguien cambió el contador o lo borró), restarted (se rehízo con las entradas que quedaban) o unknown (sin AUDIT_SIGNING_KEY). Necesita MongoDB o FerretDB.",
+          parameters: [{ name: "from", in: "query", schema: { type: "integer", minimum: 1 } }],
+        },
+        handler: async (req: Request) => {
+          const from = Number(new URL(req.url).searchParams.get("from") ?? 1);
+          try {
+            if (!Number.isSafeInteger(from) || from < 1) {
+              throw new ZenithError(
+                ZenithErrorCode.INVALID_QUERY,
+                "from is the number of an entry, from 1.",
+                400,
+              );
+            }
+            return Response.json(await traitApi.checkAudit(from));
+          } catch (e) {
+            if (e instanceof ZenithError) return e.toResponse();
+            throw e;
+          }
+        },
+      },
+      {
         method: "POST" as const,
         path: "/compliance/pii",
         _openapi: { summary: "Registra un campo con datos personales (PII)" },
@@ -373,11 +577,20 @@ export const ComplianceTrait = createTraitDescriptor({
           ipAddress: "string",
           userAgent: "string",
           metadata: "object",
+          seq: "integer",
           signature: "string HMAC-SHA256 en hexadecimal",
           createdAt: "date",
           updatedAt: "date",
         })),
       }, { required: ["entries"] }),
+      "GET /compliance/audit/check": object({
+        last: "integer!",
+        counter: "string! valid, altered, restarted o unknown",
+        checked: "integer!",
+        missing: listOf(object({ from: "integer!", to: "integer!" })),
+        altered: listOf({ type: "integer" }),
+        next: "integer",
+      }, { required: ["missing", "altered"] }),
       "POST /compliance/pii": { 201: object({ registered: "boolean!" }) },
     });
 

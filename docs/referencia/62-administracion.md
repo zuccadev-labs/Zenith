@@ -418,11 +418,11 @@ curl -X DELETE "http://localhost:1409/admin/apps/releases/<releaseId>" \
 
 **Acceso:** usuario con sesión.
 
-Con el permiso audit:read (RBAC). actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). La firma no detecta una entrada borrada.
+Con el permiso audit:read (RBAC). actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). Con count=1, missing dice cuántas entradas se han borrado de todo el registro.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].actor`, `results[].action`, `results[].resource`, `results[].resourceId`, `results[].timestamp`, `results[].ipAddress`, `results[].metadata`, `results[].check`, `count`, `names`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].actor`, `results[].action`, `results[].resource`, `results[].resourceId`, `results[].timestamp`, `results[].ipAddress`, `results[].metadata`, `results[].check`, `count`, `missing`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

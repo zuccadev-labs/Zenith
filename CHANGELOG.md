@@ -10,6 +10,9 @@
 
 ### Added
 
+- **Audit trail:** with MongoDB or FerretDB each entry of `_AuditLog` has a number, so a deleted one leaves a hole.
+  `GET /compliance/audit/check` says which are missing or altered, and the business dashboard warns. An entry recorded inside a
+  transaction that is undone now stays.
 - **`GET /sessions` and `Parse.Query("_Session")`:** a signed-in user lists their own sessions, without the `sessionToken` (only its
   hash is stored).
 - **LiveQuery `watch`** (`query.watch("field")`): an update or a creation is sent only if it touches one of those fields.
