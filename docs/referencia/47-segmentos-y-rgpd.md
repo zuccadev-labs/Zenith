@@ -57,7 +57,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-Derecho al olvido.
+Derecho al olvido: su cuenta de acceso, sus archivos, sus objetos (userId o user) y su \_User. Repetirla termina lo que se quedó a medias.
 
 **Parámetros**
 
@@ -67,7 +67,7 @@ Derecho al olvido.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `deletedFrom`.
+- `200`: correcto. Campos: `deletedFrom`, `files`, `keptFiles`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
