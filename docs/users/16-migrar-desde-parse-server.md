@@ -92,11 +92,11 @@ Tus archivos de `cloud/` no corren sin cambios. Los nombres son los mismos (`def
 
 ### Diferencias que no avisan
 
-| Qué                                           | En Parse Server                 | En Zenith                                                                         |
-| --------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------- |
-| Una operación que el CLP no nombra            | Solo la master key              | Abierta. `zen parse import` la cierra; en `POST /schemas`, escríbela tú como `{}` |
-| Un `limit` mayor que 1000 sin la master key   | Se cumple, salvo con `maxLimit` | Se queda en 1000; se cambia con `maxLimit` en `zen.config.ts`                     |
-| Un `objectId` elegido por el cliente al crear | 105, o se guarda si lo permites | Se ignora y el servidor pone el suyo                                              |
+| Qué                                           | En Parse Server                 | En Zenith                                                                                      |
+| --------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Una operación que el CLP no nombra            | Solo la master key              | Abierta. `zen parse import` la cierra; en `POST /schemas`, escríbela tú como `{}`              |
+| Un `limit` mayor que 1000 sin la master key   | Se cumple, salvo con `maxLimit` | Se queda en 1000; se cambia con `maxLimit` en `zen.config.ts`                                  |
+| Un `objectId` elegido por el cliente al crear | 105, o se guarda si lo permites | Se ignora; con `allowCustomObjectId: true` se guarda, y entonces es obligatorio, como en Parse |
 
 ### ¿Por qué?
 
@@ -116,6 +116,7 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 | `rateLimit` en un trigger de sesión o de archivos   | No se aplica, y el log lo avisa; en funciones y en los de clases, sí               |
 | El `sessionToken` al listar `/sessions`             | No viene: solo se guarda su hash                                                   |
 | `includeReadPreference` y `subqueryReadPreference`  | No hacen nada: eso se lee del nodo principal                                       |
+| `Parse.Analytics`                                   | Responde `{}` y no guarda nada, como Parse Server sin adaptador de analítica       |
 | `maintenanceKey`                                    | No existe: la master key ya da ese acceso                                          |
 | Esquema GraphQL de Parse                            | Está ([GraphQL](./63-graphql.md)), salvo `challenge` y `createUser` sin master key |
 

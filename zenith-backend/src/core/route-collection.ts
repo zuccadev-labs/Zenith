@@ -64,20 +64,28 @@ function isRoute(r: unknown): r is TraitRoute {
  */
 export const CUSTOM_ROUTES_CAPABILITY = "custom-routes";
 
-/** Every route the composed traits expose, with the capability it came from (Cloud Code's last). */
+/** Routes whose pattern would take requests of others (`/events/:eventName`): after everything, the app's included. */
+export const FALLBACK_ROUTES_CAPABILITY = "fallback-routes";
+
+/** Every route the composed traits expose, with the capability it came from (Cloud Code's and the fallbacks last). */
 export function collectTraitRoutes(
   traits: Record<string, unknown>,
 ): Array<{ provider: string; route: TraitRoute }> {
   const out: Array<{ provider: string; route: TraitRoute }> = [];
   const last: Array<{ provider: string; route: TraitRoute }> = [];
+  const fallback: Array<{ provider: string; route: TraitRoute }> = [];
   for (const [key, given] of Object.entries(traits)) {
     // Cloud Code's are a function: they depend on the app, and are defined after the engine is composed.
     const value = key === CUSTOM_ROUTES_CAPABILITY && typeof given === "function" ? given() : given;
     if (!isRoutesKey(key) || !Array.isArray(value)) continue;
-    const into = key === CUSTOM_ROUTES_CAPABILITY ? last : out;
+    const into = key === CUSTOM_ROUTES_CAPABILITY
+      ? last
+      : key === FALLBACK_ROUTES_CAPABILITY
+      ? fallback
+      : out;
     for (const route of value) if (isRoute(route)) into.push({ provider: key, route });
   }
-  return [...out, ...last];
+  return [...out, ...last, ...fallback];
 }
 
 /** `GET /health`, mounted by the router itself. */

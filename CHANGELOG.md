@@ -10,6 +10,10 @@
 
 ### Added
 
+- **`allowCustomObjectId`:** as in Parse, a client chooses the `objectId` of what it creates. Off by default: the one it
+  sends is ignored, as before.
+- **`POST /events/:eventName`:** `Parse.Analytics.track` no longer fails with a 404. Like Parse Server without an analytics
+  adapter, it answers `{}` and stores nothing. A route of your own on that path goes first.
 - **`compliance.retentionDays`:** deletes the audit entries older than that, oldest first. They do not read as missing: the
   signed counter keeps the first number still there, and `GET /compliance/audit/check` answers it in `keptFrom`.
 - **`apiDocs: "master"`:** closes `/openapi.json` to anyone without master access and removes `/swagger`.
