@@ -107,6 +107,8 @@ aparte de una micro-app.
   en los logs de esa ventana muestra cada uso y cada rechazo
   ([Comprobar quién usó el acceso master](./05-seguridad.md#comprobar-quién-usó-el-acceso-master)).
 - **El tamaño de las peticiones.** `maxBodyBytes` vale 1 MiB por defecto. Súbelo solo si tus objetos lo necesitan.
+- **La documentación de la API.** `/openapi.json` y `/swagger` son públicas y nombran todas tus rutas y funciones.
+  Con `apiDocs: "master"` solo lee la especificación quien tiene acceso master, y `/swagger` deja de existir.
 - **HSTS.** El motor lo pone en las peticiones `https:`, también las que un proxy de `trustedProxies` marca con
   `X-Forwarded-Proto: https`. Si el proxy ya lo hace, `ZENITH_HSTS=off`.
 - **MongoDB.** Tiene que ser un _replica set_ (aunque sea de un nodo): lo piden las transacciones y LiveQuery entre

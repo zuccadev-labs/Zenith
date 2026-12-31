@@ -133,7 +133,8 @@ Guía: [Migrar desde Parse Server](./16-migrar-desde-parse-server.md#instalacion
 | `GET /zen/features` | master | Las piezas y si están encendidas ([Piezas](./10-piezas.md))                        |
 | `GET /zen/api-keys` | user   | Las API keys: master key o `keys:manage` ([Seguridad](./05-seguridad.md#api-keys)) |
 
-Todas, salvo `/openapi.json` y `/swagger`, piden el Application ID.
+Todas, salvo `/openapi.json` y `/swagger`, piden el Application ID. Esas dos se cierran con `apiDocs: "master"`
+([Producción](./13-produccion.md#antes-de-abrirlo-a-internet)).
 
 ## La especificación de tu servidor
 

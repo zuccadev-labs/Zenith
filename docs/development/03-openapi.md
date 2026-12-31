@@ -93,12 +93,12 @@ falta, uno de otro tipo o uno que el documento no nombra. Si añades una ruta, l
 
 ## Dónde se genera
 
-| Qué                         | Cómo                                                                | Contenido                                                                                                                            |
-| --------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Servidor en marcha          | `GET /openapi.json` y `GET /swagger` (públicas)                     | Las rutas montadas, más `POST /functions/<fn>` y `POST /jobs/<job>` por cada función y job registrados en `cloud/`                   |
-| Un proyecto, sin arrancarlo | `zen generate openapi` (o `docs`)                                   | Compone los traits que eligen `features` y `topology` de `zen.config.ts`, sin base de datos. Termina con error si la spec sale vacía |
-| Desde código                | `generateProjectOpenApi(config)` de `@zuccadev-labs/zenith/openapi` | Lo mismo que `zen generate openapi`                                                                                                  |
-| La referencia publicada     | `zen generate docs` con las opciones de la sección siguiente        | La [referencia de la API](../referencia/README.md), `site/static/reference/openapi.json` y la colección de Postman                   |
+| Qué                         | Cómo                                                                       | Contenido                                                                                                                            |
+| --------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Servidor en marcha          | `GET /openapi.json` y `GET /swagger` (públicas, salvo `apiDocs: "master"`) | Las rutas montadas, más `POST /functions/<fn>` y `POST /jobs/<job>` por cada función y job registrados en `cloud/`                   |
+| Un proyecto, sin arrancarlo | `zen generate openapi` (o `docs`)                                          | Compone los traits que eligen `features` y `topology` de `zen.config.ts`, sin base de datos. Termina con error si la spec sale vacía |
+| Desde código                | `generateProjectOpenApi(config)` de `@zuccadev-labs/zenith/openapi`        | Lo mismo que `zen generate openapi`                                                                                                  |
+| La referencia publicada     | `zen generate docs` con las opciones de la sección siguiente               | La [referencia de la API](../referencia/README.md), `site/static/reference/openapi.json` y la colección de Postman                   |
 
 `zenith-backend/swagger.json` y el script que lo escribía (`scripts/generate-openapi.ts`) ya no existen: lo
 regeneraba alguien a mano, nada lo leía (ni el Dockerfile, ni la CI, ni la documentación) y se había quedado

@@ -795,20 +795,22 @@ async function bootZenithApp(
       return generateOpenApiSchema(augmentedEngine, openApiOptions);
     };
 
+    // Anything that is not the default closes them: a mistyped value must not leave them open.
+    const publicDocs = (config.apiDocs ?? "public") === "public";
     const metaRoutes = [
       {
-        access: "public",
+        access: publicDocs ? "public" : "master",
         method: "GET",
         path: "/openapi.json",
         readOnly: "as-is",
         // Browsers and doc tools fetch these without the app header; only these exact paths skip it.
-        appIdOptional: true,
+        appIdOptional: publicDocs,
         handler: (_req: Request, _ctx: unknown) =>
           new Response(JSON.stringify(buildLiveOpenApiSpec(), null, 2), {
             status: 200,
             headers: {
               "Content-Type": "application/json",
-              "Access-Control-Allow-Origin": "*",
+              ...(publicDocs ? { "Access-Control-Allow-Origin": "*" } : {}),
               "Cache-Control": "no-cache, no-store, must-revalidate",
             },
           }),
@@ -835,7 +837,7 @@ async function bootZenithApp(
             },
           ),
       },
-    ];
+    ].filter((r) => publicDocs || r.path !== "/swagger");
 
     if (Array.isArray(engine.routes)) {
       (engine.routes as unknown[]).push(...metaRoutes);
