@@ -54,6 +54,9 @@
 
 ### Fixed
 
+- **SDK (zenith-client):** `ZenithERP`, `ZenithAutomation`, `ZenithCSV.import` and `ZenithCalendar.bookSlot` call routes of the master key
+  and never sent it, so they were always refused. A server that has it in `Zenith.initialize` can now use them.
+  `ZenithERP.Orders` and `Invoices` read as the signed-in person unless told `{ useMasterKey: true }`.
 - **Vault token:** it was never renewed, so Zenith lost Vault when it expired. It is now renewed at 80 % of its life, and every 30
   seconds while that fails.
 - **Chart, `values-prod.yaml`:** the MongoDB port was inside the labels.
