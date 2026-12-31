@@ -307,7 +307,7 @@ export function engageRoutes({ traits, piece, guarded }: Deps) {
     createdAt: l.createdAt,
   });
   /** A rule tells of the CRM whoever it names: who writes it sees the CRM, and only the team is named. */
-  const writable = async (ctx: any, held: string[], rule: Doc) => {
+  const writable = async (held: string[], rule: Doc) => {
     if (!can(held, "crm:read")) {
       throw ZenithErrors.forbidden("The permission crm:read is required to write an automation.");
     }
@@ -569,7 +569,7 @@ export function engageRoutes({ traits, piece, guarded }: Deps) {
       "/admin/automations/people",
       "A quién puede nombrar una automatización: las personas del equipo que ven el CRM",
       "automation:manage",
-      async (_req, ctx) => ({ results: await teamOf(db(), "crm:read") }),
+      async () => ({ results: await teamOf(db(), "crm:read") }),
       200,
       "Solo su identificador y su nombre.",
     ),
@@ -602,7 +602,7 @@ export function engageRoutes({ traits, piece, guarded }: Deps) {
       async (req, ctx, held) => {
         const api = automation();
         const rule = toRule(await bodyOf(req), ["name", "about", "when", "actions"]);
-        await writable(ctx, held, rule);
+        await writable(held, rule);
         return ruleView(await api.create(rule, master(ctx)));
       },
       201,
@@ -622,7 +622,7 @@ export function engageRoutes({ traits, piece, guarded }: Deps) {
               "This automation was made with the master key: from here it is only turned on and off.",
             );
           }
-          await writable(ctx, held, rule);
+          await writable(held, rule);
         }
         return ruleView(await api.update(id(ctx), rule));
       },

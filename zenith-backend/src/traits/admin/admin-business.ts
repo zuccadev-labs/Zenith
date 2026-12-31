@@ -261,7 +261,7 @@ export function businessRoutes({ traits, piece, guarded }: BusinessDeps) {
       "/admin/crm/people",
       "Quién puede llevar un registro del CRM: las personas del equipo",
       "crm:manage",
-      async (_r, ctx) => {
+      async () => {
         crm();
         return { results: await teamOf(traits()["db"], "crm:read") };
       },
