@@ -20,6 +20,8 @@
   person understands, on sign-up and on every change of password.
 - **`rateLimit` on `beforeSave`, `beforeFind` and `beforeDelete`**, as on a function: it was ignored with a warning. An app that
   already had one there now applies it (155, 429), and one with wrong values stops the start.
+- **The image runs your apps:** `ZENITH_APPS_CONFIG` names a mounted `apps.config.ts`, with `cloud` for its Cloud Code; in the chart,
+  `extraConfig`, which was rendered and never mounted.
 - **`maxLimit`** in `zen.config.ts`: the most objects a client's query brings (1000 unless you say otherwise).
 
 ### Changed
@@ -40,6 +42,7 @@
 
 ### Fixed
 
+- **Chart:** a pod has one hour to start instead of 150 seconds, so the migrations of a large database can end.
 - **FerretDB:** many writes of the same unique value at once could answer 500 after half a minute instead of 409: PostgreSQL
   undoes one a second, and Zenith ran it again while the others were still waiting, which never let them finish. It now
   comes back when they are out.
