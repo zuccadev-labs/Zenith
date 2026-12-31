@@ -233,6 +233,15 @@ export class ParseError extends Error {
   }
 }
 
+/** engine-auth 0.6.9 and later refuse a new password that is in public lists of leaked ones. */
+export const breachedPassword = () =>
+  new ParseError(
+    P.VALIDATION_ERROR,
+    "This password is in public lists of leaked passwords. Choose another one.",
+    400,
+    "breached_password",
+  );
+
 // Parse Server error codes (parse-server/src/ParseError).
 export const P = {
   OTHER_CAUSE: -1,
@@ -508,8 +517,9 @@ function parseErrorOf(
     case "contextual":
     case "repetitive":
     case "empty_password":
-    case "breached":
       return new ParseError(P.VALIDATION_ERROR, msg, 400);
+    case "breached":
+      return breachedPassword();
     case "invalid_request":
       return new ParseError(
         /e-mail/i.test(msg) ? P.INVALID_EMAIL_ADDRESS : P.VALIDATION_ERROR,

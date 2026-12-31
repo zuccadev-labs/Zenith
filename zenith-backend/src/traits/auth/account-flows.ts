@@ -20,7 +20,14 @@ import type { EmailAdapter } from "../../adapters/email/types.ts";
 import { randomBytes, sha256Hex, toBase64Url } from "../../core/crypto.ts";
 import type { RateLimitStore } from "../../security/rate-limit-store.ts";
 import { type AccountApi, AccountApiError, type AccountView } from "./account-client.ts";
-import { type AuthCrud, P, ParseError, USERNAME_REFUSALS, usernameRefusal } from "./engine-auth.ts";
+import {
+  type AuthCrud,
+  breachedPassword,
+  P,
+  ParseError,
+  USERNAME_REFUSALS,
+  usernameRefusal,
+} from "./engine-auth.ts";
 
 const USERS = "_User";
 /** How long the link of an account somebody else made lasts: what engine-auth takes at most. */
@@ -456,6 +463,7 @@ export function accountError(e: unknown, log: (msg: string) => void): ParseError
     case "email_required":
       return new ParseError(P.EMAIL_MISSING, e.message);
     case "weak_password":
+      if (/\(breached\)/.test(e.message)) return breachedPassword();
       return new ParseError(P.VALIDATION_ERROR, e.message, 400, "weak_password");
     case "bad_args":
     case "invalid_request":
