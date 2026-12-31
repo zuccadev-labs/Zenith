@@ -137,7 +137,14 @@ curl -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $MASTER_KEY" \
 ```
 
 ```json title="Respuesta"
-{ "last": 1204, "counter": "valid", "checked": 1202, "missing": [{ "from": 311, "to": 312 }], "altered": [] }
+{
+  "last": 1204,
+  "keptFrom": 1,
+  "counter": "valid",
+  "checked": 1202,
+  "missing": [{ "from": 311, "to": 312 }],
+  "altered": []
+}
 ```
 
 - `missing` son los números que ya no están y `altered` los de las entradas cuya firma no coincide, 100 como mucho en cada
@@ -150,6 +157,20 @@ Las entradas de antes de la 0.18.0 no tienen número: su firma se comprueba, su 
 el registro y el contador por una copia antigua de los dos. Para eso, guarda `last` en otro sitio y mira que nunca baje.
 
 Si apuntas una entrada dentro de un lote con `transaction: true` que se deshace, la entrada se queda.
+
+#### Cuánto tiempo se guarda
+
+Sin configurarlo, para siempre. Mira qué plazo te pide la ley o tu contrato antes de poner uno:
+
+```ts title="zen.config.ts"
+features: { compliance: true },
+compliance: { retentionDays: 730 },
+```
+
+Al arrancar y cada seis horas, Zenith borra las entradas más antiguas y apunta cuántas fueron (`action: "expire"`). No
+quedan como huecos: `keptFrom`, en la comprobación, es el primer número que se guarda, y va firmado con el contador. Si
+alguien cambió a mano la fecha de una entrada para que caduque, no borra nada y lo dice en el log. Lo borrado no se
+recupera: si lo necesitas, haz antes una [copia](./48-copias-y-restauracion.md).
 
 ### Lo que no está en Cloud Code
 

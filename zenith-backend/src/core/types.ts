@@ -360,6 +360,9 @@ export interface ZenithConfig {
   /** The timeseries piece: where its points live (the app's MongoDB, or ScyllaDB) and for how long. */
   readonly timeseries?: import("../traits/timeseries/timeseries.trait.ts").TimeSeriesConfig;
 
+  /** The compliance piece (features.compliance): how long the audit trail is kept. */
+  readonly compliance?: import("../traits/compliance/compliance.trait.ts").ComplianceConfig;
+
   /** The event log (features.events): how long it keeps the events, and the Kafka they go to. */
   readonly events?: import("../traits/events/events.trait.ts").EventsConfig;
 

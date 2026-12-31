@@ -68,7 +68,7 @@ Lee hasta 50 000 entradas por llamada; si quedan más, next es el from de la sig
 
 **Respuestas**
 
-- `200`: correcto. Campos: `last`, `counter`, `checked`, `missing`, `missing[].from`, `missing[].to`, `altered`, `next`.
+- `200`: correcto. Campos: `last`, `keptFrom`, `counter`, `checked`, `missing`, `missing[].from`, `missing[].to`, `altered`, `next`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

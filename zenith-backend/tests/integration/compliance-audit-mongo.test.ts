@@ -4,7 +4,7 @@
  *
  * Runs only with ZENITH_TEST_MONGO_URI (for example mongodb://127.0.0.1:27017/?directConnection=true).
  */
-import { assertEquals, assertRejects } from "@std/assert";
+import { assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { MongoClient } from "mongodb";
 import { createMongoAdapter } from "../../src/adapters/database/mongo.adapter.ts";
 import { ComplianceTrait } from "../../src/traits/compliance/compliance.trait.ts";
@@ -86,7 +86,14 @@ Deno.test({
       await Promise.all(
         Array.from({ length: 30 }, (_, i) => replicas[i % 3].audit.recordAudit(entry)),
       );
-      const whole = { last: 30, counter: "valid", checked: 30, missing: [], altered: [] };
+      const whole = {
+        last: 30,
+        keptFrom: 1,
+        counter: "valid",
+        checked: 30,
+        missing: [],
+        altered: [],
+      };
       assertEquals(await audit.checkAudit(), whole);
       assertEquals(await audit.missingAudit(), 0);
 
@@ -156,6 +163,72 @@ Deno.test({
       assertEquals(await db.count("Order"), 0);
       const { last, missing, checked } = await compliance.checkAudit();
       assertEquals([last, checked, missing], [4, 4, []]);
+    } finally {
+      await mdb.dropDatabase();
+      await client.close();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "audit trail: retentionDays deletes the old entries without leaving a hole, and never on a changed date",
+  ignore: !mongoUri,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    Deno.env.set("AUDIT_SIGNING_KEY", KEY);
+    const client = new MongoClient(mongoUri!);
+    await client.connect();
+    const mdb = client.db(`zenith_audit_${crypto.randomUUID().slice(0, 8)}`);
+    const boot = () => {
+      const { compliance } = (ComplianceTrait as any).create({
+        traits: { db: createDb(() => createMongoAdapter(mdb) as any) },
+      });
+      compliance.configure({ retentionDays: 30 });
+      return compliance;
+    };
+    const DAY = 86_400_000, now = Date.now();
+    const log = mdb.collection("_AuditLog");
+    const entry = { actor: "ana", action: "delete", resource: "Invoice", resourceId: "r" };
+    const at = (days: number) => ({
+      ...entry,
+      timestamp: new Date(now - days * DAY).toISOString(),
+    });
+    try {
+      assertThrows(() => boot().configure({ retentionDays: 0 }), Error, "whole number");
+      await log.insertMany([at(90), at(2)]); // from before the numbers
+      const [a, b] = [boot(), boot()];
+      for (const days of [90, 60, 40, 3, 2]) await a.recordAudit(at(days));
+
+      // A recent entry with an old date would take the ones before with it.
+      await log.updateOne({ seq: 4 }, { $set: { timestamp: at(50).timestamp } });
+      await assertRejects(() => a.expireAudit(), Error, "entry 4 was altered");
+      assertEquals(await log.countDocuments(), 7);
+      await log.updateOne({ seq: 4 }, { $set: { timestamp: at(3).timestamp } });
+
+      // Two replicas at once, while others write.
+      const writes = Array.from({ length: 10 }, (_, i) => [a, b][i % 2].recordAudit(entry));
+      const [x, y] = await Promise.all([a.expireAudit(), b.expireAudit(), ...writes]);
+      assertEquals(x + y, 4);
+      const check = await b.checkAudit();
+      assertEquals([check.keptFrom, check.counter, check.missing, check.altered], [
+        4,
+        "valid",
+        [],
+        [],
+      ]);
+      assertEquals(await b.missingAudit(), 0);
+      const traces = await a.queryAudit({ actor: "zenith" });
+      assertEquals(traces.reduce((n: number, e: any) => n + e.metadata.deleted, 0), 4);
+
+      // What somebody deletes still shows, and so does moving the mark by hand.
+      await log.deleteOne({ seq: 5 });
+      assertEquals((await a.checkAudit()).missing, [{ from: 5, to: 5 }]);
+      await mdb.collection("_AuditHead").updateOne({}, { $set: { keptFrom: 6 } });
+      const forged = await a.checkAudit();
+      assertEquals([forged.counter, forged.missing[0]], ["altered", { from: 1, to: 3 }]);
+      assertEquals(await a.expireAudit(), 0);
     } finally {
       await mdb.dropDatabase();
       await client.close();
