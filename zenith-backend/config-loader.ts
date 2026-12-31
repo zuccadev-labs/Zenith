@@ -17,11 +17,14 @@
  * (CWE-798: Use of Hard-coded Credentials).
  */
 
+import type { ZenithCloud } from "./src/core/cloud-loader.ts";
 import type { ZenithConfig } from "./src/core/types.ts";
 
 export interface ZenithAppDefinition {
   mountPath: string;
   config: ZenithConfig;
+  /** Its Cloud Code: a file whose default export receives `Zen`. */
+  cloud?: ZenithCloud;
 }
 
 const _isProductionMode = (): boolean => {
