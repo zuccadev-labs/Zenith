@@ -27,28 +27,45 @@ export async function makesCollections(
   }
 }
 
+/** The calls of this process that the database has not answered. */
+const unanswered = new Set<Promise<unknown>>();
+/** The last write that ran again: the next one waits for it. */
+let turn: Promise<unknown> = Promise.resolve();
+
 /**
  * PostgreSQL ends one of the writes that wait for each other, and undoes it: that one runs again. MongoDB never says so.
- * It comes back later each time: PostgreSQL takes a second to see a knot, and one that returns before the others are out
- * ties it again.
+ * PostgreSQL frees one a second, and one that returns before the others are out takes the place of the one freed: the knot
+ * never ends. So it comes back when this process has none in it, one at a time, and later each time for the other replicas.
  *
  * A `findOneAndUpdate` that a unique index refuses comes from FerretDB in PostgreSQL's words, without MongoDB's 11000:
  * it gets that code here, or a repeated value would be a failure of the server.
  */
 export async function retryDeadlock<T>(fn: () => Promise<T>, forMs = 30_000): Promise<T> {
-  const end = Date.now() + forMs;
+  const call = () => {
+    const answer = fn();
+    unanswered.add(answer);
+    return answer.finally(() => unanswered.delete(answer));
+  };
+  let run = call;
+  let end: number | undefined;
   for (let wait = 500;; wait = Math.min(wait * 2, 4000)) {
     try {
-      return await fn();
+      return await run();
     } catch (e) {
       if (/violates (exclusion|unique) constraint/i.test(String((e as Error)?.message))) {
         throw Object.assign(e as Error, { code: 11000 });
       }
+      if (!/deadlock detected/i.test(String((e as Error)?.message))) throw e;
+      await Promise.allSettled(unanswered);
+      end ??= Date.now() + forMs;
       const pause = wait * (0.5 + Math.random());
-      if (Date.now() + pause > end || !/deadlock detected/i.test(String((e as Error)?.message))) {
-        throw e;
-      }
+      if (Date.now() + pause > end) throw e;
       await new Promise((r) => setTimeout(r, pause));
+      run = () => {
+        const mine = turn.then(call);
+        turn = mine.catch(() => {});
+        return mine;
+      };
     }
   }
 }
