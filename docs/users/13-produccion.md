@@ -227,8 +227,44 @@ protegía: los secretos de los webhooks y las credenciales de los buzones.
 
 Las que lee el motor en cualquier proyecto. Las de un proyecto `zen` (`ZENITH_APP_ID`, `ZENITH_MASTER_KEY`,
 `ZENITH_DATABASE_URI`, `ZENITH_PORT`) las lee su `zen.config.ts` ([El comando zen](./19-cli-zen.md)). Las de la
-imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`…) las lee `apps.config.ts`; están en
-el README del chart de Helm (`k8s/helm/zenith/README.md`).
+imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`…) las lee la configuración de prueba que
+lleva dentro; están en el README del chart de Helm (`k8s/helm/zenith/README.md`).
+
+### La imagen con tu configuración
+
+La imagen `ghcr.io/zuccadev-labs/zenith-backend` arranca dos aplicaciones de prueba. Para que arranque las tuyas, monta un
+archivo y di dónde está con `ZENITH_APPS_CONFIG`:
+
+```ts title="apps.config.ts"
+export const apps = [{
+  mountPath: "/",
+  config: {
+    appId: "tienda",
+    masterKey: Deno.env.get("TIENDA_MASTER_KEY"),
+    port: 1409,
+    serverURL: "https://api.example.com",
+    databaseURI: Deno.env.get("TIENDA_MONGO_URI"),
+    features: {},
+  },
+  cloud: "/etc/zenith/cloud.ts",
+}];
+```
+
+```ts title="cloud.ts"
+export default (Zen) => {
+  Zen.Cloud.define("hola", () => "hola", { public: true });
+};
+```
+
+```sh
+docker run -p 1409:1409 -v "$PWD:/etc/zenith:ro" -e ZENITH_APPS_CONFIG=/etc/zenith/apps.config.ts \
+  -e TIENDA_MASTER_KEY -e TIENDA_MONGO_URI ghcr.io/zuccadev-labs/zenith-backend:0.18.0
+```
+
+El Cloud Code recibe `Zen` como argumento: no importes el paquete, que cargaría una segunda copia del motor y el arranque
+se detiene. Quien escribe ese archivo ejecuta código en el servidor, así que móntalo de solo lectura. En Kubernetes, los
+dos archivos van en `extraConfig` del chart. Si prefieres un solo binario, usa `zen compile`
+([El comando zen](./19-cli-zen.md)).
 
 ### Modo, archivos y firmas
 

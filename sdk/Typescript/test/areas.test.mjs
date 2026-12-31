@@ -217,3 +217,16 @@ test("blog, forum and agents", async () => {
   assert.deepEqual(calls[2].body, { targetClassName: "BlogPost", targetId: "p1", value: 1 });
   assert.deepEqual(calls[8].body, { input: "hi" });
 });
+
+test("a batch with transaction: true says so, and a subquery keeps its limit, skip and order", async () => {
+  const { ZenithQuery } = await import("../dist/index.js");
+  const calls = serve(() => ({ body: [] }));
+  const requests = [{ method: "DELETE", path: "/classes/Todo/a" }];
+  await ZenithBatch.run(requests, { transaction: true });
+  assert.deepEqual(calls[0].body, { requests, transaction: true });
+  const plain = new ZenithQuery("Post").equalTo("open", true);
+  const inside = (q) => new ZenithQuery("Comment").matchesQuery("post", q)._where.post.$inQuery;
+  assert.deepEqual(inside(plain), { className: "Post", where: { open: true } });
+  assert.deepEqual(inside(plain.descending("likes").limit(2)), { className: "Post", where: { open: true }, limit: 2, order: "-likes" });
+  assert.deepEqual(new ZenithQuery("Post").containsAllStartingWith("tags", ["a.b"])._where.tags, { $all: [{ $regex: "^\\Qa.b\\E" }] });
+});

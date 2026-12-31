@@ -61,6 +61,12 @@ export function Loaded<T>({ of, reload, children }: {
   );
 }
 
+/** Says that a list was cut: Zenith gave as many as were asked for. */
+export function LatestOnly({ rows, max }: { rows?: readonly unknown[]; max: number }) {
+  const t = tools.useText();
+  return (rows?.length ?? 0) >= max ? <p className="muted">{t("latestOnly", { n: max })}</p> : null;
+}
+
 export function Refresh({ onClick }: { onClick: () => void }) {
   const t = tools.useText();
   return <Button variant="ghost" icon="arrow-path" onClick={onClick}>{t("refresh")}</Button>;

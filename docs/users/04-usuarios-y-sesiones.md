@@ -1430,6 +1430,27 @@ así que las pruebas que no tocan sesiones no la necesitan.
 - La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
   roles se cubren en las unitarias.
 
+## Exportar y borrar los datos de una persona
+
+Con la pieza `segmentation` (`features: { gdpr: true }`), dos rutas con acceso master atienden lo que pide el RGPD:
+
+| Ruta                        | Qué hace                                                                                                                            |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /gdpr/export/:userId`  | Su `_User`, sus objetos por clase y la ficha de sus archivos, sin credenciales                                                      |
+| `DELETE /gdpr/user/:userId` | Borra su cuenta de acceso, sesiones, claves, suscripciones push, archivos, objetos y, al final, su `_User`. Responde qué ha borrado |
+
+Un objeto es suyo si lleva su id en `userId` o un puntero en `user`. Si algo falla a medias, responde con un error: repite
+la petición y termina el trabajo. Con la pieza `compliance` queda anotado en `_AuditLog`, y siempre se emite el evento
+`user.gdpr.erased`.
+
+:::warning[Lo que se queda]
+
+- Los archivos que subió para un cliente (`tenantId`) son del cliente: `keptFiles` dice cuántos son.
+- Los objetos que la señalan con otro campo, como `owner` o `createdBy`, y los vectores: bórralos tú al recibir el evento.
+- El registro de auditoría, que guarda su id, y las copias de seguridad hasta que caduquen.
+- Las suscripciones push, si engine-push no está en marcha en esa máquina. El log lo avisa.
+  :::
+
 ## Relacionado
 
 - [Seguridad](./05-seguridad.md): ACL, CLP, roles, master key y API keys.

@@ -47787,7 +47787,7 @@
       "delete": {
         "operationId": "delete_gdpr_user_By_userId",
         "summary": "Borra todos los datos de un usuario",
-        "description": "Derecho al olvido.",
+        "description": "Derecho al olvido: su cuenta de acceso, sus archivos, sus objetos (userId o user) y su _User. Repetirla termina lo que se quedó a medias.",
         "tags": [
           "Segmentation"
         ],
@@ -47815,10 +47815,20 @@
                         "type": "string"
                       },
                       "description": "Las clases con algo suyo"
+                    },
+                    "files": {
+                      "type": "integer",
+                      "description": "Los archivos suyos borrados"
+                    },
+                    "keptFiles": {
+                      "type": "integer",
+                      "description": "Los que subió para un cliente: son del cliente y se quedan"
                     }
                   },
                   "required": [
-                    "deletedFrom"
+                    "deletedFrom",
+                    "files",
+                    "keptFiles"
                   ]
                 }
               }

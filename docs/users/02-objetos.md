@@ -336,7 +336,8 @@ curl -X POST http://localhost:1409/batch \
 Responde una lista con un resultado por operación, en el mismo orden: `{"success": …}` o
 `{"error": {"code": …, "error": "…"}}`.
 
-- De 1 a 50 operaciones por lote.
+- De 1 a 50 operaciones por lote. Con el SDK, `ZenithBatch.run(operaciones)`, y `ZenithBatch.run(operaciones, { transaction: true })`
+  para que se guarden todas o ninguna.
 - Rutas de `/classes`, `/users/<objectId>` y `/roles`, con `POST`, `GET`, `PUT` o `DELETE`. La ruta puede llevar el
   prefijo de montaje (`/parse/classes/…`, `/parse/users/…`), como la mandan los SDK de Parse. Otra ruta responde
   el código 102 en su operación.
