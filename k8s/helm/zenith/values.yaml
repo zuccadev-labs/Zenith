@@ -105,10 +105,10 @@ env:
   #   value: zenith
   # - name: ENGINE_AUTH_AUDIENCE
   #   value: https://api.example.com
-  # The ingress controller's addresses, comma-separated: only from them is X-Forwarded-For trusted. Without
+  # The ingress controller's addresses or CIDR ranges, comma-separated: only from them is X-Forwarded-For trusted. Without
   # it every client behind the ingress shares the controller's IP (rate limits, engine-auth login lockout).
   # - name: ZENITH_TRUSTED_PROXIES
-  #   value: 10.0.0.5,10.0.0.6
+  #   value: 10.0.0.5,10.0.8.0/24
   # Zen-Internal-Token (master access over the network) signs with a key from Vault. Without VAULT_ADDR it is
   # off in production; "mongo" turns it on with the key in MongoDB, so whoever reads the database could
   # mint master tokens.

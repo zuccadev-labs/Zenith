@@ -122,7 +122,8 @@ secretos, en el Secret `zenith-secrets` (`envFrom`). `values.yaml` las lista com
 | `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE` | env | Obligatorias cuando `ENGINE_AUTH_ISSUER` está definida: sin ellas el arranque se detiene |
 | `ENGINE_AUTH_PROVIDER` | env | Proveedor de contraseñas para `/login`: `local` (por defecto) o el id de un proveedor LDAP |
 | `ENGINE_AUTH_SESSION_KEY` | secret | Sella los refresh tokens guardados en `_Session`; el mismo valor en todas las réplicas. Obligatoria con `ENGINE_AUTH_ISSUER` |
-| `ZENITH_TRUSTED_PROXIES` | env | IPs del ingress controller separadas por comas. Solo de ellas se lee `X-Forwarded-For`; sin ella todos los clientes comparten la IP del controller en los límites de peticiones |
+| `APP1_SERVER_URL`, `APP2_SERVER_URL` | env | La dirección pública de cada app |
+| `ZENITH_TRUSTED_PROXIES` | env | IPs o rangos (`10.0.8.0/24`) del ingress controller separados por comas. Solo de ellas se lee `X-Forwarded-For`; sin ella todos los clientes comparten la IP del controller en los límites de peticiones |
 | `ZENITH_INTERNAL_TOKEN_KEYSTORE` | env | `mongo` enciende `Zen-Internal-Token` en producción sin Vault, con su clave de firma en MongoDB. Sin Vault y sin ella, el acceso master por red está apagado |
 | `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | secret | Credenciales del almacenamiento de objetos. En producción, sin ellas el cliente S3 no tiene credenciales y el almacenamiento falla al usarse |
 | `ZENITH_FILES_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_PREFIX`, `_PATH_STYLE` | env | Guardan los archivos subidos en un bucket S3 en lugar de `/data/files`, que las réplicas no comparten por defecto |
