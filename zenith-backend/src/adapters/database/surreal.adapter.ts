@@ -5,6 +5,9 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 
+/** What a statement waits for its answer. */
+const TIMEOUT_MS = 30_000;
+
 /**
  * @module @zenith/adapters/database/surreal
  *
@@ -91,6 +94,7 @@ export class SurrealClient {
       method: "POST",
       headers: { ...this.baseHeaders, "Content-Type": "text/plain" },
       body,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -120,6 +124,7 @@ export class SurrealClient {
         },
         body:
           `DEFINE NAMESPACE IF NOT EXISTS ${ns}; USE NS ${ns}; DEFINE DATABASE IF NOT EXISTS ${db};`,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!res.ok) {
         throw new Error(
@@ -168,7 +173,7 @@ export class SurrealClient {
   /** Whether the server answers `GET /health` with a 2xx status (false on network errors). */
   async ping(): Promise<boolean> {
     try {
-      const res = await fetch(`${this.config.url}/health`);
+      const res = await fetch(`${this.config.url}/health`, { signal: AbortSignal.timeout(5_000) });
       return res.ok;
     } catch {
       return false;

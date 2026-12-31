@@ -17,6 +17,7 @@ import {
 } from "../../core/openapi-body.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { can, registerPermissions } from "../../security/permissions.ts";
+import { finderOfDb, usersWithRoles } from "../../security/roles.ts";
 import { CRM_REQUIRED, CRM_SCHEMAS, CRM_TEAM_RULES } from "../crm/crm.trait.ts";
 import { ERP_SCHEMAS } from "../erp/erp.trait.ts";
 import {
@@ -63,7 +64,6 @@ export interface BusinessDeps {
   /** Refuses with a 404 when the piece is off. */
   piece: (capability: string, id: string) => void;
   /** The people who hold a role. */
-  membersOf: (ctx: any, roleId: string) => Promise<Doc[]>;
   guarded: (
     method: Method,
     path: string,
@@ -123,25 +123,21 @@ export async function namesOf(
   return names;
 }
 
-/** The people of the team who hold `permission`: their id and their name. */
+/** The people of the team who hold `permission`, by a role of theirs or one it inherits: their id and their name. */
 export async function teamOf(
   db: any,
-  membersOf: BusinessDeps["membersOf"],
-  ctx: any,
   permission: string,
 ): Promise<{ objectId: string; username: string }[]> {
-  const people = new Map<string, string>();
-  for (const role of await db.find("_Role", {}, { limit: 1000 })) {
-    if (!can(role.permissions ?? [], permission)) continue;
-    for (const u of await membersOf(ctx, role.objectId)) {
-      people.set(u.objectId, String(u.username ?? ""));
-    }
-  }
-  return [...people].map(([objectId, username]) => ({ objectId, username }))
+  const roles: Doc[] = await db.find("_Role", {}, { limit: 1000 });
+  const names = roles.filter((r) => can(r.permissions ?? [], permission)).map((r) => r.name);
+  const ids = await usersWithRoles(finderOfDb(db), names);
+  if (!ids.length) return [];
+  const people: Doc[] = await db.find("_User", { objectId: { $in: ids } }, { limit: ids.length });
+  return people.map((u) => ({ objectId: String(u.objectId), username: String(u.username ?? "") }))
     .sort((a, b) => a.username.localeCompare(b.username));
 }
 
-export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDeps) {
+export function businessRoutes({ traits, piece, guarded }: BusinessDeps) {
   /** The caller, with master rights over the records of the piece; the piece still names the fields. */
   const team = (ctx: any) => ({
     ...ctx,
@@ -267,7 +263,7 @@ export function businessRoutes({ traits, piece, membersOf, guarded }: BusinessDe
       "crm:manage",
       async (_r, ctx) => {
         crm();
-        return { results: await teamOf(traits()["db"], membersOf, ctx, "crm:read") };
+        return { results: await teamOf(traits()["db"], "crm:read") };
       },
       200,
       "Solo el identificador y el nombre de usuario de quien tiene un rol con crm:read.",

@@ -40,6 +40,10 @@
 
 ### Fixed
 
+- **Business dashboard:** a file downloaded from it arrives byte by byte (a CSV or a text could come with parts hidden), and the
+  people who hold a permission through an inherited role show in the team.
+- **Developer dashboard:** the lists of audit, job runs and pushes say when they are cut, and every API key scope can be chosen.
+- **Postal, Novu and SurrealDB** stop waiting after 30 seconds.
 - **`trustedProxies` takes ranges** (`10.0.8.0/24`), so a Kubernetes ingress whose pods change address works; an entry that is
   neither an address nor a range is warned about at boot.
 - **The demo image** no longer lets clients create classes in production, and takes `APP1_SERVER_URL` and `APP2_SERVER_URL`.

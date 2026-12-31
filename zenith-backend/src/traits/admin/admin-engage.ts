@@ -66,7 +66,7 @@ registerPermissions([
 ]);
 
 type Doc = Record<string, any>;
-type Deps = Pick<BusinessDeps, "traits" | "piece" | "membersOf" | "guarded">;
+type Deps = Pick<BusinessDeps, "traits" | "piece" | "guarded">;
 
 const invalid = (msg: string) => ZenithErrors.validationFailed(msg);
 const conflict = (msg: string) => new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, msg, 409);
@@ -222,7 +222,7 @@ export function simpleRule(rule: Doc): Doc | null {
   }
 }
 
-export function engageRoutes({ traits, piece, membersOf, guarded }: Deps) {
+export function engageRoutes({ traits, piece, guarded }: Deps) {
   const db = () => traits()["db"];
   const bodyOf = async (req: Request): Promise<Doc> =>
     bodyObject(await req.json().catch(() => null));
@@ -315,7 +315,7 @@ export function engageRoutes({ traits, piece, membersOf, guarded }: Deps) {
     const named = ((rule.actions ?? []) as Doc[])
       .flatMap((a) => [a.params.userId, a.params.assignTo]).filter(Boolean);
     if (!named.length) return;
-    const team = new Set((await teamOf(db(), membersOf, ctx, "crm:read")).map((p) => p.objectId));
+    const team = new Set((await teamOf(db(), "crm:read")).map((p) => p.objectId));
     if (named.some((id) => !team.has(id))) {
       throw invalid("actions: only somebody of the team with crm:read can be named.");
     }
@@ -569,7 +569,7 @@ export function engageRoutes({ traits, piece, membersOf, guarded }: Deps) {
       "/admin/automations/people",
       "A quién puede nombrar una automatización: las personas del equipo que ven el CRM",
       "automation:manage",
-      async (_req, ctx) => ({ results: await teamOf(db(), membersOf, ctx, "crm:read") }),
+      async (_req, ctx) => ({ results: await teamOf(db(), "crm:read") }),
       200,
       "Solo su identificador y su nombre.",
     ),
