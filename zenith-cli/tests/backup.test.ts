@@ -108,7 +108,6 @@ Deno.test({
         serverURL: "http://localhost:1/parse",
         port: 1,
         databaseURI: uri,
-        allowCustomObjectId: true,
         // deno-lint-ignore no-explicit-any
       } as any);
       // deno-lint-ignore no-explicit-any
