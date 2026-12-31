@@ -516,6 +516,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const caller = {
           user: ctx.user,
           master: ctx.master,
+          ip: ctx.clientIp,
           ...(ctx.readOnly ? { readOnly: true } : {}),
         };
         await cloud?.runBeforeFind?.("Product", { query, ...caller });
@@ -541,6 +542,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           object: data,
           user: ctx.user,
           master: ctx.master,
+          ip: ctx.clientIp,
         });
         const created = await createWith(db, "Product", {
           ...data,
@@ -646,6 +648,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           object: data,
           user: ctx.user,
           master: ctx.master,
+          ip: ctx.clientIp,
         });
         const write = (number: Record<string, unknown>) =>
           createWith(db, ERP_ORDER_CLASS, {
@@ -730,6 +733,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           object: data,
           user: ctx.user,
           master: ctx.master,
+          ip: ctx.clientIp,
         });
         const created = await createWith(db, "Invoice", {
           ...data,
@@ -799,6 +803,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           object: data,
           user: ctx.user,
           master: ctx.master,
+          ip: ctx.clientIp,
         });
         const created = await createWith(db, "Employee", {
           ...data,

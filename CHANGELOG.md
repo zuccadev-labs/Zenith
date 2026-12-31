@@ -16,6 +16,19 @@
 - **`readPreference`** on `GET /classes/<Class>` (`query.readPreference("SECONDARY")`): reads and counts from a MongoDB replica.
 - **Metadata and tags of a `Parse.File`** (`addMetadata`, `addTag`) are kept, and come back in `GET /zen/files`. Without the Parse
   SDK, the `Zen-File-Data` header.
+- **`rateLimit` on `beforeSave`, `beforeFind` and `beforeDelete`**, as on a function: it was ignored with a warning. An app that
+  already had one there now applies it (155, 429), and one with wrong values stops the start.
+
+### Fixed
+
+- **Chart, `values-prod.yaml`:** the pods were rejected on a standard cluster (`SysctlForbidden`): it no longer sets
+  `net.core.somaxconn`.
+- **`/schemas` with a `2dsphere` index on a `GeoPoint` field** answered 500: Zenith already makes that index, and it is now
+  taken as the same one.
+
+### Documentation
+
+- **PostgreSQL:** how to move the data from MongoDB, and how fast it is.
 
 ## [0.17.0] — 2026-12-30
 

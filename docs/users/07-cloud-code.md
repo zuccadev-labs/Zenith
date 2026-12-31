@@ -289,7 +289,7 @@ rechaza todo.
 Una clave que Zenith no conoce sale una vez en el log y no se aplica. Parse
 Server no arranca con una clave desconocida.
 
-### Limitar las llamadas a una función
+### Limitar las llamadas
 
 `rateLimit` dice cuántas veces puede llamar cada uno a una función en un tiempo,
 además del [límite por IP del servidor](./05-seguridad.md#límites-de-peticiones):
@@ -312,8 +312,23 @@ Zen.Cloud.define("canjearCodigo", async (req) => {/* … */}, {
 
 Una llamada con parámetros incorrectos cuenta; una sin permiso, no. Lo que tu
 código llama con `Zen.Cloud.run` tampoco cuenta. Con varias réplicas, la cuenta se
-comparte si `rateLimit.store` es `mongo`. En un trigger, `rateLimit` no se aplica y
-sale en el log.
+comparte si `rateLimit.store` es `mongo`.
+
+También vale en `beforeSave`, `beforeFind` y `beforeDelete`:
+
+```ts
+Zen.Cloud.beforeSave("Comentario", () => {}, {
+  requireUser: true,
+  rateLimit: { requestCount: 10, requestTimeWindow: 60_000, zone: "user" },
+});
+```
+
+- Cuenta lo que piden los clientes, por REST, GraphQL o las rutas del CRM y el ERP. Lo que lee o escribe tu código con
+  `Zen.DB` no cuenta.
+- Cada objeto de un lote (`/batch`, `saveAll`) cuenta como uno.
+- `session` cuenta por usuario: el trigger no recibe el token de la sesión.
+- En los demás triggers (`after…`, inicio de sesión, archivos, LiveQuery) no se aplica, y el log lo avisa. El inicio de
+  sesión ya tiene [su límite](./05-seguridad.md#límites-de-peticiones).
 
 ### Limitar lo que tarda una función
 

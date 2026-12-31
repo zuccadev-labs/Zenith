@@ -155,9 +155,10 @@ Deno.test("images - a hostile file is an error, and the server goes on", async (
     "The image has more than 1000000 pixels.",
   );
 
+  const large = picture(3000, 3000, MagickFormat.Png); // before the clock: slow on a busy machine
   const started = Date.now();
   const late = await inWorker({
-    bytes: picture(3000, 3000, MagickFormat.Png),
+    bytes: large,
     from: "image/png",
     to: "image/avif",
     fit: "contain",
