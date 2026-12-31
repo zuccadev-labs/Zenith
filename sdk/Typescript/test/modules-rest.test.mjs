@@ -11,6 +11,7 @@ import {
   ZenithCalendar,
   ZenithCloudFunctionMissingError,
   ZenithCSV,
+  ZenithERP,
   ZenithEmail,
   ZenithError,
   ZenithFavoritesTags,
@@ -143,4 +144,35 @@ test("a filter on a protected field is a ZenithProtectedFieldError (code 119)", 
   );
   globalThis.fetch = async () => new Response(JSON.stringify({ code: 119, error: "Permission denied." }), { status: 403 });
   await assert.rejects(() => new ZenithQuery("Employee").find(), (e) => e.code === 119 && !(e instanceof ZenithProtectedFieldError));
+});
+
+test("the calls that only the master key may make send it; those of a person do not", async () => {
+  const saved = Zenith.getConfig();
+  Zenith.initialize({ ...saved, masterKey: "mk" });
+  try {
+    const calls = serve(() => ({ body: {} }));
+    const pointer = { __type: "Pointer", className: "_User", objectId: "u" };
+    const rules = new ZenithAutomation(Zenith);
+    const master = [
+      () => ZenithERP.Products.list(), () => ZenithERP.Products.get("p"), () => ZenithERP.Products.create({ sku: "a", name: "a", salePrice: 1 }),
+      () => ZenithERP.Products.update("p", {}), () => ZenithERP.Products.delete("p"), () => ZenithERP.Inventory.getStock("p"),
+      () => ZenithERP.Orders.create({ type: "sale", items: [] }), () => ZenithERP.Orders.update("o", {}), () => ZenithERP.Orders.approve("o"),
+      () => ZenithERP.Orders.fulfill("o"), () => ZenithERP.Orders.list({}, { useMasterKey: true }),
+      () => ZenithERP.Invoices.create({ customer: pointer, lines: [] }), () => ZenithERP.Invoices.update("i", {}),
+      () => ZenithERP.Employees.list(), () => ZenithERP.Employees.create({}),
+      () => rules.listRules(), () => rules.getRule("r"), () => rules.createRule({}), () => rules.updateRule("r", {}), () => rules.toggleRule("r"),
+      () => rules.testRule("r", {}), () => rules.getLogs("r"), () => rules.deleteRule("r"), () => rules.listActions(),
+      () => new ZenithCSV(Zenith).import("Contact", "name\nAna"), () => new ZenithCalendar(Zenith).bookSlot("s", "a@example.test"),
+    ];
+    for (const call of master) {
+      await call();
+      assert.equal(calls.at(-1).headers["X-Parse-Master-Key"], "mk", `${calls.at(-1).method} ${calls.at(-1).path}`);
+    }
+    for (const call of [() => ZenithERP.Orders.list(), () => ZenithERP.Orders.get("o"), () => ZenithERP.Invoices.list(), () => ZenithERP.Invoices.get("i")]) {
+      await call();
+      assert.equal(calls.at(-1).headers["X-Parse-Master-Key"], undefined, calls.at(-1).path);
+    }
+  } finally {
+    Zenith.initialize(saved);
+  }
 });

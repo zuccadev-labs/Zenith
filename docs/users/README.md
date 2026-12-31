@@ -82,6 +82,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Tienda](./15-tienda.md)                                           | ¿Cómo monto una tienda con el plugin de e-commerce?                  |
 | [Migrar desde Parse Server](./16-migrar-desde-parse-server.md)     | ¿Qué funciona igual que en Parse Server y qué cambia?                |
 | [Referencia rápida](./17-referencia-rapida.md)                     | ¿Qué rutas tiene un servidor y quién puede llamarlas?                |
+| [Las clases del SDK](./80-clases-del-sdk.md)                       | ¿Qué clase del SDK uso para cada cosa?                               |
 | [Errores](./18-errores.md)                                         | ¿Qué significa cada código de error?                                 |
 | [El comando zen](./19-cli-zen.md)                                  | ¿Qué hace cada comando de `zen`?                                     |
 | [Micro-apps](./20-micro-apps.md)                                   | ¿Cómo vendo varias apps a varios clientes desde un solo Zenith?      |

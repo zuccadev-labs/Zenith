@@ -8,10 +8,14 @@
  * Quién puede qué: un usuario con sesión solo lee sus órdenes (`orders.list`, `orders.get`: como cliente, o como
  * proveedor en las de compra) y sus facturas (`invoices.list`, `invoices.get`). Todo lo demás (productos,
  * inventario, crear o cambiar órdenes y facturas, cumplir una orden y empleados) es de la master key, así que
- * desde una app de cliente responde 401/403: esas llamadas son para un backend de confianza.
+ * desde una app de cliente responde 401/403: esas llamadas son para un backend de confianza,
+ * que la pone en `Zenith.initialize`. Para leer todas las órdenes o facturas desde él: `Orders.list({}, { useMasterKey: true })`.
  */
 
-import { RESTController } from "../rest/RESTController.js";
+import { RESTController, type RequestOptions } from "../rest/RESTController.js";
+
+/** The rest of the ERP is the master key's: a server sends it, and an app without one is refused. */
+const MASTER: RequestOptions = { useMasterKey: true };
 
 // ─── Tipos del dominio ERP ────────────────────────────────────────────────────
 
@@ -148,12 +152,12 @@ export class ZenithERP {
       if (options.skip  !== undefined) params.skip  = options.skip;
       if (options.order !== undefined) params.order = options.order;
       if (options.where !== undefined) params.where = options.where;
-      return RESTController.request("GET", "/zen/erp/products", params);
+      return RESTController.request("GET", "/zen/erp/products", params, MASTER);
     },
 
     /** Obtiene un producto por su objectId. */
     async get(objectId: string): Promise<ERPProduct> {
-      return RESTController.request("GET", `/zen/erp/products/${objectId}`);
+      return RESTController.request("GET", `/zen/erp/products/${objectId}`, undefined, MASTER);
     },
 
     /**
@@ -161,17 +165,17 @@ export class ZenithERP {
      * Los campos opcionales incluyen costPrice, stockQty, minStockQty.
      */
     async create(data: Omit<ERPProduct, "objectId" | "createdAt" | "updatedAt">): Promise<ERPProduct> {
-      return RESTController.request("POST", "/zen/erp/products", data);
+      return RESTController.request("POST", "/zen/erp/products", data, MASTER);
     },
 
     /** Actualiza un producto de forma parcial. */
     async update(objectId: string, data: Partial<ERPProduct>): Promise<ERPProduct> {
-      return RESTController.request("PUT", `/zen/erp/products/${objectId}`, data);
+      return RESTController.request("PUT", `/zen/erp/products/${objectId}`, data, MASTER);
     },
 
     /** Elimina un producto. Genera una entrada en ERP_Audit. */
     async delete(objectId: string): Promise<void> {
-      await RESTController.request("DELETE", `/zen/erp/products/${objectId}`);
+      await RESTController.request("DELETE", `/zen/erp/products/${objectId}`, undefined, MASTER);
     },
   };
 
@@ -184,7 +188,7 @@ export class ZenithERP {
      * Incluye `isLowStock: true` si el stock actual está por debajo de `minStockQty`.
      */
     async getStock(productId: string): Promise<ERPInventoryStock> {
-      return RESTController.request("GET", `/zen/erp/inventory/${productId}/stock`);
+      return RESTController.request("GET", `/zen/erp/inventory/${productId}/stock`, undefined, MASTER);
     },
   };
 
@@ -193,18 +197,18 @@ export class ZenithERP {
   static readonly Orders = {
 
     /** Lista órdenes con paginación y filtros. */
-    async list(options: ERPListOptions = {}): Promise<ERPListResult<ERPOrder>> {
+    async list(options: ERPListOptions = {}, request?: RequestOptions): Promise<ERPListResult<ERPOrder>> {
       const params: Record<string, any> = {};
       if (options.limit !== undefined) params.limit = options.limit;
       if (options.skip  !== undefined) params.skip  = options.skip;
       if (options.order !== undefined) params.order = options.order;
       if (options.where !== undefined) params.where = options.where;
-      return RESTController.request("GET", "/zen/erp/orders", params);
+      return RESTController.request("GET", "/zen/erp/orders", params, request);
     },
 
     /** Obtiene una orden por su objectId. */
-    async get(objectId: string): Promise<ERPOrder> {
-      return RESTController.request("GET", `/zen/erp/orders/${objectId}`);
+    async get(objectId: string, request?: RequestOptions): Promise<ERPOrder> {
+      return RESTController.request("GET", `/zen/erp/orders/${objectId}`, undefined, request);
     },
 
     /**
@@ -212,12 +216,12 @@ export class ZenithERP {
      * Requiere: type ("purchase" | "sale"), items (array con product pointer, qty, price).
      */
     async create(data: Omit<ERPOrder, "objectId" | "subtotal" | "tax" | "total" | "status" | "createdAt" | "updatedAt">): Promise<ERPOrder> {
-      return RESTController.request("POST", "/zen/erp/orders", data);
+      return RESTController.request("POST", "/zen/erp/orders", data, MASTER);
     },
 
     /** Actualiza una orden (solo si no está fulfilled o cancelled). */
     async update(objectId: string, data: Partial<ERPOrder>): Promise<ERPOrder> {
-      return RESTController.request("PUT", `/zen/erp/orders/${objectId}`, data);
+      return RESTController.request("PUT", `/zen/erp/orders/${objectId}`, data, MASTER);
     },
 
     /**
@@ -225,7 +229,7 @@ export class ZenithERP {
      * Solo las órdenes aprobadas pueden ser fulfilled.
      */
     async approve(objectId: string): Promise<ERPOrder> {
-      return RESTController.request("PUT", `/zen/erp/orders/${objectId}`, { status: "approved" });
+      return RESTController.request("PUT", `/zen/erp/orders/${objectId}`, { status: "approved" }, MASTER);
     },
 
     /**
@@ -234,7 +238,7 @@ export class ZenithERP {
      * (integridad transaccional). Si falta stock en algún item, retorna error.
      */
     async fulfill(orderId: string): Promise<FulfillOrderResult> {
-      return RESTController.request("POST", `/zen/erp/orders/${orderId}/fulfill`, {});
+      return RESTController.request("POST", `/zen/erp/orders/${orderId}/fulfill`, {}, MASTER);
     },
   };
 
@@ -243,18 +247,18 @@ export class ZenithERP {
   static readonly Invoices = {
 
     /** Lista facturas con paginación y filtros. */
-    async list(options: ERPListOptions = {}): Promise<ERPListResult<ERPInvoice>> {
+    async list(options: ERPListOptions = {}, request?: RequestOptions): Promise<ERPListResult<ERPInvoice>> {
       const params: Record<string, any> = {};
       if (options.limit !== undefined) params.limit = options.limit;
       if (options.skip  !== undefined) params.skip  = options.skip;
       if (options.order !== undefined) params.order = options.order;
       if (options.where !== undefined) params.where = options.where;
-      return RESTController.request("GET", "/zen/erp/invoices", params);
+      return RESTController.request("GET", "/zen/erp/invoices", params, request);
     },
 
     /** Obtiene una factura por su objectId. */
-    async get(objectId: string): Promise<ERPInvoice> {
-      return RESTController.request("GET", `/zen/erp/invoices/${objectId}`);
+    async get(objectId: string, request?: RequestOptions): Promise<ERPInvoice> {
+      return RESTController.request("GET", `/zen/erp/invoices/${objectId}`, undefined, request);
     },
 
     /**
@@ -263,7 +267,7 @@ export class ZenithERP {
      * Requiere: customer (Pointer a _User), lines.
      */
     async create(data: Omit<ERPInvoice, "objectId" | "number" | "subtotal" | "tax" | "total" | "status" | "paidAt" | "createdAt" | "updatedAt"> & { number?: string }): Promise<ERPInvoice> {
-      return RESTController.request("POST", "/zen/erp/invoices", data);
+      return RESTController.request("POST", "/zen/erp/invoices", data, MASTER);
     },
 
     /**
@@ -271,7 +275,7 @@ export class ZenithERP {
      * Si se modifican las lines, los totales se recalculan automáticamente.
      */
     async update(objectId: string, data: Partial<ERPInvoice>): Promise<ERPInvoice> {
-      return RESTController.request("PUT", `/zen/erp/invoices/${objectId}`, data);
+      return RESTController.request("PUT", `/zen/erp/invoices/${objectId}`, data, MASTER);
     },
   };
 
@@ -284,7 +288,7 @@ export class ZenithERP {
       const params: Record<string, any> = {};
       if (options.limit !== undefined) params.limit = options.limit;
       if (options.where !== undefined) params.where = options.where;
-      return RESTController.request("GET", "/zen/erp/employees", params);
+      return RESTController.request("GET", "/zen/erp/employees", params, MASTER);
     },
 
     /**
@@ -292,7 +296,7 @@ export class ZenithERP {
      * Genera automáticamente una entrada de auditoría `EMPLOYEE_HIRED` en ScyllaDB.
      */
     async create(data: Omit<ERPEmployee, "objectId" | "status" | "createdAt" | "updatedAt">): Promise<ERPEmployee> {
-      return RESTController.request("POST", "/zen/erp/employees", data);
+      return RESTController.request("POST", "/zen/erp/employees", data, MASTER);
     },
   };
 }

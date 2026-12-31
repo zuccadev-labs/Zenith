@@ -45,47 +45,48 @@ export interface AutomationLog {
 
 const enc = encodeURIComponent;
 
+/** Las reglas de automatización. Solo desde un servidor con la master key en `Zenith.initialize`. */
 export class ZenithAutomation {
   // Every call goes through RESTController.send: the server's refusal is a ZenithError, a 209 ends the session and a
   // cookie session renews first.
   constructor(_z?: typeof Zenith) {}
 
   async listRules(opts?: { isActive?: boolean; limit?: number; skip?: number }): Promise<{ results: AutomationRule[]; total: number }> {
-    return await RESTController.send("GET", "/zen/automation/rules", { query: opts });
+    return await RESTController.send("GET", "/zen/automation/rules", { query: opts, useMasterKey: true });
   }
 
   async getRule(objectId: string): Promise<AutomationRule> {
-    return await RESTController.send("GET", `/zen/automation/rules/${enc(objectId)}`);
+    return await RESTController.send("GET", `/zen/automation/rules/${enc(objectId)}`, { useMasterKey: true });
   }
 
   async createRule(data: { name: string; trigger: AutomationRule["trigger"]; actions: AutoAction[]; description?: string; isActive?: boolean }): Promise<AutomationRule> {
-    return await RESTController.send("POST", "/zen/automation/rules", { body: data });
+    return await RESTController.send("POST", "/zen/automation/rules", { body: data, useMasterKey: true });
   }
 
   async updateRule(objectId: string, data: Partial<AutomationRule>): Promise<AutomationRule> {
-    return await RESTController.send("PUT", `/zen/automation/rules/${enc(objectId)}`, { body: data });
+    return await RESTController.send("PUT", `/zen/automation/rules/${enc(objectId)}`, { body: data, useMasterKey: true });
   }
 
   /** Activar / desactivar sin modificar la regla */
   async toggleRule(objectId: string): Promise<AutomationRule> {
-    return await RESTController.send("POST", `/zen/automation/rules/${enc(objectId)}/toggle`);
+    return await RESTController.send("POST", `/zen/automation/rules/${enc(objectId)}/toggle`, { useMasterKey: true });
   }
 
   /** Ejecutar la regla con datos de muestra y ver qué haría */
   async testRule(objectId: string, sampleData: Record<string, unknown>): Promise<{ log: AutomationLog; message: string }> {
-    return await RESTController.send("POST", `/zen/automation/rules/${enc(objectId)}/test`, { body: sampleData });
+    return await RESTController.send("POST", `/zen/automation/rules/${enc(objectId)}/test`, { body: sampleData, useMasterKey: true });
   }
 
   async getLogs(ruleId: string, opts?: { limit?: number; skip?: number }): Promise<{ results: AutomationLog[]; total: number }> {
-    return await RESTController.send("GET", `/zen/automation/rules/${enc(ruleId)}/logs`, { query: opts });
+    return await RESTController.send("GET", `/zen/automation/rules/${enc(ruleId)}/logs`, { query: opts, useMasterKey: true });
   }
 
   async deleteRule(objectId: string): Promise<void> {
-    await RESTController.send("DELETE", `/zen/automation/rules/${enc(objectId)}`);
+    await RESTController.send("DELETE", `/zen/automation/rules/${enc(objectId)}`, { useMasterKey: true });
   }
 
   async listActions(): Promise<{ actions: string[] }> {
-    return await RESTController.send("GET", "/zen/automation/actions");
+    return await RESTController.send("GET", "/zen/automation/actions", { useMasterKey: true });
   }
 }
 
@@ -112,7 +113,7 @@ export class ZenithCSV {
   }
 
   /**
-   * Importar un CSV. Acepta File (browser) o string (Node/Deno).
+   * Importar un CSV, con la master key: solo desde un servidor. Acepta File (browser) o string (Node/Deno).
    * @param dryRun Si es true, valida sin insertar — útil para previsualizar errores.
    */
   async import(
@@ -123,13 +124,13 @@ export class ZenithCSV {
     const query = { dryRun: opts?.dryRun ? "true" : undefined, batchSize: opts?.batchSize || undefined };
     if (typeof csv === "string") {
       return await RESTController.send("POST", `/zen/csv/import/${enc(className)}`, {
-        query, rawBody: csv, contentType: "text/plain",
+        query, rawBody: csv, contentType: "text/plain", useMasterKey: true,
       });
     }
     // FormData sets its own content-type with the boundary.
     const form = new FormData();
     form.append("file", csv);
-    return await RESTController.send("POST", `/zen/csv/import/${enc(className)}`, { query, rawBody: form });
+    return await RESTController.send("POST", `/zen/csv/import/${enc(className)}`, { query, rawBody: form, useMasterKey: true });
   }
 
   /**

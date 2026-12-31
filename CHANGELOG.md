@@ -61,6 +61,9 @@
 - **Erasing a person** (`DELETE /gdpr/user/:userId`) also deletes their account in engine-auth, sessions, keys, push
   subscriptions and files, can be repeated after a failure and leaves an audit entry; the export lists their files and no
   longer carries session tokens.
+- **SDK (zenith-client):** `ZenithERP`, `ZenithAutomation`, `ZenithCSV.import` and `ZenithCalendar.bookSlot` call routes of the master key
+  and never sent it, so they were always refused. A server that has it in `Zenith.initialize` can now use them.
+  `ZenithERP.Orders` and `Invoices` read as the signed-in person unless told `{ useMasterKey: true }`.
 - **`trustedProxies` takes ranges** (`10.0.8.0/24`), so a Kubernetes ingress whose pods change address works; an entry that is
   neither an address nor a range is warned about at boot.
 - **The demo image** no longer lets clients create classes in production, and takes `APP1_SERVER_URL` and `APP2_SERVER_URL`.

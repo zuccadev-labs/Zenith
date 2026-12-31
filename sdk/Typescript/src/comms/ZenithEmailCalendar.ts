@@ -179,7 +179,7 @@ export class ZenithCalendar {
   }
 
   async bookSlot(objectId: string, email: string, name?: string): Promise<{ slot: CalendarSlot; event: CalendarEvent }> {
-    return await RESTController.send("POST", `/zen/calendar/slots/${enc(objectId)}/book`, { body: { email, name } });
+    return await RESTController.send("POST", `/zen/calendar/slots/${enc(objectId)}/book`, { body: { email, name }, useMasterKey: true });
   }
 
   // ── iCal feeds ────────────────────────────────────────────────────────────
