@@ -64,6 +64,47 @@ export function containedByOf(v: unknown): unknown[] {
   return v;
 }
 
+const UNIT_MS: Record<string, number> = {};
+for (
+  const [names, ms] of [
+    [["year", "years", "yr", "yrs"], 31_536_000_000],
+    [["week", "weeks", "wk", "wks"], 604_800_000],
+    [["day", "days", "d"], 86_400_000],
+    [["hour", "hours", "hr", "hrs", "h"], 3_600_000],
+    [["minute", "minutes", "min", "mins", "m"], 60_000],
+    [["second", "seconds", "sec", "secs", "s"], 1000],
+  ] as const
+) for (const n of names) UNIT_MS[n] = ms;
+/** The operators that take a `$relativeTime`, as in Parse Server. */
+export const RELATIVE_OPS = new Set(["$lt", "$lte", "$gt", "$gte"]);
+
+/** Whether `v` is a `{$relativeTime: "3 days ago"}`. */
+export const isRelativeTime = (v: unknown): v is { $relativeTime: unknown } =>
+  isPlain(v) && "$relativeTime" in v;
+
+/** The moment a `$relativeTime` names: `now`, `in 2 weeks`, `1 day 3 hours ago`. */
+export function relativeTimeOf(v: { $relativeTime: unknown }, nowMs = Date.now()): Date {
+  const text = typeof v.$relativeTime === "string" ? v.$relativeTime.trim().toLowerCase() : "";
+  if (text === "now") return new Date(nowMs);
+  const words = text.length > 200 ? [] : text.split(/\s+/);
+  const future = words[0] === "in", past = words.at(-1) === "ago";
+  if (future) words.shift();
+  if (past) words.pop();
+  const steps = words.map((w, i) => i % 2 ? UNIT_MS[w] : /^\d{1,9}$/.test(w) ? Number(w) : NaN);
+  let ms = 0;
+  for (let i = 0; i < steps.length; i += 2) ms += steps[i] * steps[i + 1];
+  const at = new Date(nowMs + (past ? -ms : ms));
+  if (future === past || !words.length || Number.isNaN(at.getTime())) {
+    throw badValue('bad $relativeTime: "now", "in 2 weeks" or "1 day 3 hours ago"');
+  }
+  return at;
+}
+
+/** Whether every value of an `$all` is a `{$regex}`: what `containsAllStartingWith` sends. */
+export const isAllRegex = (v: unknown): v is { $regex: string }[] =>
+  Array.isArray(v) && v.length > 0 &&
+  v.every((x) => isPlain(x) && Object.keys(x).join() === "$regex" && typeof x.$regex === "string");
+
 /** The point of a `$geoIntersects: {$point}`, as `[longitude, latitude]`. */
 export function intersectsOf(v: unknown): [number, number] {
   const point = isPlain(v) ? v.$point : undefined;

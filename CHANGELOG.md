@@ -10,6 +10,10 @@
 
 ### Added
 
+- **Queries, as in Parse:** `containsAllStartingWith`, `$relativeTime` (`3 days ago`), and subqueries with `limit`, `skip` and
+  `order`, which were refused with a 102.
+- **SDK (zenith-client):** `containsAllStartingWith`, `ZenithBatch.run(…, { transaction: true })`, and `matchesQuery` keeps the limit
+  and the order of the query inside; it dropped them. With a server before 0.18.0, a subquery that has them answers 102.
 - **`GET /sessions` and `Parse.Query("_Session")`:** a signed-in user lists their own sessions, without the `sessionToken` (only its
   hash is stored).
 - **LiveQuery `watch`** (`query.watch("field")`): an update or a creation is sent only if it touches one of those fields.
