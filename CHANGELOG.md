@@ -10,6 +10,8 @@
 
 ### Added
 
+- **Parse parity:** `response.status()` and `response.header()` in Cloud Functions, `POST /schemas` with the class name in the
+  body, and `GET /files/:appId/metadata/:filename` for whoever may read the file.
 - **Queries, as in Parse:** `containsAllStartingWith`, `$relativeTime` (`3 days ago`), and subqueries with `limit`, `skip` and
   `order`, which were refused with a 102.
 - **SDK (zenith-client):** `containsAllStartingWith`, `ZenithBatch.run(…, { transaction: true })`, and `matchesQuery` keeps the limit

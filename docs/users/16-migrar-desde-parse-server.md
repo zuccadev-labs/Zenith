@@ -23,7 +23,7 @@ página reúne las diferencias para que sepas qué revisar antes de cambiar de s
 | Cloud Code       | `/functions/<nombre>`, `/jobs/<nombre>`, triggers de objetos, archivos y login                                                                                         |
 | Varias apps      | Varias en un proceso, cada una en su ruta con su base y su Cloud Code: `serveZenith` en lugar de `app.use` ([Varias apps](./76-varias-apps.md))                        |
 | Cloud Code Hooks | `/hooks/functions`, `/hooks/triggers`                                                                                                                                  |
-| Archivos         | `/files/<nombre>`                                                                                                                                                      |
+| Archivos         | `/files/<nombre>`, `/files/<app>/metadata/<nombre>`                                                                                                                    |
 | Instalaciones    | `/installations`                                                                                                                                                       |
 | LiveQuery        | El protocolo de LiveQuery por WebSocket, en `/livequery`                                                                                                               |
 | Cabeceras        | `X-Parse-Application-Id`, `X-Parse-Session-Token`, `X-Parse-Master-Key`…; cada una tiene también su nombre propio `Zen-*` (`Zen-Application-Id`, `Zen-Session-Token`…) |

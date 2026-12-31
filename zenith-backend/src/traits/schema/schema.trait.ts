@@ -1099,7 +1099,39 @@ export const SchemaManagementTrait = createTraitDescriptor({
       },
     };
 
+    const createClass = async (className: string, body: any) => {
+      if (
+        traitApi.systemClasses.includes(className) || await db.findOne("_SCHEMA", { className })
+      ) {
+        throw schemaError(
+          ZenithErrorCode.INVALID_CLASS_NAME,
+          `Class ${className} already exists.`,
+        );
+      }
+      const schema = await traitApi.defineClass(className, body.fields ?? {}, {
+        clp: clpOf(body),
+        indexes: body.indexes,
+      });
+      return json(parseSchema(schema));
+    };
+
     const schema_routes = [
+      {
+        method: "POST" as const,
+        path: "/schemas",
+        _openapi: {
+          summary: "Crea el esquema de la clase que dice el cuerpo",
+          description: "Como `POST /schemas/:className`, con el nombre en `className` del cuerpo.",
+          requestBody: schemaBody,
+        },
+        handler: async (req: Request) => {
+          const body = await bodyOf(req);
+          if (typeof body.className !== "string") {
+            throw schemaError(135 as ZenithErrorCode, "className is missing.");
+          }
+          return await createClass(clientClassName(body.className), body);
+        },
+      },
       {
         method: "POST" as const,
         path: "/schemas/:className",
@@ -1111,21 +1143,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           requestBody: schemaBody,
         },
         handler: async (req: Request, ctx: any) => {
-          const className = writtenClass(req, ctx);
-          const body = await bodyOf(req);
-          if (
-            traitApi.systemClasses.includes(className) || await db.findOne("_SCHEMA", { className })
-          ) {
-            throw schemaError(
-              ZenithErrorCode.INVALID_CLASS_NAME,
-              `Class ${className} already exists.`,
-            );
-          }
-          const schema = await traitApi.defineClass(className, body.fields ?? {}, {
-            clp: clpOf(body),
-            indexes: body.indexes,
-          });
-          return json(parseSchema(schema));
+          return await createClass(writtenClass(req, ctx), await bodyOf(req));
         },
       },
       {
@@ -1282,6 +1300,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
     describeAnswers(schema_routes, {
       "GET /schemas": object({ results: listOf(classView) }, { required: ["results"] }),
       "GET /schemas/:className": classView,
+      "POST /schemas": classView,
       "POST /schemas/:className": classView,
       "PUT /schemas/:className": classView,
       "DELETE /schemas/:className": empty,

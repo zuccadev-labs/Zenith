@@ -414,6 +414,11 @@ Zen.Cloud.define("reserve", async () => {
   `response.error(código, mensaje)` o `response.error(mensaje)` lanzan el error,
   y `response.success(valor)` fija el resultado, que gana a lo que devuelva la
   función. También se llama como función: `response(código, mensaje)`.
+- `response.status(201)` y `response.header("Location", "/orders/7")` acompañan al
+  resultado por HTTP, y se pueden encadenar. El cuerpo sigue siendo
+  `{ "result": … }`, así que no puedes cambiar `Content-Type`. Un error responde
+  con su propio estado, y una llamada desde código o MCP los ignora. Desde otro
+  origen, el navegador solo deja leer las cabeceras que Zenith expone por CORS.
 - `response` solo cuenta mientras la función corre. Un `success` o un `error`
   desde un callback que la función no esperó llega tarde: se registra en el log
   y se ignora.
