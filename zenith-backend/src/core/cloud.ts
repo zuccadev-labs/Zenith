@@ -528,7 +528,7 @@ export type CloudValidatorFunction = (
   request: CloudFunctionRequest & CloudTriggerRequest,
 ) => unknown;
 
-/** How many calls a function takes from one caller, as Parse's `rateLimit` of a validator. */
+/** How many calls a function or a trigger takes from one caller, as Parse's `rateLimit` of a validator. */
 export interface CloudRateLimit {
   /** Calls let through in each window. */
   requestCount: number;
@@ -540,7 +540,7 @@ export interface CloudRateLimit {
   includeMasterKey?: boolean;
   /**
    * Who shares a count: an address (`ip`, the default), a `user`, a `session`, or everybody (`global`). Without a
-   * session, `user` and `session` count by address.
+   * session, `user` and `session` count by address. On a trigger, `session` counts by user.
    */
   zone?: "ip" | "user" | "session" | "global";
 }
@@ -576,8 +576,8 @@ export interface CloudValidator {
    */
   validate?: CloudValidatorFunction;
   /**
-   * Functions only: how many calls are taken from each caller; past it, 155 (429). Calls from Cloud Code
-   * (`Zen.Cloud.run`) do not count.
+   * How many calls are taken from each caller; past it, 155 (429). On a function, and on `beforeSave`, `beforeFind`
+   * and `beforeDelete`, where each object of a batch counts. What Cloud Code itself calls, reads or writes does not count.
    */
   rateLimit?: CloudRateLimit;
   /**
@@ -1621,7 +1621,7 @@ export const ZenCloud: ZenCloudAPI = {
   ): void {
     _triggers.get("beforeSave")!.set(className, {
       handler,
-      validator: asValidator(`beforeSave ${className}`, validator),
+      validator: asValidator(`beforeSave ${className}`, validator, "limited"),
     });
   },
 
@@ -1651,7 +1651,7 @@ export const ZenCloud: ZenCloudAPI = {
   ): void {
     _triggers.get("beforeDelete")!.set(className, {
       handler,
-      validator: asValidator(`beforeDelete ${className}`, validator),
+      validator: asValidator(`beforeDelete ${className}`, validator, "limited"),
     });
   },
 
@@ -1682,7 +1682,7 @@ export const ZenCloud: ZenCloudAPI = {
   ): void {
     _triggers.get("beforeFind")!.set(className, {
       handler: handler as any,
-      validator: asValidator(`beforeFind ${className}`, validator),
+      validator: asValidator(`beforeFind ${className}`, validator, "limited"),
     });
   },
 

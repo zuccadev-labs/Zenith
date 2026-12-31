@@ -5,6 +5,8 @@
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999 ENGINE_AUTH_BIN=… ZUTOOL_LIB_DIR=…
  */
 import { assert, assertEquals } from "@std/assert";
+import { ZenCloud, ZenDB } from "../../src/core/cloud.ts";
+import { zenithContext } from "../../src/core/context.ts";
 import { createZenithApp } from "../../src/mod.ts";
 import { AUD, BIN, EngineAuth, LIB_DIR } from "./_engine_auth_lab.ts";
 
@@ -309,6 +311,41 @@ Deno.test({
         (await open("GET", "/classes/Secret", { token: carl.body.sessionToken })).status,
         403,
       );
+
+      // A trigger's rateLimit: over REST and /batch, per object; what Cloud Code writes does not count.
+      const cls = `Limited${Date.now()}`;
+      ZenCloud.beforeSave(cls, () => {}, {
+        rateLimit: { requestCount: 3, requestTimeWindow: 3_600_000, zone: "user" },
+      });
+      await call("POST", `/schemas/${cls}`, {
+        master: true,
+        body: { fields: { n: { type: "Number" } } },
+      });
+      await zenithContext.run(
+        { appId },
+        async () => {
+          for (let n = 0; n < 5; n++) await ZenDB.insert(cls, { n }, { useMasterKey: true });
+        },
+      );
+      const write = (token: string) =>
+        call("POST", `/classes/${cls}`, { token, body: { n: 1 } }).then((r) => r.status);
+      assertEquals(await write(ana.token), 201);
+      const limited = await call("POST", "/batch", {
+        token: ana.token,
+        body: {
+          requests: [1, 2, 3].map((n) => ({
+            method: "POST",
+            path: `/classes/${cls}`,
+            body: { n },
+          })),
+        },
+      });
+      assertEquals(
+        limited.body.map((r: any) => r.success ? "ok" : r.error.code),
+        ["ok", "ok", 155],
+        JSON.stringify(limited.body),
+      );
+      assertEquals([await write(ana.token), await write(bob.token)], [429, 201]);
     } finally {
       await client.db(appId).dropDatabase().catch(() => {});
       await client.db(`${appId}b`).dropDatabase().catch(() => {});

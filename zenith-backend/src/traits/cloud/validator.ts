@@ -27,7 +27,8 @@ import type {
   CloudValidatorFunction,
 } from "../../core/cloud.ts";
 import type { RouteAccess } from "../../core/route-collection.ts";
-import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { sha256Hex } from "../../core/crypto.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 
 /** Parse Server's VALIDATION_ERROR. */
 export const VALIDATION_ERROR = 142;
@@ -93,20 +94,21 @@ function checkLimit(name: string, limit: CloudRateLimit): void {
 
 /**
  * A validator as it was registered for `name`, in one shape: a function becomes `{ validate }`. What nothing here
- * applies (a typo, a `rateLimit` or a `timeoutMs` on a trigger) is said once in the log. Parse Server throws; here an app that already runs
- * with such a key would no longer start.
+ * applies (a typo, a `timeoutMs` on a trigger, a `rateLimit` on one that cannot refuse a request of a class) is said once
+ * in the log. Parse Server throws; here an app that already runs with such a key would no longer start.
  */
 export function asValidator(
   name: string,
   v?: CloudValidator | CloudValidatorFunction,
-  kind: "function" | "trigger" = "trigger",
+  kind: "function" | "limited" | "trigger" = "trigger",
 ): CloudValidator | undefined {
   if (!v) return undefined;
   if (typeof v === "function") return { validate: v };
   const unknown = Object.keys(v).filter((k) =>
-    !KNOWN_KEYS.has(k) || ((k === "rateLimit" || k === "timeoutMs") && kind === "trigger")
+    !KNOWN_KEYS.has(k) || (k === "rateLimit" && kind === "trigger") ||
+    (k === "timeoutMs" && kind !== "function")
   );
-  if (v.rateLimit !== undefined && kind === "function") {
+  if (v.rateLimit !== undefined && kind !== "trigger") {
     checkLimit(name, v.rateLimit);
     for (const k of Object.keys(v.rateLimit)) {
       if (!KNOWN_LIMITS.has(k)) unknown.push(`rateLimit.${k}`);
@@ -162,8 +164,37 @@ export interface ValidatedCaller {
   apiKey?: boolean;
   /** The caller's `_User` as stored, for `requireUserKeys`. */
   profile?: () => Promise<Record<string, unknown> | null>;
-  /** Counts this call in the function's `rateLimit`, and throws past it. */
+  /** Counts this call in the `rateLimit` of the function or trigger, and throws past it. */
   count?: (limit: CloudRateLimit) => Promise<void>;
+}
+
+/** What `rateLimit` counts with: the `ratelimit` trait of the app. */
+export interface CallLimiter {
+  limit(key: string, max: number, windowMs: number): Promise<{ allowed: boolean }>;
+}
+
+/** Counts a call of `name` (`fn:<function>`, `trigger:<trigger>`) for its caller, and throws 155 past `limit`. */
+export async function countCall(
+  limiter: CallLimiter | undefined,
+  name: string,
+  limit: CloudRateLimit,
+  caller: { ip?: string; userId?: string; sessionToken?: unknown },
+): Promise<void> {
+  const { zone = "ip" } = limit, { ip, userId, sessionToken } = caller;
+  const who = zone === "global"
+    ? "all"
+    : zone === "user" && userId
+    ? `user:${userId}`
+    : zone === "session" && sessionToken
+    ? `session:${await sha256Hex(String(sessionToken))}`
+    : `ip:${ip ?? "unknown"}`;
+  if (!limiter?.limit) throw ZenithErrors.internal("rate limiter unavailable");
+  const { allowed } = await limiter.limit(
+    `${name}:${who}`,
+    limit.requestCount,
+    limit.requestTimeWindow,
+  );
+  if (!allowed) throw ZenithErrors.rateLimited(limit.errorResponseMessage);
 }
 
 const typeOf = (v: unknown) => (Array.isArray(v) ? "array" : v === null ? "null" : typeof v);

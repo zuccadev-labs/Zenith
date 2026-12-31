@@ -521,3 +521,52 @@ Deno.test("cloud validator: timeoutMs answers 124 (504) in time, tells the funct
   assertEquals(await api.run("quick", { a: 1 }, {}), ["number", false]);
   assertEquals(await api.run("free", {}, {}), true);
 });
+
+Deno.test("cloud validator: rateLimit on the triggers of a class counts what clients ask, not what Cloud Code does", async () => {
+  const counts = new Map<string, number>();
+  const { cloud } = (CloudCodeTrait as any).create({
+    traits: {
+      ratelimit: {
+        limit: (key: string, max: number) => {
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+          return Promise.resolve({ allowed: counts.get(key)! <= max });
+        },
+      },
+    },
+  });
+  const cls = `VL_${crypto.randomUUID().slice(0, 8)}`;
+  const limit = { requestCount: 1, requestTimeWindow: 1000 };
+  const code = (p: Promise<unknown>) => p.then(() => "ok", (e: any) => e.code);
+  const ip = "198.51.100.1", ana = { objectId: "ana" };
+  const save = (r: any) => code(cloud.runBeforeSave(cls, { object: {}, master: false, ...r }));
+
+  ZenCloud.beforeSave(cls, () => {}, { rateLimit: limit });
+  ZenCloud.beforeFind(cls, () => {}, { rateLimit: { ...limit, zone: "session" } });
+  ZenCloud.beforeDelete(cls, () => {}, { rateLimit: { ...limit, includeMasterKey: true } });
+  assertEquals([await save({ ip }), await save({ ip })], ["ok", 155]);
+  assertEquals(await save({ ip: "198.51.100.2" }), "ok");
+  assertEquals(await save({ ip, master: true }), "ok");
+  assertEquals([await save({}), await save({})], ["ok", "ok"], "Cloud Code has no address");
+
+  const find = (r: any) => code(cloud.runBeforeFind(cls, { query: {}, master: false, ...r }));
+  assertEquals(await find({ ip, user: ana }), "ok");
+  assertEquals(await find({ ip: "198.51.100.9", user: ana }), 155, "session counts by user");
+  assertEquals(await find({ ip, user: { objectId: "bob" } }), "ok");
+
+  const drop = (objectId: string) =>
+    code(cloud.runBeforeDelete(cls, { object: { objectId }, master: true, ip }));
+  assertEquals([await drop("a"), await drop("b")], ["ok", 155]);
+
+  // Two handlers of the trait on one class do not share a count.
+  const own = `${cls}_own`;
+  cloud.beforeSave(own, () => {}, { rateLimit: limit });
+  cloud.beforeSave(own, () => {}, { rateLimit: limit });
+  const both = () => code(cloud.runBeforeSave(own, { object: {}, master: false, ip }));
+  assertEquals([await both(), await both()], ["ok", 155]);
+
+  assertThrows(
+    () => ZenCloud.beforeSave(cls, () => {}, { rateLimit: { ...limit, requestCount: 0 } }),
+    TypeError,
+    `rateLimit of beforeSave ${cls}`,
+  );
+});
