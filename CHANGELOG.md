@@ -10,6 +10,9 @@
 
 ### Added
 
+- **Audit trail:** with MongoDB or FerretDB each entry of `_AuditLog` has a number, so a deleted one leaves a hole.
+  `GET /compliance/audit/check` says which are missing or altered, and the business dashboard warns. An entry recorded inside a
+  transaction that is undone now stays.
 - **Queries, as in Parse:** `containsAllStartingWith`, `$relativeTime` (`3 days ago`), and subqueries with `limit`, `skip` and
   `order`, which were refused with a 102.
 - **SDK (zenith-client):** `containsAllStartingWith`, `ZenithBatch.run(…, { transaction: true })`, and `matchesQuery` keeps the limit

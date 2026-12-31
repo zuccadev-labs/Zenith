@@ -139,7 +139,7 @@ export const holdersAtom = resourceAtom<Page<Account>>((get, signal) => {
 /** What a trail is asked for. `actorName` is only to say it on the screen. */
 export const NO_FILTERS = { actor: "", actorName: "", resource: "", outcome: "", from: "", to: "" };
 export const trailViewAtom = viewAtom(NO_FILTERS);
-export type Trail = Page<Entry> & { names: Record<string, string | null> };
+export type Trail = Page<Entry> & { names: Record<string, string | null>; missing?: number };
 /** A day chosen here goes from its midnight to its last instant, in the person's own time. */
 export const dayStart = (day: string): string => new Date(`${day}T00:00:00`).toISOString();
 export const dayEnd = (day: string): string => new Date(`${day}T23:59:59.999`).toISOString();
