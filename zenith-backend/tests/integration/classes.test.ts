@@ -312,6 +312,18 @@ Deno.test({
         403,
       );
 
+      // A 2dsphere index of its own on a GeoPoint, which already gets one: the same index, not a 500.
+      for (const method of ["POST", "PUT"]) {
+        const place = await call(method, "/schemas/Place", {
+          master: true,
+          body: {
+            fields: method === "POST" ? { at: { type: "GeoPoint" } } : {},
+            indexes: { [`by_at_${method}`]: { at: "2dsphere" } },
+          },
+        });
+        assertEquals(place.status, 200, JSON.stringify(place.body));
+      }
+
       // A trigger's rateLimit: over REST and /batch, per object; what Cloud Code writes does not count.
       const cls = `Limited${Date.now()}`;
       ZenCloud.beforeSave(cls, () => {}, {

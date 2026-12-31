@@ -23,6 +23,12 @@
 
 - **Chart, `values-prod.yaml`:** the pods were rejected on a standard cluster (`SysctlForbidden`): it no longer sets
   `net.core.somaxconn`.
+- **`/schemas` with a `2dsphere` index on a `GeoPoint` field** answered 500: Zenith already makes that index, and it is now
+  taken as the same one.
+
+### Documentation
+
+- **PostgreSQL:** how to move the data from MongoDB, and how fast it is.
 
 ## [0.17.0] — 2026-12-30
 
