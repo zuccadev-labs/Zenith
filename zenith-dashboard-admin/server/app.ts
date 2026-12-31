@@ -347,7 +347,7 @@ export function createAdmin({ config, distDir, audit }: AdminOptions): Dashboard
       await upstream.body?.cancel();
       return await dropCookie(fail(401, "The session has ended.", { reason: "signed_out" }), slug, client);
     }
-    return await answer(upstream);
+    return await answer(upstream, segments[0] === "files");
   };
 
   const route = async (req: Request, client: Client): Promise<Response> => {

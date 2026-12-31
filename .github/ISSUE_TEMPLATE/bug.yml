@@ -1,0 +1,32 @@
+name: Bug
+description: Something does not work as the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Is it a security problem? Do not write it here. Use **Security → Report a vulnerability**.
+  - type: input
+    id: version
+    attributes:
+      label: Package and version
+      placeholder: "@zuccadev-labs/zenith 0.17.0"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: The smallest configuration, Cloud Code and request that show it. Remove keys and personal data.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected and what happened
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Deno version, database and its version, and the client SDK.
