@@ -38,6 +38,19 @@ Deno.test("client address source: socket, forwarded by a trusted proxy, relayed 
   assertEquals(await src(new Request("http://localhost/schemas")), "unknown");
 });
 
+Deno.test("trusted proxies: a range names every proxy in it, and the client is the first hop outside", async () => {
+  const step = extractContext({ audit: false, trustedProxies: ["10.0.8.0/24", "::1"] });
+  const ip = async (hops: string, socket: string) =>
+    (await step(request({ "X-Forwarded-For": hops }, socket), { appId: "" })).clientIp;
+  assertEquals(await ip("203.0.113.7, 198.51.100.1, 10.0.8.9", "10.0.8.77"), "198.51.100.1");
+  assertEquals(await ip("198.51.100.1", "::1"), "198.51.100.1");
+  assertEquals(
+    await ip("198.51.100.1", "10.0.9.1"),
+    "10.0.9.1",
+    "outside the range nobody is believed",
+  );
+});
+
 Deno.test("master key: a loopback socket without proxy headers is local", async () => {
   const step = extractContext({ configMasterKey: MASTER, audit: false });
   const ctx = await step(request({ "X-Parse-Master-Key": MASTER }), { appId: "" });
@@ -109,4 +122,5 @@ Deno.test("boot: production warns when trustedProxies is empty and when the mast
   assertEquals(proxyBootWarnings({}, true, undefined).length, 1);
   assertEquals(proxyBootWarnings({}, true, "on").length, 2);
   assertEquals(proxyBootWarnings({ trustedProxies: ["10.0.0.2"] }, true, "off"), []);
+  assertEquals(proxyBootWarnings({ trustedProxies: ["10.0.0.0/8", "ingress"] }, false).length, 1);
 });

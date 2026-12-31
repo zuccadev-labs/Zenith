@@ -156,6 +156,9 @@ env:
     value: zenith-prod-files
   - name: ZENITH_FILES_S3_REGION
     value: us-east-1
+  # The range of the ingress controller's pods: without it every client shares one rate limit (100 requests a minute).
+  # - name: ZENITH_TRUSTED_PROXIES
+  #   value: 10.0.8.0/24
   # Prometheus scrapes the pods (serviceMonitor) and the log goes to stdout. To push instead, only https: in production
   # an http address here stops the boot. The NetworkPolicy opens by itself to a cluster service named here.
   # - name: PROMETHEUS_REMOTE_WRITE_URL

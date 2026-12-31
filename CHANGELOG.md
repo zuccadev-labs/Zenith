@@ -40,6 +40,14 @@
 
 ### Fixed
 
+- **`trustedProxies` takes ranges** (`10.0.8.0/24`), so a Kubernetes ingress whose pods change address works; an entry that is
+  neither an address nor a range is warned about at boot.
+- **The demo image** no longer lets clients create classes in production, and takes `APP1_SERVER_URL` and `APP2_SERVER_URL`.
+- **Alerts:** the 99.95 % objective uses its own budget (it used 99.9 %), a cluster with no Zenith to scrape alerts, and
+  `ZenithOOMKilled` fires.
+- **Terraform for AWS** deleted uploaded files after a year.
+- **API keys on a MongoDB without retryable writes** (`retryWrites=false` in the address, as DocumentDB asks): it was ignored.
+- **The published image** has an SBOM, and a release that stopped before signing is signed when repeated.
 - **Chart, `values-prod.yaml`:** the pods were rejected on a standard cluster (`SysctlForbidden`): it no longer sets
   `net.core.somaxconn`.
 - **`/schemas` with a `2dsphere` index on a `GeoPoint` field** answered 500: Zenith already makes that index, and it is now
