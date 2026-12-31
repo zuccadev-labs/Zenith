@@ -168,6 +168,7 @@ En la especificación, la `security` de cada operación dice su acceso:
 
 ## Relacionado
 
+- [Las clases del SDK](./80-clases-del-sdk.md): qué clase usar para cada cosa.
 - [Referencia de la API](../referencia/README.md): cada ruta, con parámetros, respuestas y un ejemplo.
 - [Errores](./18-errores.md).
 - [Cómo se genera la OpenAPI](../development/03-openapi.md), por dentro, y
