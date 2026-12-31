@@ -27,6 +27,8 @@ interface Test {
   stop: () => Promise<void>;
 }
 
+const CSV = `user,password\nana,token=${"0123456789abcdef".repeat(2)}\n`;
+
 async function withServer(fn: (t: Test) => Promise<void>, config: Record<string, unknown> = {}) {
   const seen: Seen[] = [], audit: Record<string, unknown>[] = [];
   const over = new Set<string>();
@@ -64,6 +66,8 @@ async function withServer(fn: (t: Test) => Promise<void>, config: Record<string,
         status: url.pathname === "/users/me" ? 400 : 401,
       });
     }
+    // A person's own text, which happens to look like a credential of theirs.
+    if (url.pathname.startsWith("/files/")) return new Response(CSV, { headers: { "content-type": "text/csv" } });
     if (url.pathname === "/admin/users") return Response.json({ code: 119, error: "Not allowed." }, { status: 403 });
     return Response.json({ ok: true, sessionToken: token, note: `was ${token}` }, { headers: { "x-internal": "1" } });
   });
@@ -173,6 +177,13 @@ Deno.test("passkeys: a Zenith without them says so instead of failing", () =>
     assertEquals(seen.length, 1);
     const res = await post("/api/apps/one/login/passkey/options", {});
     assertEquals([res.status, (await res.json()).reason], [400, "not_offered"]);
+  }));
+
+Deno.test("proxy: a file reaches the person byte by byte", () =>
+  withServer(async ({ call, signIn }) => {
+    const { cookie } = await signIn();
+    const res = await call("/api/apps/one/z/files/f1/people.csv", { headers: { cookie } });
+    assertEquals([res.status, await res.text()], [200, CSV]);
   }));
 
 Deno.test("proxy: goes as the person, with their address, and without the browser's own credentials", () =>

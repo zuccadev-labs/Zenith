@@ -83,6 +83,7 @@ export const SCOPES = [
   "users:read",
   "users:write",
   "functions:invoke",
+  "functions:deploy",
   "files:read",
   "files:write",
   "files:delete",
@@ -92,6 +93,9 @@ export const SCOPES = [
   "webhooks:write",
   "analytics:read",
   "keys:manage",
+  "tenant:admin",
+  "admin:read",
+  "admin:write",
 ];
 /** Zenith notes `master:<user>`, the name the dashboard's server gives it. Before, the dashboard noted it itself. */
 export const creatorOf = (k: ApiKey): string =>
@@ -238,13 +242,14 @@ export interface AuditEntry {
   createdAt?: string;
 }
 export const auditFilterAtom = atom<{ actor: string; resource: string }>({ actor: "", resource: "" });
+export const AUDIT_ROWS = 200;
 export const auditAtom = resourceAtom(async (get, signal) => {
   const zenith = get(operatorAtom);
   const { actor, resource } = get(auditFilterAtom);
   if (!zenith) return [];
   const { entries } = await zenith.call<{ entries: AuditEntry[] }>("/compliance/audit", {
     signal,
-    query: { actor: actor || undefined, resource: resource || undefined, limit: 200 },
+    query: { actor: actor || undefined, resource: resource || undefined, limit: AUDIT_ROWS },
   });
   return entries;
 }, (get) => `${key(get)}|${JSON.stringify(get(auditFilterAtom))}`);
