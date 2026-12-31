@@ -20,7 +20,7 @@ Deno.test({
       return Promise.resolve();
     };
     const lab = await adminLab("accounts", {
-      features: { admin: true, multiTenant: true },
+      features: { admin: true, multiTenant: true, gdpr: true, compliance: true },
       email: {
         from: "Lumen <no-reply@example.test>",
         adapter: {
@@ -221,6 +221,39 @@ Deno.test({
         assertEquals(again.status, 201, "the address is free: the account is gone");
         assertEquals((await call("DELETE", row, { master: true })).status, 404);
       });
+
+      await t.step(
+        "erasing a person takes the login, their rows and files, and is audited",
+        async () => {
+          const at = `/gdpr/user/${nadia.id}`;
+          const put = await call("POST", "/files/cv.txt", {
+            token: nadia.token,
+            body: "mine",
+            headers: { "content-type": "text/plain" },
+          });
+          assertEquals(put.status, 201, put.text);
+          const data = await asMaster("GET", `/gdpr/export/${nadia.id}`);
+          assertEquals(data.relatedObjects._File.length, 1);
+          assert(!JSON.stringify(data).includes(nadia.token), "an export carries no credential");
+          assert((await call("DELETE", at, { token: nadia.token })).status >= 400);
+          const gone = await asMaster("DELETE", at);
+          assertEquals([gone.files, gone.keptFiles], [1, 0]);
+          assert(gone.deletedFrom.includes("_User"), JSON.stringify(gone));
+          assert((await call("GET", "/users/me", { token: nadia.token })).status >= 400);
+          assertEquals(
+            (await call("GET", `/classes/_User/${nadia.id}`, { master: true })).status,
+            404,
+          );
+          assertEquals((await admin("GET", `/admin/users/${nadia.id}/account`)).status, 404);
+          // Repeated, as after a failure half way: nothing left, and no error.
+          assertEquals((await asMaster("DELETE", at)).files, 0);
+          const trail = await asMaster(
+            "GET",
+            `/classes/_AuditLog?where=${encodeURIComponent('{"action":"user.erased"}')}`,
+          );
+          assertEquals(trail.results.map((e: any) => e.resourceId), [nadia.id, nadia.id]);
+        },
+      );
     } finally {
       await lab.close();
     }

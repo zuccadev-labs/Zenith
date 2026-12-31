@@ -196,12 +196,75 @@ accountLinks: {
   (`mail.<dominio>`), y conviene una política DMARC.
 - **El mismo adaptador** sirve `Zen.Cloud.sendEmail`.
 
+## Cambiar una clave del entorno
+
+Estas cinco se cambian sin perder lo que ya cifraron o firmaron: `WEBHOOK_SECRETS_KEY`, `ZENITH_CHANNEL_SECRETS_KEY`,
+`ZENITH_SFU_SECRETS_KEY`, `FILE_SIGNING_KEY` y `AUDIT_SIGNING_KEY`.
+
+1. Pon la clave nueva en su variable y la que había en la misma con `_PREVIOUS`:
+
+   ```sh
+   WEBHOOK_SECRETS_KEY=…            # la nueva: openssl rand -hex 32
+   WEBHOOK_SECRETS_KEY_PREVIOUS=…   # la que había
+   ```
+
+2. Reinicia todas las réplicas. Al arrancar, Zenith vuelve a cifrar con la nueva lo que guardó con la otra y lo dice en el log:
+   `[webhooks] WEBHOOK_SECRETS_KEY: 3 endpoint(s) sealed with the new key.`
+3. Quita la variable `_PREVIOUS` y reinicia. Cuándo, según la clave:
+
+| Clave                                                  | Cuándo quitar la anterior                                                               |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `ZENITH_CHANNEL_SECRETS_KEY`, `ZENITH_SFU_SECRETS_KEY` | Cuando el arranque haya terminado en todas las réplicas                                 |
+| `WEBHOOK_SECRETS_KEY`                                  | A los 4 días: hasta entonces puede quedar un evento por entregar cifrado con ella       |
+| `FILE_SIGNING_KEY`                                     | Cuando caduquen las URLs ya entregadas: 7 días como mucho                               |
+| `AUDIT_SIGNING_KEY`                                    | Cuando ya no necesites comprobar las entradas firmadas con ella: no se vuelven a firmar |
+
+Mientras se reinician una a una, una réplica que aún no tiene la clave nueva no abre lo que otra ya ha vuelto a cifrar: los
+webhooks se reintentan solos, y un buzón puede fallar esos minutos. Si la clave se ha filtrado, cambia también lo que
+protegía: los secretos de los webhooks y las credenciales de los buzones.
+
 ## Variables de entorno
 
 Las que lee el motor en cualquier proyecto. Las de un proyecto `zen` (`ZENITH_APP_ID`, `ZENITH_MASTER_KEY`,
 `ZENITH_DATABASE_URI`, `ZENITH_PORT`) las lee su `zen.config.ts` ([El comando zen](./19-cli-zen.md)). Las de la
-imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`…) las lee `apps.config.ts`; están en
-el README del chart de Helm (`k8s/helm/zenith/README.md`).
+imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`…) las lee la configuración de prueba que
+lleva dentro; están en el README del chart de Helm (`k8s/helm/zenith/README.md`).
+
+### La imagen con tu configuración
+
+La imagen `ghcr.io/zuccadev-labs/zenith-backend` arranca dos aplicaciones de prueba. Para que arranque las tuyas, monta un
+archivo y di dónde está con `ZENITH_APPS_CONFIG`:
+
+```ts title="apps.config.ts"
+export const apps = [{
+  mountPath: "/",
+  config: {
+    appId: "tienda",
+    masterKey: Deno.env.get("TIENDA_MASTER_KEY"),
+    port: 1409,
+    serverURL: "https://api.example.com",
+    databaseURI: Deno.env.get("TIENDA_MONGO_URI"),
+    features: {},
+  },
+  cloud: "/etc/zenith/cloud.ts",
+}];
+```
+
+```ts title="cloud.ts"
+export default (Zen) => {
+  Zen.Cloud.define("hola", () => "hola", { public: true });
+};
+```
+
+```sh
+docker run -p 1409:1409 -v "$PWD:/etc/zenith:ro" -e ZENITH_APPS_CONFIG=/etc/zenith/apps.config.ts \
+  -e TIENDA_MASTER_KEY -e TIENDA_MONGO_URI ghcr.io/zuccadev-labs/zenith-backend:0.18.0
+```
+
+El Cloud Code recibe `Zen` como argumento: no importes el paquete, que cargaría una segunda copia del motor y el arranque
+se detiene. Quien escribe ese archivo ejecuta código en el servidor, así que móntalo de solo lectura. En Kubernetes, los
+dos archivos van en `extraConfig` del chart. Si prefieres un solo binario, usa `zen compile`
+([El comando zen](./19-cli-zen.md)).
 
 ### Modo, archivos y firmas
 

@@ -3,7 +3,7 @@ import { Webhook } from "standardwebhooks";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { composeZenith } from "../../src/core/compose.ts";
 import { fakeDb } from "./_fake_db.ts";
-import { isSealed } from "../../src/core/crypto.ts";
+import { isSealed, unseal } from "../../src/core/crypto.ts";
 import { EventBusTrait } from "../../src/traits/events/event-bus.trait.ts";
 import {
   createWebhookManagerTrait,
@@ -48,6 +48,7 @@ function boot(
   opts: {
     enabled?: () => boolean;
     secretsKey?: string;
+    formerSecretsKey?: string;
     db?: ReturnType<typeof fakeDb>;
     verify?: boolean;
   } = {},
@@ -71,6 +72,7 @@ function boot(
       policy: { allowHttp: true, allowPrivate: true },
       now: () => clock,
       secretsKey: opts.secretsKey,
+      formerSecretsKey: opts.formerSecretsKey,
       requireVerification: opts.verify ?? false,
     }),
   ];
@@ -465,6 +467,30 @@ Deno.test({
       ac.abort();
       await srv.finished;
       await rx.stop();
+    }
+  },
+});
+
+Deno.test({
+  name: "webhooks: a new WEBHOOK_SECRETS_KEY takes over what the one before sealed",
+  ...sanitize,
+  fn: async () => {
+    const db = fakeDb();
+    const first = boot({ secretsKey: "o".repeat(32), db });
+    const made = await first.api.create({
+      name: "a",
+      url: "https://a.example.test/",
+      events: ["*"],
+    });
+    const sealed = () => db.rows[ENDPOINT_CLASS][0].secrets[0].value as string;
+    const context = `webhook:${made.objectId}`, old = sealed();
+    const next = boot({ secretsKey: "n".repeat(32), formerSecretsKey: "o".repeat(32), db });
+    next.api.startBackground();
+    try {
+      for (let i = 0; i < 400 && sealed() === old; i++) await new Promise((r) => setTimeout(r, 5));
+      assertEquals(await unseal("n".repeat(32), sealed(), context), made.secret);
+    } finally {
+      await next.api.stopBackground();
     }
   },
 });

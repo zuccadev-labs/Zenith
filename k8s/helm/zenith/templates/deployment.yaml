@@ -64,6 +64,11 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
+        {{- if .Values.extraConfig }}
+        - name: config
+          configMap:
+            name: {{ include "zenith.fullname" . }}-config
+        {{- end }}
         {{- with .Values.volumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -91,6 +96,12 @@ spec:
             # Images before 0.5.1 do not set it, and the root filesystem is read-only.
             - name: ZENITH_CELLS_DIR
               value: /data/cells
+            {{- range .Values.extraConfig }}
+            {{- if eq .name "apps.config.ts" }}
+            - name: ZENITH_APPS_CONFIG
+              value: /etc/zenith/apps.config.ts
+            {{- end }}
+            {{- end }}
             # The scrape listener (src/observability/metrics-server.ts): GET /metrics, every app, no credentials.
             - name: ZENITH_PORT
               value: {{ .Values.zenith.port | quote }}
@@ -117,6 +128,11 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.extraConfig }}
+            - name: config
+              mountPath: /etc/zenith
+              readOnly: true
+            {{- end }}
             {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

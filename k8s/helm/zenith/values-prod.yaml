@@ -232,6 +232,8 @@ readinessProbe:
   failureThreshold: 3
   successThreshold: 1
 
+# One hour: after an update, the engine's migrations run before it listens, and on a large database they take a while. A
+# boot that fails ends the process and restarts at once: it does not wait for this.
 startupProbe:
   httpGet:
     path: /health
@@ -239,7 +241,7 @@ startupProbe:
   initialDelaySeconds: 10
   periodSeconds: 5
   timeoutSeconds: 3
-  failureThreshold: 30
+  failureThreshold: 720
   successThreshold: 1
 
 # ── Security Context ─────────────────────────────────────────────────────────

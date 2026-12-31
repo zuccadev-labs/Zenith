@@ -5,9 +5,9 @@
  *
  * - Production without the key does not store credentials (503). Development stores them as they come, with a warning.
  * - Credentials stored before the key was set keep working. They are encrypted when the engine starts, and whenever
- *   the channel is used.
+ *   the channel is used. So are the ones of the key before (`ZENITH_CHANNEL_SECRETS_KEY_PREVIOUS`), with the new one.
  */
-import { isSealed, seal, unseal } from "../../core/crypto.ts";
+import { isSealed, previousKey, seal, unsealEither } from "../../core/crypto.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { productionMode } from "../../core/pipeline.ts";
 
@@ -26,7 +26,7 @@ export interface ChannelCredentials {
   secret(): string;
   /** `message` without any value of the credentials: adapters quote them in their errors. */
   redact(channel: Doc, message: string): string;
-  /** Encrypts the credentials stored in clear. Returns how many. Without the key it does nothing. */
+  /** Encrypts the credentials stored in clear or with the key before. Returns how many. Without the key it does nothing. */
   sealStored(): Promise<number>;
 }
 
@@ -88,6 +88,15 @@ export function channelCredentials(
       credentials: await sealWith(k, row.objectId, row.credentials),
     });
 
+  /** Seals with the key of now what the key before had sealed; undefined when somebody else wrote meanwhile. */
+  const renew = async (k: string, row: Doc, clear: string): Promise<string | undefined> => {
+    const credentials = await seal(k, clear, context(row.objectId));
+    const done = await db.updateIf(className, row.objectId, { credentials: row.credentials }, {
+      credentials,
+    });
+    return done ? credentials : undefined;
+  };
+
   const access = <T extends Doc>(channel: T, stored: unknown): Promise<T> | T =>
     options.access?.(
       channel,
@@ -132,14 +141,22 @@ export function channelCredentials(
         );
       }
       let clear: string;
+      let now: string = stored;
       try {
-        clear = await unseal(k, stored, context(channel.objectId));
+        const opened = await unsealEither(
+          k,
+          previousKey(CHANNEL_SECRETS_KEY_ENV, env),
+          stored,
+          context(channel.objectId),
+        );
+        clear = opened.text;
+        if (opened.old) now = await renew(k, channel, clear) ?? stored;
       } catch {
         throw refuse(
           `The credentials do not open with this ${CHANNEL_SECRETS_KEY_ENV}: set the key they were saved with, or save them again.`,
         );
       }
-      return await access({ ...channel, credentials: JSON.parse(clear) }, stored);
+      return await access({ ...channel, credentials: JSON.parse(clear) }, now);
     },
     redact(channel, message) {
       let out = message;
@@ -150,6 +167,7 @@ export function channelCredentials(
     async sealStored() {
       const k = key();
       if (!k) return 0;
+      const before = previousKey(CHANNEL_SECRETS_KEY_ENV, env);
       let sealed = 0;
       for (let skip = 0;; skip += PAGE) {
         const page: Doc[] = await db.find(className, { credentials: { $exists: true } }, {
@@ -159,9 +177,24 @@ export function channelCredentials(
         });
         for (const row of page) {
           const c = row.credentials;
-          if (c !== null && !sealedValue(c) && await sealRow(k, row)) sealed++;
+          if (c === null) continue;
+          if (!sealedValue(c)) {
+            if (await sealRow(k, row)) sealed++;
+          } else if (before) {
+            const opened = await unsealEither(k, before, c, context(row.objectId)).catch(() =>
+              null
+            );
+            if (opened?.old && await renew(k, row, opened.text)) sealed++;
+          }
         }
-        if (page.length < PAGE) return sealed;
+        if (page.length < PAGE) {
+          if (sealed) {
+            console.log(
+              `[${className}] ${sealed} credential(s) encrypted with ${CHANNEL_SECRETS_KEY_ENV}.`,
+            );
+          }
+          return sealed;
+        }
       }
     },
   };

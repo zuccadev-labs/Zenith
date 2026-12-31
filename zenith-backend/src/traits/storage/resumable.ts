@@ -665,6 +665,7 @@ export function createResumableUploads(deps: ResumableDeps) {
     },
     sweep,
     eraseTenant: (tenantId: string) => remove({ tenantId }, true),
+    eraseUser: (userId: string) => remove({ owner: `user:${userId}` }, true),
     start: () => {
       const run = () => void sweep().catch((e) => console.warn(`[Files] ${(e as Error).message}`));
       run();

@@ -375,7 +375,8 @@ ese directorio no debe ir en las copias generales ([El keyring](#el-keyring)).
 - **Art. 17 (supresión):** borrar el objeto borra el valor cifrado. Para un cliente entero, `zen fields shred`
   destruye sus claves y su KEK en el keyring (`dek.destroy`), y eso alcanza también a las copias de `_TenantKey`
   ([Destruir las claves de un cliente](#destruir-las-claves-de-un-cliente)), no a una copia del directorio del keyring.
-- **Art. 20 (portabilidad):** la exportación da el valor en claro a quien puede pedirla.
+- **Art. 20 (portabilidad):** la exportación da el valor en claro a quien puede pedirla. Pedir o borrar
+  todo lo de una persona está en [Usuarios y sesiones](04-usuarios-y-sesiones.md#exportar-y-borrar-los-datos-de-una-persona).
 - **Lo que no cubre:** quien tiene la master key o una sesión con permiso ve los valores en claro, como debe. El
   cifrado protege la base de datos, sus copias y sus volcados, no una credencial robada.
 

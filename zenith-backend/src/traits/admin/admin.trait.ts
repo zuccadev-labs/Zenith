@@ -1292,9 +1292,9 @@ export const AdminTrait = createTraitDescriptor({
     ];
 
     const customers = customerRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
-    const engage = engageRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
+    const engage = engageRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
     const operate = operateRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
-    const business = businessRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
+    const business = businessRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
 
     const channel = oneOf(["stable", "beta"]);
     const app = {

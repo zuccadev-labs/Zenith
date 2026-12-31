@@ -3,7 +3,12 @@
  */
 import { describeAnswers, describeBodies, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
+import {
+  hmacSha256Hex,
+  previousKey,
+  signingKey,
+  timingSafeEqualString,
+} from "../../core/crypto.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 
@@ -189,12 +194,13 @@ export const ComplianceTrait = createTraitDescriptor({
 
       /** Whether an entry is as it was signed. It says nothing of one that was deleted. */
       verifyAudit: async (entry: AuditEntry): Promise<AuditCheck> => {
-        const key = signingKey("AUDIT_SIGNING_KEY");
-        for (const text of [signedText(entry), formerText(entry as any)]) {
-          if (
-            typeof entry.signature === "string" &&
-            await timingSafeEqualString(entry.signature, await hmacSha256Hex(key, text))
-          ) return "valid";
+        for (const key of [signingKey("AUDIT_SIGNING_KEY"), previousKey("AUDIT_SIGNING_KEY")]) {
+          if (!key || typeof entry.signature !== "string") continue;
+          for (const text of [signedText(entry), formerText(entry as any)]) {
+            if (await timingSafeEqualString(entry.signature, await hmacSha256Hex(key, text))) {
+              return "valid";
+            }
+          }
         }
         return Deno.env.get("AUDIT_SIGNING_KEY") ? "altered" : "unknown";
       },

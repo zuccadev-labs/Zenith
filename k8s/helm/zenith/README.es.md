@@ -107,7 +107,8 @@ Los pods llegan al DNS, al puerto 443 de internet, a las otras réplicas por gRP
 
 ## Variables de entorno
 
-La configuración de la imagen (`zenith-backend/apps.config.ts`) lee estas. Los valores normales van en `env`; los
+Para arrancar tus aplicaciones, pon en `extraConfig` un archivo `apps.config.ts` y su Cloud Code: se montan en
+`/etc/zenith`. Sin él, la imagen arranca dos de prueba, cuya configuración (`zenith-backend/apps.config.ts`) lee estas. Los valores normales van en `env`; los
 secretos, en el Secret `zenith-secrets` (`envFrom`). `values.yaml` las lista comentadas.
 
 | Variable | Dónde | Qué hace |
