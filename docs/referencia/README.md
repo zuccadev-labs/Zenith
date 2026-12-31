@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 711 rutas con todas las piezas: 369 se montan con las piezas por defecto y 342 son de piezas opcionales, marcadas en su página.
+Documenta 712 rutas con todas las piezas: 369 se montan con las piezas por defecto y 343 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 245 son master, 377 son de usuario y 89 son públicas.
+De ellas, 246 son master, 377 son de usuario y 89 son públicas.
 
 ## Errores
 
@@ -89,7 +89,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [IA](./45-ia.md)                                           | 7     | Completions de chat y generación aumentada con recuperación (RAG).                                                 |
 | [Facturación con Stripe](./46-facturacion-con-stripe.md)   | 3     | Clientes, suscripciones y el webhook de Stripe.                                                                    |
 | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)               | 4     | Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido.                                 |
-| [Cumplimiento](./48-cumplimiento.md)                       | 2     | Registro de auditoría y campos con datos personales.                                                               |
+| [Cumplimiento](./48-cumplimiento.md)                       | 3     | Registro de auditoría y campos con datos personales.                                                               |
 | [Claves E2EE](./49-claves-e2ee.md)                         | 3     | Claves públicas por dispositivo para el cifrado de extremo a extremo.                                              |
 | [Salas SFrame](./50-salas-sframe.md)                       | 3     | Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.                                                     |
 | [Eventos](./51-eventos.md)                                 | 2     | Emitir eventos de dominio y reproducir el registro de eventos.                                                     |
@@ -121,7 +121,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `ai`              | 7     | [IA](./45-ia.md)                                                         |
 | `cdn`             | 3     | [CDN](./20-cdn.md)                                                       |
 | `cms`             | 30    | [CMS](./35-cms.md)                                                       |
-| `compliance`      | 2     | [Cumplimiento](./48-cumplimiento.md)                                     |
+| `compliance`      | 3     | [Cumplimiento](./48-cumplimiento.md)                                     |
 | `e2ee_media`      | 6     | [Claves E2EE](./49-claves-e2ee.md), [Salas SFrame](./50-salas-sframe.md) |
 | `events`          | 2     | [Eventos](./51-eventos.md)                                               |
 | `fieldEncryption` | 8     | [Cifrado de campos](./63-cifrado-de-campos.md)                           |

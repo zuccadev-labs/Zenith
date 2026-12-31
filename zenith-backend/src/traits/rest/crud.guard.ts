@@ -91,7 +91,7 @@ const RESERVED_CLASSES = new Map([
   // Its prompts are hidden from read-only access, and each field is checked there.
   ["_AgentDefinition", "agents are defined in /agents"],
   ...[
-    ...["_AuditKey", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
+    ...["_AuditKey", "_AuditHead", "_TenantKey", "_TenantKeyShred", "_FieldEncryptionState"],
     ...["_FieldEncryptionSettings", "_SessionHandoff", "_DeviceAuthorization", "_AuthPurgeSync"],
     ...["_Migration", "_ZenithFeature", "_InboundDelivery", "_IdempotencyRequest", "_RateLimit"],
     ...["_FileUpload", "_FileVariant"],

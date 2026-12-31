@@ -104,6 +104,9 @@ export default function AuditPage() {
           </Field>
           {filtered ? <Button variant="ghost" onClick={clear}>{t("clearFilters")}</Button> : null}
         </search>
+        {list.data?.missing
+          ? <Alert tone="danger" title={t("someMissing", { n: list.data.missing })}>{t("someMissingHint")}</Alert>
+          : null}
         {altered ? <Alert tone="danger" title={t("someAltered", { n: altered })}>{t("someAlteredHint")}</Alert> : null}
         {count("unknown") ? <Alert tone="warning" title={t("noKey")}>{t("noKeyHint")}</Alert> : null}
         <ListTable

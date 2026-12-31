@@ -14,6 +14,9 @@
   `order`, which were refused with a 102.
 - **SDK (zenith-client):** `containsAllStartingWith`, `ZenithBatch.run(…, { transaction: true })`, and `matchesQuery` keeps the limit
   and the order of the query inside; it dropped them. With a server before 0.18.0, a subquery that has them answers 102.
+- **Audit trail:** with MongoDB or FerretDB each entry of `_AuditLog` has a number, so a deleted one leaves a hole.
+  `GET /compliance/audit/check` says which are missing or altered, and the business dashboard warns. An entry recorded inside a
+  transaction that is undone now stays.
 - **`GET /sessions` and `Parse.Query("_Session")`:** a signed-in user lists their own sessions, without the `sessionToken` (only its
   hash is stored).
 - **LiveQuery `watch`** (`query.watch("field")`): an update or a creation is sent only if it touches one of those fields.
@@ -24,6 +27,9 @@
   person understands, on sign-up and on every change of password.
 - **`rateLimit` on `beforeSave`, `beforeFind` and `beforeDelete`**, as on a function: it was ignored with a warning. An app that
   already had one there now applies it (155, 429), and one with wrong values stops the start.
+- **Changing a key of the environment without losing anything:** `WEBHOOK_SECRETS_KEY`, `ZENITH_CHANNEL_SECRETS_KEY`,
+  `ZENITH_SFU_SECRETS_KEY`, `FILE_SIGNING_KEY` and `AUDIT_SIGNING_KEY` take the one before in `<NAME>_PREVIOUS`; what is stored is
+  encrypted again with the new one at boot.
 - **`maxLimit`** in `zen.config.ts`: the most objects a client's query brings (1000 unless you say otherwise).
 
 ### Changed

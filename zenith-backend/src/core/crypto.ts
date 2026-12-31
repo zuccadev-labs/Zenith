@@ -289,3 +289,33 @@ export async function unseal(secret: string, sealed: string, context = ""): Prom
   );
   return new TextDecoder().decode(pt);
 }
+
+/** The variable with the key `envName` had before, set while what it sealed or signed is still in use. */
+export const previousKeyName = (envName: string): string => `${envName}_PREVIOUS`;
+
+/** That key, or undefined: there is no change under way. */
+export function previousKey(
+  envName: string,
+  read: (name: string) => string | undefined = (n) => Deno.env.get(n),
+): string | undefined {
+  try {
+    return read(previousKeyName(envName))?.trim() || undefined;
+  } catch {
+    return undefined; // without --allow-env
+  }
+}
+
+/** `unseal` with the key of now and, if it does not open, with the one before (`old`: seal it again). */
+export async function unsealEither(
+  secret: string,
+  previous: string | undefined,
+  sealed: string,
+  context = "",
+): Promise<{ text: string; old: boolean }> {
+  try {
+    return { text: await unseal(secret, sealed, context), old: false };
+  } catch (e) {
+    if (!previous) throw e;
+    return { text: await unseal(previous, sealed, context), old: true };
+  }
+}

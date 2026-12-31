@@ -120,6 +120,8 @@ export interface TenantAi {
   api: AiTenantConnections;
   /** The provider of `tenantId`; 400 when it has none set. */
   provider(tenantId: string | undefined): Promise<AiProvider>;
+  /** Encrypts with the key of now what is in clear or has the key before. */
+  sealStored(): Promise<number>;
 }
 
 /** Opens the engine and checks that it takes a connection per call; throws, so the boot stops, when it does not. */
@@ -207,6 +209,7 @@ export function tenantAi(db: any, engine: LlmEngine, config: AiTenantConnections
 
   return {
     api,
+    sealStored: () => secrets.sealStored(),
     provider: async (tenantId) => {
       if (!tenantId) throw bad('provider "tenant": the request belongs to no customer.');
       const row = await find(tenantId);

@@ -1287,7 +1287,7 @@ export const AdminTrait = createTraitDescriptor({
           );
         },
         200,
-        "actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). La firma no detecta una entrada borrada.",
+        "actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). Con count=1, missing dice cuántas entradas se han borrado de todo el registro.",
       ),
     ];
 
@@ -1437,6 +1437,7 @@ export const AdminTrait = createTraitDescriptor({
         }, { required: ["check"] }),
         {
           count: "integer",
+          missing: "integer Entradas borradas de todo el registro (con count=1)",
           names: mapOf({ type: ["string", "null"] }, "El nombre de cada persona que sale"),
         },
       ),

@@ -64,7 +64,14 @@ const LEFT_OUT = new Map<string, string>([
   ...because(
     "queues, logs and counters of the running server",
     ...["_Job", "_JobStatus", "_PushStatus", "_Event", "_AppEvent", "_AutomationRun"],
-    ...["_WorkflowExecution", "_ServerLog", "_AuditLog", "_UsageWindow", "_BillingEvent"],
+    ...[
+      "_WorkflowExecution",
+      "_ServerLog",
+      "_AuditLog",
+      "_AuditHead",
+      "_UsageWindow",
+      "_BillingEvent",
+    ],
     ...["_RateLimit", "_InboundDelivery", "_IdempotencyRequest", "_SFrameRoom", "_SmsUsage"],
     ...["_AutomationSignal", "_Channel", "_ChannelEvent", "_ChannelPresence", "_LiveQueryEvent"],
     "_NotificationEvent",

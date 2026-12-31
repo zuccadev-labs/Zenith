@@ -6130,7 +6130,7 @@
       "get": {
         "operationId": "get_admin_audit",
         "summary": "Qué ha hecho el equipo por /admin, con la comprobación de cada firma",
-        "description": "Con el permiso audit:read (RBAC). actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). La firma no detecta una entrada borrada.",
+        "description": "Con el permiso audit:read (RBAC). actor, resource, outcome (success, failure o denied), from, to, limit (100 como mucho), skip y count=1. check: valid, altered (alguien cambió la entrada, o AUDIT_SIGNING_KEY es otra) o unknown (sin AUDIT_SIGNING_KEY no se puede comprobar lo que firmó otro proceso). Con count=1, missing dice cuántas entradas se han borrado de todo el registro.",
         "tags": [
           "Admin"
         ],
@@ -6196,6 +6196,10 @@
                     },
                     "count": {
                       "type": "integer"
+                    },
+                    "missing": {
+                      "type": "integer",
+                      "description": "Entradas borradas de todo el registro (con count=1)"
                     },
                     "names": {
                       "type": "object",
@@ -43613,6 +43617,9 @@
                           "metadata": {
                             "type": "object"
                           },
+                          "seq": {
+                            "type": "integer"
+                          },
                           "signature": {
                             "type": "string",
                             "description": "HMAC-SHA256 en hexadecimal"
@@ -43638,6 +43645,150 @@
                   },
                   "required": [
                     "entries"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ],
+        "x-zenith-feature": "compliance"
+      }
+    },
+    "/compliance/audit/check": {
+      "get": {
+        "operationId": "get_compliance_audit_check",
+        "summary": "Recorre el registro de auditoría y dice qué entradas faltan o han cambiado",
+        "description": "Lee hasta 50 000 entradas por llamada; si quedan más, next es el from de la siguiente. missing y altered dan 100 como mucho. counter: valid, altered (alguien cambió el contador o lo borró), restarted (se rehízo con las entradas que quedaban) o unknown (sin AUDIT_SIGNING_KEY). Necesita MongoDB o FerretDB.",
+        "tags": [
+          "Compliance"
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "last": {
+                      "type": "integer"
+                    },
+                    "counter": {
+                      "type": "string",
+                      "description": "valid, altered, restarted o unknown"
+                    },
+                    "checked": {
+                      "type": "integer"
+                    },
+                    "missing": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": "integer"
+                          },
+                          "to": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ]
+                      }
+                    },
+                    "altered": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "next": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "last",
+                    "counter",
+                    "checked",
+                    "missing",
+                    "altered"
                   ]
                 }
               }
