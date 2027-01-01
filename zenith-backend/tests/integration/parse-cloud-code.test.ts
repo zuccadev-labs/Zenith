@@ -6,7 +6,7 @@
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999 ENGINE_AUTH_BIN=… ZUTOOL_LIB_DIR=… deno test -A --unstable-kv \
  *     --lock=tests/integration/parse-js-sdk.lock tests/integration/parse-cloud-code.test.ts
  */
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertThrows } from "@std/assert";
 import { MongoClient } from "mongodb";
 import { createZenithApp } from "../../src/mod.ts";
 import { useParse } from "../../src/parse/mod.ts";
@@ -216,6 +216,26 @@ Deno.test({
           "Dune",
         ]);
       });
+
+      await t.step(
+        "Parse.Config triggers, a rate limit by zone, and a function without code",
+        async () => {
+          assertEquals(await fn("setLimit", { limit: 5 }), { result: ["setLimit", 5] });
+          assertEquals(await fn("setLimit", { limit: 3 }), { code: 777, error: "from 5 to 3" });
+          assert(await db.collection("Movie").findOne({ name: "limit 5" }));
+          await db.collection("Movie").deleteMany({ name: /^limit/ });
+          const codes = [];
+          for (let i = 0; i < 3; i++) codes.push((await fn("twice")).code);
+          assertEquals(codes, [undefined, undefined, 155]);
+          for (const on of ["define", "job", "beforeSave", "afterFind"]) {
+            assertThrows(
+              () => Parse.Cloud[on]("Nothing", undefined),
+              TypeError,
+              `Parse.Cloud.${on}`,
+            );
+          }
+        },
+      );
 
       await t.step("beforeLogin and afterLogout", async () => {
         const password = "otra frase larga para zenith";

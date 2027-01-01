@@ -94,7 +94,7 @@ Object.assign(globalThis, { Parse });
 await import("./main.js");
 ```
 
-- **Funciona:** `Parse.Cloud.define` y `job`, los triggers de objetos, de consultas y de sesión, y `Parse.Query`, `save()`,
+- **Funciona:** `Parse.Cloud.define` y `job`, los triggers de objetos, de consultas, de sesión y de `Parse.Config`, y `Parse.Query`, `save()`,
   `destroy()`, `Parse.File` y `Parse.Cloud.run` dentro de ellos, con `useMasterKey` o con la sesión del usuario.
 - **`openFunctions: true`** deja que cualquiera llame a una función cuyo validador no dice quién puede, como en Parse Server.
   Sin esa opción, esas funciones son solo para la master key.
@@ -111,6 +111,18 @@ Lo que cambia:
 | `include`, `select`, `exclude` o `readPreference` en `beforeFind` | Dan un error: ahí solo cambian el filtro, el orden, `limit` y `skip`       |
 | Una función que se llama a sí misma                               | Se corta a las 32 llamadas                                                 |
 | Dos apps en el mismo proceso                                      | Cada una con su propio archivo: Deno carga un mismo `main.js` una sola vez |
+
+#### Las opciones de tu `new ParseServer({ … })`
+
+`zen.config.ts` no lee las opciones que Zenith no tiene. Si copias una (`masterKeyIps`, `accountLockout`,
+`preventLoginWithUnverifiedEmail`, `requestKeywordDenylist`, `fileUpload`…), el arranque lo avisa en el log, con lo que hace
+lo mismo aquí:
+
+```text
+[ZenithBoot] masterKeyIps is an option of Parse Server that Zenith does NOT read: …
+```
+
+Bloquear una cuenta tras varios fallos ya lo hace engine-auth, sin configurarlo: 10 intentos fallidos, 15 minutos.
 
 #### Pasarlo a `Zen.Cloud`
 
