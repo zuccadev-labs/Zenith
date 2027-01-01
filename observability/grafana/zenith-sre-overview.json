@@ -209,11 +209,11 @@
       "fieldConfig": { "defaults": { "unit": "percentunit" } },
       "targets": [
         {
-          "expr": "((sum(rate(http_requests_total{job=\"zenith\",code=~\"5..\"}[1h])) or vector(0)) / sum(rate(http_requests_total{job=\"zenith\"}[1h]))) / 0.001",
+          "expr": "((sum(rate(http_requests_total{job=\"zenith\",code=~\"5..\"}[1h])) or vector(0)) / sum(rate(http_requests_total{job=\"zenith\"}[1h]))) / 0.0005",
           "legendFormat": "1h burn rate"
         },
         {
-          "expr": "((sum(rate(http_requests_total{job=\"zenith\",code=~\"5..\"}[6h])) or vector(0)) / sum(rate(http_requests_total{job=\"zenith\"}[6h]))) / 0.001",
+          "expr": "((sum(rate(http_requests_total{job=\"zenith\",code=~\"5..\"}[6h])) or vector(0)) / sum(rate(http_requests_total{job=\"zenith\"}[6h]))) / 0.0005",
           "legendFormat": "6h burn rate"
         }
       ]

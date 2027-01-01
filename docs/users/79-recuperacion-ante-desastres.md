@@ -31,11 +31,16 @@ El bucket de `files.tenantStorage` es de cada organización: su copia es cosa su
 
 ## Hacer la copia
 
-MongoDB, con el servidor en marcha. Copia el servidor entero, no solo la base de la app:
+MongoDB, con el servidor en marcha. Copia el servidor entero, no solo la base de la app. La URI va **sin nombre de base**: con
+`…:27017/mi_app`, `mongodump` copia solo `mi_app`, deja fuera las API keys sin avisar y no acepta `--oplog`. Si tu usuario vive en
+`admin`, dilo con `authSource`:
 
 ```bash
-mongodump --uri "$MONGO_URI" --archive=mongo.gz --gzip
+export MONGO_ALL="mongodb://usuario:clave@host:27017/?authSource=admin"   # sin base detrás de la barra
+mongodump --uri "$MONGO_ALL" --archive=mongo.gz --gzip
 ```
+
+Comprueba que están las dos: la salida nombra `zenith_api_keys.api_keys` y las colecciones de tu app.
 
 En un _replica set_ añade `--oplog`: la copia queda como una foto de un instante. Sin él, lo que se escribe mientras copia puede
 entrar o no. Si tu MongoDB es gestionado (Atlas y otros), usa sus copias continuas.
@@ -58,7 +63,7 @@ otra región.
 En este orden, con Zenith parado:
 
 1. **Las claves**: las mismas variables de entorno que tenía. No generes otras «para salir del paso».
-2. **MongoDB**: `mongorestore --uri "$MONGO_URI" --archive=mongo.gz --gzip --oplogReplay` (sin `--oplogReplay` si copiaste sin
+2. **MongoDB**: `mongorestore --uri "$MONGO_ALL" --archive=mongo.gz --gzip --oplogReplay`, también sin base en la URI (sin `--oplogReplay` si copiaste sin
    `--oplog`). Recrea también los índices.
 3. **Los archivos**, en la misma carpeta o en el mismo bucket.
 4. **engine-auth**: `auth.db`, `vault.key` y `config.json` en su carpeta, y arráncalo. Tiene que conservar su `issuer`: las sesiones
@@ -113,5 +118,8 @@ archivo y la credencial de una organización se descifró. Después quité `FILE
 `vault.key`, y pasó lo que dice la tabla. Aparte, borré la base de una API
 key y dejó de valer; al restaurarla volvió a valer. Las demás filas salen del código.
 
-No he ensayado un `mongodump --oplog` de un _replica set_, cientos de GB, engine-auth en PostgreSQL, el keyring en Vault, FerretDB, las
+El 2027-01-01 copié y restauré con `--oplog` un _replica set_ de un nodo con MongoDB 9.0.8, con dos bases de un documento: volvieron
+las dos. Con la base en la URI, `mongodump` copió solo esa y rechazó `--oplog`, y `mongorestore` rechazó `--oplogReplay`.
+
+No he ensayado un `--oplog` con escrituras a la vez, cientos de GB, engine-auth en PostgreSQL, el keyring en Vault, FerretDB, las
 celdas ni el cambio de DNS.

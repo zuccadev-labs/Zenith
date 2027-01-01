@@ -125,7 +125,8 @@ export async function drainAndStop(
 
 /**
  * On SIGTERM or SIGINT, {@link drainAndStop} and exit with 0. Without it a restart cuts the requests and jobs in
- * progress. A second signal does not wait. The function it returns stops listening for them.
+ * progress; with it, each piece has the 5 s of {@link stopBackground} to end its jobs, and another replica repeats the
+ * ones that take longer. A second signal does not wait. The function it returns stops listening for them.
  */
 export function shutdownOnSignal(
   server: () => Drainable | undefined,

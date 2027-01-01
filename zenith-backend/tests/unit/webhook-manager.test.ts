@@ -494,3 +494,104 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "webhooks: an answer without end counts by its status, and only its beginning is read",
+  ...sanitize,
+  fn: async () => {
+    let cancelled = false;
+    const rx = receiver(() =>
+      new Response(
+        new ReadableStream({
+          async pull(c) {
+            await new Promise((r) => setTimeout(r, 1));
+            c.enqueue(new TextEncoder().encode("x".repeat(1024)));
+          },
+          cancel: () => void (cancelled = true),
+        }),
+      )
+    );
+    const { api, db } = boot();
+    try {
+      await api.create({ name: "x", url: rx.url, events: ["*"] });
+      await api.publish("A.b", {});
+      const started = performance.now();
+      await api.deliverDue();
+      assert(performance.now() - started < 5_000, "it does not wait for the end");
+      assertEquals(db.rows[MESSAGE_CLASS][0].status, "succeeded");
+      for (let i = 0; i < 200 && !cancelled; i++) await new Promise((r) => setTimeout(r, 5));
+      assert(cancelled);
+    } finally {
+      await rx.stop();
+    }
+  },
+});
+
+Deno.test({
+  name: "webhooks: a slow receiver does not hold back the others, and stopping waits for it",
+  ...sanitize,
+  fn: async () => {
+    const answer = Promise.withResolvers<void>();
+    const slow = receiver(async () => {
+      await answer.promise;
+      return new Response("ok");
+    });
+    const quick = receiver();
+    const { api, db } = boot();
+    try {
+      await api.create({ name: "slow", url: slow.url, events: ["A.slow"] });
+      await api.create({ name: "quick", url: quick.url, events: ["A.quick"] });
+      api.startBackground();
+      await api.publish("A.slow", {});
+      for (let i = 0; i < 400 && !slow.received.length; i++) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      await api.publish("A.quick", {});
+      for (let i = 0; i < 400 && !quick.received.length; i++) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      assertEquals(quick.received.length, 1);
+      let stopped = false;
+      const stop = api.stopBackground().then(() => stopped = true);
+      await new Promise((r) => setTimeout(r, 30));
+      assertEquals(stopped, false);
+      answer.resolve();
+      await stop;
+      assertEquals(db.rows[MESSAGE_CLASS].map((m) => m.status), ["succeeded", "succeeded"]);
+    } finally {
+      answer.resolve();
+      await slow.stop();
+      await quick.stop();
+    }
+  },
+});
+
+Deno.test("webhooks: what waits for a deleted endpoint is closed; recover reads only the messages since its date", async () => {
+  const { api, db, start } = boot();
+  const ep = await api.create({ name: "x", url: "http://127.0.0.1:9/h", events: ["*"] });
+  await api.publish("A.b", {});
+  let n = 0;
+  const row = (days: number) => ({
+    objectId: `old${n++}`,
+    endpointId: ep.objectId,
+    status: "failed",
+    attempts: 8,
+    createdAt: new Date(start - days * 86_400_000).toISOString(),
+  });
+  db.rows[MESSAGE_CLASS].push(row(10), ...Array.from({ length: 250 }, () => row(1)));
+  const since = new Date(start - 2 * 86_400_000).toISOString();
+  const read: number[] = [];
+  const find = db.find;
+  db.find = (async (...a: Parameters<typeof find>) => {
+    const out = await find(...a);
+    if (a[0] === MESSAGE_CLASS) read.push(out.length);
+    return out;
+  }) as never;
+  assertEquals(await api.recover(ep.objectId, since), { requeued: 250 });
+  assertEquals(read, [200, 50]);
+  db.find = find;
+  await api.remove(ep.objectId);
+  const left = db.rows[MESSAGE_CLASS];
+  assertEquals(left.filter((m) => m.status === "pending").length, 0);
+  assertEquals(left.filter((m) => m.lastError === "Endpoint deleted.").length, 251);
+});

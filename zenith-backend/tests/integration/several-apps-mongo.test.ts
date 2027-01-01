@@ -26,6 +26,7 @@ const appConfig = (name: string): ZenithConfig => ({
   serverURL: `http://localhost:1409/${name}`,
   port: 1409,
   allowClientClassCreation: true,
+  rateLimit: { store: "mongo" },
   features: { queue: true, mcp: true, multiTenant: true },
 });
 
@@ -160,6 +161,27 @@ export default ((Zen) => {
     const base = `http://127.0.0.1:${port}`;
     const p = client(base, "/prod", prod), d = client(base, "/dev", dev);
     try {
+      // What limits the requests is counted in the app's database, the one its address names.
+      const mongo = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+      await fetch(`${base}/prod/classes/Thing`, {
+        headers: { "X-Parse-Application-Id": prod.appId },
+      }).then((r) => r.body?.cancel());
+      assert(await mongo.db(`several_prod_${run}`).collection("_RateLimit").countDocuments() > 0);
+      const databases = (await mongo.db().admin().listDatabases()).databases.map((d) => d.name);
+      assertEquals(
+        databases.includes(prod.appId),
+        false,
+        "nothing in a database of the appId's name",
+      );
+      await mongo.close();
+
+      // The counters of the security alerts are there at 0: an increase needs something before the first event.
+      const metrics = await fetch(`${base}/dev/metrics`, { headers: d.headers }).then((r) =>
+        r.text()
+      );
+      assertStringIncludes(metrics, 'zenith_internal_token_total{outcome="rejected"} 0');
+      assertStringIncludes(metrics, "zenith_master_key_usage_total ");
+
       // Same names, each its own; the shared one works in the app that calls it.
       assertEquals((await p.fn("hello")).result, "prod");
       assertEquals((await d.fn("hello")).result, "dev");

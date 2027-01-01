@@ -56,6 +56,11 @@ Deno.test("metrics: the durable queue reports jobs by type and result, and its b
   caps.queue.registerWorker("bad", () => {
     throw new Error("no");
   });
+  // An alert that counts an increase needs the 0 before the first one.
+  assert(
+    caps["metric-registry"].toPrometheus()
+      .includes('zenith_jobs_total{result="failed",type="bad"} 0'),
+  );
   await caps.queue.enqueue("ok", {});
   await caps.queue.enqueue("bad", {}, { maxAttempts: 1 });
   await caps.queue.enqueue("later", {}, { delayMs: 60_000 });

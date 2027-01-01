@@ -12,6 +12,7 @@
  *   docker exec -it zenith-test-mongo mongosh --eval 'rs.initiate()'
  *   MONGO_TEST_URI=mongodb://localhost:27017/?replicaSet=rs0 deno test --allow-all tests/unit/mongodb-store.test.ts
  */
+import { EventEmitter } from "node:events";
 import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { MongoDBStore, type MongoDBStoreConfig } from "../../src/security/api-keys/store.ts";
 import type { ApiKeyRecord } from "../../src/security/api-keys/types.ts";
@@ -42,6 +43,33 @@ Deno.test("MongoDBStore: default config", () => {
   // Verify defaults via close() (idempotent even when not initialized)
   // We can't inspect private fields, so just check that close() doesn't throw
   store.close();
+});
+
+Deno.test("MongoDBStore: a change stream that fails warns instead of ending the process, and is opened again", async () => {
+  const warnings: string[] = [];
+  const store = new MongoDBStore({
+    uri: "mongodb://x",
+    logger: { ...silent, warn: (m: string) => void warnings.push(m) },
+    // deno-lint-ignore no-explicit-any
+  }) as any;
+  const streams: EventEmitter[] = [];
+  store.collection = {
+    watch: () => {
+      const stream = Object.assign(new EventEmitter(), { close: () => Promise.resolve() });
+      streams.push(stream);
+      return stream;
+    },
+  };
+  await store.startChangeStream();
+  streams[0].emit("error", new Error("gone")); // without a listener, this throws
+  assertEquals(warnings.length, 1);
+  assert(store.reopening !== undefined);
+  await store.close();
+  await store.startChangeStream();
+  const reopening = store.reopening;
+  streams[1].emit("error", Object.assign(new Error("only on replica sets"), { code: 40573 }));
+  assertEquals(store.reopening, reopening, "a server without change streams is not asked again");
+  await store.close();
 });
 
 // ── Integration tests (requieren MongoDB) ──────────────────────────────────

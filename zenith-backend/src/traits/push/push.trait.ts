@@ -21,6 +21,7 @@ import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/b
 import { durableWorker, type Lease, LostLeaseError } from "../../core/durable-worker.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
+import { ensureRetention } from "../../core/retention.ts";
 import type { OutboxRecord } from "../../core/outbox.ts";
 import {
   errRes,
@@ -568,6 +569,7 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
           [PUSH_CLASS, { status: 1, nextAttemptAt: 1 }],
           [PUSH_CLASS, { createdAt: -1 }],
         ]);
+        await ensureRetention(db, "push", PUSH_CLASS, ["succeeded", "failed"]);
         worker.start();
       },
       stopBackground: () => worker.stop(),

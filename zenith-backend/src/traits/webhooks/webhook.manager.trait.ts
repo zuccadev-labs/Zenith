@@ -31,6 +31,7 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { ensureIndexes } from "../../core/gates.ts";
+import { ensureRetention } from "../../core/retention.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import {
@@ -69,8 +70,9 @@ import { productionMode } from "../../core/pipeline.ts";
 import { sanitizePayload } from "../../security/sanitize.ts";
 import {
   ATTEMPT_CLASS,
-  deliverDue,
+  closeOrphans,
   type DeliveryDeps,
+  deliveryWorker,
   ENDPOINT_CLASS,
   MESSAGE_CLASS,
 } from "./webhook.delivery.ts";
@@ -132,7 +134,7 @@ const ENDPOINT_CACHE_MS = 5_000;
 const WORKER_INTERVAL_MS = 1_000;
 /** The due messages (every second), and an endpoint's messages and attempts. */
 const WEBHOOK_INDEXES: Parameters<typeof ensureIndexes>[2] = [
-  [MESSAGE_CLASS, { status: 1, nextAttemptAt: 1 }],
+  [MESSAGE_CLASS, { status: 1, endpointId: 1, nextAttemptAt: 1 }],
   [MESSAGE_CLASS, { endpointId: 1, createdAt: -1 }],
   [MESSAGE_CLASS, { endpointId: 1, messageId: 1 }],
   [ATTEMPT_CLASS, { endpointId: 1, messageId: 1 }],
@@ -431,17 +433,12 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           await db.count(ENDPOINT_CLASS, { status: "disabled" }),
         );
       };
-      let running: Promise<number> | null = null;
-      const runOnce = (): Promise<number> => {
-        if (!enabled()) return Promise.resolve(0);
-        running ??= deliverDue(deliveryDeps).finally(() => {
-          running = null;
-        });
-        return running;
-      };
-      let timer: ReturnType<typeof setInterval> | null = null;
+      // At 0 before the first one: the alert compares with it (ZenithWebhookEndpointDisabled).
+      metrics?.increment("zenith_webhook_endpoints_disabled_total", {}, 0);
+      const worker = deliveryWorker({ ...deliveryDeps, enabled, pollMs: WORKER_INTERVAL_MS });
+      let housekeeping: ReturnType<typeof setInterval> | null = null;
       const kick = () => {
-        if (timer !== null) void runOnce().catch(() => {});
+        if (housekeeping !== null) worker.poke();
       };
 
       if (events?.on) {
@@ -458,27 +455,27 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         publish,
         reportBacklog,
         /** Entrega lo vencido ahora (lo usa el trabajador; útil en pruebas). */
-        deliverDue: runOnce,
+        deliverDue: () => worker.processDue(),
         startBackground() {
-          if (timer !== null) return;
+          if (housekeeping !== null) return;
           void ensureIndexes(db, "webhooks", WEBHOOK_INDEXES);
+          void ensureRetention(db, "webhooks", MESSAGE_CLASS, ["succeeded", "failed"]);
+          void ensureRetention(db, "webhooks", ATTEMPT_CLASS);
           void renewSecrets().catch((e) =>
             console.warn(`[webhooks] the secrets keep the key before: ${(e as Error).message}`)
           );
-          timer = setInterval(
-            () =>
-              void runOnce().catch((e) =>
-                console.warn(`[webhooks] delivery loop: ${(e as Error).message}`)
-              ),
-            WORKER_INTERVAL_MS,
-          );
-          Deno.unrefTimer(timer);
-          const gauges = setInterval(() => void reportBacklog().catch(() => {}), 30_000);
-          Deno.unrefTimer(gauges);
+          worker.start();
+          housekeeping = setInterval(() => {
+            void closeOrphans(db).catch(() => {});
+            void reportBacklog().catch(() => {});
+          }, 30_000);
+          Deno.unrefTimer(housekeeping);
         },
-        stopBackground() {
-          if (timer !== null) clearInterval(timer);
-          timer = null;
+        /** Resolves when the deliveries in progress have ended. */
+        stopBackground(): Promise<void> {
+          if (housekeeping !== null) clearInterval(housekeeping);
+          housekeeping = null;
+          return worker.stop();
         },
 
         async list() {
@@ -543,6 +540,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           await endpointOrThrow(id);
           await db.delete(ENDPOINT_CLASS, { objectId: id });
           invalidate();
+          await closeOrphans(db);
         },
         async rotateSecret(id: string, graceHours = 24) {
           if (!Number.isFinite(graceHours) || graceHours < 0 || graceHours > 24 * 7) {
@@ -660,18 +658,28 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           await endpointOrThrow(id);
           const from = Date.parse(since);
           if (!Number.isFinite(from)) throw bad("since: an ISO 8601 date.");
-          const failed = (await db.find(MESSAGE_CLASS, { endpointId: id, status: "failed" }))
-            .filter((m: any) => Date.parse(m.createdAt) >= from);
-          for (const m of failed) {
-            await db.update(MESSAGE_CLASS, { objectId: m.objectId }, {
-              status: "pending",
-              attempts: 0,
-              nextAttemptAt: new Date(clock()).toISOString(),
-              leaseUntil: null,
-            });
+          const where = {
+            endpointId: id,
+            status: "failed",
+            createdAt: { $gte: new Date(from).toISOString() },
+          };
+          let requeued = 0;
+          while (true) {
+            // Without skip: the ones of each page stop being failed.
+            const failed = await db.find(MESSAGE_CLASS, where, { order: "createdAt", limit: 200 });
+            for (const m of failed) {
+              await db.update(MESSAGE_CLASS, { objectId: m.objectId }, {
+                status: "pending",
+                attempts: 0,
+                nextAttemptAt: new Date(clock()).toISOString(),
+                leaseUntil: null,
+              });
+            }
+            requeued += failed.length;
+            if (failed.length < 200) break;
           }
           kick();
-          return { requeued: failed.length };
+          return { requeued };
         },
       };
 

@@ -47,8 +47,7 @@ export const RbacTrait = createTraitDescriptor({
       const out = new Set<string>();
       const missing = roles.filter((r) => !cache.has(r));
       if (missing.length) {
-        // Every role at once: few documents, and no query operator the database layers do not all share.
-        const docs: Doc[] = await db().find("_Role", {}, { limit: 1000 });
+        const docs: Doc[] = await db().find("_Role", { name: { $in: missing } });
         for (const r of missing) {
           const d = docs.find((x) => x.name === r);
           cache.set(r, Array.isArray(d?.permissions) ? d.permissions.map(String) : []);

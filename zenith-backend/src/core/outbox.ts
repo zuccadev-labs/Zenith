@@ -21,21 +21,19 @@ export interface OutboxRecord {
   leaseUntil?: string | null;
 }
 
-export interface ClaimOptions<T extends OutboxRecord> {
+export interface ClaimOptions {
   /** Ahora, en ms (inyectable en pruebas). */
   readonly now: number;
   /** Cuántos reclamar como mucho. */
   readonly limit: number;
   /** Duración de la concesión: tiempo máximo que una instancia puede tardar antes de que otra lo retome. */
   readonly leaseMs: number;
-  /** Filtro extra para la consulta (por ejemplo, `{ type }`). */
+  /** Filtro extra para la consulta (por ejemplo, `{ type }`): lo que nadie aquí puede hacer no se lee en cada vuelta. */
   readonly where?: Record<string, unknown>;
   /** Los `status` de lo que queda por hacer. Por defecto, solo `pending`. */
   readonly statuses?: readonly string[];
   /** Orden entre los vencidos, como en `db.find`. Por defecto `nextAttemptAt`: el que vence antes. */
   readonly order?: string;
-  /** Última comprobación antes de reclamar (por ejemplo, que el endpoint no esté pausado). */
-  readonly accept?: (record: T) => boolean | Promise<boolean>;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -86,7 +84,7 @@ export async function* scan<T>(
 export async function claimDue<T extends OutboxRecord>(
   db: any,
   cls: string,
-  opts: ClaimOptions<T>,
+  opts: ClaimOptions,
 ): Promise<T[]> {
   const statuses = opts.statuses ?? ["pending"];
   const where = {
@@ -98,7 +96,6 @@ export async function claimDue<T extends OutboxRecord>(
   for await (const r of scan<T>(db, cls, where, opts.order ?? "nextAttemptAt")) {
     if (claimed.length >= opts.limit) break;
     if (!isDue(r, opts.now, statuses)) continue;
-    if (opts.accept && !(await opts.accept(r))) continue;
     const won = await db.updateIf(cls, r.objectId, {
       attempts: r.attempts ?? 0,
       status: r.status,

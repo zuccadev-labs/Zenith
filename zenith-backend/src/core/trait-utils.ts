@@ -57,12 +57,17 @@ export function jsonRes(body: unknown, status = 200): Response {
   });
 }
 
+/** Whether the client hung up before sending its whole body: not a failure of the server. */
+export const isClientGone = (e: unknown): boolean =>
+  e instanceof Deno.errors.BadResource && /read (request )?body/.test(e.message);
+
 /**
  * An error as a Parse-style response. An error the code meant for the client (a ZenithError, or any error with a
  * numeric `httpStatus`) goes back with its code, its message and the fields it adds (`extra`). Anything else is logged and answered with a generic
  * 500: before, the message of any failure (a driver error, a host, a stack detail) reached the client.
  */
 export function errRes(err: any): Response {
+  if (isClientGone(err)) return new Response(null, { status: 499 }); // nobody reads it; 499 is nginx's code for this
   if (typeof err?.httpStatus === "number") {
     return new Response(
       JSON.stringify({

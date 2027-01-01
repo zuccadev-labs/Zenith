@@ -140,6 +140,13 @@ export const ServerTrait = createTraitDescriptor({
         // barrits hands every composed capability, live, under `traits`.
         const caps = (deps as any).traits as Record<string, any>;
         const obs = caps["telemetry"];
+        // At 0 before the first one: their alerts compare with it (ZenithMasterKeyUsed, ZenithInternalTokenRejected).
+        caps["metric-registry"]?.increment("zenith_master_key_usage_total", {}, 0);
+        caps["metric-registry"]?.increment(
+          "zenith_internal_token_total",
+          { outcome: "rejected" },
+          0,
+        );
         obs?.log?.(`[ZenithServer] Building handler for App ID: ${config.appId}`);
 
         // 1. Construir el Router con dependencias inyectadas (Auto-descubrimiento)
