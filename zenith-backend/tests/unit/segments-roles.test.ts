@@ -6,7 +6,7 @@ import { assert, assertEquals, assertRejects } from "@std/assert";
 import { SegmentationTrait } from "../../src/traits/users/segmentation.trait.ts";
 import { invalidateRoleCaches, usersWithRoles } from "../../src/security/roles.ts";
 import { ZenithError } from "../../src/core/errors.ts";
-import { memDb } from "./_route_harness.ts";
+import { master, memDb, routerFor } from "./_route_harness.ts";
 
 const ptr = (className: string, objectId: string) => ({ __type: "Pointer", className, objectId });
 
@@ -147,4 +147,32 @@ Deno.test("segments: usersInSegments is the union of the segments", async () => 
   await seg.defineSegment("young", [{ field: "age", op: "<", value: 25 }]);
   await seg.defineSegment("old", [{ field: "age", op: ">", value: 45 }]);
   assertEquals(await seg.usersInSegments(["young", "old"]), ["u2", "u4"]);
+});
+
+Deno.test("segments: the routes list them, keep their refreshInterval and delete one", async () => {
+  const db = memDb();
+  db.rows["_User"] = [{ objectId: "u1", plan: "pro" }];
+  const piece = (SegmentationTrait as any).create({ traits: { db } });
+  const call = routerFor(piece["segmentation-routes"]);
+  const rules = [{ field: "plan", op: "==", value: "pro" }];
+  const post = (body: unknown) => call(master, "POST", "/segments", body);
+  assertEquals((await post({ name: "team:pro", rules, refreshInterval: 60 })).status, 201);
+  assertEquals((await post({ name: "all", rules: [] })).status, 201);
+  await assertRejects(() => post({ name: "bad", rules, refreshInterval: -1 }), ZenithError);
+  const list = (await call(master, "GET", "/segments")).body.results;
+  assertEquals(list.map((s: any) => [s.name, s.refreshInterval]), [["all", 3600], [
+    "team:pro",
+    60,
+  ]]);
+  assertEquals("objectId" in list[0], false);
+  const at = "/segments/team%3Apro";
+  assertEquals((await call(master, "GET", `${at}/evaluate`)).body.userIds, ["u1"]);
+  assertEquals((await call(master, "DELETE", at)).status, 204);
+  // Gone at once, with its cached evaluation.
+  await assertRejects(
+    () => call(master, "GET", `${at}/evaluate`),
+    ZenithError,
+    "segment not found",
+  );
+  await assertRejects(() => call(master, "DELETE", at), ZenithError, "segment not found");
 });

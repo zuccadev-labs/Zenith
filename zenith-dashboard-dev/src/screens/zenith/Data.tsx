@@ -3,15 +3,18 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Alert, Button, CodeBlock, Field, Input } from "@zuccadev-labs/zuix/zui";
 import { useAction } from "@core/ui/use-action";
-import { backupAtom, type DataTab, dataTabsAtom, operatorAtom } from "../../state";
+import { backupAtom, customObjectsAtom, type DataTab, dataTabsAtom, operatorAtom, segmentsAtom } from "../../state";
 import { tools } from "../../i18n/tools";
 import { zen, type ZenKey } from "../../i18n/zenith";
 import { useSlug } from "../../ui/navigation";
 import { Loaded, Page, Refresh } from "../../ui/Page";
 import { download } from "../browser/export";
-import { Rows, useOpen } from "./parts";
+import { Objects, Segments } from "./DataLists";
+import { type Reloadable, Rows, useOpen } from "./parts";
 
-/** What leaves this app whole: a copy of it, or everything about one person. */
+const LISTS: Partial<Record<DataTab, Reloadable>> = { backup: backupAtom, objects: customObjectsAtom, segments: segmentsAtom };
+
+/** The app's data as a whole: a copy of it, the classes made while it runs, groups of people, or one person. */
 export default function Data() {
   const z = zen.useText();
   const slug = useSlug();
@@ -19,15 +22,16 @@ export default function Data() {
   const navigate = useNavigate();
   const tabs = useAtomValue(dataTabsAtom);
   const { tab = tabs[0] ?? "backup" } = useParams() as { tab?: DataTab };
+  const list = LISTS[tab];
   return (
     <Page
       title={z("section_data")}
       tabs={tabs.map((value) => ({ value, label: z(`tab_${value}` as ZenKey) }))}
       tab={tab}
       onTab={(next) => navigate(`/apps/${encodeURIComponent(slug)}/data/${next}`)}
-      actions={tab === "backup" ? <Refresh onClick={() => store.set(backupAtom)} /> : null}
+      actions={list ? <Refresh onClick={() => store.set(list)} /> : null}
     >
-      {tab === "person" ? <Person /> : <Backup />}
+      {tab === "person" ? <Person /> : tab === "segments" ? <Segments /> : tab === "objects" ? <Objects /> : <Backup />}
     </Page>
   );
 }

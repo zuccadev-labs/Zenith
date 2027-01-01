@@ -6,6 +6,7 @@ import { describeAnswers, listOf, mapOf, object } from "../../core/openapi-body.
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { scan } from "../../core/outbox.ts";
+import { NO_CONTENT, pathParams } from "../../core/trait-utils.ts";
 import {
   finderOfDb,
   roleCacheGeneration,
@@ -169,6 +170,10 @@ export const SegmentationTrait = createTraitDescriptor({
           throw invalid("name: 1-128 letters, digits, _, -, . or :.");
         }
         checkRules(rules);
+        const every = options.refreshInterval;
+        if (every !== undefined && !(Number.isFinite(every) && every >= 0)) {
+          throw invalid("refreshInterval: seconds.");
+        }
         const segment = {
           name,
           rules,
@@ -182,6 +187,27 @@ export const SegmentationTrait = createTraitDescriptor({
         } else await db.create("_Segment", segment);
         traitApi.segmentCache.delete(name);
         return segment;
+      },
+
+      /** Every segment, by name (at most {@link MAX_SEGMENTS}). */
+      listSegments: async (): Promise<Record<string, any>[]> => {
+        const all: Record<string, any>[] = await db.find("_Segment", {}, { limit: MAX_SEGMENTS });
+        return all
+          .map(({ name, rules, description, refreshInterval, createdAt }) => ({
+            name,
+            rules,
+            description,
+            refreshInterval,
+            createdAt,
+          }))
+          .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      },
+
+      /** Deletes the segment, not its users. What names it (a flag, a push) no longer reaches anyone by it. */
+      deleteSegment: async (name: string): Promise<void> => {
+        const seg = await segmentOf(name);
+        await db.delete("_Segment", { objectId: seg.objectId });
+        traitApi.segmentCache.delete(name);
       },
 
       /**
@@ -338,7 +364,31 @@ export const SegmentationTrait = createTraitDescriptor({
       },
     };
 
+    /** The `:name` of a route, decoded: a name may have a `:`. */
+    const nameIn = (pattern: string, req: Request) =>
+      decodeURIComponent(pathParams(pattern, req.url)!.name);
+
     const segmentation_routes = [
+      {
+        method: "GET" as const,
+        path: "/segments",
+        readOnly: true,
+        _openapi: { summary: "Lista los segmentos", description: "Por nombre, 500 como mucho." },
+        handler: async () => Response.json({ results: await traitApi.listSegments() }),
+      },
+      {
+        method: "DELETE" as const,
+        path: "/segments/:name",
+        _openapi: {
+          summary: "Borra un segmento",
+          description: "Borra la definición; sus usuarios no se tocan.",
+          parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
+        },
+        handler: async (req: Request) => {
+          await traitApi.deleteSegment(nameIn("/segments/:name", req));
+          return NO_CONTENT;
+        },
+      },
       {
         method: "POST" as const,
         path: "/segments",
@@ -353,6 +403,10 @@ export const SegmentationTrait = createTraitDescriptor({
                     name: { type: "string" },
                     rules: { type: "array" },
                     description: { type: "string" },
+                    refreshInterval: {
+                      type: "integer",
+                      description: "Segundos que vale una evaluación (3600)",
+                    },
                   },
                   required: ["name", "rules"],
                 },
@@ -361,9 +415,15 @@ export const SegmentationTrait = createTraitDescriptor({
           },
         },
         handler: async (req: Request) => {
-          const body = await req.json() as { name: string; rules: any[]; description?: string };
+          const body = await req.json() as {
+            name: string;
+            rules: any[];
+            description?: string;
+            refreshInterval?: number;
+          };
           const seg = await traitApi.defineSegment(body.name, body.rules, {
             description: body.description,
+            refreshInterval: body.refreshInterval,
           });
           return new Response(JSON.stringify(seg), {
             status: 201,
@@ -381,7 +441,7 @@ export const SegmentationTrait = createTraitDescriptor({
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
-          const name = new URL(req.url).pathname.split("/")[2];
+          const name = nameIn("/segments/:name/evaluate", req);
           const userIds = await traitApi.evaluateSegment(name);
           return new Response(JSON.stringify({ name, count: userIds.length, userIds }), {
             status: 200,
@@ -430,16 +490,17 @@ export const SegmentationTrait = createTraitDescriptor({
       },
     ];
 
+    const segment = object({
+      name: "string!",
+      rules: listOf(object({ field: "string!", op: "string!", value: "any" })),
+      description: "string!",
+      refreshInterval: "integer! Segundos que vale una evaluación",
+      createdAt: "date!",
+    }, { required: ["rules"] });
     describeAnswers(segmentation_routes, {
-      "POST /segments": {
-        201: object({
-          name: "string!",
-          rules: listOf(object({ field: "string!", op: "string!", value: "any" })),
-          description: "string!",
-          refreshInterval: "integer! Segundos que vale una evaluación",
-          createdAt: "date!",
-        }, { required: ["rules"] }),
-      },
+      "GET /segments": object({ results: listOf(segment) }, { required: ["results"] }),
+      "POST /segments": { 201: segment },
+      "DELETE /segments/:name": { 204: null },
       "GET /segments/:name/evaluate": object({
         name: "string!",
         count: "integer!",

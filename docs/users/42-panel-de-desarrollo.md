@@ -247,7 +247,9 @@ Bajo «Zenith» están las secciones que Parse Dashboard no tiene. Cada una sale
   ([la guía](./38-dispositivos-y-alertas.md)).
 - **Datos**: qué entra en una copia de la app y qué se queda fuera
   ([la copia la hace `zen backup`](./48-copias-y-restauracion.md)); y, con la pieza `segmentation`, descargar todo lo de
-  una persona o borrarla. El borrado pide escribir su id y no se puede deshacer.
+  una persona o borrarla. El borrado pide escribir su id y no se puede deshacer. En «Segmentos» se crean por reglas, se ve
+  quién está y se borran ([la guía](./24-roles-y-segmentos.md#segmentos)); en «Clases a medida», clases y campos con el
+  servidor en marcha ([la guía](./67-objetos-y-csv.md)).
 - **Motor**: la cola, las migraciones, las células, los límites de peticiones, el cifrado de campos y la auditoría.
 - **Clientes**: tenants y sus miembros, licencias de tus micro-apps y el uso medido.
 - **Asistente**: preguntas a un modelo que conoce los nombres y tipos de tus clases, no tus datos ni tus ajustes, y que

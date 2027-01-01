@@ -73,7 +73,10 @@ curl -X POST http://localhost:1409/segments \
   operación o un nombre de rol mal formado) responde 142 al definir el segmento, en lugar de no cumplirse nunca.
 - `GET /segments/<nombre>/evaluate` (master) devuelve `{name, count, userIds}`. El resultado se guarda durante el
   `refreshInterval` del segmento (segundos, 3600 por defecto) y la siguiente evaluación responde esa lista; volver a
-  definir el segmento o escribir en `_Role` desde Zenith la descarta.
+  definir el segmento o escribir en `_Role` desde Zenith la descarta. El intervalo se elige al definirlo
+  (`"refreshInterval": 60`).
+- `GET /segments` los lista y `DELETE /segments/<nombre>` borra uno (master); sus usuarios no se tocan. También se
+  hacen desde el [panel de desarrollo](./42-panel-de-desarrollo.md), en «Datos».
 - Las reglas `$role` acotan la lectura a los usuarios que tienen ese rol; sin ellas, la evaluación lee todos los
   `_User`.
 

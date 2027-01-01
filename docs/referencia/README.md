@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 715 rutas con todas las piezas: 372 se montan con las piezas por defecto y 343 son de piezas opcionales, marcadas en su página.
+Documenta 717 rutas con todas las piezas: 372 se montan con las piezas por defecto y 345 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 247 son master, 377 son de usuario y 91 son públicas.
+De ellas, 249 son master, 377 son de usuario y 91 son públicas.
 
 ## Errores
 
@@ -88,7 +88,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Orquestador de agentes](./44-orquestador-de-agentes.md)   | 4     | Registrar agentes y lanzar ejecuciones.                                                                            |
 | [IA](./45-ia.md)                                           | 7     | Completions de chat y generación aumentada con recuperación (RAG).                                                 |
 | [Facturación con Stripe](./46-facturacion-con-stripe.md)   | 3     | Clientes, suscripciones y el webhook de Stripe.                                                                    |
-| [Segmentos y RGPD](./47-segmentos-y-rgpd.md)               | 4     | Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido.                                 |
+| [Segmentos y RGPD](./47-segmentos-y-rgpd.md)               | 6     | Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido.                                 |
 | [Cumplimiento](./48-cumplimiento.md)                       | 3     | Registro de auditoría y campos con datos personales.                                                               |
 | [Claves E2EE](./49-claves-e2ee.md)                         | 3     | Claves públicas por dispositivo para el cifrado de extremo a extremo.                                              |
 | [Salas SFrame](./50-salas-sframe.md)                       | 3     | Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.                                                     |
@@ -125,7 +125,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `e2ee_media`      | 6     | [Claves E2EE](./49-claves-e2ee.md), [Salas SFrame](./50-salas-sframe.md) |
 | `events`          | 2     | [Eventos](./51-eventos.md)                                               |
 | `fieldEncryption` | 8     | [Cifrado de campos](./63-cifrado-de-campos.md)                           |
-| `gdpr`            | 4     | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)                             |
+| `gdpr`            | 6     | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)                             |
 | `iot`             | 12    | [IoT](./52-iot.md)                                                       |
 | `licenses`        | 8     | [Licencias](./55-licencias.md)                                           |
 | `mcp`             | 5     | [MCP](./57-mcp.md)                                                       |

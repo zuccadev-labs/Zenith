@@ -169,6 +169,56 @@ export interface Flag {
 }
 export const flagsAtom = list("/zen/flags", (d) => results<Flag>(d));
 
+// Segments
+
+export interface SegmentRule {
+  field: string;
+  op: string;
+  value: unknown;
+}
+export interface UserSegment {
+  name: string;
+  description?: string;
+  rules: SegmentRule[];
+  refreshInterval?: number;
+}
+export const segmentsAtom = list("/segments", (d) => results<UserSegment>(d));
+
+/** What is typed as a value: a number, yes or no, or anything else JSON writes; the rest is text. */
+export function readValue(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+/** The other way: a text that would read as something else keeps its quotes. */
+export const writeValue = (value: unknown): string =>
+  typeof value === "string" && readValue(value) === value ? value : JSON.stringify(value) ?? "";
+
+// Classes made while the server runs, with what it takes to draw them
+
+export interface CustomField {
+  name: string;
+  type: string;
+  label?: string;
+  description?: string;
+  required?: boolean;
+  options?: { value: string; label: string; color?: string }[];
+  targetClass?: string;
+  currency?: string;
+  maxRating?: number;
+  isSystem?: boolean;
+}
+export interface CustomObject {
+  name: string;
+  namePlural: string;
+  description?: string;
+  fields: CustomField[];
+}
+export const customObjectsAtom = list("/zen/metadata/objects", (d) => (d as { objects?: CustomObject[] }).objects ?? []);
+export const customTypesAtom = list("/zen/metadata/field-types", (d) => (d as { types?: string[] }).types ?? []);
+
 // IoT devices
 
 export interface Device {

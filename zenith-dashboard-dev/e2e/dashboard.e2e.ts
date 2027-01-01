@@ -816,6 +816,84 @@ describe("Zenith's own sections", () => {
     await shot("backup");
   });
 
+  it("makes a segment by rules, sees who is in it, changes it and deletes it", async () => {
+    await open();
+    await enter();
+    await section("data/segments");
+    await page.getByRole("button", { name: "New segment" }).click();
+    await dialog().getByLabel("Name").fill("team:vip");
+    await dialog().getByLabel("Field of rule 1").fill("username");
+    await dialog().getByLabel("Value of rule 1").fill("nobody-has-this");
+    await dialog().getByRole("button", { name: "Add a rule" }).click();
+    await dialog().getByLabel("Comparison of rule 2").click();
+    await page.getByRole("option", { name: "has the role" }).click();
+    await dialog().getByLabel("Value of rule 2").fill("staff");
+    await shot("segment-form");
+    await dialog().getByRole("button", { name: "New segment" }).click();
+    await page.getByText("username is nobody-has-this").waitFor();
+    await page.getByText("has the role staff").waitFor();
+    expect((await zenith("/segments")).results).toMatchObject([
+      { name: "team:vip", rules: [{ field: "username", op: "==", value: "nobody-has-this" }, { field: "$role", op: "has", value: "staff" }] },
+    ]);
+    await shot("segments");
+    const act = async (name: string) => {
+      await page.getByRole("button", { name: "Actions for team:vip" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await act("See who is in it");
+    await dialog().getByText("Nobody is in it.").waitFor();
+    await dialog().getByRole("button", { name: "Done" }).click();
+    await act("Edit");
+    await dialog().getByRole("button", { name: "Remove rule 2" }).click();
+    await dialog().getByLabel("Value of rule 1").fill("5");
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("username is 5").waitFor();
+    expect((await zenith("/segments")).results[0].rules).toEqual([{ field: "username", op: "==", value: 5 }]);
+    await act("Delete");
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("No segments").waitFor();
+  });
+
+  it("makes a class with its fields while the server runs", async () => {
+    await open();
+    await enter();
+    await section("data/objects");
+    await page.getByRole("button", { name: "New class" }).click();
+    await dialog().getByLabel("Class").fill("SiteVisit");
+    await dialog().getByLabel("Name on screen, in plural").fill("Site visits");
+    await dialog().getByRole("button", { name: "New class" }).click();
+    await page.getByRole("heading", { name: "Site visits" }).waitFor();
+    await page.getByRole("button", { name: "New field in SiteVisit" }).click();
+    await dialog().getByLabel("Name", { exact: true }).fill("state");
+    await dialog().getByLabel("Type").click();
+    await page.getByRole("option", { name: "Select", exact: true }).click();
+    await dialog().getByLabel("Name on screen").fill("State");
+    await dialog().getByLabel("Options").fill("open = Open\ndone = Finished");
+    await dialog().getByRole("checkbox", { name: "Required" }).click();
+    await shot("field-form");
+    await dialog().getByRole("button", { name: "New field" }).click();
+    await page.getByText("Open, Finished").waitFor();
+    await shot("objects");
+    const field = async () => (await zenith("/zen/metadata/objects/SiteVisit")).fields.find((f: { name: string }) => f.name === "state");
+    expect(await field()).toMatchObject({ type: "Select", label: "State", required: true, options: [{ value: "open", label: "Open" }, { value: "done", label: "Finished" }] });
+    await page.getByRole("button", { name: "Actions for state" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await dialog().getByRole("checkbox", { name: "Required" }).click();
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await dialog().waitFor({ state: "detached" });
+    expect(await field()).toMatchObject({ type: "Select", required: false });
+    // The class too, not only its description.
+    expect((await zenith("/schemas/SiteVisit")).fields.state.required ?? false).toBe(false);
+    await page.getByRole("button", { name: "Actions for state" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("No fields yet").waitFor();
+    await page.getByRole("button", { name: "Actions for SiteVisit" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("No custom classes").waitFor();
+  });
+
   it("applies the pending migrations, and reads the rest of the engine", async () => {
     await open();
     await enter();
@@ -879,7 +957,7 @@ describe("Zenith's own sections", () => {
   it("lets a read-only account look and change nothing", async () => {
     await open();
     await enter("viewer");
-    for (const path of ["pieces", "keys", "webhooks", "flags", "devices", "data", "automation", "engine/migrations", "customers"]) {
+    for (const path of ["pieces", "keys", "webhooks", "flags", "devices", "data", "data/segments", "automation", "engine/migrations", "customers"]) {
       await section(path);
       await page.waitForTimeout(400);
       expect(await page.getByRole("button", { name: /^(New |Apply )/ }).count()).toBe(0);

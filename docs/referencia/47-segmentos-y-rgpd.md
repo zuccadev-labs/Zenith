@@ -19,7 +19,9 @@ Pieza opcional: estas rutas se montan con `features.gdpr: true` en `zen.config.t
 | ---------------------------------------------------------------- | ------------------------------- | ------ |
 | [Exporta todos los datos de un usuario](#get-gdpr-export-userid) | `GET /gdpr/export/{userId}`     | Master |
 | [Borra todos los datos de un usuario](#delete-gdpr-user-userid)  | `DELETE /gdpr/user/{userId}`    | Master |
+| [Lista los segmentos](#get-segments)                             | `GET /segments`                 | Master |
 | [Define o actualiza un segmento](#post-segments)                 | `POST /segments`                | Master |
+| [Borra un segmento](#delete-segments-name)                       | `DELETE /segments/{name}`       | Master |
 | [Evalúa un segmento](#get-segments-name-evaluate)                | `GET /segments/{name}/evaluate` | Master |
 
 ## Exporta todos los datos de un usuario {#get-gdpr-export-userid}
@@ -80,6 +82,29 @@ curl -X DELETE "http://localhost:1409/gdpr/user/<userId>" \
 La master key solo se acepta desde localhost.
 :::
 
+## Lista los segmentos {#get-segments}
+
+`GET /segments`
+
+**Acceso:** master key.
+
+Por nombre, 500 como mucho.
+
+**Respuestas**
+
+- `200`: correcto. Campos: `results`, `results[].name`, `results[].rules`, `results[].rules[].field`, `results[].rules[].op`, `results[].rules[].value`, `results[].description`, `results[].refreshInterval`, `results[].createdAt`.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/segments" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
 ## Define o actualiza un segmento {#post-segments}
 
 `POST /segments`
@@ -88,11 +113,12 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-| Nombre        | Tipo        | Requerido |
-| ------------- | ----------- | --------- |
-| `name`        | `string`    | Sí        |
-| `rules`       | `unknown[]` | Sí        |
-| `description` | `string`    | No        |
+| Nombre            | Tipo        | Requerido | Descripción                             |
+| ----------------- | ----------- | --------- | --------------------------------------- |
+| `name`            | `string`    | Sí        |                                         |
+| `rules`           | `unknown[]` | Sí        |                                         |
+| `description`     | `string`    | No        |                                         |
+| `refreshInterval` | `integer`   | No        | Segundos que vale una evaluación (3600) |
 
 **Respuestas**
 
@@ -105,6 +131,35 @@ curl -X POST "http://localhost:1409/segments" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name":"<name>","rules":[]}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Borra un segmento {#delete-segments-name}
+
+`DELETE /segments/{name}`
+
+**Acceso:** master key.
+
+Borra la definición; sus usuarios no se tocan.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `name` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/segments/<name>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
 
 :::info
