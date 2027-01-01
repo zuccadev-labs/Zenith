@@ -280,7 +280,7 @@ it("readiness covers every database and the log names the one that fails; shutdo
   const crud = direct.engine["database-crud"];
   await crud.find("Doc", { where: {} });
   await stopBackground(direct.engine);
-  await assertRejects(() => crud.find("Doc", { where: {} }), Error, "must be connected");
+  await assertRejects(() => crud.find("Doc", { where: {} }), Error, "does not answer");
 });
 
 it("a bad declaration, or objects left in another database, stop the boot", async (d) => {

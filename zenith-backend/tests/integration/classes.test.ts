@@ -193,7 +193,7 @@ Deno.test({
         const r = await call("GET", path, { token: bob.token });
         assertEquals([r.status, r.body?.code], [403, 119], path);
       }
-      // His own sessions, and nothing of them that is secret; one by one they stay closed.
+      // His own sessions, and nothing of them that is secret; they are read one by one, and never written.
       const sessions = await call("GET", "/classes/_Session", { token: bob.token });
       const own = sessions.body.results;
       assert(own.length > 0 && own.every((x: any) => x.user.objectId === bob.id));
@@ -201,12 +201,20 @@ Deno.test({
         own.some((x: any) => x.sessionToken || x.tokenHash || x.refresh || x.sid),
         false,
       );
-      for (const method of ["GET", "PUT", "DELETE"]) {
-        const r = await call(method, `/classes/_Session/${own[0].objectId}`, {
-          token: bob.token,
+      const session = `/classes/_Session/${own[0].objectId}`;
+      assertEquals((await call("GET", session, { token: bob.token })).body, own[0]);
+      for (
+        const [method, token, code] of [
+          ["GET", ana.token, 101],
+          ["DELETE", ana.token, 101],
+          ["PUT", bob.token, 119],
+        ] as const
+      ) {
+        const r = await call(method, session, {
+          token,
           ...(method === "PUT" ? { body: { app: "x" } } : {}),
         });
-        assertEquals([r.status, r.body?.code], [403, 119], method);
+        assertEquals(r.body?.code, code, method);
       }
       // Someone else's profile does not exist for bob; his own does.
       assertEquals((await call("GET", `/users/${ana.id}`, { token: bob.token })).status, 404);
