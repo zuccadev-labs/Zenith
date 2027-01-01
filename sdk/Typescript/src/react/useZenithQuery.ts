@@ -94,10 +94,7 @@ function buildQuery(className: string, opts?: ZenithQueryOptions): ZenithQuery {
   }
   if (opts?.limit !== undefined) q.limit(opts.limit);
   if (opts?.skip !== undefined) q.skip(opts.skip);
-  if (opts?.include) {
-    const includes = Array.isArray(opts.include) ? opts.include : [opts.include];
-    for (const inc of includes) q.include(inc);
-  }
+  if (opts?.include) q.include(opts.include);
   return q;
 }
 
@@ -155,19 +152,22 @@ export function useZenithQuery<T extends ZenithObject<any> = ZenithObject>(
         if (live) {
           sub = LiveQueryClient.subscribe(resolvedQuery);
 
-          sub.on("create", (obj: ZenithObject) => {
+          // `enter`: a change made an object match the query; `leave`: it does not match any more.
+          const arrived = (obj: ZenithObject) => {
             if (cancelled) return;
             // startTransition: incoming LiveQuery events are non-urgent.
             // React processes them during idle time, so keystrokes/clicks
             // are never blocked → eliminates 'message handler' Violation.
             startTransition(() => {
-              setData((prev: T[]) => {
-                const objId = (obj as any).id ?? (obj as any).get?.('objectId');
-                if (objId && prev.some((p: T) => p.id === objId || (p as any).get?.('objectId') === objId)) return prev;
-                return [...prev, obj as T];
-              });
+              setData((prev: T[]) =>
+                prev.some((p: T) => p.id === obj.id)
+                  ? prev.map((p: T) => p.id === obj.id ? obj as T : p)
+                  : [...prev, obj as T]
+              );
             });
-          });
+          };
+          sub.on("create", arrived);
+          sub.on("enter", arrived);
 
           sub.on("update", (obj: ZenithObject) => {
             if (cancelled) return;
@@ -176,12 +176,14 @@ export function useZenithQuery<T extends ZenithObject<any> = ZenithObject>(
             });
           });
 
-          sub.on("delete", (obj: ZenithObject) => {
+          const gone = (obj: ZenithObject) => {
             if (cancelled) return;
             startTransition(() => {
               setData((prev: T[]) => prev.filter((p: T) => p.id !== obj.id));
             });
-          });
+          };
+          sub.on("delete", gone);
+          sub.on("leave", gone);
 
           sub.on("error", (code: number, message: string) => {
             if (cancelled) return;
