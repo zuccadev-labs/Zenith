@@ -1113,11 +1113,11 @@
       "jsr:@std/path@^1.1.6",
       "jsr:@std/streams@^1.2.0",
       "jsr:@zuccadev-labs/barrits@~0.3.2",
-      "jsr:@zuccadev-labs/zenith@0.19",
+      "jsr:@zuccadev-labs/zenith@0.20",
       "npm:mongodb@^7.10.0"
     ],
     "links": {
-      "jsr:@zuccadev-labs/zenith@0.19.0": {
+      "jsr:@zuccadev-labs/zenith@0.20.0": {
         "dependencies": [
           "jsr:@std/assert@^1.0.19",
           "jsr:@std/cli@^1.0.32",

@@ -1,2 +1,2 @@
 /** The engine's version, as published (`deno.json`). tests/unit/version.test.ts keeps them equal. */
-export const ZENITH_VERSION = "0.19.0";
+export const ZENITH_VERSION = "0.20.0";

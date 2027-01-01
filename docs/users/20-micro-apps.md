@@ -797,7 +797,7 @@ zenith-apps/               proyecto anfitrión: zen.config.ts, deno.json, .env
 // deno.json del anfitrión
 {
   "workspace": ["./apps/inventario", "./apps/vault", "./apps/soporte"],
-  "imports": { "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.19.0" },
+  "imports": { "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.20.0" },
   "unstable": ["kv"]
 }
 ```

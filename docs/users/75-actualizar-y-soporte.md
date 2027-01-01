@@ -22,7 +22,7 @@ Los cambios que te afectan están en `CHANGELOG.md`, en «Changed», «Removed»
 número: el SDK 0.13 no es más viejo que el motor 0.18. Qué cuenta como contrato está en
 [Contrato público](../package/01-contrato-publico.md).
 
-`^0.19.0` en tu `deno.json` admite `0.19.1`, pero no `0.20.0`: a una versión con cambios pasas cuando tú lo decides.
+`^0.20.0` en tu `deno.json` admite `0.20.1`, pero no `0.21.0`: a una versión con cambios pasas cuando tú lo decides.
 
 ## Qué versiones reciben arreglos
 
@@ -64,12 +64,12 @@ el CI comprueba que esta tabla las repite.
 
 ```bash title="Un proyecto zen"
 deno install -g -A -f --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
-# en deno.json: "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.19.0"
+# en deno.json: "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.20.0"
 zen compile --output miapp-server
 ```
 
 ```bash title="Con el chart"
-git checkout zenith-v0.19.0    # el chart y su versión de la imagen van juntos
+git checkout zenith-v0.20.0    # el chart y su versión de la imagen van juntos
 helm -n zenith upgrade zenith k8s/helm/zenith -f mis-valores.yaml --set image.digest=sha256:… --wait
 ```
 
