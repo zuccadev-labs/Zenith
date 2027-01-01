@@ -31,16 +31,17 @@ Deno.test({
         .create({ traits: { db } }).queue;
       queue.startBackground();
       for (let i = 0; i < 100; i++) {
-        if ((await jobs.indexes().catch(() => [])).length === 7) break;
+        if ((await jobs.indexes().catch(() => [])).length === 8) break;
         await new Promise((r) => setTimeout(r, 50));
       }
-      assertEquals((await jobs.indexes()).length, 7);
+      assertEquals((await jobs.indexes()).length, 8);
       // Only what ended expires.
-      const ttl = () => jobs.indexes().then((all) => all.find((i) => i.name === "zenith_ttl"));
+      const ttl = () =>
+        jobs.indexes().then((all) => all.find((i) => i.name === "zenith_ttl_failed"));
       assertEquals((await ttl())?.expireAfterSeconds, 90 * 86_400);
       assertEquals(
         (await ttl())?.partialFilterExpression,
-        { status: { $in: ["completed", "failed"] } },
+        { status: "failed" },
       );
       const ended = ["completed", "failed"];
       await ensureRetention(db, "queue", JOB_CLASS, ended, 7);

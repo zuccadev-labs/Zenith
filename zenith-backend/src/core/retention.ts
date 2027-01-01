@@ -33,8 +33,9 @@ function readEnv(): string | undefined {
 }
 
 /**
- * Makes, changes or removes the TTL index of `cls` on the time of the last write. With `finished`, only the rows with one
- * of those `status` expire. A failure only warns: the rows stay.
+ * Makes, changes or removes the TTL indexes of `cls` on the time of the last write. With `finished`, only the rows with
+ * one of those `status` expire, each with its index: PostgreSQL (FerretDB) has no `$in` in a partial one. A failure only
+ * warns: the rows stay.
  */
 export async function ensureRetention(
   // deno-lint-ignore no-explicit-any
@@ -45,18 +46,22 @@ export async function ensureRetention(
   days: number | null = finishedRetentionDays(),
 ): Promise<void> {
   if (typeof db?.createIndex !== "function" || db.supports?.("createIndex") === false) return;
+  const expireAfterSeconds = days === null ? undefined : days * 86_400;
   try {
-    // deno-lint-ignore no-explicit-any
-    const old = (await db.listIndexes(cls)).find((i: any) => i.name === NAME);
-    const expireAfterSeconds = days === null ? undefined : days * 86_400;
-    if (old?.expireAfterSeconds === expireAfterSeconds) return;
-    if (old) await db.dropIndex(cls, NAME);
-    if (expireAfterSeconds === undefined) return;
-    await db.createIndex(cls, { updatedAt: 1 }, {
-      name: NAME,
-      expireAfterSeconds,
-      ...(finished ? { partialFilterExpression: { status: { $in: finished } } } : {}),
-    });
+    const existing = await db.listIndexes(cls);
+    for (const status of finished ?? [undefined]) {
+      const name = status ? `${NAME}_${status}` : NAME;
+      // deno-lint-ignore no-explicit-any
+      const old = existing.find((i: any) => i.name === name);
+      if (old?.expireAfterSeconds === expireAfterSeconds) continue;
+      if (old) await db.dropIndex(cls, name);
+      if (expireAfterSeconds === undefined) continue;
+      await db.createIndex(cls, { updatedAt: 1 }, {
+        name,
+        expireAfterSeconds,
+        ...(status ? { partialFilterExpression: { status } } : {}),
+      });
+    }
   } catch (e) {
     console.warn(`[${piece}] retention of ${cls} not set: ${(e as Error).message}`);
   }
