@@ -33,7 +33,7 @@ arrancar. `plugins.lock.json` (`zen plugins-lock`) es obligatorio solo si la car
 |               | `logs`, `migrate`                                  | El búfer de log del servidor (`/zen/logs`) y las migraciones de `migrations/` (`/zen/migrations`), con la master key |
 |               | `generate docs\|openapi\|schema\|sdk`              | OpenAPI 3.1 a partir de las rutas que monta el proyecto, y lo que sale de ella                                       |
 |               | `parse import --from <uri> [--to] [--dry-run]`     | Copia los datos de un Parse Server a Zenith (`--classes`, `--merge`)                                                 |
-| Plugins       | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Firma de plugins con Ed25519                                                                                         |
+| Plugins       | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Firma de plugins, híbrida poscuántica                                                                                |
 |               | `plugins-lock [dir]`                               | `plugins.lock.json` (SHA-256 de cada plugin)                                                                         |
 | Integraciones | `webhook`, `email`, `calendar`, `automation`       | Sus APIs HTTP                                                                                                        |
 | Seguridad     | `api-keys list\|create\|revoke\|rotate`            | Las API keys de la app (`/zen/api-keys`)                                                                             |

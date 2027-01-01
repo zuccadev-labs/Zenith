@@ -13,6 +13,7 @@ import type { SignedPluginManifest, VerificationResult, VerifyOptions } from "./
 import { validateManifest } from "./manifest.ts";
 import { findKey } from "./trust-store.ts";
 import { verifyPluginSignature } from "./manifest.ts";
+import { isHybrid, validHybridPublic } from "./hybrid.ts";
 import { importPublicRaw } from "./keys.ts";
 
 /** Resultado de validación de la firma cruda (sin trust check). */
@@ -38,7 +39,7 @@ async function checkRawSignature(
  *   3. Check the basic fields (sha256 format, etc.)
  *   4. Find the key in the trust store
  *   5. Refuse a revoked key unless `allowRevoked`
- *   6. Verify the Ed25519 signature
+ *   6. Verify the signature with the key's algorithm
  *   7. Hash the plugin file again and compare with `manifest.plugin.sha256`
  *   8. Measure its size again and compare
  *   9. Check the declared plugin name matches the file
@@ -138,10 +139,11 @@ export async function verifyPlugin(
 }
 
 /**
- * Whether a public key is a valid Ed25519 key.
+ * Whether a public key is a valid Ed25519 or hybrid key.
  * Useful before adding it to the trust store.
  */
 export async function validatePublicKey(publicKeyB64: string): Promise<boolean> {
+  if (isHybrid(publicKeyB64)) return validHybridPublic(publicKeyB64);
   try {
     await importPublicRaw(publicKeyB64);
     return true;

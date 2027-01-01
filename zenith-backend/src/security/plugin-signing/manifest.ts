@@ -25,12 +25,14 @@ import {
 } from "./types.ts";
 import { canonicalJson } from "./canonical.ts";
 import {
+  algOf,
   buildKeyId,
   importPrivateRaw,
   importPublicRaw,
   sign as edSign,
   verify as edVerify,
 } from "./keys.ts";
+import { HYBRID_ALG, signHybrid, verifyHybrid } from "./hybrid.ts";
 
 /** Options of {@link buildPluginArtifact}. */
 export interface BuildArtifactOptions {
@@ -92,7 +94,7 @@ export async function sha256OfFile(path: string): Promise<{ sha256: string; size
 export interface SignOptions {
   /** The artifact to sign; its `author.keyId` must match the signing key id. */
   readonly artifact: PluginArtifact;
-  /** Author's raw Ed25519 private key, base64-encoded. */
+  /** Author's private key, as `generateKeyPair` or `generateHybrid` give it; it says the algorithm. */
   readonly privateKeyB64: string;
   /** Author id, used to derive the key id when `keyId` is not given. */
   readonly authorId: string;
@@ -112,12 +114,14 @@ export async function signPlugin(
     );
   }
 
-  const privKey = await importPrivateRaw(opts.privateKeyB64);
-  const canonical = canonicalJson(opts.artifact);
-  const signatureBytes = await edSign(privKey, new TextEncoder().encode(canonical));
+  const data = new TextEncoder().encode(canonicalJson(opts.artifact));
+  const alg = algOf(opts.privateKeyB64);
+  const signatureBytes = alg === HYBRID_ALG
+    ? await signHybrid(opts.privateKeyB64, data)
+    : await edSign(await importPrivateRaw(opts.privateKeyB64), data);
 
   const signature: PluginSignature = {
-    alg: "Ed25519",
+    alg,
     keyId,
     value: signatureBytes,
     signedAt: new Date().toISOString(),
@@ -134,7 +138,7 @@ export async function signPlugin(
 export interface VerifySignatureOptions {
   /** The manifest whose signature is checked. */
   readonly manifest: SignedPluginManifest;
-  /** Raw Ed25519 public key of the signer, base64-encoded. */
+  /** Public key of the signer. */
   readonly publicKeyB64: string;
 }
 
@@ -146,9 +150,13 @@ export interface VerifySignatureOptions {
 export async function verifyPluginSignature(
   opts: VerifySignatureOptions,
 ): Promise<boolean> {
-  const pubKey = await importPublicRaw(opts.publicKeyB64);
-  const canonical = canonicalJson(opts.manifest.plugin);
+  const data = new TextEncoder().encode(canonicalJson(opts.manifest.plugin));
   const sigBytes = opts.manifest.signature.value;
+  // The key decides how it is checked; a manifest cannot ask for the weaker algorithm.
+  const alg = algOf(opts.publicKeyB64);
+  if (opts.manifest.signature.alg !== alg) return false;
+  if (alg === HYBRID_ALG) return await verifyHybrid(opts.publicKeyB64, data, sigBytes);
+  const pubKey = await importPublicRaw(opts.publicKeyB64);
 
   // Validar base64 rápido
   if (sigBytes.length !== 88) {
@@ -158,7 +166,7 @@ export async function verifyPluginSignature(
 
   return await edVerify(
     pubKey,
-    new TextEncoder().encode(canonical),
+    data,
     sigBytes,
   );
 }
@@ -223,7 +231,7 @@ export function validateManifest(value: unknown): SignedPluginManifest {
     throw new Error("plugin.author.keyId must be string");
   }
 
-  if (s.alg !== "Ed25519") {
+  if (s.alg !== "Ed25519" && s.alg !== HYBRID_ALG) {
     throw new Error(`Unsupported signature alg: ${s.alg}`);
   }
   if (typeof s.keyId !== "string") {
@@ -257,7 +265,7 @@ export function validateManifest(value: unknown): SignedPluginManifest {
       },
     },
     signature: {
-      alg: "Ed25519",
+      alg: s.alg,
       keyId: s.keyId as string,
       value: s.value as string,
       signedAt: s.signedAt as string,

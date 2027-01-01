@@ -61,7 +61,7 @@ un día.
 | `migrate run\|status\|rollback [--steps N]\|create <nombre>`                                                       | Operaciones   | Crea, aplica, revisa y revierte las migraciones de `migrations/`                                                                                                                   |
 | `generate docs\|openapi\|schema\|sdk`                                                                              | Operaciones   | Especificación OpenAPI 3.1 y lo que sale de ella ([Referencia rápida](./17-referencia-rapida.md))                                                                                  |
 | `parse import --from <uri> [--to <uri>] [--classes A,B] [--dry-run] [--merge]`                                     | Operaciones   | Copia una base MongoDB de Parse Server en la de la app ([Migrar desde Parse Server](./16-migrar-desde-parse-server.md#copiar-los-datos-de-parse-server))                           |
-| `plugin keygen\|sign\|verify\|trust\|revoke\|list`                                                                 | Plugins       | Firma de plugins con Ed25519 ([ADR-004](../investigations/adr/04-plugin-signing.md))                                                                                               |
+| `plugin keygen\|sign\|verify\|trust\|revoke\|list`                                                                 | Plugins       | Firma de plugins, también frente a ordenadores cuánticos ([ADR-004](../investigations/adr/04-plugin-signing.md))                                                                   |
 | `plugins-lock [dir]`                                                                                               | Plugins       | `plugins.lock.json`, con el SHA-256 de cada plugin. Alias: `plugins:lock`                                                                                                          |
 | `webhook list\|create\|verify\|delete\|pause\|resume\|test\|rotate-secret\|messages\|attempts\|redeliver\|recover` | Integraciones | Webhooks ([Webhooks y Cloud Code Hooks](./09-webhooks-y-hooks.md))                                                                                                                 |
 | `email channels\|threads\|send\|sync`                                                                              | Integraciones | Correo IMAP y SMTP                                                                                                                                                                 |
@@ -261,6 +261,15 @@ Las URI se imprimen sin contraseña y sin parámetros. Qué se copia, qué se co
 - `zen plugin keygen <autor>` escribe `~/.zenith/keys/<autor>.pub` y `<autor>.priv`. El autor va en minúsculas,
   números y guiones. La privada se crea ya con permisos 600 y nunca se sobrescribe: si existe, falla. Si no puede
   dejarla en 600, la borra y falla.
+- **La clave es híbrida:** ML-DSA-65 (FIPS 204, pensada para resistir a un ordenador cuántico) y Ed25519 juntas
+  (RFC 10073). Una firma vale solo si valen las dos. Con `--alg=ed25519` es una sola de Ed25519, la de antes de 0.21.0:
+  esas claves y sus firmas siguen valiendo.
+- **Quién decide el algoritmo es la clave en la que confías**, nunca el manifiesto. Para dejar de aceptar Ed25519, firma
+  otra vez con una clave híbrida, confía en ella y revoca la anterior con `zen plugin revoke <keyId>`.
+- **La primera vez hace falta internet:** la librería de firma (`syncbin-sign`, 400 KB de WebAssembly) se baja de JSR, se
+  comprueba con la huella que fija esta versión y se guarda en `~/.zenith/cache`. También la usa un servidor que carga plugins
+  firmados así desde su carpeta. Uno compilado con `zen compile` no la necesita: se comprobaron al compilar.
+- **Sin auditoría externa:** `syncbin-sign` no la ha tenido. Para falsificar una firma hay que romper también la mitad Ed25519.
 - `zen plugin sign <archivo> --author=<autor>` escribe `<archivo>.manifest.json`. El archivo va primero y las
   opciones solo en la forma `--opción=valor`: `--author` (obligatoria), `--version` (por defecto `0.0.0`),
   `--permissions` (por defecto `data:read`), `--key` y `--contact`. La clave privada sale de `--key`, de

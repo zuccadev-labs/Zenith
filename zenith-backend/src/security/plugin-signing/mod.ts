@@ -64,7 +64,10 @@ export {
 
 export { canonicalJson, stableStringify } from "./canonical.ts";
 
+export { generateHybrid, HYBRID_ALG } from "./hybrid.ts";
+
 export {
+  algOf,
   buildKeyId,
   exportPrivateRaw,
   exportPublicRaw,

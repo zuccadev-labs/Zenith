@@ -33,7 +33,7 @@ then only the plugins listed in it, with a matching hash, load.
 |              | `logs`, `migrate`                                  | The server's log buffer (`/zen/logs`) and the project's `migrations/` (`/zen/migrations`), master key |
 |              | `generate docs\|openapi\|schema\|sdk`              | OpenAPI 3.1 from the routes the project mounts, and what comes from it                                |
 |              | `parse import --from <uri> [--to] [--dry-run]`     | Copies a Parse Server's data into Zenith (`--classes`, `--merge`)                                     |
-| Plugins      | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Ed25519 plugin signing                                                                                |
+| Plugins      | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Plugin signing, post-quantum hybrid                                                                   |
 |              | `plugins-lock [dir]`                               | `plugins.lock.json` (SHA-256 of each plugin)                                                          |
 | Integrations | `webhook`, `email`, `calendar`, `automation`       | Their HTTP APIs                                                                                       |
 | Security     | `api-keys list\|create\|revoke\|rotate`            | The app's API keys (`/zen/api-keys`)                                                                  |
