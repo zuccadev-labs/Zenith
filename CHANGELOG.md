@@ -6,6 +6,19 @@
 
 ---
 
+## Unreleased
+
+### Added
+
+- **Files in a Cloud Function:** `POST /functions/:name` takes `multipart/form-data`, as in Parse: a text is a string in
+  `params` and a file `{ filename, contentType, data }`. Up to `files.maxBytes` (100 MiB at most) and 1000 parts. A Cloud
+  Code Hook receives the bytes as `{ "__type": "Bytes", "base64": … }`.
+- **SDK (zenith-client):** `ZenithCloud.run(name, formData)`. It needs a server from this version on.
+
+### Changed
+
+- **`POST /functions/:name`** reads the body after checking who calls, so a refused call no longer costs its body.
+
 ## [0.18.0] — 2026-12-31
 
 ### Before you upgrade

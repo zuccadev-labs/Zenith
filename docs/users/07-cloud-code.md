@@ -139,6 +139,35 @@ curl -X POST http://localhost:1409/functions/countOpenTodos \
 `ZenithCloud.run(nombre, params, { sessionToken, useMasterKey })` devuelve
 directamente `result`.
 
+### Enviar archivos a una función
+
+Manda un `FormData` y cada archivo llega en `req.params`, como en Parse Server:
+
+```ts title="SDK"
+const form = new FormData();
+form.append("titulo", "Factura de enero");
+form.append("factura", input.files[0]);
+await ZenithCloud.run("leerFactura", form);
+```
+
+```ts title="Cloud Code"
+Zen.Cloud.define("leerFactura", async (req) => {
+  const { titulo, factura } = req.params;
+  // factura: { filename, contentType, data }, con data en un Buffer
+  return { titulo, bytes: factura.data.length };
+}, { requireUser: true });
+```
+
+- **Los textos llegan como texto:** un `5` es `"5"`.
+- **Si dos campos se llaman igual**, queda el último.
+- **El tamaño** es el de las subidas, `files.maxBytes` (10 MiB por defecto), y
+  nunca más de 100 MiB, porque va entero a memoria. Más grande responde 413
+  (código 116). Para archivos mayores, súbelos a `/files` y pasa su nombre.
+- **Hasta 1000 campos.** Con más, o con un cuerpo mal formado, responde 400
+  (código 107).
+- **No te fíes de `filename` ni de `contentType`:** los escribe quien llama.
+- **No se guarda nada:** el archivo solo existe mientras corre la función.
+
 ### Llamar a otra función desde el servidor
 
 `Zen.Cloud.run(nombre, params, opciones)` corre una función desde Cloud Code,

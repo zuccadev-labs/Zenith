@@ -9,6 +9,7 @@ import {
   ZenithAPIKey,
   ZenithAutomation,
   ZenithCalendar,
+  ZenithCloud,
   ZenithCloudFunctionMissingError,
   ZenithCSV,
   ZenithERP,
@@ -175,4 +176,17 @@ test("the calls that only the master key may make send it; those of a person do 
   } finally {
     Zenith.initialize(saved);
   }
+});
+
+test("ZenithCloud.run sends a FormData as is and an object as JSON", async () => {
+  const calls = serve(() => ({ body: { result: 7 } }));
+  const form = new FormData();
+  form.append("doc", new Blob(["x"]), "a.txt");
+  assert.equal(await ZenithCloud.run("up", form), 7);
+  assert.equal(await ZenithCloud.run("up", { a: 1 }), 7);
+  assert.equal(calls[0].path, "/functions/up");
+  assert.equal(calls[0].body, form);
+  assert.equal(calls[0].headers["Content-Type"], undefined); // fetch writes it, with the boundary
+  assert.equal(calls[1].body, '{"a":1}');
+  assert.equal(calls[1].headers["Content-Type"], "application/json");
 });
