@@ -111,6 +111,7 @@ export function createRoutedAdapter(
       at(c).increment!(c, id, conditions, field, amount),
     count: (c, where) => at(c).count(c, where),
     distinct: (c, field, where) => at(c).distinct(c, field, where),
+    nestedWrites: () => true,
     explain: (c, query, verbosity) => at(c).explain(c, query, verbosity),
     createIndex: (c, spec, options) => at(c).createIndex(c, spec, options),
     dropIndex: (c, name) => at(c).dropIndex(c, name),

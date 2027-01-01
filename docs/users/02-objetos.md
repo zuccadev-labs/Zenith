@@ -123,6 +123,10 @@ curl -X PUT http://localhost:1409/classes/Todo/6750c0ffee0000000000abcd \
   repiten, usa `AddUnique`.
 - Cada operación sobre una lista admite hasta 1000 elementos.
 - Al crear un objeto, una operación se convierte en su valor: `Increment` de 1 guarda `1`.
+- `SetOnInsert` (`{"__op": "SetOnInsert", "amount": <valor>}`) solo vale al crear: en un objeto que ya existe no cambia nada.
+- **Una parte de un campo `Object`:** nombra el camino, `{"stats.partidas": {"__op": "Increment", "amount": 1}}`. Solo se
+  escribe esa parte, así que dos escrituras a la vez en partes distintas no se pisan. Vale en un `PUT` con MongoDB, no al
+  crear, ni en las clases del servidor, ni en un campo cifrado. Si el campo no es un `Object`, 111.
 
 Para sumar a un solo campo también tienes `POST /classes/Todo/<objectId>/Increment` con `{"priority": 1}`, que
 responde `{"priority": <valor nuevo>}`.

@@ -69,6 +69,8 @@ export interface MongoExtras {
   ): Promise<void>;
   distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
   aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
+  /** Its updates write one part of an Object field (`stats.games`) and leave the rest as it is. */
+  nestedWrites(): true;
   /** MongoDB's plan for a `find`: `queryPlanner`, `executionStats` or `allPlansExecution`. */
   explain(
     collection: string,
@@ -714,6 +716,8 @@ export function createMongoAdapter(
       );
     },
 
+    nestedWrites: () => true,
+
     explain: async (collection, query, verbosity) => {
       const sort = sortOf(query.order);
       return await withIndexes(
@@ -958,6 +962,7 @@ export const DatabaseMongoTrait = createTraitDescriptor({
           adapter!.setDates!(col, id, dates),
         distinct: (col: string, field: string, where?: Record<string, unknown>) =>
           adapter!.distinct!(col, field, where),
+        nestedWrites: () => adapter!.nestedWrites!(),
         explain: (col: string, q: ZenithQuery, verbosity: string) =>
           adapter!.explain!(col, q, verbosity),
         aggregate: (col: string, pipeline: Record<string, unknown>[]) =>

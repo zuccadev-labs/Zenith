@@ -1067,6 +1067,9 @@ export class FieldCrypto {
     const sealUpdate = async (c: string, id: string, data: Doc) => {
       this.#assertClean(c, data);
       const pol = await this.policy(c);
+      // A path into an encrypted field would store its value in the clear, over the ciphertext.
+      const into = Object.keys(data).find((f) => f.includes(".") && pol.has(f.split(".", 1)[0]));
+      if (into) throw invalidQuery(`${c}.${into}: the field is encrypted; write it whole.`);
       const touches = [...pol.keys()].some((f) => Object.hasOwn(data, f));
       const retenant = pol.size && isTenantScoped(c) && Object.hasOwn(data, "tenantId");
       if (!touches && !retenant) return { stored: data, shown: {} as Doc };

@@ -866,6 +866,15 @@ export const SchemaManagementTrait = createTraitDescriptor({
         // explicit `*` grants, so restricting reads would open anonymous writes: the new CLP replaces it instead.
         const base = isImplicitDefaultClp(schema.clp) ? {} : schema.clp;
         schema.clp = { ...base, ...clp };
+        const ops = Object.keys(clp).filter((k) => k !== "protectedFields");
+        if (className.startsWith("_") && ops.length) {
+          console.warn(
+            `[schema] ${className}: ${
+              ops.join(", ")
+            } stored, but not applied. Zenith decides who may reach its own ` +
+              `classes (a person, their own user; the rest, the master key); only protectedFields counts there.`,
+          );
+        }
         await store(className, schema, "clp");
         return schema;
       },

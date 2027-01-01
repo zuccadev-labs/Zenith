@@ -48,6 +48,7 @@ Deno.test({
       port: srv.port,
       databaseURI: `${MONGO}/${appId}?directConnection=true`,
       features: {},
+      rateLimit: { requestsPerMinute: 1000 },
       engineAuth: {
         issuer: ea.url,
         clientId: "zenith",
@@ -126,6 +127,35 @@ Deno.test({
         const nobody = await get({});
         await nobody.body?.cancel();
         assertEquals(nobody.status >= 400, true);
+
+        const one = async (method: string, id: string, token: string) => {
+          const r = await fetch(`${base}/sessions/${id}`, {
+            method,
+            headers: { "X-Parse-Application-Id": appId, "X-Parse-Session-Token": token },
+          });
+          const body = await r.json();
+          return [r.status, body.code ?? body.objectId, "tokenHash" in body];
+        };
+        const again = await Parse.User.logIn("bob", PASSWORD);
+        const [other] = await new Parse.Query("_Session").descending("createdAt").find(as(again));
+        const bobs = bob.getSessionToken(), anas = ana.getSessionToken();
+        assertEquals(await one("GET", other.id, bobs), [200, other.id, false]);
+        assertEquals(
+          await one("GET", "me", bobs).then((r) => r[0]),
+          200,
+          "/sessions/me is its own",
+        );
+        for (const method of ["GET", "DELETE"]) {
+          assertEquals(
+            await one(method, other.id, anas),
+            [404, 101, false],
+            `${method}: not ana's`,
+          );
+        }
+        assertEquals((await Parse.User.me(again.getSessionToken())).id, bob.id);
+        assertEquals((await one("DELETE", other.id, bobs))[0], 200);
+        assertEquals(await code(Parse.User.me(again.getSessionToken())), 209, "its token ended");
+        assertEquals((await Parse.User.me(bobs)).id, bob.id);
       });
 
       await t.step("schema: a class, its permissions and an index", async () => {
@@ -198,6 +228,47 @@ Deno.test({
           read.unset("open");
           await read.save(null, as(ana));
           assertEquals((await new Parse.Query("Post").get(p.id)).has("open"), false);
+
+          // Into an Object field: only that part is written, so many at once all count.
+          await Promise.all(Array.from({ length: 10 }, () => {
+            const same = Parse.Object.extend("Post").createWithoutData(p.id);
+            same.increment("meta.deep.n");
+            return same.save(null, as(ana));
+          }));
+          const part = Parse.Object.extend("Post").createWithoutData(p.id);
+          part.set("meta.seen", true);
+          part.unset("meta.none");
+          await part.save(null, as(ana));
+          assertEquals((await new Parse.Query("Post").get(p.id)).get("meta"), {
+            deep: { n: 11 },
+            seen: true,
+          });
+          const put = async (body: unknown) => {
+            const r = await fetch(`${base}/classes/Post/${p.id}`, {
+              method: "PUT",
+              headers: {
+                "X-Parse-Application-Id": appId,
+                "X-Parse-Session-Token": ana.getSessionToken(),
+              },
+              body: JSON.stringify(body),
+            });
+            return (await r.json()).code;
+          };
+          assertEquals(await put({ "title.x": 1 }), 111, "title is not an Object");
+          assertEquals(await put({ "meta.deep.n.x": 1 }), 111);
+          for (
+            const bad of [
+              "ACL.*",
+              "ACL.x",
+              "tenantId.x",
+              "createdAt.x",
+              "meta.__proto__.x",
+              "meta.",
+            ]
+          ) {
+            assertEquals(await put({ [bad]: 1 }), 105, bad);
+          }
+          assertEquals(await put({ meta: {}, "meta.x": 1 }), 105, "which one is the last?");
 
           assertEquals(
             await code(p.save({ title: "bob's" }, as(bob))),

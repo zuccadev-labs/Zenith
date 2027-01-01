@@ -1300,6 +1300,14 @@ export class EngineAuthFacade {
     }
   }
 
+  /** Ends the session `objectId` (of `userId`, when given) and revokes its tokens. Whether there was one. */
+  async endSessionById(objectId: string, userId?: string): Promise<boolean> {
+    const doc = (await this.#db.findOne(SESSIONS, { where: { objectId } })) as SessionDoc | null;
+    if (!doc || (userId !== undefined && doc.sub !== userId)) return false;
+    await this.#endSession(doc);
+    return true;
+  }
+
   /** Parse `GET /users/me`. */
   async me(token: string) {
     const id = await this.verifySession(token);

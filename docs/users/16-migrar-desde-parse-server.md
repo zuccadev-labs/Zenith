@@ -155,22 +155,23 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 
 ## Lo que falta
 
-| Qué                                                                   | Qué pasa hoy                                                                                                                          |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Registro sin email y usuarios anónimos                                | No existen: engine-auth pide el email al registrar                                                                                    |
-| `authData` de un proveedor que engine-auth no tiene                   | 252, o 501 si está en la lista y engine-auth no                                                                                       |
-| Lotes de más de 50 operaciones                                        | Responden 400. `transaction: true` pide MongoDB como replica set (108 sin él)                                                         |
-| `rateLimit` en un trigger de sesión o de archivos                     | No se aplica, y el log lo avisa; en funciones y en los de clases, sí                                                                  |
-| Ver a otros usuarios desde un cliente                                 | Cada uno ve solo el suyo: `include` de otro da el puntero, y consultar `_User`, 119. Publica lo que quieras enseñar en una clase tuya |
-| `loginAs`                                                             | No existe: engine-auth no marca una sesión abierta en nombre de otro                                                                  |
-| `GET` y `DELETE /sessions/<id>`, `POST /sessions`, `PUT /sessions/me` | No existen. Para ver o cerrar sesiones, [`/account/sessions`](./04-usuarios-y-sesiones.md)                                            |
-| El `sessionToken` al listar `/sessions`                               | No viene: solo se guarda su hash                                                                                                      |
-| `includeReadPreference` y `subqueryReadPreference`                    | No hacen nada: eso se lee del nodo principal                                                                                          |
-| `Parse.Analytics`                                                     | Responde `{}` y no guarda nada, como Parse Server sin adaptador de analítica                                                          |
-| `/upgradeToRevocableSession`                                          | No existe: todas las sesiones de Zenith son ya revocables                                                                             |
-| `passwordPolicy`                                                      | Solo el mínimo de caracteres, con `engineAuth.passwordMinLength`; ni patrón, ni caducidad, ni historial                               |
-| `maintenanceKey`                                                      | No existe: la master key ya da ese acceso                                                                                             |
-| Esquema GraphQL de Parse                                              | Está ([GraphQL](./63-graphql.md)), salvo `challenge` y `createUser` sin master key                                                    |
+| Qué                                                    | Qué pasa hoy                                                                                                                                         |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Registro sin email y usuarios anónimos                 | No existen: engine-auth pide el email al registrar                                                                                                   |
+| `authData` de un proveedor que engine-auth no tiene    | 252, o 501 si está en la lista y engine-auth no                                                                                                      |
+| Lotes de más de 50 operaciones                         | Responden 400. `transaction: true` pide MongoDB como replica set (108 sin él)                                                                        |
+| `rateLimit` en un trigger de sesión o de archivos      | No se aplica, y el log lo avisa; en funciones y en los de clases, sí                                                                                 |
+| Ver a otros usuarios desde un cliente                  | Cada uno ve solo el suyo: `include` de otro da el puntero, y consultar `_User`, 119. Publica lo que quieras enseñar en una clase tuya                |
+| `loginAs`                                              | No existe: engine-auth no marca una sesión abierta en nombre de otro                                                                                 |
+| `POST /sessions` y `PUT /sessions/me`                  | No existen: las sesiones las crea engine-auth. Leer una y cerrarla, sí: `GET` y `DELETE /sessions/<id>`                                              |
+| El CLP de `_User`, `_Role` y demás clases del servidor | Se guarda, con un aviso en el log, y no se aplica: cada persona llega solo a su `_User`, y lo demás es de la master key. `protectedFields` sí cuenta |
+| El `sessionToken` al listar `/sessions`                | No viene: solo se guarda su hash                                                                                                                     |
+| `includeReadPreference` y `subqueryReadPreference`     | No hacen nada: eso se lee del nodo principal                                                                                                         |
+| `Parse.Analytics`                                      | Responde `{}` y no guarda nada, como Parse Server sin adaptador de analítica                                                                         |
+| `/upgradeToRevocableSession`                           | No existe: todas las sesiones de Zenith son ya revocables                                                                                            |
+| `passwordPolicy`                                       | Solo el mínimo de caracteres, con `engineAuth.passwordMinLength`; ni patrón, ni caducidad, ni historial                                              |
+| `maintenanceKey`                                       | No existe: la master key ya da ese acceso                                                                                                            |
+| Esquema GraphQL de Parse                               | Está ([GraphQL](./63-graphql.md)), salvo `challenge` y `createUser` sin master key                                                                   |
 
 Los usuarios anónimos no existen por diseño, no por falta de tiempo: `POST /users` y `POST /login` con
 `authData.anonymous` responden 400, 252, como Parse Server con `enableAnonymousUsers: false`. engine-auth

@@ -286,6 +286,9 @@ export const UserManagementTrait = createTraitDescriptor({
        * Deletes the account behind a `_User` the CRUD is about to delete, and what hangs from it: with only the
        * profile gone, the person could still sign in. Without engine-auth's account socket there is none to reach.
        */
+      /** Ends one session by its `_Session` id, also in engine-auth; `userId`: only if it is theirs. */
+      endSession: async (objectId: string, userId?: string): Promise<boolean> =>
+        await facade!.endSessionById(objectId, userId),
       deleteLogin: async (objectId: string) => {
         try {
           await accountAdmin?.removeLogin(objectId);

@@ -46,6 +46,8 @@ Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 | [Cierra una sesión por cookie](#post-session-logout)                                          | `POST /session/logout`                            | Pública |
 | [Renueva una sesión por cookie](#post-session-refresh)                                        | `POST /session/refresh`                           | Pública |
 | [Lista las sesiones de quien pregunta](#get-sessions)                                         | `GET /sessions`                                   | Usuario |
+| [Lee una sesión de quien pregunta](#get-sessions-objectid)                                    | `GET /sessions/{objectId}`                        | Usuario |
+| [Cierra una sesión de quien pregunta](#delete-sessions-objectid)                              | `DELETE /sessions/{objectId}`                     | Usuario |
 | [Sesión actual](#get-sessions-me)                                                             | `GET /sessions/me`                                | Pública |
 | [Registra un usuario o inicia sesión con authData](#post-users)                               | `POST /users`                                     | Pública |
 | [Usuario actual](#get-users-me)                                                               | `GET /users/me`                                   | Pública |
@@ -915,6 +917,60 @@ Las que tiene abiertas en este Zenith, la más reciente primero, sin sessionToke
 
 ```bash
 curl "http://localhost:1409/sessions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee una sesión de quien pregunta {#get-sessions-objectid}
+
+`GET /sessions/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Lee una sesión de quien pregunta (Parse Server)
+
+Por su objectId, sin sessionToken. La de otra persona responde 101, como si no existiera. Con la master key, cualquiera.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `objectId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `2XX`: correcto. La especificación no describe lo que devuelve.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/sessions/<objectId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cierra una sesión de quien pregunta {#delete-sessions-objectid}
+
+`DELETE /sessions/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Cierra una sesión de quien pregunta (Parse Server)
+
+Por su objectId. La cierra también en engine-auth. La de otra persona responde 101. Con la master key, cualquiera.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `objectId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `2XX`: correcto. La especificación no describe lo que devuelve.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/sessions/<objectId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
