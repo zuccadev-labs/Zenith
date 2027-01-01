@@ -126,6 +126,8 @@ Al cambiar una clase, la réplica que recibe el cambio lo sirve al momento, y la
 - Sin sesión no se lee nada, ni una clase pública.
 - `text`, `containedBy` y `geoIntersects` responden como en REST, con las diferencias de
   [Migrar desde Parse Server](./16-migrar-desde-parse-server.md#consultas-que-responden-distinto).
+- Un archivo que quien pregunta no puede leer trae su `name` y una `url` vacía (`""`): el esquema de Parse no deja que sea
+  `null`. En REST viene sin `url`.
 - Un campo obligatorio que el CLP protege puede venir `null`, en lugar de anular el objeto entero.
 - `readPreference` y las demás de `options` se aceptan y no hacen nada.
 - `{ health }` a solas responde `"ok"`, del esquema genérico; junto a una operación tipada, `true`.
