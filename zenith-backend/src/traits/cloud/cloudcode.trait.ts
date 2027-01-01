@@ -889,9 +889,7 @@ export const CloudCodeTrait = createTraitDescriptor({
                 : {};
               const status = code === ZenithErrorCode.REQUEST_LIMIT_EXCEEDED
                 ? 429
-                // The function's own timeoutMs, and what it called, ran out of time.
-                : code === ZenithErrorCode.TIMEOUT && e instanceof ZenithError
-                ? e.httpStatus
+                // A timeout (124) too: Parse's SDK repeats a 5xx by itself, and the function is still running.
                 : 400;
               return json(status, {
                 ...(e instanceof ZenithError ? e.extra : {}),

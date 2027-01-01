@@ -374,12 +374,12 @@ Zen.Cloud.define("informe", async (req) => {
 }, { requireUser: true, timeoutMs: 15_000 });
 ```
 
-Al pasarse, responde 504 con el código 124. **El código no se corta**: JavaScript no deja parar una función desde fuera.
+Al pasarse, responde 400 con el código 124. **El código no se corta**: JavaScript no deja parar una función desde fuera.
 Sigue hasta que acaba, y lo que devuelva se descarta. Por eso:
 
 - Pasa `req.signal` a lo que espera (`fetch`), y en un bucle largo mira `req.signal?.aborted`.
-- Lo que ya guardó, guardado queda. **El SDK de Parse para JS reintenta solo un 504**, hasta cinco veces: haz que repetir la
-  llamada no duplique nada.
+- Lo que ya guardó, guardado queda. Si la app va a reintentar, haz que repetir la llamada no duplique nada. El SDK
+  de Parse no repite un 400 por su cuenta.
 - Un bucle que no suelta el procesador bloquea también el reloj, y el servidor entero. Un trabajo pesado va en un
   [job](#jobs).
 

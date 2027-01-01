@@ -196,14 +196,14 @@ Deno.test("cloud response: over HTTP", async () => {
   assertEquals((await caps.send("refused")).status, 400);
 });
 
-Deno.test("cloud response: a function past its timeoutMs answers 504, and its own 124 still 400", async () => {
+Deno.test("cloud response: a function past its timeoutMs answers 400, which Parse's SDK does not repeat by itself", async () => {
   const { cloud, call } = boot();
   cloud.define("slow", () => new Promise((r) => setTimeout(r, 60)), { timeoutMs: 10 });
   cloud.define("own", () => {
     throw new ZenithError(ZenithErrorCode.TIMEOUT, "mine");
   });
   const slow = await call("slow");
-  assertEquals([slow.status, slow.body.code], [504, 124]);
+  assertEquals([slow.status, slow.body.code], [400, 124]);
   assertEquals(await call("own"), { status: 400, body: { code: 124, error: "mine" } });
   await new Promise((r) => setTimeout(r, 70));
 });
