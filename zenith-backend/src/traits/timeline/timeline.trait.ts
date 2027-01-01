@@ -15,7 +15,7 @@ import { describeAnswers, oneOf, results, stored } from "../../core/openapi-body
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
-import { aclAllows } from "../rest/crud.guard.ts";
+import { withReadAcl } from "../rest/crud.guard.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import { canReadRecord, recordRef } from "../rest/record-access.ts";
 
@@ -73,36 +73,38 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
         }
         const where = { targetClassName: className, targetId: objectId };
 
-        // Cargar todas las fuentes en paralelo
-        const [notes, tasks, comments, attachments, activities] = await Promise.all([
-          db.find("Note", where).catch(() => []),
-          db.find("Task", where).catch(() => []),
-          db.find("Comment", where).catch(() => []),
-          db.find("Attachment", where).catch(() => []),
-          // Activities en ScyllaDB (si existe el adaptador)
-          db.find("Activity", { recordClassName: className, recordId: objectId }).catch(() => []),
-        ]);
-
-        // Normalizar: añadir _timelineType + _icon a cada item
-        const tag = (type: string, items: any[]) =>
-          items.map((item) => ({
-            ...item,
-            _timelineType: type,
-            _icon: TIMELINE_ICON[type] ?? "circle",
-          }));
-
-        const all = [
-          ...tag("Note", notes),
-          ...tag("Task", tasks),
-          ...tag("Comment", comments),
-          ...tag("Attachment", attachments),
-          ...tag(
+        const onRecord = { recordClassName: className, recordId: objectId };
+        // Each source with its own filter. An activity without an ACL is the master key's.
+        const sources: Array<[type: string, where: Record<string, any>]> = [
+          ["Note", where],
+          ["Task", where],
+          ["Comment", where],
+          ["Attachment", where],
+          [
             "Activity",
-            caller.master
-              ? activities
-              : activities.filter((a: any) => a.ACL != null && aclAllows(a.ACL, "r", caller)),
-          ),
+            caller.master ? onRecord : withReadAcl({ ...onRecord, ACL: { $exists: true } }, caller),
+          ],
         ];
+        // The newest `skip + limit` of each hold the page, whatever mix it is.
+        const upTo = opts.skip + opts.limit;
+        const parts = await Promise.all(sources.map(async ([type, where]) => {
+          try {
+            const [items, count] = await Promise.all([
+              upTo > 0 ? db.find(type, where, { order: "-createdAt,objectId", limit: upTo }) : [],
+              db.count(type, where),
+            ]);
+            // Normalizar: añadir _timelineType + _icon a cada item
+            const tagged = items.map((item: any) => ({
+              ...item,
+              _timelineType: type,
+              _icon: TIMELINE_ICON[type] ?? "circle",
+            }));
+            return { items: tagged, count };
+          } catch {
+            return { items: [], count: 0 };
+          }
+        }));
+        const all = parts.flatMap((p) => p.items);
 
         // Ordenar por createdAt descendente (más reciente primero)
         all.sort((a, b) => {
@@ -111,9 +113,8 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
           return tb - ta;
         });
 
-        const total = all.length;
-        const results = all.slice(opts.skip, opts.skip + opts.limit);
-        return { results, total, hasMore: opts.skip + opts.limit < total };
+        const total = parts.reduce((n, p) => n + p.count, 0);
+        return { results: all.slice(opts.skip, upTo), total, hasMore: upTo < total };
       },
     };
 
