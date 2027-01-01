@@ -92,7 +92,7 @@ export interface Listener {
   cookieSessionSecret?: string;
   /** Seconds. Without it the cookie ends with the browser and the session after 12 hours. */
   cookieSessionMaxAge?: number;
-  /** Where signed-out sessions are remembered: next to the configuration file, when there is one. */
+  /** Where signed-out sessions and used one-time codes are remembered: next to the configuration file, when there is one. */
   revokedFile?: string;
 }
 

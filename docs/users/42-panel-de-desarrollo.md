@@ -388,8 +388,9 @@ En Parse Dashboard es `agent.models`, con la clave del modelo en el panel. Aquí
   panel, también `/batch`, `/graphql` y las funciones.
 - Tras varios intentos fallidos desde una dirección, esa dirección espera. Muchos intentos contra un usuario hacen más
   lentas sus entradas, pero la contraseña y el código buenos siempre entran.
-- Cerrar sesión la anula en ese proceso y en un archivo junto a la configuración (`….signed-out.json`), que se lee al
-  arrancar; si el panel no puede escribirlo o tienes varias réplicas, cada una recuerda solo las suyas.
+- Cerrar sesión la anula, y un código de un solo uso deja de valer al usarlo, en ese proceso y en un archivo junto a la
+  configuración (`….signed-out.json`), que se lee al arrancar; si el panel no puede escribirlo o tienes varias réplicas,
+  cada una recuerda solo las suyas.
 - Las sesiones van en una cookie cifrada que JavaScript no puede leer, y cada escritura lleva un token contra peticiones
   de otras webs.
 - Cuando alguien con acceso completo deja el equipo, revisa también las API keys (`GET /zen/api-keys`) y los roles: las
