@@ -27,7 +27,7 @@ import {
 } from "../../state";
 import { tools } from "../../i18n/tools";
 import { zen, type ZenKey } from "../../i18n/zenith";
-import { Loaded } from "../../ui/Page";
+import { LatestOnly, Loaded } from "../../ui/Page";
 import { FormModal } from "../browser/dialogs/FormModal";
 import { StatusBadge } from "../tools/Cloud";
 import { readObject, useDates } from "../tools/format";
@@ -334,11 +334,13 @@ const messagesAtom = lines<Message>((id) => `/zen/webhooks/${id}/messages`);
 const ruleRunsAtom = lines<RuleRun>((id) => `/zen/automation/rules/${id}/logs?limit=50`);
 const membersAtom = lines<{ userId: string; role?: string }>((id) => `/tenants/${id}/members`);
 
-function ListModal<T>({ title, subject, list, empty, children }: {
+function ListModal<T>({ title, subject, list, empty, max = Infinity, children }: {
   title: string;
   subject: string;
   list: WritableAtom<Resource<T[]>, [], void>;
   empty: string;
+  /** How many Zenith gives at most, the newest. */
+  max?: number;
   children: (row: T) => ReactNode;
 }) {
   const open = useOpen();
@@ -348,7 +350,7 @@ function ListModal<T>({ title, subject, list, empty, children }: {
   return (
     <Modal open size="lg" fullScreen="compact" onOpenChange={(o) => !o && open(null)} title={title}>
       <Loaded of={current === subject ? resource : { status: "loading" }} reload={reload}>
-        {(rows) => rows.length ? <ul className="plain">{rows.map(children)}</ul> : <p className="muted">{empty}</p>}
+        {(rows) => rows.length ? <><LatestOnly rows={rows} max={max} /><ul className="plain">{rows.map(children)}</ul></> : <p className="muted">{empty}</p>}
       </Loaded>
     </Modal>
   );
@@ -357,7 +359,7 @@ function ListModal<T>({ title, subject, list, empty, children }: {
 function Deliveries({ dialog: { endpoint } }: { dialog: Of<"deliveries"> }) {
   const z = zen.useText();
   return (
-    <ListModal<Message> title={endpoint.name} subject={endpoint.objectId} list={messagesAtom} empty={z("noMessages")}>
+    <ListModal<Message> title={endpoint.name} subject={endpoint.objectId} list={messagesAtom} empty={z("noMessages")} max={100}>
       {(m) => <MessageLine key={m.messageId} endpoint={endpoint.objectId} message={m} />}
     </ListModal>
   );
@@ -476,7 +478,7 @@ function RunLine({ run }: { run: RuleRun }) {
 function RuleRuns({ dialog: { rule } }: { dialog: Of<"ruleRuns"> }) {
   const z = zen.useText();
   return (
-    <ListModal<RuleRun> title={rule.name} subject={rule.objectId} list={ruleRunsAtom} empty={z("noRuleRuns")}>
+    <ListModal<RuleRun> title={rule.name} subject={rule.objectId} list={ruleRunsAtom} empty={z("noRuleRuns")} max={50}>
       {(r) => <li key={r.objectId}><RunLine run={r} /></li>}
     </ListModal>
   );

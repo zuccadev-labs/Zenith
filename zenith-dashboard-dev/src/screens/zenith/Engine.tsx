@@ -57,7 +57,10 @@ function Queue() {
   const { date } = useDates();
   const operate = useOperate();
   const canWrite = useAtomValue(canWriteAtom);
+  const jobs = useAtomValue(queueAtom);
   return (
+    <>
+    <LatestOnly rows={jobs.data} max={100} />
     <Listing
       atom={queueAtom}
       caption={z("tab_queue")}
@@ -87,6 +90,7 @@ function Queue() {
         { key: "created", header: z("created"), render: (j) => date(j.createdAt) },
       ]}
     />
+    </>
   );
 }
 
