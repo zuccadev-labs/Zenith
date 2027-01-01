@@ -15,9 +15,9 @@
  * Servidor y app: ZENITH_SERVER_URL, ZENITH_APP_ID y ZENITH_MASTER_KEY (o el .env del proyecto).
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { loadZenConfig, zenApiCall } from "./_utils.ts";
+import { loadZenConfig, printable, zenApiCall } from "./_utils.ts";
 
-const HELP = `
+export const HELP = `
 zen tenants — clientes del servidor (pieza multiTenant)
 
   list                               Lista los clientes
@@ -68,7 +68,9 @@ export async function run(argv: string[]): Promise<void> {
       for (const t of results) {
         console.log(
           // Whether the customer signs in with its identity provider; the details are in --json.
-          `${t.tenantId}  ${t.status.padEnd(9)}  ${t.name}${t.oauth ? "  con OAuth" : ""}`,
+          `${t.tenantId}  ${t.status.padEnd(9)}  ${printable(t.name)}${
+            t.oauth ? "  con OAuth" : ""
+          }`,
         );
       }
       return;

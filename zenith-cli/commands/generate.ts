@@ -22,7 +22,7 @@ import { ensureDir } from "@std/fs/ensure-dir";
 import { join, relative, toFileUrl } from "@std/path";
 import type { ProjectRoutesConfig } from "@zuccadev-labs/zenith/openapi";
 import { parseArgs } from "@std/cli/parse-args";
-import { spinner } from "./_utils.ts";
+import { loadDotEnv, spinner } from "./_utils.ts";
 import {
   buildApiReference,
   GENERATED_MARK,
@@ -68,7 +68,7 @@ async function projectRoutesConfig(appId: string): Promise<ProjectRoutesConfig> 
     return { appId: cfg.appId ?? appId, features: cfg.features, topology: cfg.topology };
   } catch (e) {
     throw new Error(
-      `No se pudo cargar zen.config.ts (¿falta .env? usa: deno run --env-file=.env …): ${
+      `No se pudo cargar zen.config.ts (¿falta algo en .env o en el entorno?): ${
         (e as Error).message
       }`,
     );
@@ -77,7 +77,38 @@ async function projectRoutesConfig(appId: string): Promise<ProjectRoutesConfig> 
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
+export const HELP = `
+zen generate — Generador de artefactos del proyecto
+
+Uso:
+  zen generate docs      → OpenAPI, Postman y la referencia de la API en Markdown
+  zen generate openapi   → Solo la spec OpenAPI 3.1 JSON
+  zen generate schema    → Lista de schemas registrados
+  zen generate sdk       → Re-genera tipos TypeScript desde la spec
+
+Flags:
+  --out <dir>          Directorio de openapi.json y zenith.postman.json (default: ./docs)
+  --md-out <dir>       Directorio de la referencia en Markdown (default: ./docs/referencia)
+  --assets-url <url>   Desde dónde enlaza la referencia openapi.json y Postman
+                       (default: la ruta relativa de --md-out a --out)
+  --errors-url <url>   Página de códigos de error que enlaza la referencia (default: ninguna)
+  --all-features       Todas las piezas opcionales encendidas; cada ruta opcional, marcada
+  --url <url>          URL del servidor (default: http://localhost:1409)
+  --app-id <id>        App ID (default: my_app)
+  --title <text>       Título del API (default: Zenith API)
+  --version <v>        Versión del API (default: 1.0.0)
+  --json               Salida JSON cruda (para schema)
+
+'zen generate docs' escribe:
+  <--out>/openapi.json          → OpenAPI 3.1
+  <--out>/zenith.postman.json   → Colección Postman
+  <--md-out>/README.md          → Portada de la referencia (un área de zudocs)
+  <--md-out>/NN-<sección>.md    → Una página por etiqueta
+`;
+
 export async function run(args: string[]): Promise<void> {
+  // zen.config.ts reads .env, and so do the defaults below.
+  await loadDotEnv();
   const parsed = parseArgs(args, {
     string: ["out", "md-out", "assets-url", "errors-url", "url", "app-id", "title", "version"],
     boolean: ["json", "all-features"],
@@ -228,33 +259,6 @@ export async function run(args: string[]): Promise<void> {
     // ── Ayuda ─────────────────────────────────────────────────────────────
 
     default:
-      console.log(`
-zen generate — Generador de artefactos del proyecto
-
-Uso:
-  zen generate docs      → OpenAPI, Postman y la referencia de la API en Markdown
-  zen generate openapi   → Solo la spec OpenAPI 3.1 JSON
-  zen generate schema    → Lista de schemas registrados
-  zen generate sdk       → Re-genera tipos TypeScript desde la spec
-
-Flags:
-  --out <dir>          Directorio de openapi.json y zenith.postman.json (default: ./docs)
-  --md-out <dir>       Directorio de la referencia en Markdown (default: ./docs/referencia)
-  --assets-url <url>   Desde dónde enlaza la referencia openapi.json y Postman
-                       (default: la ruta relativa de --md-out a --out)
-  --errors-url <url>   Página de códigos de error que enlaza la referencia (default: ninguna)
-  --all-features       Todas las piezas opcionales encendidas; cada ruta opcional, marcada
-  --url <url>          URL del servidor (default: http://localhost:1409)
-  --app-id <id>        App ID (default: my_app)
-  --title <text>       Título del API (default: Zenith API)
-  --version <v>        Versión del API (default: 1.0.0)
-  --json               Salida JSON cruda (para schema)
-
-'zen generate docs' escribe:
-  <--out>/openapi.json          → OpenAPI 3.1
-  <--out>/zenith.postman.json   → Colección Postman
-  <--md-out>/README.md          → Portada de la referencia (un área de zudocs)
-  <--md-out>/NN-<sección>.md    → Una página por etiqueta
-      `);
+      throw new Error(`Subcomando desconocido: ${subCmd}. Usa: zen generate --help`);
   }
 }

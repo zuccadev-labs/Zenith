@@ -14,9 +14,9 @@
  * Servidor y app: ZENITH_SERVER_URL, ZENITH_APP_ID y ZENITH_MASTER_KEY (o el .env del proyecto).
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { credentialHeader, loadZenConfig, zenApiCall } from "./_utils.ts";
+import { loadZenConfig, zenApiCall, zenFetch } from "./_utils.ts";
 
-const HELP = `
+export const HELP = `
 zen licenses — licencias de micro-apps por cliente
 
   apps                                    Micro-apps declaradas (Zen.Apps.define) y sus planes
@@ -131,15 +131,13 @@ export async function run(argv: string[]): Promise<void> {
     case "usage": {
       const q = new URLSearchParams();
       if (args.month) q.set("month", args.month);
+      if (args.tenant) q.set("tenantId", args.tenant);
       if (args.csv) {
-        const res = await fetch(`${cfg.serverURL}/metering/usage.csv${q.size ? `?${q}` : ""}`, {
-          headers: { "x-parse-application-id": cfg.appId, ...credentialHeader(cfg) },
-        });
+        const res = await zenFetch(cfg, `/metering/usage.csv${q.size ? `?${q}` : ""}`);
         const text = await res.text();
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`);
         return void console.log(text.trimEnd());
       }
-      if (args.tenant) q.set("tenantId", args.tenant);
       const u = await zenApiCall(cfg, "GET", `/metering/usage${q.size ? `?${q}` : ""}`);
       if (args.json) return void console.log(JSON.stringify(u, null, 2));
       console.log(

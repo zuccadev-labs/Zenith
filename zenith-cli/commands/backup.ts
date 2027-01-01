@@ -29,7 +29,7 @@ import {
 } from "./_backup.ts";
 import { loadZenConfig, type ZenCLIConfig } from "./_utils.ts";
 
-const HELP = `
+export const HELP = `
 zen backup — copia una app entera en una carpeta
 
   zen backup [carpeta]       Por defecto, zenith-backup-<app>-<fecha>

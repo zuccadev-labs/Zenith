@@ -3,7 +3,7 @@
  *
  * Uso:
  *   zen calendar channels list
- *   zen calendar channels create --email sales@corp.com --provider google --name "Sales"
+ *   zen calendar channels create --email sales@corp.com --provider caldav --url https://dav.corp.com/sales/
  *   zen calendar channels delete <channelId>
  *   zen calendar sync   <channelId>
  *   zen calendar events list  [--channel <id>] [--from <ISO>] [--to <ISO>]
@@ -17,7 +17,40 @@
  *   zen calendar ics channel  <channelId>
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { loadZenConfig, printJson, printTable, spinner, zenApiCall } from "./_utils.ts";
+import {
+  channelCredentials,
+  loadZenConfig,
+  printJson,
+  printTable,
+  required,
+  spinner,
+  zenApiCall,
+} from "./_utils.ts";
+
+export const HELP = `
+zen calendar — Gestión de calendarios, eventos y booking
+
+Uso:
+  zen calendar channels list
+  zen calendar channels create --email <email> --provider caldav --url <https://…> [--user <usuario>]
+                               [--name <name>] [--timezone Europe/Madrid]
+  zen calendar channels create --email <email> --provider <outlook|ical|custom> [--name <name>]
+  zen calendar channels delete <channelId>
+  zen calendar sync   <channelId>
+  zen calendar events list    [--channel <id>] [--from <ISO>] [--to <ISO>]
+  zen calendar events create  --channel <id> --title <text> --start <ISO> --end <ISO>
+  zen calendar events delete  <eventId>
+  zen calendar conflicts      --channel <id> --start <ISO> --end <ISO>
+  zen calendar slots list     <channelId>
+  zen calendar slots create   <channelId> --start <ISO> --end <ISO> [--title <text>]
+  zen calendar slots book     <slotId> --email <email> [--name <name>]
+  zen calendar ics record     <ClassName> <objectId>
+  zen calendar ics channel    <channelId>
+
+Con caldav, la contraseña no va en la orden: la lee de ZENITH_CHANNEL_PASSWORD, la pregunta en el terminal o
+la toma de la entrada estándar. Un calendario de Google lo conecta su dueño desde tu app, con su permiso
+(POST /zen/calendar/channels/connect); los demás proveedores necesitan un adaptador tuyo.
+`;
 
 export async function run(args: string[]): Promise<void> {
   const parsed = parseArgs(args, {
@@ -31,14 +64,16 @@ export async function run(args: string[]): Promise<void> {
       "end",
       "from",
       "to",
-      "assign",
-      "name",
+      "url",
+      "user",
+      "timezone",
     ],
     boolean: ["json"],
   });
   const sub = String(parsed._[0] ?? "");
+  if (!sub) return void console.log(HELP);
   const sub2 = String(parsed._[1] ?? "");
-  const id = String(parsed._[2] ?? parsed._[1] ?? "");
+  const id = parsed._[2];
   const cfg = await loadZenConfig();
 
   // ── channels ──────────────────────────────────────────────────────────────
@@ -67,21 +102,27 @@ export async function run(args: string[]): Promise<void> {
           console.error("❌ --email y --provider son obligatorios");
           Deno.exit(1);
         }
+        const caldav = parsed.provider === "caldav";
+        if (caldav) required(parsed.url, "--url (la dirección https del calendario)");
         const res = await zenApiCall(cfg, "POST", "/zen/calendar/channels", {
           name: parsed.name ?? parsed.email,
           email: parsed.email,
           provider: parsed.provider,
+          url: parsed.url,
+          timezone: parsed.timezone,
+          ...(caldav ? { credentials: await channelCredentials(parsed.user) } : {}),
         });
         console.log(`✅ Canal creado: ${res.objectId} (${res.email})`);
         break;
       }
       case "delete": {
-        await zenApiCall(cfg, "DELETE", `/zen/calendar/channels/${id}`);
-        console.log(`✅ Canal ${id} eliminado.`);
+        const channelId = required(id, "<channelId>");
+        await zenApiCall(cfg, "DELETE", `/zen/calendar/channels/${channelId}`);
+        console.log(`✅ Canal ${channelId} eliminado.`);
         break;
       }
       default:
-        console.log("Subcomandos: list | create | delete");
+        throw new Error(`zen calendar ${sub}: list | create | delete`);
     }
     return;
   }
@@ -150,12 +191,13 @@ export async function run(args: string[]): Promise<void> {
       }
       case "cancel":
       case "delete": {
-        await zenApiCall(cfg, "DELETE", `/zen/calendar/events/${id}`);
+        const eventId = required(id, "<eventId>");
+        await zenApiCall(cfg, "DELETE", `/zen/calendar/events/${eventId}`);
         console.log(`✅ Evento cancelado.`);
         break;
       }
       default:
-        console.log("Subcomandos: list | create | delete");
+        throw new Error(`zen calendar ${sub}: list | create | delete`);
     }
     return;
   }
@@ -184,9 +226,9 @@ export async function run(args: string[]): Promise<void> {
   // ── slots ─────────────────────────────────────────────────────────────────
 
   if (sub === "slots") {
-    const channelId = String(parsed._[1] ?? "");
     switch (sub2) {
       case "list": {
+        const channelId = required(id, "<channelId>");
         const res = await zenApiCall(cfg, "GET", `/zen/calendar/channels/${channelId}/slots`);
         printTable(res.results, [
           "objectId",
@@ -204,6 +246,7 @@ export async function run(args: string[]): Promise<void> {
           console.error("❌ --start y --end requeridos");
           Deno.exit(1);
         }
+        const channelId = required(id, "<channelId>");
         const res = await zenApiCall(cfg, "POST", `/zen/calendar/channels/${channelId}/slots`, {
           startAt: parsed.start,
           endAt: parsed.end,
@@ -213,11 +256,8 @@ export async function run(args: string[]): Promise<void> {
         break;
       }
       case "book": {
-        const slotId = String(parsed._[2] ?? "");
-        if (!slotId || !parsed.email) {
-          console.error("❌ <slotId> y --email requeridos");
-          Deno.exit(1);
-        }
+        const slotId = required(id, "<slotId>");
+        required(parsed.email, "--email");
         const res = await zenApiCall(cfg, "POST", `/zen/calendar/slots/${slotId}/book`, {
           email: parsed.email,
           name: parsed.name,
@@ -227,7 +267,7 @@ export async function run(args: string[]): Promise<void> {
         break;
       }
       default:
-        console.log("Subcomandos: list | create | book");
+        throw new Error(`zen calendar ${sub}: list | create | book`);
     }
     return;
   }
@@ -235,33 +275,18 @@ export async function run(args: string[]): Promise<void> {
   // ── ics ───────────────────────────────────────────────────────────────────
 
   if (sub === "ics") {
-    const cfg2 = await loadZenConfig();
     if (sub2 === "record") {
-      const cls = String(parsed._[2] ?? "");
-      const tid = String(parsed._[3] ?? "");
-      console.log(`📅 iCal feed: ${cfg2.serverURL}/zen/calendar/ics/record/${cls}/${tid}`);
+      const cls = required(id, "<ClassName>");
+      const tid = required(parsed._[3], "<objectId>");
+      console.log(`📅 iCal feed: ${cfg.serverURL}/zen/calendar/ics/record/${cls}/${tid}`);
     } else if (sub2 === "channel") {
-      console.log(`📅 iCal feed: ${cfg2.serverURL}/zen/calendar/ics/channel/${id}`);
+      const channelId = required(id, "<channelId>");
+      console.log(`📅 iCal feed: ${cfg.serverURL}/zen/calendar/ics/channel/${channelId}`);
+    } else {
+      throw new Error("zen calendar ics: record | channel");
     }
     return;
   }
 
-  console.log(`
-zen calendar — Gestión de calendarios, eventos y booking
-
-Uso:
-  zen calendar channels list
-  zen calendar channels create --email <email> --provider <google|outlook|caldav|ical> [--name <name>]
-  zen calendar channels delete <channelId>
-  zen calendar sync   <channelId>
-  zen calendar events list    [--channel <id>] [--from <ISO>] [--to <ISO>]
-  zen calendar events create  --channel <id> --title <text> --start <ISO> --end <ISO>
-  zen calendar events delete  <eventId>
-  zen calendar conflicts      --channel <id> --start <ISO> --end <ISO>
-  zen calendar slots list     <channelId>
-  zen calendar slots create   <channelId> --start <ISO> --end <ISO> [--title <text>]
-  zen calendar slots book     <channelId> <slotId> --email <email> [--name <name>]
-  zen calendar ics record     <ClassName> <objectId>
-  zen calendar ics channel    <channelId>
-  `);
+  throw new Error(`Subcomando desconocido: ${sub}. Usa: zen calendar --help`);
 }

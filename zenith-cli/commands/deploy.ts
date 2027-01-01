@@ -27,12 +27,13 @@ const runDevCommand: DevRunner = async (name, args) => {
   return await devRunner(name, args);
 };
 
-const HELP = `zen deploy — compila el proyecto y lo despliega
+export const HELP = `zen deploy — compila el proyecto y lo despliega
 
   zen deploy [--target local|docker|k8s] [opciones]
 
   --target <t>        local (por defecto), docker (imagen) o k8s (manifiestos)
   --output <ruta>     dónde dejar el binario (por defecto ./zenith-server)
+  --include <ruta>    archivo o carpeta que el binario lleva dentro (se repite; ver zen compile)
   --tag <tag>         etiqueta de la imagen (por defecto latest)
   --registry <r>      repositorio de la imagen (docker)
   --dockerfile <f>    Dockerfile (por defecto ./Dockerfile)
@@ -42,9 +43,86 @@ const HELP = `zen deploy — compila el proyecto y lo despliega
   --dry-run           muestra el plan sin ejecutar nada
   -h, --help          esta ayuda`;
 
+/** The manifest of `--target k8s`. */
+export const manifestOf = (namespace: string, image: string): string =>
+  `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zenith-server
+  namespace: ${namespace}
+  labels:
+    app: zenith
+spec:
+  # One: the uploaded files are in the pod's own disk. More replicas need them shared.
+  replicas: 1
+  selector:
+    matchLabels: { app: zenith }
+  template:
+    metadata:
+      labels: { app: zenith }
+    spec:
+      containers:
+      - name: zenith
+        image: ${image}
+        ports:
+        - containerPort: 1409
+        env:
+        - name: ZENITH_PORT
+          value: "1409"
+        - name: ZENITH_APP_ID
+          valueFrom:
+            secretKeyRef: { name: zenith-secrets, key: app-id }
+        - name: ZENITH_MASTER_KEY
+          valueFrom:
+            secretKeyRef: { name: zenith-secrets, key: master-key }
+        - name: ZENITH_DATABASE_URI
+          valueFrom:
+            secretKeyRef: { name: zenith-secrets, key: database-uri }
+        resources:
+          requests: { cpu: "500m", memory: "512Mi" }
+          limits:   { cpu: "2",    memory: "2Gi"  }
+        # One hour: the migrations of an engine update run before it listens. Until it passes, liveness waits.
+        startupProbe:
+          httpGet: { path: /healthz, port: 1409 }
+          failureThreshold: 720
+          periodSeconds: 5
+        # /healthz and /readyz answer without the Application-Id (.zenith/entry.ts); /readyz checks the database.
+        livenessProbe:
+          httpGet: { path: /healthz, port: 1409 }
+          periodSeconds: 10
+        readinessProbe:
+          httpGet: { path: /readyz, port: 1409 }
+          periodSeconds: 5
+          timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zenith-service
+  namespace: ${namespace}
+spec:
+  selector: { app: zenith }
+  ports:
+  - port: 80
+    targetPort: 1409
+  # Inside the cluster only: plain HTTP. An Ingress with a certificate publishes it.
+  type: ClusterIP
+`.trim();
+
 export async function run(args: string[]): Promise<void> {
   const parsed = parseArgs(args, {
-    string: ["target", "tag", "registry", "namespace", "output", "dockerfile", "context"],
+    string: [
+      "target",
+      "tag",
+      "registry",
+      "namespace",
+      "output",
+      "dockerfile",
+      "context",
+      "include",
+    ],
+    collect: ["include"],
     boolean: ["dry-run", "push", "help"],
     alias: { h: "help" },
     default: { target: "local", tag: "latest" },
@@ -52,6 +130,10 @@ export async function run(args: string[]): Promise<void> {
   if (parsed.help) {
     console.log(HELP);
     return;
+  }
+
+  if (!["local", "docker", "k8s"].includes(parsed.target)) {
+    throw new Error(`Target desconocido: ${parsed.target}. Usa: local | docker | k8s`);
   }
 
   const cwd = Deno.cwd();
@@ -81,13 +163,17 @@ export async function run(args: string[]): Promise<void> {
   // ── Paso 1: Compilar binario ───────────────────────────────────────────────
 
   // The same binary as `zen compile`: the project, with cloud/ and plugins/ linked in.
-  await runDevCommand("compile", ["--output", outputBin]);
+  await runDevCommand("compile", [
+    "--output",
+    outputBin,
+    ...parsed.include.flatMap((path) => ["--include", path]),
+  ]);
 
   // ── Paso 2: Target-specific deployment ────────────────────────────────────
 
   if (parsed.target === "local") {
     console.log(`\n✅ Binario listo: ${outputBin}`);
-    console.log(`   Ejecutar con: ./zenith-server`);
+    console.log(`   Ejecutar con: ${outputBin}`);
     return;
   }
 
@@ -119,74 +205,17 @@ export async function run(args: string[]): Promise<void> {
   }
 
   if (parsed.target === "k8s") {
-    const namespace = parsed.namespace ?? "zenith";
-    const manifest = `
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: zenith-server
-  namespace: ${namespace}
-  labels:
-    app: zenith
-spec:
-  replicas: 3
-  selector:
-    matchLabels: { app: zenith }
-  template:
-    metadata:
-      labels: { app: zenith }
-    spec:
-      containers:
-      - name: zenith
-        image: ${dockerImage}
-        ports:
-        - containerPort: 1409
-        env:
-        - name: ZENITH_PORT
-          value: "1409"
-        - name: ZENITH_APP_ID
-          valueFrom:
-            secretKeyRef: { name: zenith-secrets, key: app-id }
-        - name: ZENITH_MASTER_KEY
-          valueFrom:
-            secretKeyRef: { name: zenith-secrets, key: master-key }
-        - name: ZENITH_DATABASE_URI
-          valueFrom:
-            secretKeyRef: { name: zenith-secrets, key: database-uri }
-        resources:
-          requests: { cpu: "500m", memory: "512Mi" }
-          limits:   { cpu: "2",    memory: "2Gi"  }
-        # /healthz and /readyz answer without the Application-Id (.zenith/entry.ts); /readyz checks the database.
-        livenessProbe:
-          httpGet: { path: /healthz, port: 1409 }
-          initialDelaySeconds: 15
-          periodSeconds: 10
-        readinessProbe:
-          httpGet: { path: /readyz, port: 1409 }
-          initialDelaySeconds: 10
-          periodSeconds: 5
-          timeoutSeconds: 3
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: zenith-service
-  namespace: ${namespace}
-spec:
-  selector: { app: zenith }
-  ports:
-  - port: 80
-    targetPort: 1409
-  type: LoadBalancer
-`.trim();
+    const manifest = manifestOf(parsed.namespace ?? "zenith", dockerImage);
 
     const manifestPath = join(cwd, "k8s", "zenith-deploy.yaml");
     await Deno.mkdir(join(cwd, "k8s"), { recursive: true });
     await Deno.writeTextFile(manifestPath, manifest);
     console.log(`\n✅ Manifiesto Kubernetes generado: ${manifestPath}`);
+    console.log(
+      "   Una réplica y sin salida a internet. Antes de aplicarlo faltan el secret, el Ingress con TLS, el " +
+        "volumen de los archivos y engine-auth («El comando zen» en la documentación).",
+    );
     console.log(`   Aplicar con: kubectl apply -f ${manifestPath}`);
     return;
   }
-
-  console.log(`❌ Target desconocido: ${parsed.target}. Usa: local | docker | k8s`);
 }

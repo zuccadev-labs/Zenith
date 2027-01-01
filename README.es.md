@@ -51,7 +51,8 @@ miapp/
 ├── cloud/main.ts   Cloud Code: Zen.Cloud.define(...), triggers
 ├── plugins/        plugins propios
 ├── .env            secretos: master key aleatoria, URI de MongoDB (no se sube a git)
-├── .gitignore      .env, .zenith/, node_modules/ y el binario
+├── .gitignore      .env, .zenith/ (salvo las claves de confianza), node_modules/ y el binario
+├── .dockerignore   deja .env fuera de docker build
 └── deno.json       @zuccadev-labs/zenith → el motor
 ```
 

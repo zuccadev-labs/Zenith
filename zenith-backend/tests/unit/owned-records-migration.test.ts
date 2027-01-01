@@ -111,6 +111,9 @@ Deno.test("the CRM trait registers its migration with the migration trait", asyn
   await quiet(() => migrations.migrate());
   assertEquals(db.rows._Migration.map((m: any) => m.name), ["crm_001_owner_acl"]);
   assertEquals(aclOf(db, "Deal"), { d1: { u1: { r: true, w: true } } });
+  // One of the engine's own: a rollback leaves it; reverting it is an explicit call.
   await quiet(() => migrations.rollback(1));
+  assertEquals(aclOf(db, "Deal"), { d1: { u1: { r: true, w: true } } });
+  await quiet(() => migrations.runDown("crm_001_owner_acl"));
   assertEquals(aclOf(db, "Deal"), { d1: null });
 });

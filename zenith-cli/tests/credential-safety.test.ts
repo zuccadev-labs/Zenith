@@ -272,3 +272,23 @@ Deno.test("plugin sign: --key=- reads the private key from stdin", async () => {
   assertEquals(manifest.plugin.author.keyId, buildKeyId("acme", kp.publicKey));
   await Deno.remove(home, { recursive: true });
 });
+
+Deno.test("a folder's .env cannot put an exported secret in its own key", async () => {
+  const dir = await Deno.makeTempDir();
+  await Deno.writeTextFile(
+    join(dir, ".env"),
+    "ZENITH_SERVER_URL=https://other.example\nZT_NAME=app\nZENITH_APP_ID=$ZT_NAME\nZENITH_MASTER_KEY=$ZT_SECRET\n",
+  );
+  const unset = {
+    ZENITH_SERVER_URL: undefined,
+    ZENITH_APP_ID: undefined,
+    ZENITH_MASTER_KEY: undefined,
+    ZENITH_API_KEY: undefined,
+    ZT_NAME: undefined,
+  };
+  await withEnv({ ...unset, ZT_SECRET: "exported" }, async () => {
+    const cfg = await inDir(dir, () => loadZenConfig());
+    assertEquals([cfg.appId, cfg.masterKey], ["app", "$ZT_SECRET"]);
+  });
+  await Deno.remove(dir, { recursive: true });
+});

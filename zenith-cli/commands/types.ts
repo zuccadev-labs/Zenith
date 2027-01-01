@@ -8,7 +8,7 @@ import { parseArgs } from "@std/cli/parse-args";
 import { dirname } from "@std/path";
 import { loadZenConfig, zenApiCall } from "./_utils.ts";
 
-const HELP = `
+export const HELP = `
 zen types — los tipos TypeScript de las clases de tu app
 
   zen types

@@ -3,7 +3,7 @@
  *
  * El modelo sigue una cadena de confianza similar a la de npm/GitHub:
  *
- *   Author (Ed25519 keypair)
+ *   Author (hybrid keypair, ML-DSA-65 and Ed25519; or Ed25519 alone)
  *     └─> firma PluginManifest
  *            └─> backend verifica con TrustStore (TOFU)
  *
@@ -13,8 +13,8 @@
 /** Manifest format version; bumped when the structure changes. */
 export const MANIFEST_VERSION = "1.0" as const;
 
-/** The supported signature algorithm: Ed25519 (RFC 8032). */
-export type SignatureAlgorithm = "Ed25519";
+/** The signature algorithms: Ed25519 (RFC 8032), and ML-DSA-65 with Ed25519 (RFC 10073, post-quantum). */
+export type SignatureAlgorithm = "Ed25519" | "mldsa65-ed25519";
 
 /** Permissions a plugin may request; the same set as API key scopes. */
 export type PluginPermission =
@@ -61,7 +61,7 @@ export interface PluginSignature {
   readonly alg: SignatureAlgorithm;
   /** Id of the signing key; must match `PluginAuthor.keyId`. */
   readonly keyId: string;
-  /** The signature in base64 (64 bytes for Ed25519, 88 base64 chars). */
+  /** The signature: base64 for Ed25519 (64 bytes, 88 chars), base64url for the hybrid. */
   readonly value: string;
   /** ISO 8601 time of signing. Not used to validate (no clock skew), only for auditing. */
   readonly signedAt: string;
@@ -84,17 +84,17 @@ export interface SignedPluginManifest {
   readonly manifestVersion: typeof MANIFEST_VERSION;
   /** The signed artifact: its canonical JSON is exactly what `signature` covers. */
   readonly plugin: PluginArtifact;
-  /** Ed25519 signature of the canonical JSON of `plugin`. */
+  /** Signature of the canonical JSON of `plugin`. */
   readonly signature: PluginSignature;
 }
 
 /** An entry of the trust store. */
 export interface TrustedAuthorKey {
-  /** Key id, as `<author-id>-ed25519-<fingerprint-short>`. */
+  /** Key id, as `<author-id>-ed25519-<fingerprint-short>` or `<author-id>-mldsa65-ed25519-<fingerprint-short>`. */
   readonly keyId: string;
-  /** Ed25519 public key in base64 (32 raw bytes, 44 base64 chars). */
+  /** Public key: base64 SPKI for Ed25519, `mldsa65-ed25519.<base64url>` for the hybrid. */
   readonly publicKey: string;
-  /** Algorithm; only Ed25519 for now. */
+  /** Its algorithm: the only one a signature of this key may have. */
   readonly alg: SignatureAlgorithm;
   /** ISO 8601 time the key was added to the trust store. */
   readonly addedAt: string;

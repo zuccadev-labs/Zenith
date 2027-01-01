@@ -26,6 +26,8 @@ zen deploy --target docker  # además, docker build con tu ./Dockerfile
 zen deploy --target k8s     # además, escribe k8s/zenith-deploy.yaml, sin aplicarlo
 ```
 
+El manifiesto es un punto de partida: [lo que le falta](./19-cli-zen.md#lo-que-falta-en-el-manifiesto-de-kubernetes).
+
 Las opciones de cada destino están en [El comando zen](./19-cli-zen.md#zen-deploy).
 
 ## Qué cambia en modo producción
@@ -67,6 +69,9 @@ firmado:
 ```bash
 zen plugin sign plugins/my-plugin.ts --author=acme
 ```
+
+El trust store del proyecto es `.zenith/trusted-keys.json` (`zen plugin trust`) y va en git: sin él, una compilación del CI no
+comprueba las firmas.
 
 Un plugin sin manifiesto, con una firma que no cuadra o con un hash distinto detiene el arranque.
 

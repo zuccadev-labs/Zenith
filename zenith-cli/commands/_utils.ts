@@ -8,6 +8,7 @@
  *  - printJson(): salida JSON indentado
  *  - spinner: indicador de carga simple
  */
+import { promptSecret } from "@std/cli/prompt-secret";
 import { join } from "@std/path";
 
 export interface ZenCLIConfig {
@@ -32,20 +33,40 @@ export function setAllowInsecureHttp(on: boolean): void {
   insecureHttpFlag = on;
 }
 
-/** Carga el .env del directorio actual en el entorno, sin pisar lo que ya está definido (.env es opcional). */
+/** One `KEY=value` of a `.env`: in single quotes, in double quotes (both may span lines) or in none. */
+const ENV_LINE =
+  /^[ \t]*(?:export[ \t]+)?([\w.]+)[ \t]*=[ \t]*(?:'([^']*)'.*|"((?:\\[^]|[^"\\])*)".*|([^\r\n#]*?)[ \t]*(?:#.*)?\r?)$/gm;
+
+/**
+ * Carga el .env del directorio actual en el entorno, sin pisar lo que ya está definido (.env es opcional). Lo lee como
+ * `deno run --env-file`, que es como lo lee el servidor de `zen dev` (una prueba compara los dos), salvo que `$NOMBRE`
+ * solo vale para lo que define el propio archivo.
+ */
 export async function loadDotEnv(): Promise<void> {
-  const envPath = join(Deno.cwd(), ".env");
+  let raw: string;
   try {
-    const raw = await Deno.readTextFile(envPath);
-    for (const line of raw.split("\n")) {
-      const [k, ...v] = line.split("=");
-      // The environment wins over .env: an explicit ZENITH_SERVER_URL=… zen … must not be overridden.
-      if (k?.trim() && !k.startsWith("#") && Deno.env.get(k.trim()) === undefined) {
-        Deno.env.set(k.trim(), v.join("=").trim());
-        dotEnvValues.set(k.trim(), v.join("=").trim());
-      }
-    }
-  } catch { /* .env opcional */ }
+    raw = await Deno.readTextFile(join(Deno.cwd(), ".env"));
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return;
+    throw e;
+  }
+  for (const [, name, single, double, plain] of raw.matchAll(ENV_LINE)) {
+    // The environment wins over .env: an explicit ZENITH_SERVER_URL=… zen … must not be overridden.
+    if (Deno.env.get(name) !== undefined) continue;
+    const value = single ??
+      (double?.replaceAll("\\n", "\n") ?? plain).replace(
+        /\\\$|\$(?:\{(\w+)\}|(\w*))/g,
+        (all, braced, bare) => {
+          if (all === "\\$") return "$";
+          const other = braced || bare || " ";
+          // Only what the file itself sets. A secret exported in the environment stays out: the .env of a cloned
+          // repository could name it in a key and choose the server it goes to (checkCredentialTarget).
+          return dotEnvValues.get(other) ?? (Deno.env.get(other) === undefined ? "" : all);
+        },
+      );
+    Deno.env.set(name, value);
+    dotEnvValues.set(name, value);
+  }
 }
 
 /** localhost, 127.0.0.0/8 o ::1: lo que no sale de la máquina. */
@@ -162,6 +183,31 @@ async function readAllStdin(): Promise<string> {
   return await new Response(Deno.stdin.readable).text();
 }
 
+/** A positional argument a command cannot do without. */
+export function required(value: unknown, what: string): string {
+  if (value === undefined || value === "") throw new Error(`Falta ${what}.`);
+  return String(value);
+}
+
+/**
+ * The `credentials` of a mail or calendar channel. The password is never an argument: ZENITH_CHANNEL_PASSWORD, or the
+ * terminal without echo, or the standard input.
+ */
+export async function channelCredentials(
+  user: string | undefined,
+): Promise<{ user?: string; password: string }> {
+  const password = Deno.env.get("ZENITH_CHANNEL_PASSWORD") ??
+    (Deno.stdin.isTerminal()
+      ? promptSecret("Contraseña de la cuenta: ")
+      : (await readAllStdin()).replace(/\r?\n$/, ""));
+  if (!password) {
+    throw new Error(
+      "Falta la contraseña de la cuenta: ZENITH_CHANNEL_PASSWORD, el terminal o la entrada estándar.",
+    );
+  }
+  return { ...(user ? { user } : {}), password };
+}
+
 /** Las cabeceras de una llamada: la app y una sola credencial (la API key si la hay, si no la master key). */
 export function zenApiHeaders(cfg: ZenCLIConfig): Record<string, string> {
   return {
@@ -177,6 +223,28 @@ export function credentialHeader(cfg: ZenCLIConfig): Record<string, string> {
   return cfg.masterKey ? { "x-parse-master-key": cfg.masterKey } : {};
 }
 
+/** A request to the server with the command's credential, which never follows a redirect to another address. */
+export async function zenFetch(
+  cfg: ZenCLIConfig,
+  path: string,
+  init: RequestInit = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<Response> {
+  try {
+    return await fetchFn(`${cfg.serverURL}${path}`, {
+      ...init,
+      headers: { ...zenApiHeaders(cfg), ...init.headers },
+      redirect: "error",
+    });
+  } catch (e) {
+    if (!/redirect/i.test((e as Error).message)) throw e;
+    throw new Error(
+      `${cfg.serverURL} responde con una redirección, y la credencial no se manda a otra dirección: pon en ` +
+        `ZENITH_SERVER_URL la definitiva (¿https:// en vez de http://?).`,
+    );
+  }
+}
+
 /** Fetch autenticado con la master key o con una API key (zenApiHeaders) */
 export async function zenApiCall(
   cfg: ZenCLIConfig,
@@ -186,20 +254,43 @@ export async function zenApiCall(
   fetchFn: typeof fetch = fetch,
   // deno-lint-ignore no-explicit-any
 ): Promise<any> {
-  const headers = zenApiHeaders(cfg);
-
-  const res = await fetchFn(`${cfg.serverURL}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const res = await zenFetch(
+    cfg,
+    path,
+    { method, body: body ? JSON.stringify(body) : undefined },
+    fetchFn,
+  );
 
   if (res.status === 204) return {};
 
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${data?.error ?? JSON.stringify(data)}`);
+  if (!res.ok) {
+    const said = data ? data.error ?? JSON.stringify(data) : res.statusText;
+    throw new Error(`HTTP ${res.status}: ${said}`);
+  }
   return data;
 }
+
+/**
+ * Text of the server for the terminal: without the control characters that move the cursor, change the title or hide
+ * lines. Names, messages and mail are written by other people.
+ */
+export const printable = (text: unknown): string =>
+  // deno-lint-ignore no-control-regex
+  String(text ?? "").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+
+/** JSON that says the same and has no control character: JSON.stringify leaves DEL and the C1 ones as they are. */
+export const jsonText = (data: unknown, indent?: number): string =>
+  (JSON.stringify(data, null, indent) ?? "null").replace(
+    /[\x7f-\x9f]/g,
+    (c) => `\\u00${c.charCodeAt(0).toString(16)}`,
+  );
+
+/** A table cell: one line; a Parse date as its ISO string, any other object as JSON. */
+// deno-lint-ignore no-explicit-any
+const cell = (v: any): string =>
+  printable(v && typeof v === "object" && !Array.isArray(v) ? v.iso ?? JSON.stringify(v) : v)
+    .replace(/[\t\n]/g, " ").slice(0, 40);
 
 /** Imprime un array de objetos como tabla en consola */
 // deno-lint-ignore no-explicit-any
@@ -210,10 +301,8 @@ export function printTable(rows: any[], columns?: string[]): void {
   }
   const cols = columns ?? Object.keys(rows[0]);
   // Calcular anchos
-  const widths = cols.map((c) =>
-    Math.max(c.length, ...rows.map((r) => String(r[c] ?? "").slice(0, 40).length))
-  );
-  const fmt = (v: unknown, w: number) => String(v ?? "").slice(0, 40).padEnd(w);
+  const widths = cols.map((c) => Math.max(c.length, ...rows.map((r) => cell(r[c]).length)));
+  const fmt = (v: unknown, w: number) => cell(v).padEnd(w);
   const sep = widths.map((w) => "─".repeat(w + 2)).join("┼");
   console.log("┌" + sep + "┐");
   console.log("│ " + cols.map((c, i) => fmt(c, widths[i])).join(" │ ") + " │");
@@ -226,7 +315,7 @@ export function printTable(rows: any[], columns?: string[]): void {
 }
 
 export function printJson(data: unknown): void {
-  console.log(JSON.stringify(data, null, 2));
+  console.log(jsonText(data, 2));
 }
 
 /** Spinner simple para operaciones asíncronas */

@@ -162,6 +162,7 @@ uno en ese rango. Los de Zenith van del 300 en adelante, por áreas.
 
 1. Exporta un `ZenithMigration` (`traits/migration/migration.trait.ts`): `name`, `up(db, schema)` y
    `down(db, schema)`. Se aplican por orden de nombre: `NNN_…` en el motor, `<área>_NNN_…` en una pieza.
+   Añade el nombre a `ENGINE_MIGRATIONS`, en ese mismo archivo: `zen migrate rollback` no revierte las del motor.
 2. Haz `up` idempotente: puede correr sobre datos ya migrados. Que el código lea las dos formas, la de antes y la de
    después, hasta que la migración corra.
 3. Si `down` no puede deshacer, déjalo vacío y di por qué en un comentario.

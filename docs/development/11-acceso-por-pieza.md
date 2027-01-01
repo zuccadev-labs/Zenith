@@ -136,8 +136,9 @@ Lo escribe el servidor al crear; el código común está en `zenith-backend/src/
 
 Para que los registros de antes no desaparezcan para sus dueños, cada pieza registra una migración que les da el ACL
 de su dueño. Solo toca registros sin `ACL`, con una escritura condicional, así que se puede repetir; lo que escribe
-lleva `_aclMigrated: true` y `zen migrate rollback` quita solo eso. Un registro sin dueño reconocible se queda como
-estaba, solo para la master key.
+lleva `_aclMigrated: true` y su `down` quita solo eso. `zen migrate rollback` no toca estas migraciones, que son del motor:
+se revierten a propósito, desde código, con `engine.migrations.runDown("<nombre>")`. Un registro sin dueño reconocible se
+queda como estaba, solo para la master key.
 
 | Migración                | Clases                                                             | Dueño                                               |
 | ------------------------ | ------------------------------------------------------------------ | --------------------------------------------------- |
@@ -301,8 +302,9 @@ La migración `erp_001_order_class` mueve las órdenes del ERP que ya estén en 
 - **Con el mismo `objectId`**, así que las entradas de `ERP_Audit` y los eventos siguen apuntando a la orden.
 - **Se puede repetir:** copia cada orden solo si `ErpOrder` no la tiene y después la borra de `Order`; una ejecución
   cortada a medias termina en la siguiente.
-- **Se puede revertir:** `zen migrate rollback` devuelve a `Order` todas las de `ErpOrder`, también las creadas
-  después, para que la versión anterior del motor las vea.
+- **Se puede revertir** desde código, con `engine.migrations.runDown("erp_001_order_class")`: devuelve a `Order` todas las
+  de `ErpOrder`, también las creadas después, para que la versión anterior del motor las vea. `zen migrate rollback` no
+  toca las migraciones del motor.
 
 La pieza ERP la registra sola cuando las migraciones están compuestas: el servidor la aplica al arrancar, y en un
 proyecto aparece en `zen migrate status` y se aplica con `zen migrate run`. También se exporta como

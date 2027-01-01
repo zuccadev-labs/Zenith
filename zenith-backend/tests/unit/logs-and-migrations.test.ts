@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { LogBuffer, parseLogQuery } from "../../src/traits/observability/log-buffer.ts";
 import { ObservabilityTrait } from "../../src/traits/observability/observability.trait.ts";
-import { MigrationTrait } from "../../src/traits/migration/migration.trait.ts";
+import { ENGINE_MIGRATIONS, MigrationTrait } from "../../src/traits/migration/migration.trait.ts";
 import { ZenithError } from "../../src/core/errors.ts";
 import { fakeDb } from "./_fake_db.ts";
 
@@ -169,6 +169,62 @@ Deno.test("migrations: status, run in name order, rollback; all master only", as
     new Request("http://x", { method: "POST", body: JSON.stringify({ steps: 0 }) }),
   );
   assertEquals(bad.status, 400);
+});
+
+Deno.test("migrations: rollback undoes the project's last applied one, never the engine's", async () => {
+  const { db, runner, routes } = migrations();
+  const undone: string[] = [];
+  const names = ["20260101000000_first", "20250101000000_late", "old_one", "erp_002_customer_acl"];
+  for (const name of names) {
+    runner.register({
+      name,
+      up: async () => {},
+      down: async () => void undone.push(name),
+    });
+  }
+  const at = (day: string) => `${day}T00:00:00.000Z`;
+  db.rows._Migration = [
+    { name: names[0], appliedAt: at("2026-01-02") },
+    { name: names[1], appliedAt: at("2026-03-01") },
+    // A record without `appliedAt` counts from when it was written.
+    { name: names[2], createdAt: at("2026-02-01") },
+    { name: names[3], appliedAt: at("2026-12-01") },
+  ];
+
+  const st = await (await route(routes, "GET", "/zen/migrations/status").handler(
+    new Request("http://x"),
+  )).json();
+  assertEquals(
+    st.migrations.filter((m: any) => m.engine).map((m: any) => m.name),
+    ["erp_002_customer_acl"],
+  );
+  assert(st.migrations.every((m: any) => m.appliedAt));
+
+  assertEquals((await silently(() => runner.rollback(1)) as any).reverted, 1);
+  assertEquals(undone, [names[1]], "the last one applied, whatever its name");
+  assertEquals((await silently(() => runner.rollback(100)) as any).reverted, 2);
+  assertEquals(undone, [names[1], names[2], names[0]]);
+  assertEquals([...runner.appliedMigrations], ["erp_002_customer_acl"]);
+});
+
+Deno.test("migrations: ENGINE_MIGRATIONS lists every one the engine registers", async () => {
+  const found = new Set<string>();
+  const read = async (dir: URL): Promise<void> => {
+    for await (const e of Deno.readDir(dir)) {
+      const at = new URL(e.name + (e.isDirectory ? "/" : ""), dir);
+      if (e.isDirectory) await read(at);
+      else if (e.name.endsWith(".ts") && e.name !== "migration.trait.ts") {
+        const source = await Deno.readTextFile(at);
+        for (const m of source.matchAll(/^\s+(?:name: )?"((?:[a-z]+_)?\d{3}_[a-z_]+)",$/gm)) {
+          found.add(m[1]);
+        }
+      }
+    }
+  };
+  await read(new URL("../../src/", import.meta.url));
+  // A project registers this one itself, under the name of its own file.
+  assert(found.delete("ecommerce_001_owner_id"));
+  assertEquals([...found].sort(), [...ENGINE_MIGRATIONS].sort());
 });
 
 Deno.test("migrations: a failed run is reported and does not count as applied", async () => {
