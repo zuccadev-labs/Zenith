@@ -43,6 +43,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Runs `step` page by page until the server answers `done`. */
 async function pages(
   label: string,
+  // deno-lint-ignore no-explicit-any
   step: (skip: number) => Promise<Record<string, any>>,
   wait: (ms: number) => Promise<unknown> = sleep,
 ): Promise<number> {
@@ -91,6 +92,7 @@ export async function run(
       console.log(`Proveedor: ${s.provider ?? "sin cargar"}`);
       if (!s.classes.length) console.log("Ninguna clase tiene campos sensibles.");
       for (const c of s.classes) {
+        // deno-lint-ignore no-explicit-any
         const fields = c.fields.map((f: Record<string, any>) =>
           `${f.name}${f.searchable ? " (buscable)" : ""}${f.encrypting ? " [migrando]" : ""}`
         );
@@ -143,6 +145,7 @@ export async function run(
       if (!tenant) throw new Error("Uso: zen fields shred --tenant <id> --yes");
       if (!args.yes) {
         const s = await call("/status");
+        // deno-lint-ignore no-explicit-any
         const keys = (s.keys as Array<Record<string, any>>).filter((k) =>
           String(k.tenant).endsWith(`/${tenant}`)
         );

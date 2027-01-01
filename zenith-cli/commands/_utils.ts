@@ -184,6 +184,7 @@ export async function zenApiCall(
   path: string,
   body?: unknown,
   fetchFn: typeof fetch = fetch,
+  // deno-lint-ignore no-explicit-any
 ): Promise<any> {
   const headers = zenApiHeaders(cfg);
 
@@ -201,6 +202,7 @@ export async function zenApiCall(
 }
 
 /** Imprime un array de objetos como tabla en consola */
+// deno-lint-ignore no-explicit-any
 export function printTable(rows: any[], columns?: string[]): void {
   if (!rows?.length) {
     console.log("(sin resultados)");

@@ -88,11 +88,7 @@ zenith:
   port: 1409
 
 # ── Environment Variables ────────────────────────────────────────────────────
-env:
-  - name: DENO_ENV
-    value: production
-  - name: LOG_LEVEL
-    value: info
+env: []
   # engine-auth (users and sessions). Without ENGINE_AUTH_ISSUER the user routes answer 503 and every
   # request is anonymous; with it, a missing client id, audience or ENGINE_AUTH_SESSION_KEY (in the secret)
   # stops the boot. Each variable can be set per app with the APP1_/APP2_ prefix (APP2_ENGINE_AUTH_AUDIENCE).

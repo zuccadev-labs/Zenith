@@ -659,6 +659,8 @@ jobs:
           deno-version: ${{ env.DENO_VERSION }}
       - name: Format
         run: deno fmt --check
+      - name: Lint
+        run: deno lint
       - name: Typecheck
         run: deno check --frozen zen.ts mod.ts
       - name: Dependency vulnerabilities (deno audit)

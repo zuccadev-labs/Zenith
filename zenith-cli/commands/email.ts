@@ -124,7 +124,7 @@ export async function run(args: string[]): Promise<void> {
           console.error("❌ --assign <userId> requerido");
           Deno.exit(1);
         }
-        const res = await zenApiCall(cfg, "POST", `/zen/email/threads/${id}/assign`, {
+        await zenApiCall(cfg, "POST", `/zen/email/threads/${id}/assign`, {
           userId: parsed.assign,
         });
         console.log(`✅ Hilo asignado a: ${parsed.assign}`);

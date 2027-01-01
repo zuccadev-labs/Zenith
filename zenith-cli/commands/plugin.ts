@@ -27,12 +27,15 @@ import {
   addKey,
   buildKeyId,
   buildPluginArtifact,
+  findKey,
   generateKeyPair,
   loadMergedTrustStore,
+  loadTrustStore,
   parseManifest,
   type PluginPermission,
   projectTrustPath,
   publicKeyFromPrivate,
+  removeKey,
   revokeKey,
   saveTrustStore,
   sha256OfFile,
@@ -271,27 +274,19 @@ async function cmdTrust(args: string[]): Promise<void> {
   const flags = parseFlags(args.slice(2));
   const projectPath = projectTrustPath();
 
-  const trust = await loadMergedTrustStore();
-  // Filtrar las del project (reemplazar)
-  const others = trust.keys.filter((k) => k.keyId !== keyId);
-  const updated = {
-    version: "1.0" as const,
-    keys: [
-      ...others.filter((k) => !projectPath.includes("/")), // noop: mantenemos del global
-      {
-        keyId,
-        publicKey: publicKeyB64,
-        alg: "Ed25519" as const,
-        addedAt: new Date().toISOString(),
-        addedBy: "user" as const,
-        ...(flags.label ? { label: flags.label } : {}),
-      },
-    ],
-  };
-
-  // Persistir solo en project store
-  const projectStore = { version: "1.0" as const, keys: updated.keys };
-  await saveTrustStore(projectPath, projectStore);
+  // Only the project's own file changes: its other keys stay, the revoked ones too.
+  const store = removeKey(await loadTrustStore(projectPath), keyId);
+  await saveTrustStore(
+    projectPath,
+    addKey(store, {
+      keyId,
+      publicKey: publicKeyB64,
+      alg: "Ed25519",
+      addedAt: new Date().toISOString(),
+      addedBy: "user",
+      ...(flags.label ? { label: flags.label } : {}),
+    }),
+  );
   printOk(`Clave ${keyId} agregada al trust store del proyecto (${projectPath})`);
 }
 
@@ -304,15 +299,14 @@ async function cmdRevoke(args: string[]): Promise<void> {
   const reason = flags.reason || "Manually revoked";
   const projectPath = projectTrustPath();
 
-  let store;
-  try {
-    const content = await Deno.readTextFile(projectPath);
-    store = JSON.parse(content);
-  } catch {
-    store = { version: "1.0", keys: [] };
+  let store = await loadTrustStore(projectPath);
+  if (!findKey(store, keyId)) {
+    // Trusted by the global file: the project's wins, so the revocation is written there.
+    const known = findKey(await loadMergedTrustStore(), keyId);
+    if (!known) die(`La clave ${keyId} no est\u00e1 en el trust store.`);
+    store = addKey(store, known!);
   }
-  const updated = revokeKey(store, keyId, reason);
-  await saveTrustStore(projectPath, updated);
+  await saveTrustStore(projectPath, revokeKey(store, keyId, reason));
   printOk(`Clave ${keyId} revocada. Raz\u00f3n: ${reason}`);
 }
 
