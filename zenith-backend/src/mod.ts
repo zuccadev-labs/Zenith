@@ -115,7 +115,15 @@ import { assertDatabasesPiece } from "./traits/databases/databases.trait.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
 import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
-import { assertMongoUri, mongoDatabaseName, mongoTarget } from "./core/mongo-uri.ts";
+import {
+  assertMongoUri,
+  connectAtBoot,
+  mongoClientOptions,
+  mongoDatabaseName,
+  mongoTarget,
+} from "./core/mongo-uri.ts";
+import { ensureRetention } from "./core/retention.ts";
+import { parseScyllaUri } from "./traits/timeseries/scylla-store.ts";
 import { createScyllaAdapter } from "./adapters/database/scylla.adapter.ts";
 import { createRustFSAdapter } from "./adapters/storage/rustfs.adapter.ts";
 import { MongoClient } from "mongodb";
@@ -895,8 +903,8 @@ async function bootZenithApp(
 
     const mongoUri = config.databaseURI || DEFAULT_DATABASE_URI;
     assertMongoUri(mongoUri);
-    const mongoClient = new MongoClient(mongoUri);
-    await mongoClient.connect();
+    const mongoClient = new MongoClient(mongoUri, mongoClientOptions(mongoUri));
+    await connectAtBoot(mongoClient);
     // The database named in the URI path wins; without one, the appId names it.
     const appDb = mongoClient.db(mongoDatabaseName(mongoUri, config.appId));
     const mongoPlugin = createMongoAdapter(appDb);
@@ -942,22 +950,35 @@ async function bootZenithApp(
         (e as Error).message,
       )
     );
+    // A session nobody comes back with stays after it expires. engine-auth's are 90 days at most; this is a day later.
+    await ensureRetention(
+      mongoPlugin,
+      "auth",
+      "_Session",
+      undefined,
+      Math.ceil(Math.max(90, (config.engineAuth?.sessionLength ?? 0) / 86_400)) + 1,
+    );
 
-    // ScyllaDB only when this app uses it (database or auth/time-series store): an unconfigured
-    // Scylla used to block every boot.
-    const scyllaUri =
-      (config as unknown as Record<string, unknown>).authDatabaseURI as string | undefined ??
-        (config.databaseURI?.match(/^(?:cassandra|scylla):\/\/(.+)$/)?.[1]);
+    // ScyllaDB only when this app uses it: an unconfigured Scylla used to block every boot.
+    const scyllaUri = (config as unknown as Record<string, unknown>).authDatabaseURI as
+      | string
+      | undefined;
     if (scyllaUri) {
-      // host[:port][/keyspace]: the database adapter's statements name tables without a keyspace.
+      // The address of `timeseries.uri` (credentials, data centre, TLS), or host[:port][/keyspace]. The database
+      // adapter's statements name tables without a keyspace.
       const [scyllaAddress, scyllaKeyspace] = scyllaUri.split("/");
       const scyllaHost = scyllaAddress.split(":")[0];
       const scyllaPort = parseInt(scyllaAddress.split(":")[1] || "9042", 10);
-      const scyllaClient = new cassandra.Client({
+      const { tls, ...address } = scyllaUri.includes("://") ? parseScyllaUri(scyllaUri) : {
+        tls: false,
         contactPoints: [scyllaHost],
         protocolOptions: { port: scyllaPort },
         localDataCenter: "datacenter1",
         ...(scyllaKeyspace ? { keyspace: scyllaKeyspace } : {}),
+      };
+      const scyllaClient = new cassandra.Client({
+        ...address,
+        ...(tls ? { sslOptions: { rejectUnauthorized: true } } : {}),
       });
       await scyllaClient.connect();
       injectDatabase("injectScyllaPlugin", createScyllaAdapter(scyllaClient));
@@ -1057,9 +1078,7 @@ async function bootZenithApp(
     if (rateLimiter?.useStore) {
       const kind = rateLimitStoreKind(config.rateLimit?.store, isProductionMode());
       rateLimiter.useStore(
-        kind === "mongo"
-          ? withMemoryFallback(mongoRateLimitStore(mongoClient.db(config.appId)))
-          : memoryRateLimitStore(),
+        kind === "mongo" ? withMemoryFallback(mongoRateLimitStore(appDb)) : memoryRateLimitStore(),
       );
       console.log(`[ZenithBoot] Rate limit store: ${kind}`);
     }

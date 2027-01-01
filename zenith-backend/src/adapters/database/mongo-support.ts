@@ -5,6 +5,34 @@
  * differently. It is asked, not guessed from its name or version.
  */
 import type { CreateCollectionOptions, Db } from "mongodb";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+
+/** The driver's errors that say nothing of the operation: there is no server to ask. */
+const AWAY =
+  /^Mongo(ServerSelection|Network|NetworkTimeout|PoolCleared|PoolClearedOnNetwork|WaitQueueTimeout|NotConnected|TopologyClosed)Error$/;
+/** What a server answers while it stops, or while the replica set has no primary. */
+const AWAY_CODES = new Set([91, 189, 10107, 11600, 11602, 13435, 13436]);
+let warnedAt = 0;
+
+/** Throws `e`, or a 503 (100) in its place when the database cannot be reached. Logged once every 10 s. */
+export function rethrow(e: unknown): never {
+  const { name, code, message } = e as { name?: string; code?: unknown; message?: string };
+  if (!AWAY.test(name ?? "") && !(name === "MongoServerError" && AWAY_CODES.has(Number(code)))) {
+    throw e;
+  }
+  if (Date.now() - warnedAt > 10_000) {
+    warnedAt = Date.now();
+    console.error(`[mongo] the database does not answer: ${name}: ${message}`);
+  }
+  throw Object.assign(
+    new ZenithError(
+      ZenithErrorCode.CONNECTION_FAILED,
+      "The database does not answer right now. Try again.",
+      503,
+    ),
+    { cause: e },
+  );
+}
 
 /** Whether the server makes collections of this kind: some ignore the option, others refuse it. */
 export async function makesCollections(

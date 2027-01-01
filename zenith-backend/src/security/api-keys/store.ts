@@ -10,6 +10,8 @@
  * La interfaz `ApiKeyStore` está en ./manager.ts para evitar import cycles.
  */
 
+import { mongoClientOptions } from "../../core/mongo-uri.ts";
+import { rethrow } from "../../adapters/database/mongo-support.ts";
 import { reserveClass } from "../../traits/rest/crud.guard.ts";
 import type { ApiKeyRecord } from "./types.ts";
 import type { ApiKeyStore as IApiKeyStore } from "./manager.ts";
@@ -184,6 +186,7 @@ export class MongoDBStore implements IApiKeyStore {
   private client: any = null;
   private collection: any = null;
   private changeStream: any = null;
+  private reopening: ReturnType<typeof setTimeout> | undefined;
   private initialized = false;
   private readonly cfg: Required<Omit<MongoDBStoreConfig, "logger" | "onRemoteChange">> & {
     logger: NonNullable<MongoDBStoreConfig["logger"]>;
@@ -211,10 +214,10 @@ export class MongoDBStore implements IApiKeyStore {
 
     const { MongoClient } = await import("mongodb");
     this.client = new MongoClient(this.cfg.uri, {
+      ...mongoClientOptions(this.cfg.uri),
       writeConcern: { w: "majority" },
-      serverSelectionTimeoutMS: 5_000,
     });
-    await this.client.connect();
+    await this.client.connect().catch(rethrow);
     const db = this.client.db(this.cfg.dbName);
     this.collection = db.collection(this.cfg.collectionName);
     reserveClass(this.cfg.collectionName, "API keys are managed in /zen/api-keys");
@@ -253,8 +256,24 @@ export class MongoDBStore implements IApiKeyStore {
     if (!this.collection) throw new Error("MongoDBStore: init() not called");
     try {
       // Full document lookup para tener el doc updated después de cada change.
-      this.changeStream = this.collection.watch([], { fullDocument: "updateLookup" });
-      this.changeStream.on("change", (event: any) => this.handleChangeEvent(event));
+      const stream = this.collection.watch([], { fullDocument: "updateLookup" });
+      this.changeStream = stream;
+      stream.on("change", (event: any) => this.handleChangeEvent(event));
+      // The driver resumes what it can. Without a listener, what it cannot would end the process.
+      stream.on("error", (e: { code?: number }) => {
+        stream.close().catch(() => {});
+        if (this.changeStream !== stream) return; // closed by us
+        const standalone = e?.code === 40573; // change streams need a replica set: trying again will not help
+        this.cfg.logger.warn(
+          `[api-keys] Change stream failed${
+            standalone ? " (not a replica set)" : "; opening it again"
+          }.`,
+          { error: String(e) },
+        );
+        if (standalone) return;
+        this.reopening = setTimeout(() => void this.startChangeStream(), 5_000);
+        Deno.unrefTimer(this.reopening);
+      });
       this.cfg.logger.info("[api-keys] Change stream started");
     } catch (e) {
       this.cfg.logger.warn(
@@ -302,14 +321,14 @@ export class MongoDBStore implements IApiKeyStore {
 
   async get(id: string): Promise<ApiKeyRecord | null> {
     this.assertInitialized();
-    const doc = await this.collection.findOne({ id });
+    const doc = await this.collection.findOne({ id }).catch(rethrow);
     if (!doc) return null;
     return this.deserialize(doc);
   }
 
   async listByApp(appId: string): Promise<Omit<ApiKeyRecord, "hash">[]> {
     this.assertInitialized();
-    const docs = await this.collection.find({ appId }).toArray();
+    const docs = await this.collection.find({ appId }).toArray().catch(rethrow);
     return docs.map((d: any) => {
       const rec = this.deserialize(d);
       const { hash: _h, ...rest } = rec;
@@ -326,7 +345,7 @@ export class MongoDBStore implements IApiKeyStore {
       if (e?.code === 11000) {
         throw new Error(`[api-keys] Key ${record.id} already exists`);
       }
-      throw e;
+      rethrow(e);
     }
   }
 
@@ -353,7 +372,7 @@ export class MongoDBStore implements IApiKeyStore {
         $set: { ...sanitized, updatedAt: new Date().toISOString() },
         ...(Object.keys(unset).length ? { $unset: unset } : {}),
       },
-    );
+    ).catch(rethrow);
     if (result.matchedCount === 0) {
       throw new Error(`[api-keys] Key ${id} not found`);
     }
@@ -372,11 +391,13 @@ export class MongoDBStore implements IApiKeyStore {
 
   /** Cierra conexión y change stream. Llamar en shutdown. */
   async close(): Promise<void> {
+    clearTimeout(this.reopening);
     if (this.changeStream) {
-      try {
-        await this.changeStream.close();
-      } catch { /* ignore */ }
+      const stream = this.changeStream;
       this.changeStream = null;
+      try {
+        await stream.close();
+      } catch { /* ignore */ }
     }
     if (this.client) {
       await this.client.close();

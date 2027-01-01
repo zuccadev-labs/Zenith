@@ -59,3 +59,40 @@ export function mongoTarget(
 ): string {
   return `${client.options.hosts.map(String).sort().join(",")}/${database}`;
 }
+
+/**
+ * How soon a MongoDB that does not answer is given up, in place of the driver's 30 s (and over a minute for one that
+ * accepts the connection and says nothing). A request then waits 15 s at most and gets a 503.
+ *
+ * None of them limits how long an operation takes: a long index build, migration, aggregation or change stream goes on
+ * while the server answers the driver's heartbeats.
+ */
+const MONGO_TIMEOUTS = {
+  serverSelectionTimeoutMS: 5_000,
+  connectTimeoutMS: 5_000,
+  heartbeatFrequencyMS: 5_000,
+};
+
+/** The options of a `MongoClient` for `uri`: {@link MONGO_TIMEOUTS}, except what the connection string says itself. */
+export function mongoClientOptions(uri: string): Partial<typeof MONGO_TIMEOUTS> {
+  const said = new URLSearchParams(uri.split("?").slice(1).join("?").toLowerCase());
+  return Object.fromEntries(
+    Object.entries(MONGO_TIMEOUTS).filter(([name]) => !said.has(name.toLowerCase())),
+  );
+}
+
+/** Connects at boot, where the database may start a little later than the engine: 30 s for it, as the driver gives. */
+export async function connectAtBoot(
+  client: { connect(): Promise<unknown> },
+  forMs = 30_000,
+): Promise<void> {
+  const until = Date.now() + forMs;
+  while (true) {
+    try {
+      await client.connect();
+      return;
+    } catch (e) {
+      if ((e as Error)?.name !== "MongoServerSelectionError" || Date.now() >= until) throw e;
+    }
+  }
+}

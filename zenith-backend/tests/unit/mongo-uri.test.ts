@@ -1,5 +1,9 @@
-import { assertEquals, assertThrows } from "@std/assert";
-import { assertMongoUri, mongoDatabaseName } from "../../src/core/mongo-uri.ts";
+import { assertEquals, assertRejects, assertThrows } from "@std/assert";
+import { MongoClient } from "mongodb";
+import { rethrow } from "../../src/adapters/database/mongo-support.ts";
+import { MongoDBStore } from "../../src/security/api-keys/store.ts";
+import { createMongoAdapter } from "../../src/adapters/database/mongo.adapter.ts";
+import { assertMongoUri, mongoClientOptions, mongoDatabaseName } from "../../src/core/mongo-uri.ts";
 
 Deno.test("mongoDatabaseName: the database in the URI path wins over the appId", () => {
   assertEquals(mongoDatabaseName("mongodb://db:27017/shop", "my-app"), "shop");
@@ -37,4 +41,50 @@ Deno.test("assertMongoUri: only MongoDB is a main database, and the message neve
     const e = assertThrows(() => assertMongoUri(uri), Error, "must be a MongoDB connection string");
     assertEquals(e.message.includes("s3cret"), false);
   }
+});
+
+Deno.test("mongoClientOptions: MongoDB is given up in seconds, unless the connection string says otherwise", async () => {
+  const of = async (uri: string) => {
+    const client = new MongoClient(uri, mongoClientOptions(uri));
+    await client.close();
+    const { serverSelectionTimeoutMS, connectTimeoutMS, socketTimeoutMS } = client.options;
+    return [serverSelectionTimeoutMS, connectTimeoutMS, socketTimeoutMS];
+  };
+  assertEquals(await of("mongodb://127.0.0.1:1/x"), [5_000, 5_000, 0], "no limit to an operation");
+  assertEquals(
+    await of("mongodb://127.0.0.1:1/x?serverselectiontimeoutMS=900&socketTimeoutMS=70000"),
+    [900, 5_000, 70_000],
+  );
+});
+
+Deno.test({
+  name: "a database that does not answer is a 503, and any other error stays as it is",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const error = console.error;
+    console.error = () => {};
+    const uri = "mongodb://127.0.0.1:1/x?serverSelectionTimeoutMS=100";
+    const client = new MongoClient(uri, mongoClientOptions(uri));
+    try {
+      const adapter = createMongoAdapter(client.db());
+      for (
+        const call of [
+          () => adapter.find("T", {}),
+          () => adapter.insert("T", { a: 1 } as never),
+          () => new MongoDBStore({ uri }).init(),
+        ]
+      ) {
+        // deno-lint-ignore no-explicit-any
+        const e: any = await assertRejects(call);
+        assertEquals([e.httpStatus, e.code], [503, 100]);
+        assertEquals(/127\.0\.0\.1/.test(e.message), false, "the answer does not say where it is");
+      }
+      const other = Object.assign(new Error("E11000"), { name: "MongoServerError", code: 11000 });
+      assertEquals(assertThrows(() => rethrow(other)), other);
+    } finally {
+      console.error = error;
+      await client.close();
+    }
+  },
 });

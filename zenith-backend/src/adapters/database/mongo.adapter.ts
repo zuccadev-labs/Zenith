@@ -35,7 +35,7 @@ import {
   toStored,
   toStoredDoc,
 } from "./mongo-values.ts";
-import { retryDeadlock } from "./mongo-support.ts";
+import { rethrow, retryDeadlock } from "./mongo-support.ts";
 import { orderFields, type RelationWrite, relationWrite, textFields } from "./parse-values.ts";
 
 /** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
@@ -149,7 +149,7 @@ export function createMongoAdapter(
   /** Runs one driver call, in the transaction of the running code if there is one. */
   const op = <T>(fn: (s: { session?: ClientSession }) => Promise<T>): Promise<T> => {
     const t = inTransaction();
-    if (!t) return retryDeadlock(() => fn({}));
+    if (!t) return retryDeadlock(() => fn({})).catch(rethrow);
     const run = t.last.then(() => fn({ session: t.session }));
     t.last = run.catch((e) => {
       if (e instanceof MongoError && e.hasErrorLabel("TransientTransactionError")) t.conflict ??= e;
@@ -197,7 +197,7 @@ export function createMongoAdapter(
       (h) => !!h.setName || h.msg === "isdbgrid",
       (e) => {
         replicated = undefined;
-        throw e;
+        rethrow(e);
       },
     );
   /** Relation changes of an update, in `_Join:<key>:<collection>` (owningId, relatedId), as Parse Server keeps them. */
@@ -790,7 +790,7 @@ export function createMongoAdapter(
             t.ended = true;
           }
         })
-      );
+      ).catch(rethrow);
     },
 
     normalizeStoredValues: (only) => normalizeStoredValues(db, only),
