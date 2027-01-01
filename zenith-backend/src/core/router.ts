@@ -95,6 +95,13 @@ export interface RouteDefinition {
   custom?: boolean;
 }
 
+/** Parse's short paths of three classes. */
+const CLASS_ALIASES = new Map([
+  ["roles", "_Role"],
+  ["users", "_User"],
+  ["installations", "_Installation"],
+]);
+
 const isMaster = (ctx: ZenithRequestContext) =>
   ctx.masterKey === true || (ctx.apiKey?.scopes ?? []).includes("*");
 
@@ -344,21 +351,16 @@ export class ZenithRouter {
     return this.on("DELETE", path, handler);
   }
 
-  /** The pathname the routes see: Parse's aliases (/roles, /users, /installations) become their classes. */
+  /** The pathname the routes see: Parse's aliases become their classes, by the whole first segment. */
   private static aliased(method: string, pathname: string): string {
-    if (pathname.startsWith("/roles")) return pathname.replace("/roles", "/classes/_Role");
-    if (pathname.startsWith("/users")) {
-      // POST /users is the signup; /users/me and /users/me/roles are routes of their own.
-      if (
-        (pathname === "/users" && method === "POST") || pathname === "/users/me" ||
-        pathname === "/users/me/roles"
-      ) return pathname;
-      return pathname.replace("/users", "/classes/_User");
-    }
-    if (pathname.startsWith("/installations")) {
-      return pathname.replace("/installations", "/classes/_Installation");
-    }
-    return pathname;
+    const [, first] = pathname.split("/", 2);
+    const className = CLASS_ALIASES.get(first);
+    // POST /users is the signup; /users/me and /users/me/roles are routes of their own.
+    if (
+      !className || (pathname === "/users" && method === "POST") || pathname === "/users/me" ||
+      pathname === "/users/me/roles"
+    ) return pathname;
+    return `/classes/${className}${pathname.slice(first.length + 1)}`;
   }
 
   /**
