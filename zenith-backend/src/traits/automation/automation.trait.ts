@@ -537,13 +537,19 @@ function registerBuiltinActions(
 
   ACTIONS.set("add_tag", async ({ tagId, targetClassName, targetId }: any, ctx) => {
     const { cls, objectId: id } = targetOf(targetClassName, targetId, ctx);
+    const existing = await db.find("TagAssignment", {
+      "tag.objectId": tagId,
+      targetClassName: cls,
+      targetId: id,
+    });
+    if (existing[0]) return { skipped: "tag already assigned" };
     return db.create("TagAssignment", {
       tag: ptr("Tag", tagId),
       targetClassName: cls,
       targetId: id,
       assignedBy: null,
       createdAt: now(),
-    }).catch(() => ({ skipped: "tag already assigned" }));
+    });
   });
 
   ACTIONS.set("remove_tag", async ({ tagId, targetClassName, targetId }: any, ctx) => {
@@ -1320,7 +1326,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       trigger: object({
         event: "string! El evento que la dispara: Contact.created",
         className: "string",
-        conditions: free("Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"),
+        conditions: free("Un grupo { and: [...] } u { or: [...] } de { field, op, value }"),
       }),
       actions: listOf(object({ type: "string!", params: "object" }), "Los pasos, en orden"),
     };

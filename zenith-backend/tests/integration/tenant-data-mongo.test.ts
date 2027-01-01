@@ -307,9 +307,17 @@ it("mongo - Zen.DB: updateIf is atomic; Increment and Add apply on insert; ACL i
       where: { objectId: doc.objectId },
     });
     assertEquals(stored.ACL, { bob: { r: true }, ana: { r: true } });
-    // Read as Parse reads it: what Parse refuses (or cannot be stored) is a 123; anything else is kept, and a
+    // What Parse refuses, cannot be stored or is no permission at all is a 123; anything else is kept, and a
     // permission that is not `true` grants nothing.
-    for (const acl of [{ "*unresolved": { read: true } }, { "a.b": { read: true } }, "x", []]) {
+    for (
+      const acl of [
+        { "*unresolved": { read: true } },
+        { "a.b": { read: true } },
+        { odd: "x" },
+        "x",
+        [],
+      ]
+    ) {
       const bad = await master(() =>
         ZenDB.update(cls, doc.objectId, { ACL: acl }).then(() => null, (e) => e)
       );
@@ -322,7 +330,6 @@ it("mongo - Zen.DB: updateIf is atomic; Increment and Add apply on insert; ACL i
           "role:Content Editors": { read: true },
           "user@legacy-id": { write: true },
           "*": { read: "yes" },
-          odd: "not an object",
         },
       })
     );

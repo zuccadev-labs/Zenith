@@ -20,6 +20,7 @@
  */
 
 import { canonicalJson } from "./canonical.ts";
+import { algOf } from "./keys.ts";
 import type { TrustedAuthorKey, TrustStore } from "./types.ts";
 
 /** Path of the user's global trust store (`~/.zenith/trusted-keys.json`). */
@@ -174,7 +175,8 @@ export function validateTrustStore(value: unknown): TrustStore {
     if (typeof key.publicKey !== "string") {
       throw new Error("publicKey must be string");
     }
-    if (key.alg !== "Ed25519") {
+    // Its algorithm is the one the key itself names.
+    if (key.alg !== algOf(key.publicKey)) {
       throw new Error(`Unsupported alg: ${key.alg}`);
     }
     if (typeof key.addedAt !== "string") {

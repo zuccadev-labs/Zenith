@@ -342,14 +342,17 @@ export class KeyRing {
     this.#active.delete(tenant);
   }
 
-  /** The data key `kid` of `tenant`: from memory, or unwrapped by the keyring. 119 once the tenant is shredded. */
+  /**
+   * The data key `kid` of `tenant`: from memory, or unwrapped by the keyring. 119 once the tenant is shredded. Always
+   * a copy: the cached one is zeroized when it leaves the cache, even while a caller is still sealing with it.
+   */
   async dek(kid: string, tenant: string): Promise<Uint8Array> {
     // Before the cache: a key cached here stops working at most `shredCheckMs` after another instance shreds.
     await this.#assertLive(tenant);
     const hit = this.#keys.get(kid);
     if (hit && Date.now() - hit.at < this.#ttl) {
       if (hit.tenant !== tenant) throw undecryptable();
-      return hit.dek;
+      return hit.dek.slice();
     }
     if (hit) this.#evict(kid);
     let p = this.#loading.get(kid);
@@ -357,7 +360,7 @@ export class KeyRing {
       p = this.#load(kid, tenant).finally(() => this.#loading.delete(kid));
       this.#loading.set(kid, p);
     }
-    return await p;
+    return (await p).slice();
   }
 
   async #load(kid: string, tenant: string): Promise<Uint8Array> {
@@ -370,7 +373,7 @@ export class KeyRing {
       await this.#store.update(TENANT_KEY_CLASS, kid, { wrapped: re.wrapped, kek: re.kid });
       console.info(`[fieldEncryption] data key ${kid} rewrapped under the current key`);
     }
-    this.#remember(kid, tenant, un.dek);
+    this.#remember(kid, tenant, un.dek.slice());
     return un.dek;
   }
 
@@ -1064,6 +1067,9 @@ export class FieldCrypto {
     const sealUpdate = async (c: string, id: string, data: Doc) => {
       this.#assertClean(c, data);
       const pol = await this.policy(c);
+      // A path into an encrypted field would store its value in the clear, over the ciphertext.
+      const into = Object.keys(data).find((f) => f.includes(".") && pol.has(f.split(".", 1)[0]));
+      if (into) throw invalidQuery(`${c}.${into}: the field is encrypted; write it whole.`);
       const touches = [...pol.keys()].some((f) => Object.hasOwn(data, f));
       const retenant = pol.size && isTenantScoped(c) && Object.hasOwn(data, "tenantId");
       if (!touches && !retenant) return { stored: data, shown: {} as Doc };

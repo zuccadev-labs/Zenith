@@ -44,6 +44,7 @@ import { claimList, OidcVerifier } from "../../security/oidc-jwt.ts";
 import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-keys/scopes.ts";
 import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
+import { ZenithError } from "../../core/errors.ts";
 import { inTurn } from "../../security/inbound-replay.ts";
 import { apiKeyRecord } from "../../security/api-keys/routes.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
@@ -545,6 +546,21 @@ export const TenantTrait = createTraitDescriptor({
       if (!m) throw keyError(503, 1, "API keys are not ready.");
       return m;
     };
+    /** Refuses a key over the cap of the customer's licenses. */
+    const keyLeft = async (appId: string, tenantId: string) => {
+      const limit = await keyLimit(tenantId);
+      if (limit !== undefined && (await ownKeys(appId, tenantId)).filter(active).length >= limit) {
+        throw keyError(403, 119, `This tenant's licenses allow ${limit} active keys.`);
+      }
+    };
+    /** One change at a time of a customer's keys, in any replica: two at once cannot pass a check only one may. */
+    const keyTurn = <T>(tenantId: string, fn: () => Promise<T>): Promise<T> =>
+      inTurn(
+        db,
+        `tenant-keys\0${tenantId}`,
+        "This tenant's keys are being changed right now. Try again.",
+        fn,
+      );
 
     /**
      * A customer's own keys, with one set of rules for `/t/:tenantId/keys` and `Zen.Keys` (Cloud Code): never `*`,
@@ -591,14 +607,10 @@ export const TenantTrait = createTraitDescriptor({
           const why = await policy(by.principal, { tenantId, name, scopes, metadata });
           if (typeof why === "string" && why) throw keyError(403, 119, why);
         }
-        const limit = await keyLimit(tenantId);
-        if (
-          limit !== undefined && (await ownKeys(appId, tenantId)).filter(active).length >= limit
-        ) {
-          throw keyError(403, 119, `This tenant's licenses allow ${limit} active keys.`);
-        }
-        try {
-          const created = await m.create({
+        const capped = await keyLimit(tenantId) !== undefined;
+        const create = async () => {
+          if (capped) await keyLeft(appId, tenantId);
+          return await m.create({
             appId,
             prefix: "sk",
             env: "live",
@@ -609,8 +621,15 @@ export const TenantTrait = createTraitDescriptor({
             metadata,
             tenantId,
           });
+        };
+        try {
+          const created = await (capped ? keyTurn(tenantId, create) : create());
           return { key: created.plaintext, record: created.record };
         } catch (e) {
+          // A refusal of ours, or of the turn (409), keeps its status; the manager's are about the draft.
+          if (typeof (e as { status?: number }).status === "number" || e instanceof ZenithError) {
+            throw e;
+          }
           throw keyError(400, 142, (e as Error).message);
         }
       },
@@ -622,14 +641,16 @@ export const TenantTrait = createTraitDescriptor({
         reason: string,
       ) => {
         const m = needManager();
-        const keys = (await ownKeys(appId, tenantId)).filter(active);
-        const target = keys.find((k) => k.id === keyId);
-        if (!target) throw keyError(404, 101, "Key not found.");
-        const admins = keys.filter((k) => hasScope(k.scopes, "tenant:admin"));
-        if (hasScope(target.scopes, "tenant:admin") && admins.length <= 1) {
-          throw keyError(409, 119, "This is the tenant's last admin key.");
-        }
-        await m.revoke(keyId, revokedBy, reason);
+        await keyTurn(tenantId, async () => {
+          const keys = (await ownKeys(appId, tenantId)).filter(active);
+          const target = keys.find((k) => k.id === keyId);
+          if (!target) throw keyError(404, 101, "Key not found.");
+          const admins = keys.filter((k) => hasScope(k.scopes, "tenant:admin"));
+          if (hasScope(target.scopes, "tenant:admin") && admins.length <= 1) {
+            throw keyError(409, 119, "This is the tenant's last admin key.");
+          }
+          await m.revoke(keyId, revokedBy, reason);
+        });
       },
     };
     /**
@@ -696,19 +717,14 @@ export const TenantTrait = createTraitDescriptor({
           const why = await policy(creator, { tenantId, name: draft.name, scopes, metadata });
           if (typeof why === "string" && why) throw keyError(403, 119, why);
         }
-        const limit = await keyLimit(tenantId);
-        if (
-          limit !== undefined && (await ownKeys(appId, tenantId)).filter(active).length >= limit
-        ) {
-          throw keyError(403, 119, `This tenant's licenses allow ${limit} active keys.`);
-        }
+        await keyLeft(appId, tenantId);
         return { scopes, metadata };
       },
       mint: async (appId: string, tenantId: string, draft: DeviceKeyDraft, userId: string) => {
         const m = needManager();
-        const { scopes, metadata } = await deviceKeys.check(appId, tenantId, draft, userId);
-        try {
-          const created = await m.create({
+        const create = async () => {
+          const { scopes, metadata } = await deviceKeys.check(appId, tenantId, draft, userId);
+          return await m.create({
             appId,
             prefix: "dk",
             env: "live",
@@ -723,8 +739,16 @@ export const TenantTrait = createTraitDescriptor({
             device: { name: draft.name, platform: draft.platform },
             app: draft.app,
           });
+        };
+        try {
+          const created =
+            await (await keyLimit(tenantId) === undefined ? create() : keyTurn(tenantId, create));
           return { key: created.plaintext, record: created.record };
         } catch (e) {
+          // A refusal of ours, or of the turn (409), keeps its status; the manager's are about the draft.
+          if (typeof (e as { status?: number }).status === "number" || e instanceof ZenithError) {
+            throw e;
+          }
           throw keyError(400, 142, (e as Error).message);
         }
       },

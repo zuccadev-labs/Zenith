@@ -19,7 +19,28 @@
  * (`standardwebhooks`) y el secreto del endpoint.
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { loadZenConfig, printJson, printTable, zenApiCall } from "./_utils.ts";
+import { loadZenConfig, printable, printJson, printTable, zenApiCall } from "./_utils.ts";
+
+export const HELP = `
+zen webhook — Gestión de webhooks
+
+Uso:
+  zen webhook list
+  zen webhook create --url <url> --events "Contact.*,Deal.created" [--name <name>]
+  zen webhook delete  <objectId>
+  zen webhook pause   <objectId>
+  zen webhook resume  <objectId>
+  zen webhook verify  <objectId>
+  zen webhook test    <objectId>
+  zen webhook rotate-secret <objectId> [--grace-hours 24]
+  zen webhook messages  <objectId> [--status pending|succeeded|failed]
+  zen webhook attempts  <objectId> <messageId>
+  zen webhook redeliver <objectId> <messageId>
+  zen webhook recover   <objectId> --since <fecha ISO>
+
+Flags:
+  --json    Salida en JSON crudo
+`;
 
 export async function run(args: string[]): Promise<void> {
   const parsed = parseArgs(args, {
@@ -27,6 +48,7 @@ export async function run(args: string[]): Promise<void> {
     boolean: ["json"],
   });
   const sub = String(parsed._[0] ?? "");
+  if (!sub) return void console.log(HELP);
   const id = String(parsed._[1] ?? "");
   const messageId = String(parsed._[2] ?? "");
   const need = (v: string, what: string) => {
@@ -121,7 +143,7 @@ export async function run(args: string[]): Promise<void> {
       const res = await zenApiCall(cfg, "POST", `/zen/webhooks/${id}/verify`);
       if (res.verified) console.log(`✅ Endpoint verificado. Estado: ${res.status}`);
       else {
-        console.error(`❌ No verificado: ${res.reason}`);
+        console.error(`❌ No verificado: ${printable(res.reason)}`);
         Deno.exit(1);
       }
       break;
@@ -190,25 +212,6 @@ export async function run(args: string[]): Promise<void> {
       break;
     }
     default:
-      console.log(`
-zen webhook — Gestión de webhooks
-
-Uso:
-  zen webhook list
-  zen webhook create --url <url> --events "Contact.*,Deal.created" [--name <name>]
-  zen webhook delete  <objectId>
-  zen webhook pause   <objectId>
-  zen webhook resume  <objectId>
-  zen webhook verify  <objectId>
-  zen webhook test    <objectId>
-  zen webhook rotate-secret <objectId> [--grace-hours 24]
-  zen webhook messages  <objectId> [--status pending|succeeded|failed]
-  zen webhook attempts  <objectId> <messageId>
-  zen webhook redeliver <objectId> <messageId>
-  zen webhook recover   <objectId> --since <fecha ISO>
-
-Flags:
-  --json    Salida en JSON crudo
-      `);
+      throw new Error(`Subcomando desconocido: ${sub}. Usa: zen webhook --help`);
   }
 }

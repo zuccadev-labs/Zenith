@@ -26,17 +26,17 @@ desde cualquier SDK de Parse.
 
 ## Catálogo
 
-| Función                  | Quién           | Qué hace                                                                                                                  |
-| ------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `listApps`               | con sesión      | `{page, pageSize, kind?, q?}` → `{results, total}`; `q` busca en id, nombre, descripción y etiquetas                      |
-| `getApp`                 | con sesión      | `{appId}` → `{app, latest}`; `latest` es la última release por `canal:plataforma`                                         |
-| `listAppReleases`        | con sesión      | `{appId, page, pageSize}` → `{results, total}`                                                                            |
-| `getLatestRelease`       | sesión o equipo | `{appId, channel?, platform?, currentVersion?}` → `{release, channel, updateAvailable, mandatory}`                        |
-| `createApp`, `updateApp` | publicadores    | `{appId, name, kind, description?, repository?, channels?, tags?}`                                                        |
-| `createAppRelease`       | publicadores    | `{appId, version, platform, channel, artifactUrl, sha256, publish?, rolloutPercent?, minVersion?, signature?, notes?}`    |
-| `publishAppRelease`      | publicadores    | Publica un borrador o cambia su despliegue (`rolloutPercent`, `minVersion`, `notes`)                                      |
-| `yankAppRelease`         | publicadores    | La retira: deja de ofrecerse y una orden que la pedía falla                                                               |
-| `listAppEvents`          | publicadores    | `{appId?, releaseId?, page, pageSize}` → `{events}`: el registro de cambios del catálogo, del más reciente al más antiguo |
+| Función                  | Quién           | Qué hace                                                                                                                                                                          |
+| ------------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `listApps`               | con sesión      | `{page, pageSize, kind?, q?}` → `{results, total}`; `q` busca en id, nombre, descripción y etiquetas                                                                              |
+| `getApp`                 | con sesión      | `{appId}` → `{app, latest}`; `latest` es un objeto con la última release de cada `canal:plataforma` (`{"stable:linux-x64": {…}}`), sin las retiradas ni las que no están al 100 % |
+| `listAppReleases`        | con sesión      | `{appId, page, pageSize}` → `{results, total}`                                                                                                                                    |
+| `getLatestRelease`       | sesión o equipo | `{appId, channel?, platform?, currentVersion?}` → `{release, channel, updateAvailable, mandatory}`                                                                                |
+| `createApp`, `updateApp` | publicadores    | `{appId, name, kind, description?, repository?, channels?, tags?}`                                                                                                                |
+| `createAppRelease`       | publicadores    | `{appId, version, platform, channel, artifactUrl, sha256, publish?, rolloutPercent?, minVersion?, signature?, notes?}`                                                            |
+| `publishAppRelease`      | publicadores    | Publica un borrador o cambia su despliegue (`rolloutPercent`, `minVersion`, `notes`)                                                                                              |
+| `yankAppRelease`         | publicadores    | La retira: deja de ofrecerse y una orden que la pedía falla                                                                                                                       |
+| `listAppEvents`          | publicadores    | `{appId?, releaseId?, page, pageSize}` → `{events}`: el registro de cambios del catálogo, del más reciente al más antiguo                                                         |
 
 - `appId` tiene de uno a tres segmentos (`engine-hub`, `engines/engine-auth`,
   `ns/motor/feature`).

@@ -44,7 +44,7 @@ import { loadDotEnv } from "./_utils.ts";
 // deno-lint-ignore no-explicit-any
 type Doc = Record<string, any>;
 
-const HELP = `
+export const HELP = `
 zen parse — datos de una base de Parse Server
 
   import --from <uri>        Copia una base MongoDB de Parse Server en la de la app

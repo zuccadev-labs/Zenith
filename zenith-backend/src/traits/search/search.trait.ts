@@ -39,6 +39,7 @@ import {
   stored,
 } from "../../core/openapi-body.ts";
 import { callerOf } from "../rest/crud.trait.ts";
+import { classProtectedFields } from "../rest/protected-fields.ts";
 import type { VectorDBApi } from "../vectordb/vectordb.trait.ts";
 import { openSearchEngine, semanticEngine } from "./engines.ts";
 import { searchIndexer, type SearchIndexerOptions } from "./search-index.ts";
@@ -140,26 +141,27 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     /**
      * The fields to search in `className`: the configured ones (SEARCH_INDEX) plus its String fields in the
-     * schema, so a project's own class with the same name as a configured one is searched on its own fields.
+     * schema, so a project's own class with the same name as a configured one is searched on its own fields. Without
+     * the encrypted ones, which no text matches, nor the ones protected from `ctx`, which its query could not name.
      */
-    const fieldsOf = async (className: string): Promise<string[]> => {
+    const fieldsOf = async (className: string, ctx: any): Promise<string[]> => {
       const def = await schema?.resolve?.(className).catch(() => null);
+      const hidden = new Set(classProtectedFields(def?.clp, callerOf(ctx ?? MASTER)));
       const fromSchema = Object.entries(def?.fields ?? {})
         .filter(([k, f]: [string, any]) => f?.type === "String" && k !== "objectId")
         .map(([k]) => k)
         .slice(0, MAX_SCHEMA_FIELDS);
-      return [...new Set([...(SEARCH_INDEX[className] ?? []), ...fromSchema])];
+      return [...new Set([...(SEARCH_INDEX[className] ?? []), ...fromSchema])]
+        .filter((f) => !hidden.has(f) && def?.fields?.[f]?.sensitive !== true);
     };
 
-    /** The fields of {@link fieldsOf} that may leave the database: not the encrypted or protected ones. */
+    /** The fields of {@link fieldsOf} that may leave the database: none protected from anybody. */
     const indexedFieldsOf = async (className: string): Promise<string[]> => {
       const def = await schema?.resolve?.(className);
       const hidden = new Set(
-        Object.values(def?.classLevelPermissions?.protectedFields ?? {}).flat() as string[],
+        Object.values(def?.clp?.protectedFields ?? {}).flat() as string[],
       );
-      return (await fieldsOf(className)).filter((f) =>
-        !hidden.has(f) && def?.fields?.[f]?.sensitive !== true
-      );
+      return (await fieldsOf(className, MASTER)).filter((f) => !hidden.has(f));
     };
 
     /** The objects an index proposed, read as `ctx` and best first, with a score out of `top`. */
@@ -248,7 +250,7 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
             hits.push(...rows.filter((r) => !filterGroup || applyFilter(r, filterGroup)));
             return;
           }
-          const fields = await fieldsOf(className);
+          const fields = await fieldsOf(className, ctx);
           if (term && !fields.length) return;
           const where = term
             ? {

@@ -76,10 +76,10 @@ Un interruptor decide qué se muestra. No es un permiso: comprueba el acceso en 
 ### Desde Cloud Code
 
 ```ts
-Zen.Cloud.define("pagar", { requireUser: true }, async (req) => {
+Zen.Cloud.define("pagar", async (req) => {
   if (await Zen.Flags.isEnabled("nuevo-pago")) return pagarNuevo(req); // para el usuario de la petición
   return pagar(req);
-});
+}, { requireUser: true });
 
 await Zen.Flags.isEnabled("nuevo-pago", { userId }); // para otro
 await Zen.Flags.all({ userId }); // todos, también los que no ve un cliente

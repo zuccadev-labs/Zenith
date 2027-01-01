@@ -2,7 +2,7 @@
  * The SurrealDB adapter writes a client's `$regex` into a SurrealQL regex literal: the pattern must never close the
  * literal and append SurrealQL of its own (which would also skip the ACL clause the CRUD adds).
  */
-import { assertEquals, assertRejects, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { ZenithError } from "../../src/core/errors.ts";
 import {
   createSurrealAdapter,
@@ -51,4 +51,17 @@ Deno.test("surreal: an operator it does not have is a 102, never left out of the
   assertEquals(seen, []);
   await db.find("Note", { where: { n: { $eq: 1 }, who: { __type: "Pointer", objectId: "a" } } });
   assertEquals(seen[0].includes(`n = 1 AND who = {"__type":"Pointer","objectId":"a"}`), true);
+});
+
+Deno.test("surreal: a conditional update takes every operator as a condition, and can delete a field", async () => {
+  const sent: string[] = [];
+  const client = { query: async (sql: string) => (sent.push(sql), []) };
+  const db = createSurrealAdapter(client as any);
+  const done = await db.updateIf!("Product", "p1", { stockReturned: { $ne: true }, qty: 2 }, {
+    hold: { __op: "Delete" },
+  } as any);
+  assertEquals(done, null);
+  assert(sent[0].includes("hold = NONE"), sent[0]);
+  assert(sent[0].includes("WHERE stockReturned != true AND qty = 2"), sent[0]);
+  await assertRejects(() => db.updateIf!("Product", "p1", { "a = 1 OR b": 1 }, {}));
 });

@@ -33,6 +33,7 @@
  * off. Until the operator turns it on (`engineAuth.handoff`, which needs an engine-auth that offers
  * `account/session-issue`), both routes answer 501.
  */
+import { limitAddressOf } from "../../core/net.ts";
 import {
   randomBytes,
   sha256,
@@ -259,7 +260,7 @@ export class SessionHandoff {
     ip: string,
     installationId?: string,
   ): Promise<Record<string, unknown>> {
-    if (!await this.#redeemByIp.take(ip)) throw limited();
+    if (!await this.#redeemByIp.take(limitAddressOf(ip))) throw limited();
     const code = typeof body.code === "string" ? body.code : "";
     const verifier = typeof body.codeVerifier === "string" ? body.codeVerifier : "";
     if (!CODE.test(code) || !VERIFIER.test(verifier)) throw refused();

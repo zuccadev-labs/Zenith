@@ -160,7 +160,7 @@ bool ZenithDevice::sendAlert(
 
   _logf("ALERT [%s] %s: %.2f (threshold: %.2f)", severity, alertCode, value, threshold);
 
-  // QoS 2 + retain para alertas críticas
+  // QoS 0 (PubSubClient no publica con otro) y retain
   return _mqtt->publish(_alertTopic, (const uint8_t*)payload, strlen(payload), true);
 }
 
@@ -180,8 +180,8 @@ void ZenithDevice::_buildTopics() {
 bool ZenithDevice::_reconnect() {
   if (!_mqtt) return false;
 
-  // Client ID único: "zenith-" + deviceId (máx 23 chars para MQTT 3.1.1)
-  char clientId[24];
+  // El deviceId entero: dos dispositivos con el mismo client ID se echan del broker el uno al otro
+  char clientId[ZENITH_TOPIC_MAX_LEN];
   snprintf(clientId, sizeof(clientId), "zen-%s", _deviceId);
 
   // LAST WILL: publicar "offline" al desconectarse inesperadamente
@@ -268,7 +268,7 @@ bool ZenithDevice::_publishSenML(ZenithMetric* metrics, uint8_t count) {
       char baseName[64];
       snprintf(baseName, sizeof(baseName), "urn:dev:id:%s/", _deviceId);
       record["bn"] = baseName;
-      record["bt"] = ts;  // ms desde boot — el servidor lo normaliza a Unix ms
+      record["bt"] = ts;  // ms desde boot. Zenith no lo lee: usa la hora de llegada
     }
 
     record["n"] = metrics[i].name;

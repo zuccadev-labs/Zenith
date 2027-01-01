@@ -286,16 +286,23 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
 
     const api = {
-      /** Views of `objectType` the caller may read (all of them for the master key). */
+      /** Views of `objectType` the caller may read (all of them for the master key): the first 1000, by position. */
       async listViews(objectType: string, ctx: any) {
         requireCaller(ctx);
         if (typeof objectType !== "string") {
           throw ZenithErrors.validationFailed("objectType must be a string.");
         }
-        const results = await db.find("ZenithView", { objectType });
-        const ws = ctx?.master ? new Set<string>() : await workspacesOf(String(ctx.user.objectId));
-        const visible = results.filter((v: any) => readable(v, ctx, ws));
-        return { results: visible.sort((a: any, b: any) => a.position - b.position) };
+        const where: Record<string, any> = { objectType };
+        if (!ctx?.master) {
+          // What `readable` says, asked of the database.
+          const me = String(ctx.user.objectId);
+          where.$or = [
+            { "owner.objectId": me },
+            { isShared: true, workspaceId: { $in: [null, "", ...await workspacesOf(me)] } },
+          ];
+        }
+        const order = { order: "position,objectId", limit: 1000 };
+        return { results: await db.find("ZenithView", where, order) };
       },
 
       async getView(objectId: string, ctx: any) {

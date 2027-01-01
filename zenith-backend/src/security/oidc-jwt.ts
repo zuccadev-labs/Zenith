@@ -6,7 +6,8 @@
  *
  * - The keys come from the issuer's metadata (`/.well-known/openid-configuration`, or the OAuth one), whose
  *   `issuer` must be the configured issuer exactly, then its `jwks_uri`. Both are cached 5 minutes; an unknown
- *   `kid` refetches at most every 30 seconds.
+ *   `kid`, or an issuer that cannot be read, is tried again at most every 30 seconds. Meanwhile the keys already known
+ *   keep working for up to an hour.
  * - Algorithms: RS256, PS256 and ES256. `none`, HS* and anything else are refused.
  * - Claims: `iss` equal to the issuer, `aud` containing the expected audience, `exp` in the future and `nbf` (if
  *   any) in the past, with 60 seconds of leeway; a non-empty `sub` (RFC 9068: the principal is who the token is
@@ -31,6 +32,8 @@ type Jwk = JsonWebKey & { kid?: string; alg?: string };
 const TTL_MS = 300_000;
 const MIN_REFETCH_MS = 30_000;
 const LEEWAY_S = 60;
+/** How long known keys keep working while the issuer cannot be read. */
+const STALE_MS = 3_600_000;
 
 const ALGS: Record<
   string,
@@ -59,7 +62,9 @@ const json = (part: string): Record<string, unknown> =>
 
 /** One verifier per process: it caches each issuer's keys. `fetchFn` is for tests. */
 export class OidcVerifier {
+  /** `at`: when the keys were read; `refetchedAt`: the last try, failed ones included. */
   #keys = new Map<string, { keys: Jwk[]; at: number; refetchedAt: number }>();
+  #loading = new Map<string, Promise<void>>();
 
   constructor(private readonly fetchFn: typeof fetch = fetch) {}
 
@@ -93,21 +98,45 @@ export class OidcVerifier {
     return Array.isArray(jwks.keys) ? jwks.keys as Jwk[] : [];
   }
 
+  /** Reads the issuer's keys, one download at a time. A failure is remembered too: the keys known stay as they were. */
+  #refresh(issuer: string): Promise<void> {
+    let p = this.#loading.get(issuer);
+    if (!p) {
+      p = this.#loadKeys(issuer).then(
+        (keys) => {
+          const now = Date.now();
+          this.#keys.set(issuer, { keys, at: now, refetchedAt: now });
+        },
+        (e) => {
+          const old = this.#keys.get(issuer);
+          this.#keys.set(issuer, { keys: [], at: 0, ...old, refetchedAt: Date.now() });
+          throw e;
+        },
+      ).finally(() => this.#loading.delete(issuer));
+      this.#loading.set(issuer, p);
+    }
+    return p;
+  }
+
   async #key(issuer: string, kid: string | undefined): Promise<Jwk | undefined> {
+    const find = () => {
+      const entry = this.#keys.get(issuer);
+      if (!entry || Date.now() - entry.at > STALE_MS) return undefined;
+      return entry.keys.find((k) => kid === undefined || k.kid === kid);
+    };
+    const known = this.#keys.get(issuer);
     const now = Date.now();
-    let entry = this.#keys.get(issuer);
-    const find = () => entry?.keys.find((k) => kid === undefined || k.kid === kid);
-    if (!entry || now - entry.at > TTL_MS) {
-      entry = { keys: await this.#loadKeys(issuer), at: now, refetchedAt: now };
-      this.#keys.set(issuer, entry);
+    const due = !known || now - known.refetchedAt > MIN_REFETCH_MS;
+    if (due && (!known || now - known.at > TTL_MS || !find())) {
+      try {
+        await this.#refresh(issuer);
+      } catch (e) {
+        if (!find()) throw e;
+      }
     }
-    let key = find();
-    if (!key && now - entry.refetchedAt > MIN_REFETCH_MS) {
-      entry = { keys: await this.#loadKeys(issuer), at: now, refetchedAt: now };
-      this.#keys.set(issuer, entry);
-      key = find();
-    }
-    return key;
+    // Never read since the last failure: still unreachable, not an unknown key.
+    if (!this.#keys.get(issuer)?.at) throw new Error(`the keys of ${issuer} could not be read`);
+    return find();
   }
 
   async verify(token: string, want: OidcExpectation): Promise<OidcResult> {

@@ -13,11 +13,15 @@
  * Protocolo: MQTT 3.1.1 sobre TCP/WebSocket
  * Formato:   SenML (RFC 8428) — estándar industrial IoT
  *
- * Topics Zenith:
- *   PUB: zenith/telemetry/{namespace}/{deviceId}   → Enviar datos de sensores
+ * Topics:
+ *   PUB: zenith/telemetry/{namespace}/{deviceId}   → Datos de sensores. El único que Zenith lee y guarda
  *   PUB: zenith/status/{namespace}/{deviceId}       → heartbeat (online/offline)
- *   SUB: zenith/commands/{namespace}/{deviceId}     → Recibir comandos del servidor
- *   PUB: zenith/alerts/{namespace}/{deviceId}       → Alertas críticas
+ *   SUB: zenith/commands/{namespace}/{deviceId}     → Comandos
+ *   PUB: zenith/alerts/{namespace}/{deviceId}       → Alertas
+ *
+ * Zenith autoriza los cuatro en el broker, pero ni lee status y alerts ni publica en commands: esos tres son entre el
+ * dispositivo y un cliente MQTT tuyo conectado al mismo broker. Para que Zenith abra alertas, envía la medida y crea
+ * una regla con POST /iot/rules.
  *
  * Instalación:
  *   1. Descargar ZenithIoT.h y ZenithIoT.cpp a tu carpeta de librería Arduino
@@ -55,7 +59,7 @@
 #define ZENITH_TOPIC_MAX_LEN     128     // Máx longitud de topic MQTT
 #define ZENITH_PAYLOAD_MAX_LEN   512     // Máx tamaño de payload JSON
 #define ZENITH_SDK_VERSION       "1.0.0"
-#define ZENITH_DEFAULT_QOS       1       // QoS 1: at least once
+#define ZENITH_DEFAULT_QOS       1       // QoS 1 (at least once): la suscripción y el last will. PubSubClient solo publica con QoS 0
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -71,7 +75,7 @@ struct ZenithMetric {
   const char* stringValue; // Valor string (ej. estado "RUNNING"/"STOPPED")
 };
 
-/** Callback para recibir comandos del servidor */
+/** Callback para recibir comandos */
 typedef void (*ZenithCommandCallback)(const char* commandType, JsonDocument& payload);
 
 /** Callback para reconexión Wi-Fi/Ethernet */
@@ -108,11 +112,14 @@ public:
   void setEthernetClient(EthernetClient& client);
 #endif
 
-  /** Registra el callback para recibir comandos del servidor */
+  /**
+   * Registra el callback de los comandos: un JSON con `action` en zenith/commands/{namespace}/{deviceId}.
+   * Zenith no los envía: publícalos tú en el broker.
+   */
   void onCommand(ZenithCommandCallback callback);
 
   /**
-   * Establece el intervalo de heartbeat (online/offline status).
+   * Establece el intervalo de heartbeat (online/offline status), que Zenith no lee.
    * Default: 30000ms (30 segundos)
    */
   void setHeartbeatInterval(uint32_t intervalMs);
@@ -150,7 +157,8 @@ public:
    * @example
    *   device.send("temperature", 22.5f, "Cel");
    *   device.send("humidity",    65.0f, "%RH");
-   *   device.send("state",       "RUNNING"); // String
+   *
+   * Zenith solo guarda números: un texto suelto lo rechaza, y en un lote lo ignora.
    */
   bool send(const char* metricName, float value, const char* unit = nullptr);
   bool send(const char* metricName, const char* stringValue);
@@ -170,8 +178,8 @@ public:
   bool sendBatch(ZenithMetric* metrics, uint8_t count);
 
   /**
-   * Envía una alerta crítica al servidor.
-   * Se publica con QoS 2 (exactly-once) y retain=true.
+   * Publica una alerta en zenith/alerts/{namespace}/{deviceId}, con QoS 0 y retain=true, para un cliente MQTT tuyo.
+   * Zenith no la lee: sus alertas salen de las reglas de POST /iot/rules sobre la telemetría.
    *
    * @example
    *   device.sendAlert("HIGH_TEMPERATURE", "critical", 95.2f, 85.0f);

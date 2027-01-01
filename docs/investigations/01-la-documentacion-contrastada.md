@@ -6,8 +6,8 @@ fecha: 2026-11-26
 
 # ¿Cuánto se parecía la documentación al código?
 
-> **Nota del 2026-12-01.** Los seis fallos de código de abajo se arreglaron el 2026-11-30 (salvo `/push_audiences`,
-> que sigue sin existir), y el sitio se publica desde entonces con `pages.yml`. Lo que se hizo está en el archivo de
+> **Nota del 2026-12-01.** Los seis fallos de código de abajo se arreglaron el 2026-11-30 (`/push_audiences`
+> llegó después), y el sitio se publica desde entonces con `pages.yml`. Lo que se hizo está en el archivo de
 > [Lo que falta](../development/10-lo-que-falta.md#archivo-lo-resuelto).
 
 Menos de lo que creía. El 2026-11-26 pasé la documentación de MkDocs a zudocs y, de paso, la contrasté documento

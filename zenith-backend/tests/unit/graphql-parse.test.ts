@@ -543,3 +543,26 @@ Deno.test("graphql: ids, cursors, pages, ACLs and constraints are Parse's", () =
     title: { $text: { $search: { $term: "x", $caseSensitive: true } } },
   });
 });
+
+Deno.test("graphql: a file the caller may not read keeps its name, with an empty url", async () => {
+  const { gql, db } = setup({
+    classes: { Doc: { fields: { title: string, photo: { type: "File" } } } },
+  });
+  // The CRUD signs the url of what the caller may read, and takes away the others.
+  await db.create("Doc", { title: "a", photo: { __type: "File", name: "secret.png" } });
+  await db.create("Doc", { title: "b", photo: { __type: "File", name: "mine.png", url: "u:1" } });
+  const r = await gql(
+    user("u1"),
+    `{ docs(order: [title_ASC]) { edges { node { title photo { name url } } } } }`,
+  );
+  assertEquals(r, {
+    data: {
+      docs: {
+        edges: [
+          { node: { title: "a", photo: { name: "secret.png", url: "" } } },
+          { node: { title: "b", photo: { name: "mine.png", url: "u:1" } } },
+        ],
+      },
+    },
+  });
+});

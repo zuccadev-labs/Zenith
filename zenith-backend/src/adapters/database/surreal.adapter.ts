@@ -434,22 +434,19 @@ export function createSurrealAdapter(client: SurrealClient): DatabaseAdapter {
       const assignments = Object.entries({ ...data, updatedAt: new Date().toISOString() }).map(
         ([key, val]: [string, any]) => {
           if (val?.__op === "Increment") return `${field(key)} += ${Number(val.amount)}`;
+          if (val?.__op === "Delete") return `${field(key)} = NONE`;
           if (val?.__op) throw new Error(`updateIf does not support ${val.__op}`);
           return `${field(key)} = ${JSON.stringify(val)}`;
         },
       );
-      const checks = Object.entries(conditions).map(([key, val]: [string, any]) =>
-        val && typeof val === "object" && "$gte" in val
-          ? `${field(key)} >= ${JSON.stringify(val.$gte)}`
-          : `${field(key)} = ${JSON.stringify(val)}`
-      );
+      Object.keys(conditions).forEach(field);
       const record = `type::record(${JSON.stringify(field(collection))}, ${
         JSON.stringify(objectId)
       })`;
       const docs = await retryOnConflict(() =>
         client.query(
           `UPDATE ${record} SET ${assignments.join(", ")} WHERE ${
-            checks.join(" AND ")
+            buildWhereClause(conditions)
           } RETURN AFTER`,
         )
       );

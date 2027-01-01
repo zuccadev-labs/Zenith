@@ -16,6 +16,7 @@
  * address and per client IP here, on top of engine-auth's one code a minute. Codes are 32 random bytes; they travel
  * only in the mailed link.
  */
+import { limitAddressOf } from "../../core/net.ts";
 import type { EmailAdapter } from "../../adapters/email/types.ts";
 import { randomBytes, sha256Hex, toBase64Url } from "../../core/crypto.ts";
 import type { RateLimitStore } from "../../security/rate-limit-store.ts";
@@ -250,7 +251,7 @@ export class AccountFlows {
     const old = typeof before?.email === "string" ? before.email : undefined;
     const account = await this.#call(() => this.#o.api.update({ userId, email }));
     await this.#setProfile(userId, { email, emailVerified: false });
-    await this.#mailCode(email, ip, "verify");
+    await this.#mailCode(email, ip, "verify", true);
     if (old && old !== email) {
       await this.#notice(
         old,
@@ -319,8 +320,11 @@ export class AccountFlows {
 
   // ── helpers ───────────────────────────────────────────────────────────────
 
-  async #mailCode(email: string, ip: string, purpose: "reset" | "verify") {
-    if (!await this.#mailByIp.take(ip) || !await this.#mailByEmail.take(`${purpose}:${email}`)) {
+  async #mailCode(email: string, ip: string, purpose: "reset" | "verify", own = false) {
+    if (
+      !await this.#mailByIp.take(limitAddressOf(ip)) ||
+      !await this.#mailByEmail.take(`${purpose}:${email}`)
+    ) {
       throw limited();
     }
     const code = toBase64Url(randomBytes(32));
@@ -345,7 +349,8 @@ export class AccountFlows {
     } catch (e) {
       // The code is stored but the mail failed: the caller can ask again after a minute. Never log the link.
       this.#o.log(`[account] ${purpose} mail failed: ${(e as Error)?.message ?? e}`);
-      throw notSent();
+      // Only an address with an account gets this far: an error for anybody who asks would tell which ones have one.
+      if (own) throw notSent();
     }
   }
 
@@ -373,7 +378,9 @@ export class AccountFlows {
   }
 
   async #redeemLimit(email: string, ip: string) {
-    if (!await this.#redeemByIp.take(ip) || !await this.#redeemByEmail.take(email)) throw limited();
+    if (
+      !await this.#redeemByIp.take(limitAddressOf(ip)) || !await this.#redeemByEmail.take(email)
+    ) throw limited();
   }
 
   async #setProfile(userId: string, fields: Record<string, unknown>) {

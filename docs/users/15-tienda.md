@@ -53,7 +53,7 @@ por página.
 ## Invitados: el `sessionId`
 
 Un carrito de invitado no tiene usuario: lo identifica el `sessionId` que manda el cliente, así que ese valor es el
-secreto del carrito. El servidor rechaza (401) un `sessionId` de menos de 16 caracteres al crear el carrito, y
+secreto del carrito. El servidor rechaza (400, código 212) un `sessionId` de menos de 16 caracteres al crear el carrito, y
 después solo deja tocarlo a quien manda el mismo valor.
 
 El cliente lo genera una vez, al azar, y lo guarda:
@@ -137,11 +137,34 @@ Se convierte cada precio unitario, y no el subtotal entero, para que cada línea
 cantidad × precio da el importe de la línea, como en una factura. Mantener los tipos al día (por ejemplo, con un job
 que llame a `store_setExchangeRate`) es cosa del operador.
 
+## Descuentos
+
+Un código se busca sin distinguir mayúsculas y vale mientras cumple las condiciones de su `Discount`: `isActive`,
+`validFrom`, `validUntil`, `minOrderAmount` y `maxUses`. El importe se calcula otra vez cada vez que cambia el carrito:
+si al quitar un producto ya no llega al mínimo, el carrito guarda el código pero su descuento es 0, y vuelve cuando
+llegue otra vez.
+
+El checkout lo comprueba también. Si el descuento que enseñaba el carrito ya no es el que toca (el código caducó, o
+cambiaste su valor), guarda el total nuevo en el carrito y responde 400 sin vender: nadie paga un total que no ha
+visto. El siguiente checkout vende con ese total. `store_quote` cotiza siempre con el descuento de ahora.
+
+Un uso se gasta al aplicar el código, no al pagar, y aplicarlo otra vez en el mismo carrito no gasta otro. Si varios
+carritos piden a la vez el último uso, lo consigue uno.
+
 ## Checkout sin sobreventa
 
 El checkout reclama el carrito y reserva el stock con `updateIf` (`stockQty >= qty`): dos compras de la última unidad
 no la venden dos veces, y si algo falla después se devuelve lo reservado y el carrito vuelve a estar activo. Funciona
 sobre MongoDB y SurrealDB.
+
+Mientras dura, cada producto lleva un campo `storeHold_<id>` con las unidades que tomó ese checkout. Si el proceso
+muere a medias, el job `store_resumeCheckouts` lo termina: se ejecuta cada 5 minutos, mira los checkouts de hace más
+de 5 minutos y, si la orden se escribió, completa el carrito; si no, devuelve las unidades y lo deja activo. También
+lo termina el siguiente `store_checkout` de ese carrito. Un carrito que se quedó en `checkout` con una versión
+anterior a la 0.21.0 no dice qué había tomado: revísalo a mano.
+
+Cancelar una orden que no se ha enviado devuelve sus unidades una sola vez (`stockReturned`), aunque dos personas la
+cancelen a la vez.
 
 ## Carritos y órdenes sin `ownerId`
 

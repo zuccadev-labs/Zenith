@@ -6,6 +6,95 @@
 
 ---
 
+## [0.21.0] — 2027-01-02
+
+The fixes of a full audit of 0.20.0: security, things that were announced and failed, and gaps with Parse.
+
+### Before you upgrade
+
+- **Finished work expires.** Jobs, webhook messages, their attempts and pushes that ended more than 90 days ago are deleted,
+  and so are sessions a day after they expire. To keep the finished work, set `ZENITH_FINISHED_RETENTION_DAYS=0` first.
+- **Class permissions and ACLs are checked when you save them.** One that Zenith does not understand is refused (107 for a
+  CLP, 123 for an ACL) instead of being stored and not applied.
+- **Search indexes:** a `sensitive` or protected field no longer goes into OpenSearch or the semantic index. If you had one
+  indexed, rebuild the index: what it already holds stays there until you do.
+- **`POST /schemas`** of a class that your project defines in code answers 103. Change it in the code.
+- **Plugins:** a server older than 0.21.0 cannot read a trust store that holds one of the new hybrid keys.
+- **`zen` in scripts:** commands that failed and exited 0 now exit 1, and a server that redirects `zen` is refused. Use its
+  final address.
+- **Projects made with an older `zen init`:** take `.zenith/trusted-keys.json` out of `.gitignore` by hand, so that the keys
+  you trust travel with the project.
+- **Helm chart:** `ingress.tls` is gone, nothing read it. Set `tlsSecretName` in each host.
+- **Arduino:** device ids over 19 characters get a new MQTT client id. Adjust the broker rules that name it.
+
+### Added
+
+- **Writes into an `Object` field** (MongoDB): `{"stats.games": {"__op": "Increment", "amount": 1}}` changes only that part,
+  as in Parse Server.
+- **`SetOnInsert`**, and `GET` and `DELETE /sessions/:objectId` for one's own sessions.
+- **Cloud Code, as in Parse:** `functionName` and every log level in functions, `jobName` and the message a job returns,
+  `beforeSave` and `afterSave` of `Parse.Config`, and `Parse.Cloud.RateLimitZone`. The boot warns about Parse Server options
+  that Zenith does not read.
+- **Post-quantum plugin signatures:** `zen plugin keygen` makes a hybrid key (ML-DSA-65 with Ed25519). Keys and signatures
+  you already have keep working, and `--alg=ed25519` still makes the old kind.
+- **`zen`:** `compile` and `deploy` take `--include`; channels can be made with host and URL; `zen migrate status` tells the
+  engine's migrations from yours.
+- **`ZENITH_FINISHED_RETENTION_DAYS`:** how long finished work is kept (90 days by default, `0` for ever).
+- **Limits on live connections:** 100 per user and 1000 per address.
+
+### Changed
+
+- **A MongoDB that does not answer** gives a 503 (code 100) within seconds, not after half a minute or more.
+- **`skipWithMasterKey`** in a trigger's validator skips the trigger, as in Parse Server.
+- **`zen migrate rollback`** undoes the last migration of yours that ran, and never one of the engine.
+- **Kubernetes from `zen deploy`:** one replica, a ClusterIP service and a startup probe.
+- **Views, the timeline and forum replies** are limited by the database. `GET /zen/forum/threads/:objectId` takes `limit` and
+  `skip` (1000 at most).
+- **SDK 0.15.0:** `each()` pages by `objectId` and refuses `order`, `skip` and `limit`; `notifications.subscribe` passes the
+  notification itself, without `.data`; `markAllRead()` returns `{ markedRead }`.
+
+### Fixed
+
+- **Store:** discounts are worked out again on every change and at checkout; `validFrom` and `maxUses` hold; a checkout that
+  was cut short is finished or undone; cancelling returns the stock once.
+- **CRM, forum and teams:** converting a lead twice makes one deal; a closed thread stays closed; one vote, favourite and tag
+  per person; a workspace keeps its last admin.
+- **Queue and webhooks:** a stuck job or a slow receiver no longer stops the rest, long jobs are not run twice, and a shutdown
+  waits for what is in progress, Cloud Code jobs included.
+- **Access control:** roles past the first 1000 keep their permissions.
+- **SDK:** saving a signed-in user sends only what changed; several operations on a field add up, and so do conditions on a
+  query; `first()` leaves the query as it was; the live hook sees objects that enter and leave; CSV with the master key.
+- **Dashboards:** Flags and Devices are read-only for who may not change them; a used code stays used after a restart; long
+  lists say when they are cut.
+- **`zen`:** `--help` never runs the command; `.env` is read as `zen dev` reads it; licence usage as CSV by customer; the mTLS
+  pin; terminal control characters in what a server answers are not printed.
+- **Parse:** field aliases by whole segment, `Parse.Config` inside Cloud Code, the address of a file in GraphQL, `add_tag` in
+  automations.
+- **`$text`:** several first searches at once no longer fail while the index is being made.
+- **Limits without a store:** `requestsPerMinute` holds too, and shared limits live in the database that the URI names.
+- **Alerts** see the first event of each kind, and the burn rates follow the 99.95 % objective. **Helm:** the certificate is
+  for the Ingress host.
+- **Logs:** a client that hangs up is no longer an error.
+- **Guide:** back-ups of every database, and many pages that did not match the code.
+
+### Removed
+
+- **`/sframe/rooms`** (3 routes), which never gave out a key, and `features.e2ee_mode`, which did nothing.
+- **The Postal and Novu adapters** and **`Zen.Plugins.Git`**, which nobody documented. The last one left the token in the
+  cloned repository and did not check the cluster's certificate.
+
+### Security
+
+- Live connections ask for the second factor as the API does, and give each reader their own file addresses.
+- Search and `$relatedTo` do not reveal fields that the reader may not see, and a write answers only what the writer may read.
+- Customer limits on API keys hold under simultaneous requests, and sign-in limits count IPv6 by network.
+- A data export never holds what opens a session.
+- Changing the encryption keys keeps every copy in step.
+- `zen` does not send its credentials to an address it was redirected to.
+- The answer of a hook is read up to 10 MiB.
+
+---
+
 ## [0.20.0] — 2027-01-01
 
 ### Before you upgrade

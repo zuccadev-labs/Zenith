@@ -67,6 +67,8 @@ export interface Crud {
   ): Promise<void>;
   distinct?(collection: string, field: string, where?: Where): Promise<unknown[]>;
   aggregate?(collection: string, pipeline: Doc[]): Promise<Doc[]>;
+  /** There when `update` takes paths into an Object field, and writes only that part. */
+  nestedWrites?(): true;
   /** How the database runs `find` with this query, instead of what it finds. */
   explain?(collection: string, query: Doc, verbosity: string): Promise<Doc>;
   /** Runs `fn` so that all of its writes are stored or none (MongoDB with a replica set). */

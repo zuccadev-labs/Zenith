@@ -94,6 +94,15 @@ Deno.test({
       const user = await a("PUT", "/schemas/_User", { fields: { nick: { type: "String" } } });
       assertEquals([user.status, user.body.fields.nick], [200, { type: "String" }]);
 
+      // A class one server closed stays closed when another, which still has it cached, adds a field.
+      await b("GET", "/schemas/Post");
+      const closed = { find: { "role:staff": true }, get: { "role:staff": true } };
+      await a("PUT", "/schemas/Post", { classLevelPermissions: closed });
+      await b("PUT", "/schemas/Post", { fields: { extra: { type: "String" } } });
+      // deno-lint-ignore no-explicit-any
+      const after = (await db.collection("_SCHEMA").findOne({ className: "Post" })) as any;
+      assertEquals([after.clp.find, after.fields.extra?.type], [closed.find, "String"]);
+
       // A dropped field takes its values along: adding it again does not bring them back.
       await a("PUT", "/schemas/Post", { fields: { views: { type: "Number" } } });
       const post = (await a("POST", "/classes/Post", { title: "hi", views: 7 })).body.objectId;

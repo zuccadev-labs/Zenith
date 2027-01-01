@@ -311,3 +311,36 @@ Deno.test("protectedFields: LiveQuery events leave them out and a subscription m
     await srv.server.shutdown();
   }
 });
+
+Deno.test("an update answers only its date to who may write the object and not read it", async () => {
+  const { crud, rows } = setup();
+  rows.Person.push({
+    objectId: "p3",
+    name: "Dee",
+    salary: 30,
+    ACL: { ana: { w: true }, boss: { r: true, w: true } },
+  });
+  const blind = await crud.updateObject("Person", "p3", { phone: "9" }, ana);
+  assertEquals(Object.keys(blind).sort(), ["objectId", "updatedAt"]);
+  assertEquals((await crud.updateObject("Person", "p3", { phone: "8" }, boss)).name, "Dee");
+});
+
+Deno.test("/schemas refuses a mistyped operation or grant instead of leaving the class open (107)", async () => {
+  const { validateClpFields } = await import("../../src/traits/rest/protected-fields.ts");
+  for (
+    const clp of [
+      { fnd: { "*": true } },
+      { find: true },
+      { find: { "*": false } },
+      { get: { "role:x": "yes" } },
+    ]
+  ) {
+    assertThrows(() => validateClpFields(clp as never, {}), ZenithError);
+  }
+  validateClpFields({
+    find: { "role:x": true, requiresAuthentication: true },
+    get: {},
+    readUserFields: [],
+    protectedFields: {},
+  }, {});
+});

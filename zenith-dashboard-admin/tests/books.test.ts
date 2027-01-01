@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { planImport } from "../src/books/csv";
 import { BOOKS } from "../src/books/definitions";
-import { whereOf } from "../src/books/state";
+import { LINKED, whereOf } from "../src/books/state";
 import { MOVEMENTS, type Place, transferProblems } from "../src/books/warehouses";
 import { bookTexts, fieldLabel } from "../src/books/texts";
 import { bodyOf, emptyLine, formOf, problemsOf, sumOf } from "../src/books/values";
@@ -120,6 +120,22 @@ it("a search finds what was typed as it is, also by the name of what is linked",
   expect(where).toEqual({
     $and: [{ stage: "new" }, { "owner.objectId": "u1" }, { $or: [{ "contact.objectId": { $in: ["c1"] } }] }],
   });
+});
+
+it("a search by the name of what is linked tells when it does not follow them all", async () => {
+  let cuts = 0;
+  const search = (n: number) =>
+    whereOf(BOOKS.leads, { q: "eva", filters: {} }, {
+      zenith: { call: () => Promise.resolve({ results: Array.from({ length: n }, (_, i) => ({ objectId: `c${i}` })) }) } as never,
+      permissions: ["crm:read"],
+      me: "u1",
+      onCut: () => cuts++,
+    });
+  await search(LINKED);
+  expect(cuts).toBe(0);
+  const where = await search(LINKED + 1) as { $or: [{ "contact.objectId": { $in: string[] } }] };
+  expect(cuts).toBe(1);
+  expect(where.$or[0]["contact.objectId"].$in).toHaveLength(LINKED);
 });
 
 it("a pattern does not open the employees", () => {

@@ -220,3 +220,65 @@ Deno.test("blog and forum: anonymous callers and API keys without a session are 
   assertEquals((await call(keyOnly, "GET", "/zen/forum/threads")).status, 403);
   assertEquals((await call(master, "GET", "/zen/blog/posts")).status, 200);
 });
+
+async function thread(t: ReturnType<typeof setup>) {
+  const cat = (await t.call(master, "POST", "/zen/forum/categories", { name: "General" })).body;
+  const { body } = await t.call(user("u1"), "POST", "/zen/forum/threads", {
+    title: "T",
+    categoryId: cat.objectId,
+  });
+  const path = `/zen/forum/threads/${body.objectId}`;
+  const reply = async () =>
+    (await t.call(user("u2"), "POST", `${path}/replies`, { body: { t: 1 } })).body.objectId;
+  return { id: body.objectId, path, reply };
+}
+
+Deno.test("forum: a closed thread stays closed when its answer is accepted or deleted", async () => {
+  const t = setup();
+  const { id, path, reply } = await thread(t);
+  const [a, b] = [await reply(), await reply()];
+  const accept = (r: string) => t.call(user("u1"), "POST", `/zen/forum/replies/${r}/accept`);
+  const status = async () => (await t.db.read("ForumThread", id))!.status;
+
+  await accept(a);
+  assertEquals(await status(), "solved");
+  await t.call(user("u2"), "DELETE", `/zen/forum/replies/${a}`);
+  assertEquals(await status(), "open");
+
+  await t.call(master, "PUT", path, { status: "closed" });
+  await accept(b);
+  assertEquals(await status(), "closed");
+  assertEquals((await t.db.read("ForumThread", id))!.solvedReply.objectId, b);
+  await t.call(user("u2"), "DELETE", `/zen/forum/replies/${b}`);
+  assertEquals([await status(), (await t.db.read("ForumThread", id))!.solvedReply], [
+    "closed",
+    null,
+  ]);
+});
+
+Deno.test("forum: the replies of a thread come in pages", async () => {
+  const t = setup();
+  const { path, reply } = await thread(t);
+  const ids = [await reply(), await reply(), await reply()];
+  const page = async (q: string) =>
+    (await t.call(user("u2"), "GET", path + q)).body.replies.map((r: any) => r.objectId);
+  assertEquals(await page(""), ids);
+  assertEquals(await page("?limit=1&skip=1"), [ids[1]]);
+});
+
+Deno.test("votes: many at once count once per user", async () => {
+  const t = setup();
+  const { id } = await thread(t);
+  const vote = (who: string, value: number) =>
+    t.call(user(who), "POST", "/zen/content/vote", {
+      targetClassName: "ForumThread",
+      targetId: id,
+      value,
+    });
+  const count = async () => (await t.db.read("ForumThread", id))!.voteCount;
+  await Promise.all([vote("u1", 1), vote("u1", 1), vote("u2", 1), vote("u3", 1)]);
+  assertEquals([t.db.rows.ContentVote.length, await count()], [3, 3]);
+  await Promise.all([vote("u1", -1), vote("u1", -1)]);
+  assertEquals([t.db.rows.ContentVote.length, await count()], [3, 1]);
+  assertEquals((await vote("u1", 1)).body.voteCount, 3);
+});

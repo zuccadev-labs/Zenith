@@ -8,7 +8,7 @@ fecha: 2026-06-06
 # ADR-009 — Cerrar la paridad con la API REST de Parse Server
 
 > **Nota del 2026-11-26.** Superada: `/batch` y `/jobs`, que aquí figuran como pendientes, ya existen, y varias rutas
-> que da por hechas (`/config`, `/serverInfo`) no. Lo vigente: [Migrar desde Parse Server](../../users/16-migrar-desde-parse-server.md).
+> que da por hechas (`/config`, `/serverInfo`) llegaron después. Lo vigente: [Migrar desde Parse Server](../../users/16-migrar-desde-parse-server.md).
 
 Me comprometí a cerrar en la fase 4.0 los tres huecos que quedaban para igualar la API REST de Parse Server:
 `/batch`, `/jobs` y `/cloud_code/jobs`.
@@ -57,6 +57,8 @@ Cada función lleva:
 En 2026-12 comprobé en el código cómo quedó: `POST /batch` está en `traits/rest/crud.trait.ts` y `/jobs/:jobName`
 en `traits/cloud/cloudcode.trait.ts`, no en los traits nuevos que preveía esta decisión. Ni `/config`, ni
 `/serverInfo`, ni `/cloud_code/jobs` existen.
+
+**Nota del 2027-01-01:** `/config`, `/serverInfo` y la programación de jobs ya existen.
 
 ## Lo que no he comprobado
 

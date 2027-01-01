@@ -14,6 +14,7 @@ import {
   fieldsOfAtom,
   type GraphColumn,
   type SavedView,
+  MAX_GROUPS,
   viewCountsAtom,
   type ViewInput,
   viewInputAtom,
@@ -157,7 +158,12 @@ function One({ view }: { view: SavedView }) {
         ? <Alert tone="info">{i("functionReadOnly")}</Alert>
         : asking
         ? <Ask view={view} onAsk={setInput} />
-        : <Loaded of={rows} reload={reload}>{(list) => <Result view={view} rows={list} />}</Loaded>}
+        : <Loaded of={rows} reload={reload}>{(list) => (
+          <>
+            {view.source.kind === "group" && list.length >= MAX_GROUPS ? <p className="muted">{z("firstGroups", { n: MAX_GROUPS })}</p> : null}
+            <Result view={view} rows={list} />
+          </>
+        )}</Loaded>}
     </Page>
   );
 }

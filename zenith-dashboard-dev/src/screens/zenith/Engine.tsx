@@ -57,7 +57,10 @@ function Queue() {
   const { date } = useDates();
   const operate = useOperate();
   const canWrite = useAtomValue(canWriteAtom);
+  const jobs = useAtomValue(queueAtom);
   return (
+    <>
+    <LatestOnly rows={jobs.data} max={100} />
     <Listing
       atom={queueAtom}
       caption={z("tab_queue")}
@@ -87,6 +90,7 @@ function Queue() {
         { key: "created", header: z("created"), render: (j) => date(j.createdAt) },
       ]}
     />
+    </>
   );
 }
 
@@ -99,7 +103,7 @@ function Migrations() {
   const call = useCall();
   const actions = (list: Migration[]) => {
     const pending = list.filter((m) => m.status === "pending").length;
-    const last = list.filter((m) => m.status === "applied").sort((a, b) => (a.appliedAt ?? "").localeCompare(b.appliedAt ?? "") || a.name.localeCompare(b.name)).at(-1);
+    const last = list.filter((m) => m.status === "applied" && !m.engine).sort((a, b) => (a.appliedAt ?? "").localeCompare(b.appliedAt ?? "") || a.name.localeCompare(b.name)).at(-1);
     return (
       <div className="page__bar">
         {pending

@@ -46,6 +46,7 @@ zen POST /zen/workspace/ventas/invitations '{ "email": "bob@example.com", "role"
   que ser el de la invitación y estar verificado; si no, 403.
 - Un `admin` cambia el equipo, un `member` lee y escribe lo compartido y un `guest` solo lee. A quien no es del equipo,
   el workspace le responde 404.
+- El último administrador no puede dejar de serlo ni irse: 409. Antes nombra a otro. La master key sí puede quitarlo.
 
 ```bash title="Aceptar en nombre de Bob y compartir una venta"
 T=$(admin POST /zen/workspace/ventas/invitations '{ "email": "bob@example.com" }' | invitacion)

@@ -35,7 +35,7 @@ import {
   toStored,
   toStoredDoc,
 } from "./mongo-values.ts";
-import { retryDeadlock } from "./mongo-support.ts";
+import { rethrow, retryDeadlock } from "./mongo-support.ts";
 import { orderFields, type RelationWrite, relationWrite, textFields } from "./parse-values.ts";
 
 /** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
@@ -69,6 +69,8 @@ export interface MongoExtras {
   ): Promise<void>;
   distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
   aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
+  /** Its updates write one part of an Object field (`stats.games`) and leave the rest as it is. */
+  nestedWrites(): true;
   /** MongoDB's plan for a `find`: `queryPlanner`, `executionStats` or `allPlansExecution`. */
   explain(
     collection: string,
@@ -149,7 +151,7 @@ export function createMongoAdapter(
   /** Runs one driver call, in the transaction of the running code if there is one. */
   const op = <T>(fn: (s: { session?: ClientSession }) => Promise<T>): Promise<T> => {
     const t = inTransaction();
-    if (!t) return retryDeadlock(() => fn({}));
+    if (!t) return retryDeadlock(() => fn({})).catch(rethrow);
     const run = t.last.then(() => fn({ session: t.session }));
     t.last = run.catch((e) => {
       if (e instanceof MongoError && e.hasErrorLabel("TransientTransactionError")) t.conflict ??= e;
@@ -197,7 +199,7 @@ export function createMongoAdapter(
       (h) => !!h.setName || h.msg === "isdbgrid",
       (e) => {
         replicated = undefined;
-        throw e;
+        rethrow(e);
       },
     );
   /** Relation changes of an update, in `_Join:<key>:<collection>` (owningId, relatedId), as Parse Server keeps them. */
@@ -313,6 +315,14 @@ export function createMongoAdapter(
     ) as Record<string, 1 | -1 | typeof TEXT_SCORE>;
   };
 
+  /** Makes the text index of `field`, or waits for the one that another request is making. */
+  const makeTextIndex = (collection: string, field: string) =>
+    db.collection(collection)
+      .createIndex({ [field]: "text" }, { name: `${field}_text`, ...indexLimit() }).catch((e) => {
+        // The collection has one already, of other fields.
+        if (![85, 86].includes((e as { code?: number }).code ?? 0)) throw e;
+      });
+
   /**
    * The text index `field` is searched with. A collection has one: it is made for the first field that is searched, as
    * in Parse Server, and a search on a field it does not hold is refused, where Parse Server answers with what matches
@@ -329,12 +339,7 @@ export function createMongoAdapter(
     };
     let fields = await indexed();
     if (!fields) {
-      await col.createIndex({ [field]: "text" }, { name: `${field}_text`, ...indexLimit() }).catch(
-        (e) => {
-          // Another request made one meanwhile, of another field.
-          if (![85, 86].includes((e as { code?: number }).code ?? 0)) throw e;
-        },
-      );
+      await makeTextIndex(collection, field);
       fields = await indexed() ?? {};
     }
     if (!(field in fields) && !("$**" in fields)) {
@@ -360,7 +365,12 @@ export function createMongoAdapter(
     if (texts.length > 1) throw ZenithErrors.invalidQuery(ONE_TEXT);
     if (texts.length) await coverText(collection, texts[0]);
     try {
-      return await timed(fn);
+      return await timed(fn).catch(async (e) => {
+        // An index still being built is listed already, and cannot be used yet (IndexNotFound).
+        if (!texts.length || (e as { code?: number }).code !== 27) throw e;
+        await makeTextIndex(collection, texts[0]);
+        return await timed(fn);
+      });
     } catch (e) {
       if (texts.length && isTextRefusal(e)) {
         throw ZenithErrors.invalidQuery(
@@ -714,6 +724,8 @@ export function createMongoAdapter(
       );
     },
 
+    nestedWrites: () => true,
+
     explain: async (collection, query, verbosity) => {
       const sort = sortOf(query.order);
       return await withIndexes(
@@ -790,7 +802,7 @@ export function createMongoAdapter(
             t.ended = true;
           }
         })
-      );
+      ).catch(rethrow);
     },
 
     normalizeStoredValues: (only) => normalizeStoredValues(db, only),
@@ -958,6 +970,7 @@ export const DatabaseMongoTrait = createTraitDescriptor({
           adapter!.setDates!(col, id, dates),
         distinct: (col: string, field: string, where?: Record<string, unknown>) =>
           adapter!.distinct!(col, field, where),
+        nestedWrites: () => adapter!.nestedWrites!(),
         explain: (col: string, q: ZenithQuery, verbosity: string) =>
           adapter!.explain!(col, q, verbosity),
         aggregate: (col: string, pipeline: Record<string, unknown>[]) =>

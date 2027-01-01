@@ -7,7 +7,8 @@
  * - help is generated from the traits' summaries, so it cannot drift from what exists;
  * - each module is imported only when its command runs, so no command runs code at import time.
  *
- * A command module exports `run(args: string[])`, with `args` after the command name.
+ * A command module exports `run(args: string[])`, with `args` after the command name, and `HELP`, which
+ * `zen <command> --help` prints without running it.
  */
 import {
   type AnyTraitDescriptor,
@@ -27,9 +28,12 @@ export interface ZenCommand {
   aliases: string[];
   /** Loads the command's module and runs it with the arguments after the command name. */
   run(args: string[]): Promise<void>;
+  /** What `zen <command> --help` prints. Nothing of the command runs. */
+  help(): Promise<string>;
 }
 
-type Module = { run(args: string[]): Promise<void> };
+/** A command's module. Without `HELP`, its help is the line of the registry. */
+type Module = { run(args: string[]): Promise<void>; HELP?: string };
 
 function command(
   name: string,
@@ -52,6 +56,7 @@ function command(
         summary,
         aliases,
         run: async (args: string[]) => await (await load()).run(args),
+        help: async () => (await load()).HELP ?? `zen ${name} — ${summary}`,
       } satisfies ZenCommand,
     }),
   });
@@ -71,7 +76,7 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
   command(
     "init",
     "Desarrollo",
-    "Crea un proyecto Zenith: cloud/, plugins/, zen.config.ts, .env, deno.json",
+    "Crea un proyecto Zenith: cloud/, plugins/, zen.config.ts, .env, deno.json  [<nombre>]",
     dev("init"),
   ),
   command(
@@ -83,7 +88,7 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
   command(
     "compile",
     "Desarrollo",
-    "Empaqueta el proyecto en un binario único (AOT)",
+    "Empaqueta el proyecto en un binario único  [--output <archivo>] [--include <ruta>]…",
     dev("compile"),
   ),
   command(
@@ -114,7 +119,10 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
     "migrate",
     "Operaciones",
     "Migraciones de BD  run | status | rollback | create <name>",
-    async () => ({ run: (await import("./logs.ts")).runMigrate }),
+    async () => {
+      const { runMigrate, MIGRATE_HELP } = await import("./logs.ts");
+      return { run: runMigrate, HELP: MIGRATE_HELP };
+    },
   ),
   command(
     "backup",
@@ -210,7 +218,7 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
   command(
     "mtls-gen-dev",
     "Seguridad",
-    "Genera CA y certificados mTLS para desarrollo",
+    "Genera CA y certificados mTLS para desarrollo  [--out] [--cn] [--days]",
     () => import("./mtls-gen-dev.ts"),
     ["mtls:gen-dev"],
   ),

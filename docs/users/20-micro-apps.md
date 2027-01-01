@@ -279,7 +279,9 @@ Zen.Apps.define({
   // requestsPerMinute, requestsPerSecond, maxKeys, maxMembers) están siempre.
   limitsSchema: { maxRecords: { label: "Recuerdos", description: "Recuerdos guardados del cliente", min: 1 } },
   keyPolicy: (creator, requested) =>
-    requested.metadata.memory?.admin ? "Solo el operador crea keys de administración." : undefined,
+    (requested.metadata.memory as { admin?: boolean } | undefined)?.admin
+      ? "Solo el operador crea keys de administración."
+      : undefined,
 });
 ```
 
@@ -797,7 +799,7 @@ zenith-apps/               proyecto anfitrión: zen.config.ts, deno.json, .env
 // deno.json del anfitrión
 {
   "workspace": ["./apps/inventario", "./apps/vault", "./apps/soporte"],
-  "imports": { "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.20.0" },
+  "imports": { "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.21.0" },
   "unstable": ["kv"]
 }
 ```

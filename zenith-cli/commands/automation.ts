@@ -12,7 +12,30 @@
  *   zen automation actions   (lista acciones disponibles)
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { loadZenConfig, printJson, printTable, zenApiCall } from "./_utils.ts";
+import { loadZenConfig, printable, printJson, printTable, zenApiCall } from "./_utils.ts";
+
+export const HELP = `
+zen automation — Motor de automatización IF-THEN
+
+Uso:
+  zen automation list [--active]
+  zen automation create --name <name> --trigger <event> [--actions <json>] [--conditions <json>] [--class <ClassName>]
+  zen automation get    <objectId>
+  zen automation toggle <objectId>
+  zen automation test   <objectId> [--data <json>]
+  zen automation logs   <objectId>
+  zen automation delete <objectId>
+  zen automation actions
+
+Ejemplos de triggers:
+  "Lead.*"           → todos los eventos de Lead
+  "Contact.created"  → solo cuando se crea un Contact
+  "*"                → cualquier evento del sistema
+
+Ejemplo de acciones (JSON array):
+  '[{"type":"create_task","params":{"title":"Follow up","priority":"urgent"}},
+    {"type":"send_notification","params":{"userId":"user_123","body":"Hot lead!"}}]'
+`;
 
 export async function run(args: string[]): Promise<void> {
   const parsed = parseArgs(args, {
@@ -20,6 +43,7 @@ export async function run(args: string[]): Promise<void> {
     boolean: ["json", "active"],
   });
   const sub = String(parsed._[0] ?? "");
+  if (!sub) return void console.log(HELP);
   const id = String(parsed._[1] ?? "");
   const cfg = await loadZenConfig();
 
@@ -31,7 +55,12 @@ export async function run(args: string[]): Promise<void> {
         printJson(res);
         break;
       }
-      printTable(res.results, [
+      // deno-lint-ignore no-explicit-any
+      const rules = (res.results ?? []).map((r: any) => ({
+        ...r,
+        trigger: [r.trigger?.event, r.trigger?.className].filter(Boolean).join(" "),
+      }));
+      printTable(rules, [
         "objectId",
         "name",
         "isActive",
@@ -75,7 +104,7 @@ export async function run(args: string[]): Promise<void> {
         Deno.exit(1);
       }
       const res = await zenApiCall(cfg, "POST", `/zen/automation/rules/${id}/toggle`);
-      console.log(`${res.isActive ? "▶️  Activada" : "⏸️  Desactivada"}: ${res.name}`);
+      console.log(`${res.isActive ? "▶️  Activada" : "⏸️  Desactivada"}: ${printable(res.name)}`);
       break;
     }
     case "test": {
@@ -89,7 +118,7 @@ export async function run(args: string[]): Promise<void> {
       console.log(
         `   Acciones ejecutadas: ${res.log.actionsRun} | Duración: ${res.log.durationMs}ms`,
       );
-      if (res.log.error) console.log(`   ⚠️  Error: ${res.log.error}`);
+      if (res.log.error) console.log(`   ⚠️  Error: ${printable(res.log.error)}`);
       break;
     }
     case "logs": {
@@ -129,27 +158,6 @@ export async function run(args: string[]): Promise<void> {
       break;
     }
     default:
-      console.log(`
-zen automation — Motor de automatización IF-THEN
-
-Uso:
-  zen automation list [--active]
-  zen automation create --name <name> --trigger <event> [--actions <json>] [--conditions <json>] [--class <ClassName>]
-  zen automation get    <objectId>
-  zen automation toggle <objectId>
-  zen automation test   <objectId> [--data <json>]
-  zen automation logs   <objectId>
-  zen automation delete <objectId>
-  zen automation actions
-
-Ejemplos de triggers:
-  "Lead.*"           → todos los eventos de Lead
-  "Contact.created"  → solo cuando se crea un Contact
-  "*"                → cualquier evento del sistema
-
-Ejemplo de acciones (JSON array):
-  '[{"type":"create_task","params":{"title":"Follow up","priority":"urgent"}},
-    {"type":"send_notification","params":{"userId":"user_123","body":"Hot lead!"}}]'
-      `);
+      throw new Error(`Subcomando desconocido: ${sub}. Usa: zen automation --help`);
   }
 }

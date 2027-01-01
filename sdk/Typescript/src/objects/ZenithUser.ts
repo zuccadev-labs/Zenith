@@ -196,7 +196,8 @@ export class ZenithUser extends ZenithObject {
     // The password is sent once and never kept: before, it stayed in the attributes and was written in
     // plain text to localStorage with the current user.
     this._forget("password");
-    this.set(res);
+    this._hydrate(res);
+    this._settled();
     await this._saveCurrentUser();
     return this;
   }
@@ -464,7 +465,7 @@ export class ZenithUser extends ZenithObject {
     }
     try {
       const user = new ZenithUser(JSON.parse(stored));
-      if (token) user.set("sessionToken", token);
+      if (token) user._hydrate({ sessionToken: token });
       if (token && !Zenith.sessionToken) Zenith.getContext().sessionToken = token;
       ZenithUser._currentUser = user;
       return user;
@@ -487,7 +488,7 @@ export class ZenithUser extends ZenithObject {
     try {
       const res = await RESTController.request("GET", "/users/me");
       const user = new ZenithUser(res);
-      user.set("sessionToken", token);
+      user._hydrate({ sessionToken: token });
       await user._saveCurrentUser();
       return user;
     } catch (e) {
@@ -527,7 +528,7 @@ export class ZenithUser extends ZenithObject {
   public static async become(sessionToken: string): Promise<ZenithUser> {
     const res = await RESTController.request("GET", "/users/me", undefined, { sessionToken });
     const user = new ZenithUser(res);
-    user.set("sessionToken", sessionToken);
+    user._hydrate({ sessionToken });
     await user._saveCurrentUser();
     return user;
   }
@@ -617,9 +618,8 @@ export class ZenithUser extends ZenithObject {
     await RESTController.request("POST", "/account/verifyEmail", { email, token });
     const me = ZenithUser._currentUser;
     if (me && me.email === email.trim().toLowerCase()) {
-      me.set("emailVerified", true);
       me._forget("verifyBy"); // confirmed: no deadline any more
-      await me._saveCurrentUser();
+      await ZenithUser._updateCurrent({ emailVerified: true });
     }
   }
 
@@ -668,7 +668,8 @@ export class ZenithUser extends ZenithObject {
   private static async _updateCurrent(fields: Record<string, any>): Promise<void> {
     const me = ZenithUser._currentUser;
     if (!me) return;
-    me.set(fields);
+    for (const key in fields) me._forget(key);
+    me._hydrate(fields);
     await me._saveCurrentUser();
   }
 

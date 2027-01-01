@@ -2,10 +2,12 @@
  * /schemas as Parse Server: `classLevelPermissions` in and out, declared `indexes` created (and a 2dsphere index on
  * GeoPoint fields), DELETE only of an empty class and out of _SCHEMA too. And POST /jobs runs a Zen.Cloud.job.
  */
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
+import { ZenithError } from "../../src/core/errors.ts";
 import { SchemaManagementTrait } from "../../src/traits/schema/schema.trait.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { ZenCloud } from "../../src/core/cloud.ts";
+import { defineSchema } from "../../src/core/cloud-schema.ts";
 import { fakeDb } from "./_fake_db.ts";
 
 function setup() {
@@ -153,4 +155,17 @@ Deno.test("jobs: a message that is slow to be stored does not hide why the job f
   await new Promise((r) => setTimeout(r, 60));
   const row = db.rows._JobStatus.find((s: any) => s.objectId === jobStatusId);
   assertEquals([row.status, row.message], ["failed", "the disk is full"]);
+});
+
+Deno.test("schemas: POST does not replace a class defined in code (103)", async () => {
+  defineSchema("CodeClosed", { name: { type: "String" } }, {
+    clp: { find: { "role:staff": true } },
+  });
+  const { call, db } = setup();
+  const e = await assertRejects(
+    () => call("POST", "/schemas/:className", "CodeClosed", { fields: {} }),
+    ZenithError,
+  );
+  assertEquals(e.code, 103);
+  assertEquals(db.rows._SCHEMA ?? [], []);
 });

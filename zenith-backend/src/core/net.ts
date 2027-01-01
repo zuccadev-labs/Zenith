@@ -153,3 +153,19 @@ export function isMetadataAddress(ip: string): boolean {
 export function isPublicAddress(ip: string): boolean {
   return parseIp(ip) !== null && !ipAllowed(ip, NON_PUBLIC_RANGES);
 }
+
+/**
+ * The address a per-client limit counts by. One IPv6 client is given a whole /64, so it counts as one: otherwise each
+ * of its addresses would start a count of its own. An IPv4 address (mapped ones included) counts as it is.
+ */
+export function limitAddressOf(ip: string): string {
+  if (!ip.includes(":") || /^::ffff:\d+\.\d+\.\d+\.\d+$/i.test(ip)) return ip;
+  const [head, tail] = ip.split("%")[0].split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const last = tail ? tail.split(":") : [];
+    while (groups.length + last.length < 8) groups.push("0");
+    groups.push(...last);
+  }
+  return `${groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(":")}::/64`;
+}

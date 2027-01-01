@@ -5,8 +5,8 @@
  * `beforeSave("X", fn, { requireUser: true })` protected nothing.
  *
  * Semantics (Parse Server's `builtInTriggerValidator`):
- * - With the master key nothing is checked, unless `validateMasterKey: true` (`skipWithMasterKey` is the
- *   older name of the default and is accepted).
+ * - With the master key nothing is checked, unless `validateMasterKey: true`. With `skipWithMasterKey` the
+ *   trigger itself does not run either (registry-triggers.ts); on a function it changes nothing, as in Parse.
  * - `requireMaster`, `requireUser`, `requireAnyUserRoles`, `requireAllUserRoles` (lists, or functions that give one)
  *   and `requireUserKeys` (a list of fields of the caller's `_User`, or rules per field).
  * - `fields`: on a function, its params; on a trigger, the object. A list of required names, or per name `required`,

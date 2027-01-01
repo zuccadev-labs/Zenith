@@ -362,7 +362,7 @@ Deno.test("change username: format and uniqueness", async () => {
   assertEquals(await s.flows.changeUsername("u1", { username: "pérez" }), { username: "pérez" });
 });
 
-Deno.test("engine-auth down: 503 with a clear message; a failed mail is 503 and never logs the link", async () => {
+Deno.test("engine-auth down: 503 with a clear message; a failed mail tells the caller nothing and never logs the link", async () => {
   const s = setup();
   s.ea.codeIssue = () => Promise.reject(new AccountApiError("unavailable", "no socket"));
   const e = await s.flows.requestPasswordReset({ email: "ana@example.test" }, "ip").catch((x) => x);
@@ -387,8 +387,10 @@ Deno.test("engine-auth down: 503 with a clear message; a failed mail is 503 and 
     endSessions: () => Promise.resolve(),
     log: (m) => void t.logs.push(m),
   });
-  const f = await failing.requestPasswordReset({ email: "ana@example.test" }, "ip").catch((x) => x);
-  assertEquals([f.code, f.status], [1, 503]);
+  // Only an address with an account gets to the mail: an error would tell it apart from one without.
+  assertEquals(await failing.requestPasswordReset({ email: "ana@example.test" }, "ip"), {});
+  assertEquals(await failing.requestVerification({ email: "ana@example.test" }, "ip"), {});
+  assert(t.logs.some((l) => l.includes("SES throttled")), "the failure is logged");
   assert(t.logs.every((l) => !l.includes("https://x/")), "the link (the code) is never logged");
   await assertRejects(() =>
     failing.verifyEmail({ email: "ana@example.test", token: "short" }, "ip")

@@ -15,6 +15,7 @@ import {
   canonical,
   FieldCrypto,
   isEncrypted,
+  KeyRing,
   SETTINGS_CLASS,
   SHRED_CLASS,
   STATE_CLASS,
@@ -1169,4 +1170,33 @@ Deno.test("keyring.check: a connector that is not installed stops the boot with 
   assert(err.message.includes("features.json") && err.message.includes("SYNCBIN_LIB_DIR"));
   // Only the keyring goes: no tenant, no key.
   assertEquals(sent, [{ op: "keyring.check", keyring }]);
+});
+
+Deno.test("fieldEncryption: a key in use is not wiped when it leaves the cache", async () => {
+  const stored: Record<string, Uint8Array> = {};
+  const rows = new Map<string, Doc>();
+  const ring = new KeyRing(
+    {
+      newDek: () => {
+        const dek = crypto.getRandomValues(new Uint8Array(32));
+        const wrapped = `w${Object.keys(stored).length}`;
+        stored[wrapped] = dek.slice();
+        return Promise.resolve({ dek, wrapped, kid: "k", alg: "x" });
+      },
+      unwrapDek: (_t: string, w: string) =>
+        Promise.resolve({ dek: stored[w].slice(), current: true }),
+    } as any,
+    {
+      findOne: (_c: string, q: Doc) => Promise.resolve(rows.get(q.where.objectId) ?? null),
+      find: (_c: string, q: Doc) =>
+        Promise.resolve([...rows.values()].filter((r) => r.tenant === q.where.tenant)),
+      insert: (_c: string, d: Doc) => Promise.resolve(void rows.set(d.objectId, d)),
+    } as any,
+  );
+  const fresh = await ring.active("t");
+  const cached = await ring.active("t");
+  ring.close();
+  const loaded = await ring.active("t");
+  ring.close();
+  for (const { dek } of [fresh, cached, loaded]) assertEquals(dek, stored.w0);
 });

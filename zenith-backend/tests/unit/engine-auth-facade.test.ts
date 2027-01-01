@@ -261,3 +261,41 @@ Deno.test("sign-up: the profile starts unverified (a client cannot set it) and, 
   );
   assertEquals(c.sent, []);
 });
+
+Deno.test("sign-up runs the save triggers of _User: beforeSave fills or refuses before the account exists", async () => {
+  const seen: Row[] = [];
+  let refuse = false;
+  const db = memCrud();
+  const engine = fakeEngine();
+  const f = new EngineAuthFacade(cfg, db.crud, {
+    fetch: engine.fetchFn,
+    feature: engine.feature as never,
+    log: () => {},
+    triggers: () => ({
+      runBeforeSave: async (c, r) => {
+        seen.push({ on: "before", c, ...structuredClone(r.object as Row) });
+        if (refuse) throw new Error("not today");
+        Object.assign(r.object as Row, { plan: "free", email: "other@example.com", _rperm: ["*"] });
+      },
+      runAfterSave: async (c, r) => void seen.push({ on: "after", c, ...(r.object as Row) }),
+    }),
+  });
+  const body = { email: "A@example.com", password: "Str0ng!Pass", nickname: "ana" };
+  refuse = true;
+  const e = await assertRejects(() => f.signUp(body, "203.0.113.1"), ParseError);
+  assertEquals([e.code, e.message], [142, "not today"]);
+  assertEquals([engine.calls.length, db.tables._User ?? []], [0, []], "nothing was created");
+  refuse = false;
+  await f.signUp(body, "203.0.113.1");
+  const [user] = db.tables._User;
+  assertEquals([user.nickname, user.plan, user.email], ["ana", "free", "a@example.com"]);
+  assert(!("_rperm" in user) && !seen.some((s) => "password" in s));
+  assertEquals(seen.map((s) => [s.on, s.c]), [
+    ["before", "_User"],
+    ["before", "_User"],
+    ["after", "_User"],
+  ]);
+  assertEquals(seen[2].objectId, "u1");
+  const [session] = db.tables._Session;
+  assert(session.createdAt instanceof Date, "a session is dated");
+});

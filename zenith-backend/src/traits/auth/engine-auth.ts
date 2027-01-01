@@ -714,7 +714,18 @@ export interface FacadeOptions {
   /** Injected for tests; defaults to {@link openVerifier} on `libDir`. */
   readonly feature?: Pick<Feature, "call">;
   readonly log?: (msg: string) => void;
+  /** Cloud Code's triggers (the `cloud` capability), read at call time: a new `_User` runs its save triggers. */
+  readonly triggers?: () => SaveTriggers | undefined;
 }
+
+/** What a new `_User` runs (traits/cloud/cloudcode.trait.ts). */
+export interface SaveTriggers {
+  runBeforeSave(className: string, request: Record<string, unknown>): Promise<void>;
+  runAfterSave(className: string, request: Record<string, unknown>): Promise<void>;
+}
+
+/** Who asked for a new profile, for its triggers. `checked`: its beforeSave already ran. */
+type ProfileOrigin = { master?: boolean; ip?: string; installationId?: string; checked?: boolean };
 
 type SessionDoc = {
   objectId: string;
@@ -796,6 +807,7 @@ export class EngineAuthFacade {
   #jwksFailedAt = 0;
   readonly #cache = new Map<string, { id: Identity; until: number }>();
   #mfaPolicy: MfaRequirement | null = null;
+  readonly #triggers: () => SaveTriggers | undefined;
   /** The username prompt of imported accounts (account-lookup.ts); off without the account socket. */
   #accountHint: ((userId: string) => Promise<AccountHint>) | null = null;
 
@@ -837,6 +849,7 @@ export class EngineAuthFacade {
     // (tests, `zen dev` before the first login) threw at boot. A token that cannot be verified is still refused.
     this.#ffi = opts.feature ?? null;
     this.#libDir = cfg.libDir;
+    this.#triggers = opts.triggers ?? (() => undefined);
     this.#log = opts.log ?? ((m) => console.warn(`[engine-auth] ${m}`));
   }
 
@@ -863,6 +876,15 @@ export class EngineAuthFacade {
     // A Parse client that signs up with its e-mail as the username (the SDK requires a username) sends no username
     // to engine-auth: a name is never an address there, and `accounts.identifiers: ["email"]` takes none at all.
     const asName = username && username.toLowerCase() !== email.toLowerCase() ? username : "";
+    // Before the account exists, so a beforeSave that refuses leaves nothing behind.
+    const origin = { ip, installationId };
+    const draft = await this.#beforeSave({
+      username: username || email,
+      email: email.toLowerCase(),
+      // Proven only by the verification link (account flows); a client can never set it (RESERVED).
+      emailVerified: false,
+      ...Object.fromEntries(Object.entries(body).filter(([k]) => !RESERVED.has(k))),
+    }, origin);
     const tokens = await this.#engine<Tokens>("/api/signup", {
       clientId: this.#cfg.clientId,
       email,
@@ -872,14 +894,7 @@ export class EngineAuthFacade {
       ...(typeof body.name === "string" ? { name: body.name } : {}),
     }, ip);
     const id = this.#verifyOrThrow(tokens.access_token);
-    const extra = Object.fromEntries(Object.entries(body).filter(([k]) => !RESERVED.has(k)));
-    const profile = await this.#ensureProfile(id.sub, {
-      username: username || email,
-      email: email.toLowerCase(),
-      // Proven only by the verification link (account flows); a client can never set it (RESERVED).
-      emailVerified: false,
-      ...extra,
-    });
+    const profile = await this.#ensureProfile(id.sub, draft, { ...origin, checked: true });
     const sessionToken = await this.#createSession(id, tokens, "signup", installationId);
     // `emailVerified` and, with `emailVerification.mode: grace`, the `verifyBy` deadline the app counts down.
     const hint = await this.#hint(id.sub);
@@ -1087,12 +1102,14 @@ export class EngineAuthFacade {
         throw e;
       }
     }
-    const profile = await this.#ensureProfile(id.sub, seed);
-    const user = this.#public(profile);
-    const hook = { object: user, user, master: false, ip, installationId };
+    let user: Record<string, unknown>;
+    let hook: Record<string, unknown>;
     // Zen.Cloud.beforeLogin (Parse Server): after the credentials are checked, before Zenith's session exists.
     // A refusal also revokes what engine-auth already issued, so no session outlives it.
+    // So does one of the beforeSave of a profile seen for the first time.
     try {
+      user = this.#public(await this.#ensureProfile(id.sub, seed, { ip, installationId }));
+      hook = { object: user, user, master: false, ip, installationId };
       await runRegistryTrigger("beforeLogin", "_User", hook);
     } catch (e) {
       await this.#form("/oauth/revoke", {
@@ -1281,6 +1298,14 @@ export class EngineAuthFacade {
     } catch (e) {
       this.#log(`revocation of session ${doc.sid ?? "?"} failed: ${(e as Error).message}`);
     }
+  }
+
+  /** Ends the session `objectId` (of `userId`, when given) and revokes its tokens. Whether there was one. */
+  async endSessionById(objectId: string, userId?: string): Promise<boolean> {
+    const doc = (await this.#db.findOne(SESSIONS, { where: { objectId } })) as SessionDoc | null;
+    if (!doc || (userId !== undefined && doc.sub !== userId)) return false;
+    await this.#endSession(doc);
+    return true;
   }
 
   /** Parse `GET /users/me`. */
@@ -1778,7 +1803,10 @@ export class EngineAuthFacade {
     const hash = await sha256(token);
     const exp = this.#exp(t.access_token);
     const device = zenithContext.getStore()?.device;
+    const createdAt = new Date();
     await this.#db.insert(SESSIONS, {
+      createdAt,
+      updatedAt: createdAt,
       tokenHash: hash,
       user: { __type: "Pointer", className: USERS, objectId: id.sub },
       sub: id.sub,
@@ -2233,22 +2261,48 @@ export class EngineAuthFacade {
 
   // ── Profiles ────────────────────────────────────────────────────────────────
 
-  /** The `_User` profile of a subject, created on first sight (accounts from LDAP/OIDC/CLI too). */
   /** The `_User` profile of an account made for somebody (account-admin.ts), or the one there is. */
   createProfile(userId: string, seed: Record<string, unknown>): Promise<Record<string, unknown>> {
-    return this.#ensureProfile(userId, seed);
+    return this.#ensureProfile(userId, seed, { master: true });
   }
 
+  /** The profile fields Cloud Code's `beforeSave` leaves, without what a profile never stores. It refuses by throwing. */
+  async #beforeSave(
+    seed: Record<string, unknown>,
+    { master = false, ip, installationId }: ProfileOrigin,
+  ): Promise<Record<string, unknown>> {
+    const triggers = this.#triggers();
+    if (!triggers) return seed;
+    const object = { ...seed };
+    try {
+      await triggers.runBeforeSave(USERS, { object, master, ip, installationId, context: {} });
+    } catch (e) {
+      const f = triggerFailure(e);
+      throw new ParseError(f.code, f.message, f.httpStatus);
+    }
+    // The names and the address are engine-auth's, and whether it is proven too: a trigger adds fields, no identity.
+    return {
+      ...Object.fromEntries(
+        Object.entries(object).filter(([k]) => !RESERVED.has(k) && !/^_|[$.]/.test(k)),
+      ),
+      ...Object.fromEntries(
+        ["username", "email", "emailVerified"].filter((k) => k in seed).map((k) => [k, seed[k]]),
+      ),
+    };
+  }
+
+  /** The `_User` profile of a subject, created on first sight (accounts from LDAP/OIDC/CLI too). */
   async #ensureProfile(
     sub: string,
     seed: Record<string, unknown>,
+    origin: ProfileOrigin = {},
   ): Promise<Record<string, unknown>> {
     const found = await this.#db.findOne(USERS, { where: { objectId: sub } });
     if (found) return found;
     const doc = {
       objectId: sub,
       emailVerified: false,
-      ...seed,
+      ...(origin.checked ? seed : await this.#beforeSave(seed, origin)),
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -2260,6 +2314,14 @@ export class EngineAuthFacade {
       if (again) return again;
       throw e;
     }
+    // It never throws: the profile is already stored.
+    await this.#triggers()?.runAfterSave(USERS, {
+      object: this.#public(doc),
+      master: origin.master === true,
+      ip: origin.ip,
+      installationId: origin.installationId,
+      context: {},
+    });
     return doc;
   }
 

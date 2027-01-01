@@ -315,7 +315,8 @@ export function shownValue(type: string, v: any): unknown {
         ? v.coordinates.map(([latitude, longitude]: number[]) => ({ latitude, longitude }))
         : null;
     case "File":
-      return typeof v === "string" ? { name: v } : v;
+      // Parse's `url` is never null, and the CRUD gives none for a file this caller may not read.
+      return typeof v === "string" ? { name: v, url: "" } : { ...v, url: v.url ?? "" };
     default:
       return v;
   }

@@ -237,3 +237,40 @@ Deno.test("crm: wonAt and lostAt follow the stage of the deal, also backwards", 
   });
   assertEquals(isNow(converted.body.deal.wonAt), true);
 });
+
+Deno.test("crm: a lead makes one deal, converted twice at once or again after a conversion that was cut", async () => {
+  const { call, db } = setup();
+  const u = user("u1");
+  const newLead = async () => {
+    const c = (await call(u, "POST", "/zen/crm/contacts", contact())).body;
+    return (await call(u, "POST", "/zen/crm/leads", { contactId: c.objectId })).body.objectId;
+  };
+  const convert = (id: string) => call(u, "POST", `/zen/crm/leads/${id}/convert`, {});
+  const stageOf = async (id: string) => (await db.read("Lead", id))!.stage;
+
+  const first = await newLead();
+  const both = await Promise.all([convert(first), convert(first)]);
+  assertEquals(db.rows.Deal.length, 1);
+  for (const r of both.filter((r) => r.status < 400)) {
+    assertEquals(r.body.deal.objectId, db.rows.Deal[0].objectId);
+  }
+  assertEquals(await stageOf(first), "won");
+  assertEquals((await convert(first)).status, 400);
+
+  // Without its deal it is still open.
+  const second = await newLead();
+  const { create, updateIf } = db;
+  db.create = () => Promise.reject(new Error("gone"));
+  assertEquals((await convert(second)).status, 500);
+  db.create = create;
+  assertEquals(await stageOf(second), "new");
+
+  // With the deal made and the lead not closed, the next one ends it with that deal.
+  db.updateIf = (c, id, cond, data) =>
+    data.stage === "won" ? Promise.reject(new Error("gone")) : updateIf(c, id, cond, data);
+  assertEquals((await convert(second)).status, 500);
+  db.updateIf = updateIf;
+  const made = db.rows.Deal[1].objectId;
+  assertEquals((await convert(second)).body.deal.objectId, made);
+  assertEquals([db.rows.Deal.length, await stageOf(second)], [2, "won"]);
+});

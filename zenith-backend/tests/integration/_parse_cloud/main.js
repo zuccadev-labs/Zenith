@@ -85,6 +85,28 @@ Parse.Cloud.afterFind("Movie", (request) =>
     m.set("shown", m.get("name").toUpperCase());
     return m;
   }));
+Parse.Cloud.beforeSave(Parse.Config, (request) => {
+  const { object, original } = request;
+  if (!(object instanceof Parse.Config)) throw "not a Parse.Config";
+  if (object.get("limit") < (original?.get("limit") ?? 0)) {
+    throw new Parse.Error(777, `from ${original.get("limit")} to ${object.get("limit")}`);
+  }
+});
+Parse.Cloud.afterSave(Parse.Config, async (request) => {
+  const name = `limit ${request.object.get("limit")}`;
+  await new Parse.Object("Movie").save({ name, hidden: true }, { useMasterKey: true });
+});
+Parse.Cloud.define("setLimit", async ({ params, functionName }) => {
+  await Parse.Config.save({ limit: params.limit });
+  return [functionName, (await Parse.Config.get()).get("limit")];
+});
+Parse.Cloud.define("twice", () => "ok", {
+  rateLimit: {
+    requestCount: 2,
+    requestTimeWindow: 60_000,
+    zone: Parse.Server.RateLimitZone.global,
+  },
+});
 Parse.Cloud.job("recount", async (request) => {
   request.message("counting");
   const n = await new Parse.Query("Review").count({ useMasterKey: true });

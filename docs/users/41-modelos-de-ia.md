@@ -54,7 +54,7 @@ import { Zen } from "@zuccadev-labs/zenith";
 Zen.Cloud.define("resumir", async (req) => {
   const { text } = await Zen.AI.chat([
     { role: "system", content: "Resume en una frase, en español." },
-    { role: "user", content: req.params.texto },
+    { role: "user", content: String(req.params.texto) },
   ], { maxTokens: 2000 });
   return text;
 }, { requireUser: true });
@@ -81,7 +81,7 @@ for await (const e of Zen.AI.stream("Cuéntame un cuento")) {
 
 ```ts
 Zen.Cloud.define("asistente", async (req) => {
-  const { reply } = await Zen.AI.run(req.params.pregunta, {
+  const { reply } = await Zen.AI.run(String(req.params.pregunta), {
     tools: [{
       name: "mis_tareas",
       description: "Las tareas pendientes del usuario",
@@ -132,8 +132,8 @@ Zen.Cloud.define("guardar_ia", async (req) => {
   await exigirAdministrador(req); // tu comprobación
   return await Zen.AI.tenants.set(req.tenantId!, {
     service: "openai", // los que hay: Zen.AI.tenants.services()
-    model: req.params.modelo,
-    key: req.params.clave,
+    model: String(req.params.modelo),
+    key: req.params.clave as string | undefined,
   });
 }, { requireUser: true });
 ```

@@ -454,12 +454,11 @@ export const MeteringTrait = createTraitDescriptor({
           }
           const perMinute = await policy({ ...q, metric: "requestsPerMinute" });
           if (typeof perMinute === "number") {
+            const key = `meter:${appId}:${tenantId}:${microApp}`;
             const store = deps.traits["ratelimit"]?.store;
-            if (store?.hit) {
-              const n = await store.hit(`meter:${appId}:${tenantId}:${microApp}`, 60_000);
-              if (n > perMinute) {
-                return tooMany(`Rate limit of ${perMinute} requests per minute reached.`, 60);
-              }
+            const n = store?.hit ? await store.hit(key, 60_000) : localHit(key, 60_000);
+            if (n > perMinute) {
+              return tooMany(`Rate limit of ${perMinute} requests per minute reached.`, 60);
             }
           }
           const perMonth = await policy({ ...q, metric: "requestsPerMonth" });

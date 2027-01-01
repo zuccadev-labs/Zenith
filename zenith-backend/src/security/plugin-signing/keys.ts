@@ -13,8 +13,13 @@
  */
 
 import { createHash } from "node:crypto";
+import { HYBRID_ALG, hybridPublic, isHybrid } from "./hybrid.ts";
+import type { SignatureAlgorithm } from "./types.ts";
 
-/** An Ed25519 key pair, base64-encoded. */
+/** The algorithm of a key, public or private. */
+export const algOf = (key: string): SignatureAlgorithm => isHybrid(key) ? HYBRID_ALG : "Ed25519";
+
+/** A key pair, as text. */
 export interface KeyPairRaw {
   /** The public key, base64. */
   publicKey: string;
@@ -72,10 +77,12 @@ export async function importPrivateRaw(b64: string): Promise<CryptoKey> {
 }
 
 /**
- * Derives the public key (SPKI DER, base64) from an Ed25519 private key (PKCS8 DER, base64): signing needs
+ * Derives the public key (SPKI DER, base64) from an Ed25519 private key (PKCS8 DER, base64), or reads the one a
+ * hybrid private key carries: signing needs
  * only the private key, whatever the source (`--key`, `ZENITH_PLUGIN_KEY` or a `.priv` file).
  */
 export async function publicKeyFromPrivate(privateKeyB64: string): Promise<string> {
+  if (isHybrid(privateKeyB64)) return hybridPublic(privateKeyB64);
   const priv = await importPrivateRaw(privateKeyB64);
   const jwk = await crypto.subtle.exportKey("jwk", priv);
   if (!jwk.x) throw new Error("The private key does not carry its Ed25519 public part.");
@@ -128,17 +135,16 @@ export async function verify(
  *
  * Compact, and enough to tell keys apart at a glance in logs and the CLI (4 bytes is 2^32
  * values); the `keyId` carries the same 8 hex chars without separators
- * (`<author-id>-ed25519-<fingerprint-short>`).
+ * (`<author-id>-ed25519-<fingerprint-short>`). A hybrid key starts with `mldsa65-ed25519:`.
  */
 export function fingerprint(publicKeyB64: string): string {
-  const raw = base64ToUint8(publicKeyB64);
-  const hash = createHash("sha256").update(raw).digest();
+  const hash = digestOf(publicKeyB64);
   const first4 = hash.subarray(0, 4);
   const hexPairs: string[] = [];
   for (let i = 0; i < first4.length; i++) {
     hexPairs.push(first4[i].toString(16).padStart(2, "0").toUpperCase());
   }
-  return `ed25519:${hexPairs.join(":")}`;
+  return `${algOf(publicKeyB64).toLowerCase()}:${hexPairs.join(":")}`;
 }
 
 /**
@@ -146,8 +152,7 @@ export function fingerprint(publicKeyB64: string): string {
  * Used to build the `keyId`.
  */
 export function fingerprintShort(publicKeyB64: string): string {
-  const raw = base64ToUint8(publicKeyB64);
-  const hash = createHash("sha256").update(raw).digest();
+  const hash = digestOf(publicKeyB64);
   // 4 bytes = 8 hex chars
   let out = "";
   for (let i = 0; i < 4; i++) {
@@ -156,11 +161,15 @@ export function fingerprintShort(publicKeyB64: string): string {
   return out;
 }
 
-/** Builds the standard `keyId`: `<author-id>-ed25519-<fingerprint-short>`. */
+/** SHA-256 of a public key: of its bytes, or of the text of a hybrid one. */
+const digestOf = (publicKey: string) =>
+  createHash("sha256").update(isHybrid(publicKey) ? publicKey : base64ToUint8(publicKey)).digest();
+
+/** Builds the standard `keyId`: `<author-id>-<algorithm>-<fingerprint-short>`. */
 export function buildKeyId(authorId: string, publicKeyB64: string): string {
   // Sanitize authorId: lowercase alphanumeric + hyphens
   const safe = authorId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
-  return `${safe}-ed25519-${fingerprintShort(publicKeyB64)}`;
+  return `${safe}-${algOf(publicKeyB64).toLowerCase()}-${fingerprintShort(publicKeyB64)}`;
 }
 
 /** Whether `keyId` has the standard format. */

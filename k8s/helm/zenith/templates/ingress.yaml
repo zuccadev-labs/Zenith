@@ -16,11 +16,11 @@ metadata:
     {{- end }}
 spec:
   ingressClassName: {{ $.Values.ingress.className }}
-  {{- with .tlsSecretName }}
+  {{- if .tlsSecretName }}
   tls:
     - hosts:
-        - {{ $.host | quote }}
-      secretName: {{ . | quote }}
+        - {{ .host | quote }}
+      secretName: {{ .tlsSecretName | quote }}
   {{- end }}
   rules:
     - host: {{ .host | quote }}

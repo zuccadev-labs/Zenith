@@ -57,9 +57,14 @@ admin GET "/queue/jobs?status=completed"
 - Un trabajo se guarda en la base de datos: sobrevive a un reinicio, y varias réplicas se lo reparten.
 - Si el `worker` lanza un error, se repite a los 2, 4, 8… segundos (una hora como mucho). Tras `maxAttempts` (3) queda en
   `failed` con el motivo en `lastError`, y `POST /queue/jobs/<jobId>/retry` lo vuelve a poner.
-- **Puede hacerse dos veces.** Si un proceso se para a medias, otro lo repite a los 5 minutos: que repetirlo no haga daño.
-  El segundo argumento del `worker` da `jobId`, que es el mismo en cada intento, y `attempt`. `idempotencyKey` evita
+- **Un trabajo puede durar lo que haga falta**, y no frena a los demás: cada uno ocupa un hueco de los 5 de su proceso.
+  Pon un tope a lo que esperas de fuera, porque uno que no acaba nunca se queda con su hueco.
+- **Puede hacerse dos veces.** Al parar, el motor espera unos segundos a los que están en marcha. Si uno no acaba, o el
+  proceso se cae, otro lo repite a los 5 minutos: que repetirlo no haga daño. El segundo argumento del `worker` da
+  `jobId`, que es el mismo en cada intento, y `attempt`. `idempotencyKey` evita
   encolarlo dos veces, no ejecutarlo dos veces.
+- Lo terminado se guarda 90 días desde su último cambio, y con ello su `idempotencyKey`. Se cambia con
+  [`ZENITH_FINISHED_RETENTION_DAYS`](./13-produccion.md#seguridad-y-secretos).
 - `delayMs` lo retrasa y `priority` lo adelanta (primero el número más alto).
 - Los tipos que empiezan por `zen.` son del motor.
 - Un tipo sin `worker` se queda en `pending`, sin error, hasta que un proceso lo registre.

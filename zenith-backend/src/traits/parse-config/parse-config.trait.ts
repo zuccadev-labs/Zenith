@@ -11,6 +11,10 @@
  * The parameters live in one `_GlobalConfig` object (`objectId` "params"). Each replica keeps them for 5 s, so a change
  * reaches every replica within that time; the replica that changes them sees it at once. Cloud Code reads them
  * with `Zen.Config.get()`.
+ *
+ * `PUT /config` runs the `beforeSave` and `afterSave` of `_Config`, as Parse Server does: `object` is what is sent (and
+ * after saving, all the parameters), `original` what there was. beforeSave refuses by throwing; what it changes in
+ * `object` is not stored. `Zen.Config.save` runs neither: it is the app's own code.
  */
 import { describeAnswers, describeBodies, free, listOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -19,12 +23,17 @@ import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import type { RuntimeFeatures } from "../../core/runtime-features.ts";
 import type { ZenithConfig } from "../../core/types.ts";
+import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
+import { clientContext, requestInfo } from "../cloud/request-info.ts";
+import { type CallLimiter, triggerFailure } from "../cloud/validator.ts";
 import { type SecurityReport, securityReport } from "./security-check.ts";
 import { serverInfo, type ServerSettings } from "./server-info.ts";
 
 export const CONFIG_CLASS = "_GlobalConfig";
 /** The one object that holds the config (the id `Zen.Config.save` has always used). */
 const CONFIG_ID = "params";
+/** The name its triggers go by, `Parse.Cloud.beforeSave(Parse.Config, …)`: Parse Server's. */
+const CONFIG_TRIGGER = "_Config";
 const CACHE_MS = 5_000;
 /** Upper bound of the stored parameters, as JSON. */
 export const MAX_CONFIG_BYTES = 128 * 1024;
@@ -233,11 +242,34 @@ export const ParseConfigTrait = createTraitDescriptor({
           description:
             'Cada parámetro se pone o se borra con {"__op": "Delete"}; los demás se quedan.',
         },
-        handler: async (req: Request) => {
+        // deno-lint-ignore no-explicit-any
+        handler: async (req: Request, ctx: any) => {
           const body = await req.json().catch(() => {
             throw invalid("The body must be JSON.");
           });
-          await api.update(body);
+          const before = await load();
+          // A body that cannot be stored reaches no trigger.
+          applyConfigUpdate(before, body);
+          const info = requestInfo(req, ctx);
+          const request = {
+            ...info,
+            context: clientContext(info.context),
+            master: true,
+            ...(Object.keys(before.params).length ? { original: before.params } : {}),
+          };
+          const limiter = deps.traits["ratelimit"] as CallLimiter | undefined;
+          try {
+            await runRegistryTrigger("beforeSave", CONFIG_TRIGGER, {
+              ...request,
+              object: structuredClone(body.params),
+            }, limiter);
+          } catch (e) {
+            throw triggerFailure(e);
+          }
+          const { params } = await api.update(body);
+          // Already saved: a failing afterSave is logged, not returned, as for the objects.
+          await runRegistryTrigger("afterSave", CONFIG_TRIGGER, { ...request, object: params })
+            .catch((e) => console.error(`[Cloud:afterSave:${CONFIG_TRIGGER}]`, e?.message ?? e));
           return json({ result: true });
         },
       },

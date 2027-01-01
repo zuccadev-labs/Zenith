@@ -24,13 +24,13 @@ import { expandGlob } from "@std/fs/expand-glob";
 import { basename, fromFileUrl, join, relative, resolve, toFileUrl } from "@std/path";
 import { commandTable, helpText } from "./commands/registry.ts";
 import { setDevRunner } from "./commands/deploy.ts";
-import { setAllowInsecureHttp } from "./commands/_utils.ts";
+import { printable, setAllowInsecureHttp } from "./commands/_utils.ts";
 
 /** Version of this CLI. Keep in step with zenith-cli/deno.json (a test checks it). */
-export const VERSION = "0.20.0";
+export const VERSION = "0.21.0";
 
 /** The engine release new projects depend on. Keep in step with zenith-backend/deno.json (a test checks it). */
-export const ENGINE_VERSION = "0.20.0";
+export const ENGINE_VERSION = "0.21.0";
 /** JSR specifier of the engine written into new projects' import map. */
 export const ENGINE_JSR = `jsr:@zuccadev-labs/zenith@^${ENGINE_VERSION}`;
 
@@ -204,15 +204,29 @@ Zen.Cloud.define("hello", () => ({ message: "Hola desde Zenith Cloud Code" }));
   // From JSR, the first `zen dev` writes the project's own deno.lock (commit it).
   const lock = source === "local" && (await exists(fromFileUrl(CORE_DENO_LOCK)));
   if (lock) await Deno.copyFile(CORE_DENO_LOCK, join(dir, "deno.lock"));
-  await Deno.writeTextFile(
-    join(dir, ".gitignore"),
-    ".env\n.zenith/\nnode_modules/\n/zenith-app\n/zenith-app.exe\n",
-  );
+  // trusted-keys.json (`zen plugin trust`) is versioned: without it a CI build skips the signatures. Added to the end of
+  // a file the folder already has.
+  const ignore = async (file: string, lines: string[]) => {
+    const path = join(dir, file);
+    await Deno.writeTextFile(path, `${await exists(path) ? "\n" : ""}${lines.join("\n")}\n`, {
+      append: true,
+    });
+  };
+  const local = [".zenith/*", "!.zenith/trusted-keys.json", ".zenith-tls"];
+  await ignore(".gitignore", [
+    ".env",
+    ...local,
+    "node_modules/",
+    "/zenith-app",
+    "/zenith-app.exe",
+  ]);
+  // No secret enters the context of `docker build` (zen deploy --target docker).
+  await ignore(".dockerignore", ["**/.env", "**/.env.*", ...local, ".git", "node_modules"]);
 
   console.log(
     `✅ Creado: cloud/, plugins/, zen.config.ts, .env, deno.json, ${
       lock ? "deno.lock, " : ""
-    }.gitignore`,
+    }.gitignore, .dockerignore`,
   );
   console.log(
     `   Motor: ${source === "jsr" ? ENGINE_JSR : `${fromFileUrl(CORE_ENTRY)} (monorepo)`}`,
@@ -500,7 +514,7 @@ export async function readCloudCode(cwd: string): Promise<LinkedCloudCode | unde
 async function runCompile(args: string[]): Promise<void> {
   const cwd = Deno.cwd();
   await requireProject(cwd);
-  const flags = parseArgs(args, { string: ["output"] });
+  const flags = parseArgs(args, { string: ["output", "include"], collect: ["include"] });
   const output = resolve(cwd, flags.output ?? "zenith-app");
   const code = await readCloudCode(cwd);
   const entry = await writeEntry(cwd, true, code?.paths, code?.clouds);
@@ -520,6 +534,7 @@ async function runCompile(args: string[]): Promise<void> {
       join(cwd, "deno.json"),
       "--output",
       output,
+      ...flags.include.flatMap((path) => ["--include", resolve(cwd, path)]),
       entry,
       "--mode=production",
     ],
@@ -557,13 +572,18 @@ export async function main(argv: string[], binary = "zen"): Promise<number> {
     console.error(`❌ Comando desconocido: ${cmd}. Usa: ${binary} --help`);
     return 1;
   }
+  // Here and not in each command: asking for help never runs one.
+  if (rest.includes("--help") || rest.includes("-h")) {
+    console.log((await command.help()).trim());
+    return 0;
+  }
   // Global opt-in, valid for every command that talks to a server (commands/_utils.ts, checkCredentialTarget).
   setAllowInsecureHttp(rest.includes("--allow-insecure-http"));
   try {
     await command.run(rest.filter((a) => a !== "--allow-insecure-http"));
     return 0;
   } catch (e) {
-    console.error(`❌ ${(e as Error).message ?? e}`);
+    console.error(`❌ ${printable((e as Error).message ?? e)}`);
     return 1;
   }
 }

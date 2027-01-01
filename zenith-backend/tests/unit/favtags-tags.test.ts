@@ -218,3 +218,30 @@ Deno.test("tags migration: old tags become global, idempotent, and roll back", a
   await tagScopeMigration.up(mdb, null);
   assertEquals(db.rows.Tag[0].legacyScope, true);
 });
+
+Deno.test("favorites and tags: twice at once leave one, and taking it off takes the repeated ones too", async () => {
+  const { call, db } = setup();
+  const fav = { targetClassName: "Project", targetId: "p1" };
+  const toggle = () => call(user("u1"), "POST", "/zen/favorites/toggle", fav);
+  await Promise.all([toggle(), toggle()]);
+  assertEquals(db.rows.Favorite.length, 1);
+
+  // A project may have repeated ones from before.
+  const { objectId: _id, ...same } = db.rows.Favorite[0];
+  await db.create("Favorite", same);
+  await toggle();
+  assertEquals(db.rows.Favorite.length, 0);
+  await toggle();
+  assertEquals(db.rows.Favorite.length, 1);
+
+  const p = await db.create("Project", { name: "p" });
+  const tag = (await call(user("u1"), "POST", "/zen/tags", { name: "t" })).body;
+  const assign = () =>
+    call(user("u1"), "POST", `/zen/tags/${tag.objectId}/assign`, {
+      targetClassName: "Project",
+      targetId: p.objectId,
+    });
+  const both = await Promise.all([assign(), assign()]);
+  assertEquals(both.map((r) => r.status < 300), [true, true]);
+  assertEquals(db.rows.TagAssignment.length, 1);
+});

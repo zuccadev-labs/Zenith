@@ -275,6 +275,16 @@ Deno.test("keys: an unlimited license lifts the customer's key cap; a plan witho
       body: { name: "x", scopes: ["functions:invoke"] },
     });
   assertEquals((await mk()).status, 403, "memory's maxKeys 1 holds: struct's plan says nothing");
+  const all = await (await e.call("GET", "/licenses", MASTER)).json();
+  // deno-lint-ignore no-explicit-any
+  const memory = all.results.find((l: any) => l.app === "memory").objectId;
+  await e.call("PUT", `/licenses/${memory}`, { ...MASTER, body: { limits: { maxKeys: 3 } } });
+  const burst = await Promise.all([mk(), mk(), mk(), mk(), mk()]);
+  assertEquals(
+    burst.filter((k) => k.status === 201).length,
+    2,
+    "two left, however many ask at once",
+  );
   const id = (await r.json()).objectId;
   await e.call("PUT", `/licenses/${id}`, { ...MASTER, body: { unlimited: true } });
   assertEquals((await mk()).status, 201, "an unlimited license lifts the cap");
@@ -317,6 +327,30 @@ Deno.test("metering: requestsPerSecond answers 429 only when set; the safety cap
   // The refused ones are counted too, as denied.
   const counted = e.traits.metering.pending().find((c: any) => c.tenantId === "globex");
   assertEquals([counted.ok, counted.denied], [5, 2]);
+});
+
+Deno.test("metering: requestsPerMinute holds without a rate limit store", async () => {
+  MICRO_APPS.clear();
+  ZenApps.define({
+    id: "memory",
+    functions: "memory_",
+    plans: { slow: { requestsPerMinute: 2 }, free: {} },
+  });
+  const e = await engine({});
+  e.traits.cloud.define("memory_ping", () => "pong", { requireUser: true });
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "acme" });
+  await e.call("POST", "/licenses", {
+    ...MASTER,
+    body: { tenantId: "acme", app: "memory", plan: "slow" },
+  });
+  const key = await e.tenantKey("acme", ["functions:invoke"]);
+  const got = [];
+  for (let i = 0; i < 3; i++) {
+    got.push(
+      (await e.call("POST", "/functions/memory_ping", { headers: bearer(key), body: {} })).status,
+    );
+  }
+  assertEquals(got, [200, 200, 429]);
 });
 
 Deno.test("metering: ZENITH_TENANT_SAFETY_RPS is a positive whole number, else the default", () => {

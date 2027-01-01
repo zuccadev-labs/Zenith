@@ -38,11 +38,11 @@ The API of your project, route by route, is at http://localhost:1409/swagger.
 
 ## Which package do I need?
 
-| Package | Use it to |
-| --- | --- |
-| `@zuccadev-labs/zenith` (this one, JSR) | write cloud code, or embed the engine in your own Deno server |
-| [`@zuccadev-labs/zenith-cli`](https://jsr.io/@zuccadev-labs/zenith-cli) (JSR) | create, run, compile and operate a project with `zen` |
-| [`@zuccadev-labs/zenith-client`](https://www.npmjs.com/package/@zuccadev-labs/zenith-client) (npm) | call a running Zenith from the browser, Node, Deno or React |
+| Package                                                                                            | Use it to                                                     |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `@zuccadev-labs/zenith` (this one, JSR)                                                            | write cloud code, or embed the engine in your own Deno server |
+| [`@zuccadev-labs/zenith-cli`](https://jsr.io/@zuccadev-labs/zenith-cli) (JSR)                      | create, run, compile and operate a project with `zen`         |
+| [`@zuccadev-labs/zenith-client`](https://www.npmjs.com/package/@zuccadev-labs/zenith-client) (npm) | call a running Zenith from the browser, Node, Deno or React   |
 
 ## Cloud code
 
@@ -87,15 +87,15 @@ Deno.serve({ port }, handler);
 
 The options you will touch first; the rest are in the `ZenithConfig` type.
 
-| Option | What it does |
-| --- | --- |
-| `appId`, `masterKey` | Identify the app and its administrator. Keep the master key out of the code |
-| `databaseURI` | MongoDB of the app. The path names the database (`/my_app`); without it, `appId` does |
-| `port`, `serverURL` | Where it listens (1409 by default) and its URL |
-| `publicServerURL` | The address clients use, when a proxy sits in front |
-| `cloudCodePath`, `pluginsPath` | Your functions and triggers, and your own plugins |
-| `features` | Pieces on or off: `{ cms: true, crm: true }`. [The full list](https://zuccadev-labs.github.io/Zenith/docs/users/piezas) |
-| `engineAuth` | Accounts and sessions. Without it, the user routes answer 503 |
+| Option                         | What it does                                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `appId`, `masterKey`           | Identify the app and its administrator. Keep the master key out of the code                                             |
+| `databaseURI`                  | MongoDB of the app. The path names the database (`/my_app`); without it, `appId` does                                   |
+| `port`, `serverURL`            | Where it listens (1409 by default) and its URL                                                                          |
+| `publicServerURL`              | The address clients use, when a proxy sits in front                                                                     |
+| `cloudCodePath`, `pluginsPath` | Your functions and triggers, and your own plugins                                                                       |
+| `features`                     | Pieces on or off: `{ cms: true, crm: true }`. [The full list](https://zuccadev-labs.github.io/Zenith/docs/users/piezas) |
+| `engineAuth`                   | Accounts and sessions. Without it, the user routes answer 503                                                           |
 
 ## Security by default
 
@@ -116,12 +116,12 @@ More in [Security](https://zuccadev-labs.github.io/Zenith/docs/users/seguridad).
 
 ## Exports
 
-| Path | Contents |
-| --- | --- |
-| `@zuccadev-labs/zenith` | `Zen`, `createZenithApp`, the configuration types, the business traits and the adapters |
-| `@zuccadev-labs/zenith/openapi` | `generateProjectOpenApi(config)`: the OpenAPI 3.1 spec of a project without starting it |
-| `@zuccadev-labs/zenith/parse` | `useParse(Parse)`: runs Cloud Code written for Parse Server, with your own `npm:parse` |
-| `@zuccadev-labs/zenith/plugin-signing` | Ed25519 plugin signing and trust store, used by `zen plugin` |
+| Path                                   | Contents                                                                                |
+| -------------------------------------- | --------------------------------------------------------------------------------------- |
+| `@zuccadev-labs/zenith`                | `Zen`, `createZenithApp`, the configuration types, the business traits and the adapters |
+| `@zuccadev-labs/zenith/openapi`        | `generateProjectOpenApi(config)`: the OpenAPI 3.1 spec of a project without starting it |
+| `@zuccadev-labs/zenith/parse`          | `useParse(Parse)`: runs Cloud Code written for Parse Server, with your own `npm:parse`  |
+| `@zuccadev-labs/zenith/plugin-signing` | Plugin signing (post-quantum hybrid or Ed25519) and trust store, used by `zen plugin`   |
 
 ## License
 

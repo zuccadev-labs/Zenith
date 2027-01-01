@@ -21,7 +21,7 @@
 import { parseArgs } from "@std/cli/parse-args";
 import { loadZenConfig, zenApiCall, type ZenCLIConfig } from "./_utils.ts";
 
-const HELP = `
+export const HELP = `
 zen fields — campos sensibles (pieza fieldEncryption)
 
   status                              Clases con campos sensibles y claves de datos por tenant

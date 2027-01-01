@@ -270,7 +270,8 @@ El SDK guarda el token y el usuario actual, como el de Parse, y los mantiene al 
 - **Caducidad.** `ZenithUser.currentSession()` lee `GET /sessions/me` y devuelve `expiresAt` como `Date`, sin el token.
 - **Tus sesiones, como en Parse.** `GET /sessions` y `new Parse.Query("_Session")` dan las que tiene abiertas quien pregunta en este
   Zenith, y solo esas. No llevan `sessionToken`, porque el servidor solo guarda su hash. Una cerrada desde otra web puede salir
-  hasta que intente renovarse. Para ver el navegador de cada una o cerrarla, usa `/account/sessions`.
+  hasta que intente renovarse. `GET /sessions/<objectId>` lee una y `DELETE /sessions/<objectId>` la cierra, también en engine-auth;
+  la de otra persona responde 101. Para ver el navegador de cada una, usa `/account/sessions`.
 - **Varias pestañas.** Las pestañas de la misma app se avisan por `BroadcastChannel` al entrar o salir; donde no lo hay,
   por el evento `storage`. El mensaje no lleva el token: cada pestaña vuelve a leer su almacenamiento.
 - **Sin conexión.** `fetchCurrent()` solo devuelve `null` cuando el servidor da la sesión por terminada (209). Si falla
@@ -460,15 +461,16 @@ curl -X PUT http://localhost:1409/users/$USER_ID \
   -H "Content-Type: application/json" -d '{"nickname": "Ali"}'
 ```
 
-| Petición                                                            | Respuesta                                                         |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `GET` o `PUT /users/<su id>` con su sesión                          | 200, sin `authData` ni datos de acceso                            |
-| El perfil de otro usuario, también con `include`                    | 404, código 101                                                   |
-| `password`, `username` o `email`                                    | 501, código 108: van por `/account/*`                             |
-| `emailVerified`, `authData`, `ACL`, `roles`, `sessionToken`         | 403, código 119                                                   |
-| Listar o borrar en `/users` o `/classes/_User`                      | Solo la master key; borrar quita también la cuenta y sus sesiones |
-| `POST /classes/_User` sin la master key                             | Un registro, como `POST /users`                                   |
-| Un perfil cuyo ACL puso la master key y no deja escribir a su dueño | 404, código 101                                                   |
+| Petición                                                            | Respuesta                                                                                     |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET` o `PUT /users/<su id>` con su sesión                          | 200, sin `authData` ni datos de acceso                                                        |
+| El perfil de otro usuario, también con `include`                    | 404, código 101                                                                               |
+| `password`, `username` o `email`                                    | 501, código 108: van por `/account/*`                                                         |
+| `emailVerified`, `ACL`, `roles`, `sessionToken`                     | 403, código 119                                                                               |
+| `authData`, sin proveedores en `engineAuth.social`                  | 400, código 252; con ellos, [vincula o desvincula](#iniciar-sesión-con-un-proveedor-authdata) |
+| Listar o borrar en `/users` o `/classes/_User`                      | Solo la master key; borrar quita también la cuenta y sus sesiones                             |
+| `POST /classes/_User` sin la master key                             | Un registro, como `POST /users`                                                               |
+| Un perfil cuyo ACL puso la master key y no deja escribir a su dueño | 404, código 101                                                                               |
 
 Lo mismo vale para `/users/<id>` dentro de un `/batch` ([Lotes](./02-objetos.md#lotes)).
 
@@ -579,15 +581,15 @@ existe `account/purged-since`, lo avisa una vez en el log y se apaga.
 
 Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, que son públicas:
 
-| Ruta                             | Cuerpo                        | Qué hace                                                                                   |
-| -------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
-| `POST /requestPasswordReset`     | `email`                       | Envía un enlace para elegir otra contraseña. Responde `{}` exista o no la cuenta           |
-| `POST /account/resetPassword`    | `email`, `token`, `password`  | Pone la contraseña nueva con el código del enlace y cierra todas las sesiones de la cuenta |
-| `POST /verificationEmailRequest` | `email`                       | Envía el enlace de verificación. Responde `{}` exista o no la cuenta                       |
-| `POST /account/verifyEmail`      | `email`, `token`              | Marca el correo como verificado (`emailVerified`)                                          |
-| `POST /account/password`         | `currentPassword`, `password` | Cambia la contraseña; mantiene esta sesión, cierra las demás y avisa por correo            |
-| `POST /account/email`            | `email`, `currentPassword`    | Cambia el correo; el nuevo queda sin verificar y recibe el enlace, y el anterior, un aviso |
-| `POST /account/username`         | `username`                    | Cambia el nombre de usuario (3 a 64 letras, dígitos, `.`, `_` o `-`)                       |
+| Ruta                             | Cuerpo                        | Qué hace                                                                                                                     |
+| -------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `POST /requestPasswordReset`     | `email`                       | Envía un enlace para elegir otra contraseña. Responde `{}` exista o no la cuenta, y aunque falle el correo (queda en el log) |
+| `POST /account/resetPassword`    | `email`, `token`, `password`  | Pone la contraseña nueva con el código del enlace y cierra todas las sesiones de la cuenta                                   |
+| `POST /verificationEmailRequest` | `email`                       | Envía el enlace de verificación. Responde `{}` exista o no la cuenta                                                         |
+| `POST /account/verifyEmail`      | `email`, `token`              | Marca el correo como verificado (`emailVerified`)                                                                            |
+| `POST /account/password`         | `currentPassword`, `password` | Cambia la contraseña; mantiene esta sesión, cierra las demás y avisa por correo                                              |
+| `POST /account/email`            | `email`, `currentPassword`    | Cambia el correo; el nuevo queda sin verificar y recibe el enlace, y el anterior, un aviso                                   |
+| `POST /account/username`         | `username`                    | Cambia el nombre de usuario (3 a 64 letras, dígitos, `.`, `_` o `-`)                                                         |
 
 - **Al darse de alta** (`POST /users`), si las cuentas están configuradas, el usuario recibe ya el enlace de
   verificación. El perfil nace con `emailVerified: false`, y el cliente no puede ponerlo a `true`. Si el correo no
@@ -597,8 +599,9 @@ Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, q
   15 minutos para la contraseña y 24 horas para el correo, con un número limitado de intentos.
 - **Nada delata si un correo tiene cuenta**: las peticiones responden igual. Hay un límite de 3 correos por hora y
   dirección, y de 10 por hora y IP.
-- **La contraseña** necesita al menos los caracteres de `engineAuth.passwordMinLength` (8 por defecto). Cambiar la
-  contraseña o el correo pide la actual: una sesión robada no basta para quedarse con la cuenta.
+- **La contraseña** necesita al menos los caracteres que pide engine-auth: 15 por defecto (`passwordMinLength` en su
+  `config.json`, de 8 a 256). Pon el mismo número en `engineAuth.passwordMinLength`: sin él, al cambiarla o restablecerla
+  Zenith solo comprueba 8 y es engine-auth quien rechaza una más corta. Cambiar la contraseña o el correo pide la actual: una sesión robada no basta para quedarse con la cuenta.
 - **Contraseñas filtradas.** Con engine-auth 0.6.9 o posterior, una contraseña nueva que está en las listas públicas de
   filtradas se rechaza, al registrarse y al cambiarla: 142 con `reason: "breached_password"`. engine-auth lo pregunta a Have I
   Been Pwned, y de tu servidor solo salen los 5 primeros caracteres de su huella SHA-1. Si en 3 segundos no contesta, la
@@ -1374,13 +1377,12 @@ así que las pruebas que no tocan sesiones no la necesitan.
 
 ## Lo que no he comprobado
 
-- La sesión por cookie con un navegador real. La prueba de punta a punta (`tests/integration/device-cookie-e2e.test.ts`,
+- La sesión por cookie en un Safari de Apple. En Chrome, Firefox y WebKit la prueba `sdk/Typescript/e2e/pq.e2e.mjs`
+  entra, renueva, recarga y abre otra pestaña contra un Zenith real. La prueba de punta a punta del servidor (`tests/integration/device-cookie-e2e.test.ts`,
   engine-auth 0.4.0 real con su bloque `"sign": {}`, MongoDB y un servidor HTTP) firma las pruebas con la misma
   biblioteca `sign` de engine-auth, no con WebCrypto: inicio de sesión, renovación, rotación del token y de la cookie,
   la cookie reusada que revoca la sesión y la salida. El token corto que caduca y la gracia de 10 s se alcanzan
-  moviendo las fechas de `_Session`, no esperando. El registro de pruebas usadas (`jti`) es de una sola instancia.
-- La sesión por cookie del SDK en un navegador real: sus pruebas usan un `fetch`, un firmador y un `location` falsos
-  en Node. Ni el Web Lock entre pestañas ni la cookie `__Host-` los he visto en un navegador.
+  moviendo las fechas de `_Session`, no esperando.
 - El inicio de sesión con proveedores reales (Google, Apple, GitHub): las pruebas de integración usan engine-auth
   0.3.1 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
   loopback) y un `oauth2` local que imita el canje del código, el perfil y los correos de GitHub. El `code_verifier`
@@ -1436,7 +1438,7 @@ Con la pieza `segmentation` (`features: { gdpr: true }`), dos rutas con acceso m
 
 | Ruta                        | Qué hace                                                                                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /gdpr/export/:userId`  | Su `_User`, sus objetos por clase y la ficha de sus archivos, sin credenciales                                                      |
+| `GET /gdpr/export/:userId`  | Su `_User`, sus objetos por clase y la ficha de sus archivos, sin credenciales (de sus sesiones, cuándo y cómo entró)               |
 | `DELETE /gdpr/user/:userId` | Borra su cuenta de acceso, sesiones, claves, suscripciones push, archivos, objetos y, al final, su `_User`. Responde qué ha borrado |
 
 Un objeto es suyo si lleva su id en `userId` o un puntero en `user`. Si algo falla a medias, responde con un error: repite

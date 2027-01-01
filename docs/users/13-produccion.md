@@ -26,6 +26,8 @@ zen deploy --target docker  # además, docker build con tu ./Dockerfile
 zen deploy --target k8s     # además, escribe k8s/zenith-deploy.yaml, sin aplicarlo
 ```
 
+El manifiesto es un punto de partida: [lo que le falta](./19-cli-zen.md#lo-que-falta-en-el-manifiesto-de-kubernetes).
+
 Las opciones de cada destino están en [El comando zen](./19-cli-zen.md#zen-deploy).
 
 ## Qué cambia en modo producción
@@ -68,6 +70,9 @@ firmado:
 zen plugin sign plugins/my-plugin.ts --author=acme
 ```
 
+El trust store del proyecto es `.zenith/trusted-keys.json` (`zen plugin trust`) y va en git: sin él, una compilación del CI no
+comprueba las firmas.
+
 Un plugin sin manifiesto, con una firma que no cuadra o con un hash distinto detiene el arranque.
 
 :::tip
@@ -86,6 +91,11 @@ La base de MongoDB de la app es la que nombra la ruta de `databaseURI`: `shop` e
 En esa base van tus clases, la colección `_GlobalConfig` con las claves de firma y la del fan-out de LiveQuery. Un
 nombre que MongoDB no acepta (con `.`, `/`, `$` o espacios) detiene el arranque. Sin `databaseURI`, el motor se
 conecta a `mongodb://localhost:27017`.
+
+Si MongoDB no responde, las peticiones que lo necesitan reciben un 503 con el código 100 en vez de esperar: la
+primera vez en unos 12 segundos, lo que se tarda en saber que no está, y después en 5. En cuanto vuelve, todo sigue sin
+reiniciar. Cambia esos tiempos en la propia dirección, por ejemplo con `?serverSelectionTimeoutMS=10000`. Una consulta
+larga no se corta.
 
 Para guardar unas clases en otra base, mira [Varias bases de datos](./25-varias-bases-de-datos.md).
 
@@ -127,7 +137,8 @@ aparte de una micro-app.
 
 ## Reiniciar sin cortes
 
-Al recibir `SIGTERM`, Zenith termina las peticiones que tiene en curso, 10 segundos como mucho, y después se cierra.
+Al recibir `SIGTERM`, Zenith termina las peticiones que tiene en curso, 10 segundos como mucho, y después los trabajos
+de la cola y las entregas de webhooks, 5 como mucho; lo que no acabe lo repite otra réplica.
 Da al proceso más tiempo que ese antes de matarlo (`TimeoutStopSec` en systemd,
 `terminationGracePeriodSeconds` en Kubernetes). Los proyectos compilados con `zen` lo hacen desde la 0.5.1.
 
@@ -173,7 +184,7 @@ Sin alguna de ellas, esas rutas responden 501 ([Usuarios y sesiones](./04-usuari
 engineAuth: {
   // …
   accountSocket: "/run/engine-auth/engine-auth.sock", // la API local de cuentas de engine-auth 0.1.5+
-  passwordMinLength: 8, // el mismo que el passwordMinLength de engine-auth
+  passwordMinLength: 15, // el mismo que el passwordMinLength de engine-auth, que por defecto es 15
 },
 email: {
   adapter: "ses", // Amazon SES (API v2); o un EmailAdapter propio
@@ -260,7 +271,7 @@ export default (Zen) => {
 
 ```sh
 docker run -p 1409:1409 -v "$PWD:/etc/zenith:ro" -e ZENITH_APPS_CONFIG=/etc/zenith/apps.config.ts \
-  -e TIENDA_MASTER_KEY -e TIENDA_MONGO_URI ghcr.io/zuccadev-labs/zenith-backend:0.20.0
+  -e TIENDA_MASTER_KEY -e TIENDA_MONGO_URI ghcr.io/zuccadev-labs/zenith-backend:0.21.0
 ```
 
 El Cloud Code recibe `Zen` como argumento: no importes el paquete, que cargaría una segunda copia del motor y el arranque
@@ -293,6 +304,7 @@ dos archivos van en `extraConfig` del chart. Si prefieres un solo binario, usa `
 | `ZENITH_HSTS`                                                       | `off` quita `Strict-Transport-Security`; manda sobre `hsts`                                                                                                                                  | `hsts`, encendido                                                           |
 | `ZENITH_TENANT_SAFETY_RPS`                                          | Peticiones por segundo de un cliente en cada réplica, con cualquier licencia                                                                                                                 | 300                                                                         |
 | `ZENITH_JOB_STATUS_RETENTION_DAYS`                                  | Días que se guarda cada `_JobStatus`; `0`, para siempre                                                                                                                                      | 30 días                                                                     |
+| `ZENITH_FINISHED_RETENTION_DAYS`                                    | Días que se guarda lo que ya terminó: trabajos de la cola (con los fallidos), mensajes de webhooks, sus intentos y los envíos de push; `0`, para siempre. Lo que espera no se borra          | 90 días                                                                     |
 | `VAULT_ADDR`, `VAULT_TOKEN` o `VAULT_TOKEN_FILE`, `VAULT_NAMESPACE` | Vault para Transit y la clave de `Zen-Internal-Token`. Zenith renueva el token mientras Vault lo permita; con `VAULT_TOKEN_FILE` lo lee de un archivo que mantiene un Vault Agent            | Sin Vault                                                                   |
 
 ### Integraciones

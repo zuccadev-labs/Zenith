@@ -52,7 +52,8 @@ Responde `{"results": [ … ]}` con los objetos, en el orden pedido. `first()` d
 | `contains("title", "leche")`              | `$regex`              | Contiene (sin distinguir mayúsculas)               |
 | `matches("title", /^com/i)`               | `$regex` y `$options` | Expresión regular                                  |
 
-Varias restricciones en la misma consulta se cumplen todas a la vez. Para «una u otra», combina consultas:
+Varias restricciones en la misma consulta se cumplen todas a la vez, también las de un mismo campo; en él, `equalTo` y
+repetir la misma restricción sustituyen a lo anterior. Para «una u otra», combina consultas:
 
 ```ts title="SDK"
 const urgent = new ZenithQuery("Todo").greaterThan("priority", 2);
@@ -212,7 +213,8 @@ const page3 = await new ZenithQuery("Todo").ascending("createdAt").skip(40).limi
 | `skip`    | 0           | De 0 a 100 000; fuera de ahí, 400 con el código 118                         |
 
 Un `limit` que no es un entero no negativo responde 400 con el código 117. Para recorrer muchos objetos,
-`query.each(callback)` pide páginas de 100 hasta acabar.
+`query.each(callback)` pide páginas de 100, por `objectId`, hasta acabar: el callback puede borrarlos sin saltarse
+ninguno. Como en Parse, no admite una consulta con orden, `skip` o `limit`.
 
 ## Elegir los campos
 
@@ -378,7 +380,8 @@ paginar, así que `limit`, `skip` y `count` cuentan solo lo legible. Además:
 
 - la clase tiene que estar definida en el esquema;
 - su permiso de clase `find` te tiene que dejar consultar;
-- las clases que empiezan por `_` (`_User`, `_Session`…) son solo de la master key.
+- las clases que empiezan por `_` (`_User`, `_Role`…) son solo de la master key. De `_Session`, cada usuario lista las
+  suyas ([Sesiones](./04-usuarios-y-sesiones.md)).
 
 Si algo de esto falla, la respuesta es 403 con el código 119. Más en [Seguridad](./05-seguridad.md).
 

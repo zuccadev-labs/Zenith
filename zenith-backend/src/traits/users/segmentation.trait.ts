@@ -87,6 +87,13 @@ export function fieldRuleMatches(user: Record<string, any>, rule: SegmentRule): 
   }
 }
 
+/** What an export says of a session: when and how, never what opens it (its hash, its sealed tokens). */
+const sessionDatum = (s: Record<string, any>) =>
+  Object.fromEntries(
+    ["objectId", "user", "createdWith", "installationId", "createdAt", "updatedAt", "expiresAt"]
+      .filter((k) => s[k] !== undefined).map((k) => [k, s[k]]),
+  );
+
 /**
  * @barrits-trait ZenithSegmentation
  * @barrits-summary ZenithSegmentation
@@ -302,9 +309,11 @@ export const SegmentationTrait = createTraitDescriptor({
         for (const className of allClasses) {
           if (className === "_User") continue;
           const userRelated = await rowsOfUser(className, userId);
-          // A session's token is a credential, not a datum of the person.
-          if (className === "_Session") { for (const s of userRelated) delete s.sessionToken; }
-          if (userRelated.length > 0) (data.relatedObjects as any)[className] = userRelated;
+          if (userRelated.length > 0) {
+            (data.relatedObjects as any)[className] = className === "_Session"
+              ? userRelated.map(sessionDatum)
+              : userRelated;
+          }
         }
         const files = await deps.traits["storage"]?.filesOfUser?.(userId) ?? [];
         if (files.length) data.relatedObjects._File = files;

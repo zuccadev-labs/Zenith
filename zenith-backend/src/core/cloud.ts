@@ -134,11 +134,27 @@ import { AppMap, appToUse, forgetApp, registeringApp, ZenAppRegistry } from "./a
 
 // ─── Tipos del Cloud Code ──────────────────────────────────────────────────────
 
+/** What a log method takes: a text and, if any, an object with the details. */
+// deno-lint-ignore no-explicit-any
+type CloudLogMethod = (msg: string, metadata?: any) => void;
+
+/** `request.log`, with the levels of Parse Server's logger. The level goes to the console, which may filter it. */
+export interface CloudLog {
+  error: CloudLogMethod;
+  warn: CloudLogMethod;
+  info: CloudLogMethod;
+  /** More detail than `info`: it goes out as `debug`, which the console has and `verbose` it does not. */
+  verbose: CloudLogMethod;
+  debug: CloudLogMethod;
+}
+
 /**
  * The request every Cloud Function or trigger receives.
  * The equivalent of `Parse.Cloud.FunctionRequest`.
  */
 export interface CloudFunctionRequest {
+  /** The name the function was called by, as it was defined. */
+  readonly functionName: string;
   /** Parameters the client sent. */
   readonly params: Record<string, unknown>;
   /** The signed-in user, if any. */
@@ -169,10 +185,7 @@ export interface CloudFunctionRequest {
   /** Aborts when the function's `timeoutMs` is over; present only with one. Pass it to what waits (`fetch`). */
   readonly signal?: AbortSignal;
   /** The function's own logger (Parse parity). */
-  readonly log: {
-    info: (msg: string, metadata?: any) => void;
-    error: (msg: string, metadata?: any) => void;
-  };
+  readonly log: CloudLog;
 }
 
 /**
@@ -214,10 +227,7 @@ export interface CloudTriggerRequest<T = ZenithObject> {
   /** The client's installation id. */
   readonly installationId?: string;
   /** Logueo nativo (Parse Parity) */
-  readonly log: {
-    info: (msg: string, metadata?: any) => void;
-    error: (msg: string, metadata?: any) => void;
-  };
+  readonly log: CloudLog;
   /** Propiedades específicas de _File (Parse Parity) */
   readonly fileSize?: number;
   readonly contentLength?: number;
@@ -249,10 +259,7 @@ export interface CloudBeforeFindRequest {
   /** The HTTP request headers, without credentials. */
   readonly headers?: Record<string, string>;
   /** Logueo nativo (Parse Parity) */
-  readonly log: {
-    info: (msg: string, metadata?: any) => void;
-    error: (msg: string, metadata?: any) => void;
-  };
+  readonly log: CloudLog;
   /** Whether it is a read by id. */
   readonly isGet?: boolean;
 }
@@ -525,14 +532,19 @@ export type CloudAfterFindHandler = (
 export type CloudJobHandler = (
   request: {
     params: Record<string, unknown>;
+    /** Changes the `message` of the run's `_JobStatus`. A string the handler returns is its last one. */
     message: (msg: string) => void;
     jobId?: string;
+    /** The name the job was defined with. */
+    jobName: string;
+    /** The job's own logger, without the sensitive params (`redact`). */
+    log: CloudLog;
     /** The customer a scheduled run is for (`Zen.Cloud.schedule(…, { tenant })`). */
     tenantId?: string;
     /** The schedule that started this run, if one did. */
     schedule?: string;
   },
-) => Promise<void> | void;
+) => unknown;
 
 /** How a Cloud Code function shows as an MCP tool. */
 export interface CloudMcpTool {
@@ -596,7 +608,7 @@ export interface CloudValidator {
   public?: boolean;
   /** Validate master key requests too (Parse parity). By default the master key skips the validator. */
   validateMasterKey?: boolean;
-  /** The default: the master key skips the validator. Kept for older code; `validateMasterKey` overrides it. */
+  /** Triggers only: with the master key the trigger itself does not run, as in Parse Server. */
   skipWithMasterKey?: boolean;
   /** The user must hold at least one of these roles; a function gives them on each call (with `requireUser`). */
   requireAnyUserRoles?: string[] | (() => string[] | Promise<string[]>);
@@ -692,21 +704,28 @@ const _jobs: Map<string, CloudJobHandler> = new AppMap();
 const _schedules: Map<string, CloudSchedule> = new AppMap();
 
 /**
- * `request.log` of a function: object arguments go out with the sensitive keys redacted, and text arguments without
+ * `request.log` of a function, a job or a trigger: object arguments go out with the sensitive keys redacted, and text arguments without
  * the sensitive values of `params` (a password repeated inside a message).
  */
 export function functionLog(
   name: string,
   redact: readonly string[] = [],
   params?: unknown,
-): CloudFunctionRequest["log"] {
+): CloudLog {
   const secrets = params === undefined ? [] : sensitiveValues(params, redact);
   const clean = (args: unknown[]) =>
     args.map((a) => typeof a === "string" ? scrubText(a, secrets) : redactParams(a, redact));
-  return {
-    info: (...args: unknown[]) => console.log(`[Cloud:${name}]`, ...clean(args)),
-    error: (...args: unknown[]) => console.error(`[Cloud:${name}]`, ...clean(args)),
-  };
+  const at = (level: "error" | "warn" | "log" | "debug") => (...args: unknown[]) =>
+    console[level](`[Cloud:${name}]`, ...clean(args));
+  const debug = at("debug");
+  return { error: at("error"), warn: at("warn"), info: at("log"), verbose: debug, debug };
+}
+
+/** A name defined with something that is not code would only fail when somebody calls it. */
+export function checkHandler(what: string, handler: unknown): void {
+  if (typeof handler !== "function") {
+    throw new TypeError(`${what}: the handler is a function, not ${handler ?? "nothing"}.`);
+  }
 }
 
 /** Options of a job (`Zen.Cloud.job(name, handler, options)`). */
@@ -1412,6 +1431,7 @@ export const ZenCloud: ZenCloudAPI = {
     handler: CloudFunctionHandler,
     validator?: CloudValidator | CloudValidatorFunction,
   ): void {
+    checkHandler(`Zen.Cloud.define(${JSON.stringify(name)})`, handler);
     const rules = asValidator(name, validator, "function");
     checkRedactList(name, rules?.redact);
     _functions.set(name, { handler, validator: rules });
@@ -1577,6 +1597,7 @@ export const ZenCloud: ZenCloudAPI = {
     const redact = entry.validator?.redact ?? [];
     const callParams = { ...(params || {}) };
     const request: CloudFunctionRequest = {
+      functionName: name,
       params: callParams,
       user: options?.user,
       master,
@@ -1621,6 +1642,7 @@ export const ZenCloud: ZenCloudAPI = {
    * Equivalente a `Parse.Cloud.job()`.
    */
   job(name: string, handler: CloudJobHandler, options: CloudJobOptions = {}): void {
+    checkHandler(`Zen.Cloud.job(${JSON.stringify(name)})`, handler);
     checkRedactList(name, options?.redact);
     _jobs.set(name, handler);
     _jobOptions.set(name, { ...(options ?? {}) });

@@ -210,7 +210,8 @@ const fileResponse = (
   }, headers);
 
 /** The `{__type: "File"}` values inside `obj` (fields, arrays, nested and included objects), up to `depth`. */
-function fileRefs(obj: unknown, out: Doc[] = [], depth = 0): Doc[] {
+/** The File values inside `obj`, however deep (up to 8). */
+export function fileRefs(obj: unknown, out: Doc[] = [], depth = 0): Doc[] {
   if (depth > 8 || !obj || typeof obj !== "object") return out;
   if (Array.isArray(obj)) {
     for (const x of obj) fileRefs(x, out, depth + 1);

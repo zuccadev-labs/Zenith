@@ -572,7 +572,7 @@ test("$text: makes its index, scores, and says what it cannot do", async ({ mdb,
     ]),
   );
   for (const r of race) {
-    assertEquals(r.status === "fulfilled" && names(r.value), ["bike"]);
+    assertEquals(r.status === "fulfilled" ? names(r.value) : r.reason, ["bike"]);
   }
   assertEquals((await db.listIndexes("Page")).map((i: any) => i.name).includes("title_text"), true);
 

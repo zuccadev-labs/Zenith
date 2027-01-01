@@ -81,3 +81,21 @@ Deno.test("router: a route added later is found, and unknown paths do not fill t
   // deno-lint-ignore no-explicit-any
   assert((router as any).index.byStart.size < 100);
 });
+
+Deno.test("router: Parse's aliases are whole segments, so an app's own paths keep their name", () => {
+  const router = new ZenithRouter();
+  for (const t of ["/classes/:className", "/classes/:className/:objectId"]) {
+    router.on("GET", t, ok, "public");
+  }
+  const own = ["/users-report", "/usersByCity/:city", "/roles_export", "/installations.csv"];
+  for (const t of own) router.on("GET", t, ok, "public");
+  assertEquals(
+    ["/users-report", "/usersByCity/leon", "/roles_export", "/installations.csv"]
+      .map((p) => router.routeOf("GET", p)),
+    own,
+  );
+  for (const p of ["/users", "/roles", "/installations"]) {
+    assertEquals(router.routeOf("GET", p), "/classes/:className");
+    assertEquals(router.routeOf("GET", `${p}/x`), "/classes/:className/:objectId");
+  }
+});

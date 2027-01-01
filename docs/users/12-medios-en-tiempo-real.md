@@ -1,5 +1,5 @@
 ---
-description: "Videollamadas con la sala WebRTC del SDK de cliente y su señalización en Zenith, salas SFrame y el directorio de claves públicas E2EE."
+description: "Videollamadas con la sala WebRTC del SDK de cliente y su señalización en Zenith y el directorio de claves públicas E2EE."
 tipo: guia
 ---
 
@@ -11,19 +11,19 @@ más, conecta un servidor de medios tuyo: [llamadas de más de 16 personas](#lla
 
 ## Qué hay
 
-| Pieza                                                    | Qué te da                                                                            | Quién puede usarlo                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| `mediaStream` (encendida por defecto)                    | La sala (`GET /media/:roomId`)                                                       | Usuarios con sesión                                    |
-| `e2eeMedia` (apagada por defecto; `features.e2ee_media`) | El directorio de claves públicas (`/e2ee/keys`) y las salas SFrame (`/sframe/rooms`) | Las claves, usuarios con sesión; SFrame, la master key |
-| `mediaSfu` (apagada por defecto)                         | Las mismas salas, con más gente, por un LiveKit tuyo o de cada cliente               | Usuarios con sesión                                    |
-| SDK de cliente                                           | `ZenithMediaRoom` y, en React, `useZenithMedia`                                      | Tu app                                                 |
-| Cloud Code                                               | `beforeWatch`, `beforePublish` y `onStreamEvent`                                     | Tu servidor                                            |
+| Pieza                                                    | Qué te da                                                              | Quién puede usarlo  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------- |
+| `mediaStream` (encendida por defecto)                    | La sala (`GET /media/:roomId`)                                         | Usuarios con sesión |
+| `e2eeMedia` (apagada por defecto; `features.e2ee_media`) | El directorio de claves públicas de cada dispositivo (`/e2ee/keys`)    | Usuarios con sesión |
+| `mediaSfu` (apagada por defecto)                         | Las mismas salas, con más gente, por un LiveKit tuyo o de cada cliente | Usuarios con sesión |
+| SDK de cliente                                           | `ZenithMediaRoom` y, en React, `useZenithMedia`                        | Tu app              |
+| Cloud Code                                               | `beforeWatch`, `beforePublish` y `onStreamEvent`                       | Tu servidor         |
 
 Zenith no emite vídeo a un público grande: no recibe el vídeo ni lo reparte por HLS. Para eso usa un servicio de
 streaming y guarda en Zenith la dirección de la emisión.
 
-Las rutas de SFrame (un cifrado de extremo a extremo de las tramas de vídeo) son
-`POST /sframe/rooms`, `POST /sframe/rooms/:roomId/join` y `POST /sframe/rooms/:roomId/rotate`.
+El cifrado de las llamadas lo ponen los dispositivos y no depende de `e2eeMedia`. Las rutas `/sframe/rooms` que esa pieza
+tenía hasta la 0.20.0 no repartían ninguna clave, solo identificadores al azar, y ya no existen: responden 404.
 
 ## Entrar en una sala
 
@@ -565,7 +565,7 @@ WebRTC, de un navegador a otro.
 
 He probado llamadas de cuatro personas entre Chrome 159 y Firefox 153, también con Chrome frenado seis veces, con cámara
 y micrófono simulados en una sola máquina. También con todo el tráfico
-obligado a pasar por coturn 4.19. No he probado Safari, redes distintas ni las salas SFrame.
+obligado a pasar por coturn 4.19. No he probado Safari ni redes distintas.
 
 Las llamadas por LiveKit 1.14.1 las he probado con 18 personas en Chrome, con cámara y micrófono simulados, dos
 servidores de Zenith y todo en una máquina, y con 6 en Firefox 162. No las he probado con redes distintas, con TURN tras

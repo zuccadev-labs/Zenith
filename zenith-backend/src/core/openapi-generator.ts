@@ -468,7 +468,7 @@ function exampleFor(name: string): string {
 function providerToTag(provider: string): string {
   // e.g. "user_routes" → "user" → "User"
   // e.g. "crud_routes" → "crud" → "CRUD" (acronym)
-  // e.g. "sframe_signaling_routes" → "sframe signaling" → "Sframe Signaling"
+  // e.g. "parse_config_routes" → "parse config" → "Parse Config"
   const base = provider.replace(/[-_]?routes$/i, "").replace(/[-_]/g, " ").trim() || "core";
 
   // Acrónimos conocidos — se preservan en mayúsculas

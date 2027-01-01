@@ -27,7 +27,7 @@ import { type Book, fieldOf } from "./definitions";
 import { ImportDialog } from "./ImportDialog";
 import { RecordForm } from "./RecordForm";
 import { FieldValue, RecordLink, useRecordName } from "./show";
-import { askerOf, listAtoms, mayManage, PAGE, viewOf } from "./state";
+import { askerOf, LINKED, listAtoms, mayManage, PAGE, viewOf } from "./state";
 import { bookTexts, fieldLabel, valueLabel } from "./texts";
 
 const NUMBERS = new Set(["money", "number"]);
@@ -104,7 +104,10 @@ export default function BookPage({ book }: { book: Book }) {
     if (list.status === "ready" && view.page > pages) setView({ page: pages });
   }, [list.status, view.page, pages, setView]);
   const save = useQuickTask(async () => {
-    const n = await downloadCsv(book, view, ask!, t, c(book.id));
+    const n = await downloadCsv(book, view, {
+      ...ask!,
+      onCut: () => toast({ title: t("linkedCut", { n: LINKED }), intent: "warning" }),
+    }, t, c(book.id));
     toast({ title: t("exported", { n }), intent: "success" });
   });
   const more: MenuEntry[] = [
@@ -144,6 +147,7 @@ export default function BookPage({ book }: { book: Book }) {
       }
     >
       <Filters book={book} onBoard={onBoard} />
+      {!onBoard && list.data?.cut ? <p className="quiet">{t("linkedCut", { n: LINKED })}</p> : null}
       {onBoard ? <Board /> : (
         <Loaded of={list} reload={reload} rows={8}>
           {(page) =>

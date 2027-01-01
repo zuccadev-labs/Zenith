@@ -62,16 +62,17 @@ y vuelve a leer cada archivo. Si algo no es igual, lo dice y sale con error.
 
 ## Qué queda fuera
 
-| Queda fuera                                                               | Por qué                                                         |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Cuentas de engine-auth: contraseñas, MFA, llaves de acceso                | Viven en su base. Cópiala aparte, o nadie podrá entrar          |
-| Sesiones, invitaciones y códigos                                          | Se vuelven a pedir                                              |
-| API keys, claves de clientes, claves del servidor y registro de auditoría | Son secretos de ese servidor: crea otros                        |
-| Webhooks y sus secretos, canales de correo y de calendario                | Llevan credenciales de otros servicios                          |
-| Colas, entregas, contadores, logs y series temporales                     | Son el estado de ese servidor                                   |
-| Subidas sin terminar y variantes de imágenes                              | Se vuelven a hacer                                              |
-| Índices creados a mano en la base                                         | Solo van los que declara el esquema                             |
-| `zen.config.ts`, `cloud/` y las variables de entorno                      | Son tu proyecto: van en tu repositorio y en tu gestor de claves |
+| Queda fuera                                                                       | Por qué                                                         |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Cuentas de engine-auth: contraseñas, MFA, llaves de acceso                        | Viven en su base. Cópiala aparte, o nadie podrá entrar          |
+| Sesiones, invitaciones y códigos                                                  | Se vuelven a pedir                                              |
+| API keys, claves de clientes, claves del servidor y registro de auditoría         | Son secretos de ese servidor: crea otros                        |
+| Webhooks y sus secretos, canales de correo y de calendario                        | Llevan credenciales de otros servicios                          |
+| Colas, entregas, contadores, logs y series temporales                             | Son el estado de ese servidor                                   |
+| Lo que guardan las [celdas](./11-celdas.md): su base, KV, D1 y los archivos de R2 | Cópialos con las herramientas de su almacén                     |
+| Subidas sin terminar y variantes de imágenes                                      | Se vuelven a hacer                                              |
+| Índices creados a mano en la base                                                 | Solo van los que declara el esquema                             |
+| `zen.config.ts`, `cloud/` y las variables de entorno                              | Son tu proyecto: van en tu repositorio y en tu gestor de claves |
 
 Si el servidor tiene una clase interna que la copia no conoce, la deja fuera y la nombra al terminar. Los parámetros que solo
 lee la master key sí van: otro motivo para cifrar.

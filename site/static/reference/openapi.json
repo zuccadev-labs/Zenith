@@ -165,7 +165,8 @@
       "name": "Inventory"
     },
     {
-      "name": "Jobs"
+      "name": "Jobs",
+      "description": "Los horarios de los jobs, lanzarlos ya y sus ejecuciones."
     },
     {
       "name": "Licenses",
@@ -226,10 +227,6 @@
     {
       "name": "Segmentation",
       "description": "Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido."
-    },
-    {
-      "name": "Sframe Signaling",
-      "description": "Salas con cifrado SFrame: crearlas, unirse y rotar sus claves."
     },
     {
       "name": "Shell",
@@ -59821,281 +59818,17 @@
         "security": []
       }
     },
-    "/sframe/rooms": {
-      "post": {
-        "operationId": "post_sframe_rooms",
-        "summary": "Crea una sala SFrame con cifrado selectivo",
+    "/sessions/{objectId}": {
+      "get": {
+        "operationId": "get_sessions_By_objectId",
+        "summary": "Lee una sesión de quien pregunta (Parse Server)",
+        "description": "Por su objectId, sin sessionToken. La de otra persona responde 101, como si no existiera. Con la master key, cualquiera.",
         "tags": [
-          "Sframe Signaling"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "roomId": {
-                    "type": "string"
-                  },
-                  "maxParticipants": {
-                    "type": "integer"
-                  },
-                  "keyRotationSec": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "roomId"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "roomId": {
-                      "type": "string"
-                    },
-                    "maxParticipants": {
-                      "type": "integer"
-                    },
-                    "keyRotationSec": {
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "roomId",
-                    "maxParticipants",
-                    "keyRotationSec"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ],
-        "x-zenith-feature": "e2ee_media"
-      }
-    },
-    "/sframe/rooms/{roomId}/join": {
-      "post": {
-        "operationId": "post_sframe_rooms_By_roomId_join",
-        "summary": "Entra en una sala SFrame",
-        "tags": [
-          "Sframe Signaling"
+          "User Management"
         ],
         "parameters": [
           {
-            "name": "roomId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "userId": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "userId"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "roomId": {
-                      "type": "string"
-                    },
-                    "userId": {
-                      "type": "string"
-                    },
-                    "keyId": {
-                      "type": "string"
-                    },
-                    "participants": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "roomId",
-                    "userId",
-                    "keyId",
-                    "participants"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ],
-        "x-zenith-feature": "e2ee_media"
-      }
-    },
-    "/sframe/rooms/{roomId}/rotate": {
-      "post": {
-        "operationId": "post_sframe_rooms_By_roomId_rotate",
-        "summary": "Rota todas las claves de una sala SFrame",
-        "tags": [
-          "Sframe Signaling"
-        ],
-        "parameters": [
-          {
-            "name": "roomId",
+            "name": "objectId",
             "in": "path",
             "required": true,
             "schema": {
@@ -60111,31 +59844,62 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "rotated": {
-                      "type": "boolean"
+                    "objectId": {
+                      "type": "string"
                     },
-                    "newKeys": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "userId": {
-                            "type": "string"
-                          },
-                          "keyId": {
-                            "type": "string"
-                          }
+                    "user": {
+                      "type": "object",
+                      "description": "Un puntero a _User"
+                    },
+                    "createdWith": {
+                      "type": "object",
+                      "properties": {
+                        "action": {
+                          "type": "string"
                         },
-                        "required": [
-                          "userId",
-                          "keyId"
-                        ]
-                      }
+                        "authProvider": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "action"
+                      ]
+                    },
+                    "restricted": {
+                      "type": "boolean",
+                      "description": "Limitada a una micro-app"
+                    },
+                    "expiresAt": {
+                      "type": "object",
+                      "properties": {
+                        "__type": {
+                          "type": "string"
+                        },
+                        "iso": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "__type",
+                        "iso"
+                      ]
+                    },
+                    "installationId": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
                     }
                   },
                   "required": [
-                    "rotated",
-                    "newKeys"
+                    "objectId",
+                    "user"
                   ]
                 }
               }
@@ -60204,11 +59968,112 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_sessions_By_objectId",
+        "summary": "Cierra una sesión de quien pregunta (Parse Server)",
+        "description": "Por su objectId. La cierra también en engine-auth. La de otra persona responde 101. Con la master key, cualquiera.",
+        "tags": [
+          "User Management"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
-        "x-zenith-no-body": true,
-        "x-zenith-feature": "e2ee_media"
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "description": "Vacío"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
       }
     },
     "/sfu/webhook": {
@@ -71974,7 +71839,7 @@
                                 "type": "object",
                                 "properties": {},
                                 "additionalProperties": true,
-                                "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                                "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                               }
                             },
                             "required": [
@@ -72123,7 +71988,7 @@
                         "type": "object",
                         "properties": {},
                         "additionalProperties": true,
-                        "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                        "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                       }
                     },
                     "required": [
@@ -72245,7 +72110,7 @@
                           "type": "object",
                           "properties": {},
                           "additionalProperties": true,
-                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                         }
                       },
                       "required": [
@@ -72451,7 +72316,7 @@
                           "type": "object",
                           "properties": {},
                           "additionalProperties": true,
-                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                         }
                       },
                       "required": [
@@ -72600,7 +72465,7 @@
                         "type": "object",
                         "properties": {},
                         "additionalProperties": true,
-                        "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                        "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                       }
                     },
                     "required": [
@@ -72718,7 +72583,7 @@
                           "type": "object",
                           "properties": {},
                           "additionalProperties": true,
-                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                         }
                       },
                       "required": [
@@ -73400,7 +73265,7 @@
                           "type": "object",
                           "properties": {},
                           "additionalProperties": true,
-                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                         }
                       },
                       "required": [
@@ -92474,9 +92339,11 @@
             "name": "batchSize",
             "in": "query",
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
             },
-            "description": "Registros por lote (default 50)"
+            "description": "Registros por lote, de 1 a 1000 (default 50)"
           }
         ],
         "requestBody": {
@@ -108197,7 +108064,7 @@
       "post": {
         "operationId": "post_zen_migrations_rollback",
         "summary": "Revierte las últimas migraciones aplicadas",
-        "description": "Cuerpo: { steps }, 1 por defecto.",
+        "description": "Solo las del proyecto, de la última aplicada hacia atrás; nunca las del motor (`engine: true` en el estado). Cuerpo: { steps }, 1 por defecto.",
         "tags": [
           "Schema"
         ],
@@ -108485,6 +108352,9 @@
                           "registered": {
                             "type": "boolean"
                           },
+                          "engine": {
+                            "type": "boolean"
+                          },
                           "appliedAt": {
                             "type": "string",
                             "format": "date-time"
@@ -108492,7 +108362,8 @@
                         },
                         "required": [
                           "name",
-                          "registered"
+                          "registered",
+                          "engine"
                         ]
                       }
                     }

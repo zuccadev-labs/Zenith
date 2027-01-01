@@ -47,10 +47,13 @@ const ROWS = [
 let root: Root;
 let readOnly = false;
 const calls: string[] = [];
+/** What a route of Zenith answers, for the test that says so. */
+let answers: Record<string, unknown> = {};
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   calls.length = 0;
+  answers = {};
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://x");
     calls.push(`${init?.method ?? "GET"} ${url.pathname}${decodeURIComponent(url.search)}`);
@@ -58,6 +61,8 @@ beforeEach(() => {
     if (url.pathname === "/api/session") {
       return reply({ user: "dev", canSignOut: true, csrf: "c", browsingAs: null, apps: [{ ...APP, readOnly }] });
     }
+    const route = url.pathname.split("/z")[1] ?? "";
+    if (route in answers) return reply(answers[route]);
     if (url.pathname.endsWith("/z/schemas")) return reply({ results: [SCHEMA] });
     if (url.pathname.endsWith("/z/serverInfo")) return reply({ features: {} });
     if (url.searchParams.has("count")) return reply({ results: [], count: 2 });
@@ -67,6 +72,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(() => root.unmount());
   document.body.replaceChildren();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -118,4 +124,24 @@ it("says so when the class or the app is not there", async () => {
   await act(() => root.unmount());
   await show("/apps/other/browser");
   await settle(() => text().includes("your account cannot open it"));
+});
+
+it("says when the queue or the groups of a view are cut, and not before", async () => {
+  readOnly = false;
+  const jobs = (n: number) => ({ jobs: Array.from({ length: n }, (_, i) => ({ jobId: `j${i}`, type: "mail", status: "completed", attempts: 1, maxAttempts: 3, createdAt: "2027-01-01T00:00:00.000Z" })) });
+  answers = { "/zen/features": { results: [{ id: "queue", enabled: true }] }, "/queue/jobs": jobs(99) };
+  await show("/apps/shop/engine/queue");
+  await settle(() => text().includes("mail"));
+  expect(text()).not.toContain("Only the latest 100");
+  await act(() => root.unmount());
+  answers["/queue/jobs"] = jobs(100);
+  await show("/apps/shop/engine/queue");
+  await settle(() => text().includes("Only the latest 100 are shown."));
+  await act(() => root.unmount());
+
+  const view = { id: "v", name: "ByName", className: "Product", show: "table", source: { kind: "group", by: "name", measure: "count" } };
+  localStorage.setItem("zenith-dashboard:v1:views:shop", JSON.stringify([view]));
+  answers["/aggregate/Product"] = { results: Array.from({ length: 500 }, (_, i) => ({ objectId: `n${i}`, value: 1 })) };
+  await show("/apps/shop/views/ByName");
+  await settle(() => text().includes("Only the first 500 groups are shown."));
 });

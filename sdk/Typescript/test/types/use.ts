@@ -1,6 +1,6 @@
 // Compiled, never run: what a program that uses the file of `zen types` may write, and what must not compile.
-import { ZenithObject, ZenithQuery, ZenithUser } from "@zuccadev-labs/zenith-client";
-import type { ZenithDate, ZenithLiveQuerySubscription } from "@zuccadev-labs/zenith-client";
+import { ZenithCalendar, ZenithCSV, ZenithEmail, ZenithNotifications, ZenithObject, ZenithQuery, ZenithUser } from "@zuccadev-labs/zenith-client";
+import type { CalendarChannelInput, CalendarSyncResult, EmailChannelInput, EmailSyncResult, ZenithDate, ZenithLiveQuerySubscription } from "@zuccadev-labs/zenith-client";
 import type { _User, Author, Post } from "./zenith.types.js";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -85,3 +85,10 @@ class Score extends ZenithObject {
 const scores: Score[] = await new ZenithQuery<Score>("Score").equalTo("points", 3).find();
 const any: ZenithObject[] = [post, author, new ZenithUser(), ...scores];
 any[0].get("title");
+
+const mailbox: EmailChannelInput = { name: "Ventas", email: "ventas@example.test", provider: "imap" };
+const calendar: CalendarChannelInput = { name: "Ana", email: "ana@example.test", provider: "caldav" };
+const mails: EmailSyncResult = await new ZenithEmail().sync((await new ZenithEmail().createChannel(mailbox)).objectId);
+const days: CalendarSyncResult = await new ZenithCalendar().sync((await new ZenithCalendar().createChannel(calendar)).objectId);
+const read: number = (await new ZenithNotifications().markAllRead()).markedRead + mails.synced + days.synced;
+await new ZenithCSV().export("Obra", { fields: [`c${read}`] });

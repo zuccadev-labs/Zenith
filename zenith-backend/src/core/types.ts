@@ -403,8 +403,7 @@ export interface ZenithConfig {
     readonly events?: boolean; // Activa EventStreamingTrait (registro de eventos y Kafka)
 
     // Fase 21: Military-Grade E2EE Media & Signaling
-    readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait
-    readonly e2ee_mode?: "strict_sframe" | "hop_by_hop"; // "strict_sframe" (Zero-Knowledge) o "hop_by_hop" (estándar SFU)
+    readonly e2ee_media?: boolean; // Activa E2EEKeysTrait (/e2ee/keys)
 
     // Phase 3.A: features adicionales detectados en mod.ts
     readonly vectordb?: boolean; // Activa VectorDBTrait (Qdrant, Milvus, Weaviate)
@@ -940,14 +939,8 @@ export interface ZenVaultTenantTransit {
   ): Promise<{ ciphertext: string; plaintext?: Uint8Array; keyVersion?: number }>;
 }
 
-export interface ZenGitAdapter {
-  clonePrivateRepo(repoUrl: string, token: string, destinationDir: string): Promise<string>;
-  configureKubeconfig(clusterName: string, token: string, serverUrl: string): Promise<void>;
-}
-
 export interface ZenithPluginsRegistry {
   CacheAdapter?: ZenCacheAdapter;
   Vault?: ZenVaultAdapter;
-  Git?: ZenGitAdapter;
   [key: string]: any; // Permite extensión para plugins genéricos, pero tipa los core
 }

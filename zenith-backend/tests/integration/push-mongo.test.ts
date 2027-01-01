@@ -76,6 +76,11 @@ Deno.test({
       const s = await over(b, pushStatusId);
       assertEquals([s.status, s.numSent, s.numFailed, s.count], ["succeeded", 130, 0, 130]);
       assertEquals(sends(), ids);
+      const indexes = await client.db(appId).collection("_PushStatus").indexes();
+      assertEquals(
+        indexes.find((i) => i.name === "zenith_ttl_succeeded")?.expireAfterSeconds,
+        90 * 86_400,
+      );
       assertEquals((await a.db.findOne("_Installation", { installationId: "d000" })).badge, 1);
 
       // Parse's encodings in a query.

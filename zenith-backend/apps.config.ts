@@ -92,7 +92,6 @@ export const apps: ZenithAppDefinition[] = [
         ai: true,
         gdpr: true,
         e2ee_media: true,
-        e2ee_mode: "strict_sframe",
       },
     } as any,
   },

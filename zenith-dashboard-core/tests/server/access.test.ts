@@ -51,3 +51,21 @@ Deno.test("access: Parse's typed GraphQL gives no session, no token and no way a
     ask(`mutation { updateDashboardConfig(input: {}) { clientMutationId } }`, { settingsClasses: ["DashboardConfig"] }),
   );
 });
+
+Deno.test("access: a read-only user reads the flags and the devices, and changes neither", () => {
+  const ask = (method: string, path: string) =>
+    refusal({
+      method,
+      path: path.split("/"),
+      query: new URLSearchParams(),
+      readOnly: true,
+      preventSchemaEdits: false,
+      preventDataExport: false,
+    });
+  for (const path of ["zen/flags", "zen/flags/beta/evaluate", "iot/devices"]) {
+    assertEquals(ask("GET", path), null, path);
+  }
+  for (const [method, path] of [["POST", "zen/flags"], ["PUT", "zen/flags/beta"], ["POST", "iot/devices"]]) {
+    assert(ask(method, path), `${method} ${path}`);
+  }
+});

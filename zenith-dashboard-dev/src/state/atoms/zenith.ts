@@ -268,6 +268,8 @@ export interface Migration {
   name: string;
   status: string;
   registered: boolean;
+  /** The engine's own, which a rollback never undoes. */
+  engine?: boolean;
   appliedAt?: string;
 }
 export const migrationsAtom = list("/zen/migrations/status", (d) => (d as { migrations?: Migration[] }).migrations ?? []);

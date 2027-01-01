@@ -9,6 +9,23 @@ fecha: 2026-06-06
 
 Cierra el hallazgo H-5 de la auditoría de seguridad (fase 1.E).
 
+> **Nota del 2027-01-01.** Está hecha la fase 1: la firma, el almacén de confianza y las claves revocadas en él. La 2 y la 3
+> no: los plugins de `src/plugins/` no llevan manifiesto, sin un almacén de confianza basta el hash, y los permisos del manifiesto se
+> firman pero no se aplican ([Lo que falta](../../development/10-lo-que-falta.md#planeado-y-nunca-construido)).
+
+## Actualización (2027-01, 0.21.0): firmas híbridas
+
+Las claves nuevas firman con ML-DSA-65 y Ed25519 a la vez (RFC 10073, `mldsa65-ed25519`), con la librería `syncbin-sign` de
+syncbin. Las de Ed25519 siguen valiendo.
+
+- **La clave dice su algoritmo** (`mldsa65-ed25519.<base64url>`) y es la que manda: un manifiesto que declare otro no vale.
+- **No hay un ajuste «exigir híbridas»:** lo decide el almacén de confianza. Si solo tiene claves híbridas, solo valen ellas.
+- **El WebAssembly va fijado por su SHA-256.** La librería lo baja de JSR sin comprobarlo; Zenith lo lee, lo comprueba, lo guarda
+  y se lo da.
+- **Descartado:** la librería nativa de engine-auth, que no está al compilar ni en un CI.
+
+El resto de este documento describe la decisión original, con Ed25519 solo.
+
 ## Contexto
 
 El cargador de plugins (`src/mod.ts`) comprobaba que cada plugin coincidiera con un SHA-256 de

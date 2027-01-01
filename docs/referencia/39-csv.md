@@ -57,11 +57,11 @@ Por multipart/form-data.
 
 **Parámetros**
 
-| Nombre      | En       | Tipo                                                                                 | Requerido | Descripción                     |
-| ----------- | -------- | ------------------------------------------------------------------------------------ | --------- | ------------------------------- |
-| `className` | ruta     | `"Contact" \| "Lead" \| "Deal" \| "Account" \| "Product" \| "Employee" \| "Invoice"` | Sí        |                                 |
-| `dryRun`    | consulta | `boolean`                                                                            | No        | Validar sin insertar            |
-| `batchSize` | consulta | `integer`                                                                            | No        | Registros por lote (default 50) |
+| Nombre      | En       | Tipo                                                                                 | Requerido | Descripción                                  |
+| ----------- | -------- | ------------------------------------------------------------------------------------ | --------- | -------------------------------------------- |
+| `className` | ruta     | `"Contact" \| "Lead" \| "Deal" \| "Account" \| "Product" \| "Employee" \| "Invoice"` | Sí        |                                              |
+| `dryRun`    | consulta | `boolean`                                                                            | No        | Validar sin insertar                         |
+| `batchSize` | consulta | `integer`                                                                            | No        | Registros por lote, de 1 a 1000 (default 50) |
 
 **Cuerpo** (`multipart/form-data`, `text/csv`)
 

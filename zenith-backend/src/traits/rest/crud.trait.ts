@@ -75,6 +75,7 @@ import {
   type RelationChange,
   relationClassOf,
   relationOps,
+  rootOf,
   rowReadable,
   selectKeys,
   tenantRowAllows,
@@ -103,6 +104,7 @@ import {
   checkProtectedQuery,
   classProtectedFields,
   hideProtectedFields,
+  rowProtectedFields,
 } from "./protected-fields.ts";
 import { textFields } from "../../adapters/database/parse-values.ts";
 import type { StoredIndex } from "../db/db.trait.ts";
@@ -624,7 +626,12 @@ export const RestCrudTrait = createTraitDescriptor({
       caller: Caller,
     ): Promise<string[]> => {
       const def = await classFor(owner.className, "get", caller);
-      await readFor(owner.className, owner.objectId, "get", caller, def);
+      const row = await readFor(owner.className, owner.objectId, "get", caller, def);
+      // A protected relation is not read through its members either.
+      const clp = await clpFor(owner.className, caller, def);
+      if (clp && rowProtectedFields(owner.className, clp, caller, row).includes(key)) {
+        throw forbidden(`This user is not allowed to query ${key} on class ${owner.className}`);
+      }
       const rows: Doc[] = await db.find(joinClass(key, owner.className), {
         owningId: owner.objectId,
       }, { limit: MAX_RELATED + 1 });
@@ -1274,8 +1281,16 @@ export const RestCrudTrait = createTraitDescriptor({
       if (scoped) requireRequestTenant(caller.requestTenant, false);
       const existing = await readFor(className, objectId, "update", caller, checked, ctx);
       const unchanged = whileUnchanged(className, existing, ctx);
-      const sent = cw ? clientFields(body, cloudAcl) : clientFields(body);
-      mayAddFields(className, checked, Object.keys(sent), caller, existing);
+      // Into an Object field, where the database writes only that part: two at once must not undo each other.
+      const nested = !className.startsWith("_") && !!db.supports?.("nestedWrites");
+      const sent = clientFields(body, cw ? cloudAcl : undefined, nested);
+      const roots = [...new Set(Object.keys(sent).map(rootOf))];
+      for (const k of Object.keys(sent)) {
+        if (k.includes(".") && def?.fields?.[rootOf(k)]?.sensitive) {
+          throw ZenithErrors.validationFailed(`${rootOf(k)} is encrypted: write the whole field.`);
+        }
+      }
+      mayAddFields(className, checked, roots, caller, existing);
       if (isTenantScoped(className)) {
         stampTenant(sent, {
           create: false,
@@ -1324,7 +1339,7 @@ export const RestCrudTrait = createTraitDescriptor({
       const { store, result } = applyOps(existing, fields);
       const merged = { ...existing, ...result };
       // Only what this write changes is checked against the field types: a value already stored is not.
-      const written = Object.keys(fields);
+      const written = Object.keys(fields).map(rootOf);
       validate(className, merged, written);
       const given = structuredClone(merged);
       const triggers = cw?.triggers !== false;
@@ -1335,6 +1350,10 @@ export const RestCrudTrait = createTraitDescriptor({
       if (changed.ACL !== undefined) {
         changed.ACL = cloudAcl(changed.ACL);
         if (merged.ACL !== undefined) merged.ACL = changed.ACL;
+      }
+      // A field the trigger wrote whole takes the place of the paths into it.
+      for (const k of Object.keys(store)) {
+        if (k.includes(".") && rootOf(k) in changed) delete store[k];
       }
       Object.assign(store, changed);
       validate(className, merged, [...written, ...Object.keys(changed)]);
@@ -1380,7 +1399,11 @@ export const RestCrudTrait = createTraitDescriptor({
         liveQuery("update", className, updated, original);
       });
       if (className === USER && !caller.master) return publicProfile(updated);
-      // The answer to a write does not carry what the caller could not read back.
+      // The answer to a write does not carry what the caller could not read back: a field, or the whole object.
+      const readable = caller.master || className === INSTALLATION ||
+        aclAllows(updated.ACL, "r", caller) &&
+          clpAllows(def?.clp, "get", caller) && clpRowAllows(def?.clp, "get", caller, updated);
+      if (!readable) return { objectId, updatedAt: updated.updatedAt };
       return shown(className, await clpFor(className, caller, def), caller, updated);
     };
 
@@ -1573,6 +1596,11 @@ export const RestCrudTrait = createTraitDescriptor({
       ) => {
         keyMayDo(ctx, "read", className);
         const caller = callerOf(ctx);
+        if (className === "_Session" && caller.user && !caller.master) {
+          const { results } = await ownSessions(db, caller.user.objectId, { where: { objectId } });
+          if (!results.length) throw ZenithErrors.notFound(className, objectId);
+          return results[0];
+        }
         const def = await classFor(className, "get", caller);
         const clp = await clpFor(className, caller, def);
         const q = shape(query);
@@ -1686,8 +1714,23 @@ export const RestCrudTrait = createTraitDescriptor({
         return object;
       },
 
-      deleteObject: (className: string, objectId: string, ctx: any) =>
-        remove(className, objectId, ctx, callerOf(ctx)),
+      deleteObject: async (className: string, objectId: string, ctx: any) => {
+        const caller = callerOf(ctx);
+        // A session ends in engine-auth too: without its row alone, its tokens would go on.
+        const endSession = deps.traits["user-manager"]?.endSession;
+        const own = caller.user && !caller.master ? caller.user.objectId : undefined;
+        if (
+          className === "_Session" && (own || caller.master) && typeof endSession === "function"
+        ) {
+          keyMayDo(ctx, "delete", className);
+          if (caller.readOnly) await classFor(className, "delete", caller);
+          if (!await endSession(String(objectId), own)) {
+            throw ZenithErrors.notFound(className, objectId);
+          }
+          return {};
+        }
+        return await remove(className, objectId, ctx, caller);
+      },
 
       /**
        * Cloud Code's writes (`Zen.DB`, core/cloud.ts): the same checks, triggers, events and LiveQuery as /classes,
@@ -2150,6 +2193,35 @@ export const RestCrudTrait = createTraitDescriptor({
       },
       {
         method: "GET" as const,
+        path: "/sessions/:objectId",
+        readOnly: false,
+        access: "user" as const,
+        _openapi: {
+          summary: "Lee una sesión de quien pregunta (Parse Server)",
+          description:
+            "Por su objectId, sin sessionToken. La de otra persona responde 101, como si no existiera. Con la master key, cualquiera.",
+          tags: ["User Management"],
+          parameters: [idParam],
+        },
+        handler: async (req: Request, ctx: any) =>
+          json(await traitApi.getObject("_Session", p(ctx).objectId, queryOf(req), ctx)),
+      },
+      {
+        method: "DELETE" as const,
+        path: "/sessions/:objectId",
+        access: "user" as const,
+        _openapi: {
+          summary: "Cierra una sesión de quien pregunta (Parse Server)",
+          description:
+            "Por su objectId. La cierra también en engine-auth. La de otra persona responde 101. Con la master key, cualquiera.",
+          tags: ["User Management"],
+          parameters: [idParam],
+        },
+        handler: async (_req: Request, ctx: any) =>
+          json(await traitApi.deleteObject("_Session", p(ctx).objectId, ctx)),
+      },
+      {
+        method: "GET" as const,
         path: "/classes/:className",
         readOnly: true,
         access: "public",
@@ -2399,6 +2471,16 @@ export const RestCrudTrait = createTraitDescriptor({
       updatedAt: "date",
       ACL: "object",
     });
+    const session = object({
+      objectId: "string!",
+      user: "object! Un puntero a _User",
+      createdWith: object({ action: "string!", authProvider: "string" }),
+      restricted: "boolean Limitada a una micro-app",
+      expiresAt: parseDate,
+      installationId: "string",
+      createdAt: "date",
+      updatedAt: "date",
+    });
     describeAnswers(crud_routes, {
       [`POST /classes/${INSTALLATION}`]: { 201: device, 200: device },
       [`GET /classes/${INSTALLATION}/:objectId`]: device,
@@ -2408,18 +2490,11 @@ export const RestCrudTrait = createTraitDescriptor({
         count: "integer Con count=1",
       }),
       "GET /sessions": object({
-        results: listOf(object({
-          objectId: "string!",
-          user: "object! Un puntero a _User",
-          createdWith: object({ action: "string!", authProvider: "string" }),
-          restricted: "boolean Limitada a una micro-app",
-          expiresAt: parseDate,
-          installationId: "string",
-          createdAt: "date",
-          updatedAt: "date",
-        })),
+        results: listOf(session),
         count: "integer Con count=1",
       }),
+      "GET /sessions/:objectId": session,
+      "DELETE /sessions/:objectId": empty,
       "GET /classes/:className/:objectId": record,
       "POST /classes/:className": { 201: record },
       "PUT /classes/:className/:objectId": record,

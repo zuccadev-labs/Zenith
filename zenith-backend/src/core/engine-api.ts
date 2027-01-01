@@ -166,11 +166,9 @@ export interface CryptoService {
 
 /**
  * Media streaming service (E2EE, SFU).
- * Exposed by MediaStreamTrait, E2EEKeysTrait and SFrameSignalingTrait.
+ * Exposed by MediaStreamTrait.
  */
 export interface MediaService {
-  /** Sets the E2EE mode (`strict_sframe` or `hop_by_hop`). */
-  setE2EEMode: (mode: string) => void;
   /** Takes over an accepted media streaming WebSocket for a room. */
   handleWebSocket: (
     socket: WebSocket,
@@ -260,8 +258,6 @@ export interface EngineAPI {
   initKeys?: CryptoService["initKeys"];
   /** Mints a `Zen-Internal-Token` (master access over the network) for this app. */
   mintInternalToken?: CryptoService["mintInternalToken"];
-  /** Sets the E2EE mode. */
-  setE2EEMode?: MediaService["setE2EEMode"];
   /** Takes over a media streaming WebSocket. */
   handleWebSocket?: MediaService["handleWebSocket"];
 

@@ -59,7 +59,7 @@ groups:
           slo: availability
         annotations:
           runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithsloburnratefast
-          summary: "SLO burn rate > 14.4x (1h budget exhausted in 2 days)"
+          summary: "SLO burn rate > 14.4x (the 30-day budget is gone in 2 days)"
 
       - alert: ZenithSLOBurnRateSlow
         expr: |
@@ -74,7 +74,7 @@ groups:
           slo: availability
         annotations:
           runbook_url: https://zuccadev-labs.github.io/Zenith/docs/users/alertas#zenithsloburnrateslow
-          summary: "SLO burn rate > 6x (1d budget exhausted in 4 days)"
+          summary: "SLO burn rate > 6x (the 30-day budget is gone in 5 days)"
 
   # ----------------------------------------------------------------
   # 2. Latency (SLO: p95 < 400ms)
@@ -294,8 +294,7 @@ groups:
       # Zen-Internal-Token (pipeline.ts): a rejected one is a caller with a wrong or stolen key, a clock off
       # by minutes, or someone probing for master access. Each one also leaves an ECS audit line.
       - alert: ZenithInternalTokenRejected
-        expr: sum(rate(zenith_internal_token_total{outcome="rejected"}[5m])) > 0
-        for: 5m
+        expr: sum(increase(zenith_internal_token_total{outcome="rejected"}[15m])) > 0
         labels:
           severity: warning
           team: security

@@ -35,6 +35,14 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
     this.className = className;
   }
 
+  /** Adds conditions to those the field has, as Parse does; over a value (`equalTo`) or the same condition, in its place. */
+  private _constrain(key: string, conditions: Record<string, any>): this {
+    const now = this._where[key];
+    const conditional = now !== null && typeof now === "object" && Object.keys(now).every((k) => k.startsWith("$"));
+    this._where[key] = { ...(conditional ? now : {}), ...conditions };
+    return this;
+  }
+
   // ─── Equality Constraints ──────────────────────────────────────────────────
 
   public equalTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
@@ -43,102 +51,86 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   }
 
   public notEqualTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
-    this._where[key] = { $ne: comparable(value) };
-    return this;
+    return this._constrain(key, { $ne: comparable(value) });
   }
 
   // ─── Comparison Constraints ───────────────────────────────────────────────
 
   public greaterThan<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
-    this._where[key] = { ...this._where[key], $gt: value };
-    return this;
+    return this._constrain(key, { $gt: value });
   }
 
   public greaterThanOrEqualTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
-    this._where[key] = { ...this._where[key], $gte: value };
-    return this;
+    return this._constrain(key, { $gte: value });
   }
 
   public lessThan<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
-    this._where[key] = { ...this._where[key], $lt: value };
-    return this;
+    return this._constrain(key, { $lt: value });
   }
 
   public lessThanOrEqualTo<K extends QueryName<FieldsOf<T>>>(key: K, value: QueryValue<FieldsOf<T>, K>): this {
-    this._where[key] = { ...this._where[key], $lte: value };
-    return this;
+    return this._constrain(key, { $lte: value });
   }
 
   // ─── Array/Set Constraints ────────────────────────────────────────────────
 
   public containedIn<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
-    this._where[key] = { $in: values.map(comparable) };
-    return this;
+    return this._constrain(key, { $in: values.map(comparable) });
   }
 
   public notContainedIn<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
-    this._where[key] = { $nin: values.map(comparable) };
-    return this;
+    return this._constrain(key, { $nin: values.map(comparable) });
   }
 
   public containsAll<K extends QueryName<FieldsOf<T>>>(key: K, values: QueryValue<FieldsOf<T>, K>[]): this {
-    this._where[key] = { $all: values.map(comparable) };
-    return this;
+    return this._constrain(key, { $all: values.map(comparable) });
   }
 
   /** A list with, for each of `prefixes`, some text that starts with it (case matters, as in Parse). */
   public containsAllStartingWith(key: QueryName<FieldsOf<T>>, prefixes: string[]): this {
-    this._where[key] = { $all: prefixes.map((p) => ({ $regex: `^\\Q${p.replace(/\\E/g, "\\E\\\\E\\Q")}\\E` })) };
-    return this;
+    return this._constrain(key, { $all: prefixes.map((p) => ({ $regex: `^\\Q${p.replace(/\\E/g, "\\E\\\\E\\Q")}\\E` })) });
   }
 
   // ─── Existence Constraints ────────────────────────────────────────────────
 
   public exists(key: QueryName<FieldsOf<T>>): this {
-    this._where[key] = { $exists: true };
-    return this;
+    return this._constrain(key, { $exists: true });
   }
 
   public doesNotExist(key: QueryName<FieldsOf<T>>): this {
-    this._where[key] = { $exists: false };
-    return this;
+    return this._constrain(key, { $exists: false });
   }
 
   // ─── String Constraints ───────────────────────────────────────────────────
 
   public startsWith(key: QueryName<FieldsOf<T>>, prefix: string): this {
-    this._where[key] = { $regex: `^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, $options: "i" };
-    return this;
+    return this._constrain(key, { $regex: `^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, $options: "i" });
   }
 
   public contains(key: QueryName<FieldsOf<T>>, substring: string): this {
-    this._where[key] = { $regex: substring.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
-    return this;
+    return this._constrain(key, { $regex: substring.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" });
   }
 
   public matches(key: QueryName<FieldsOf<T>>, regex: RegExp): this {
-    this._where[key] = { $regex: regex.source, $options: regex.flags };
-    return this;
+    return this._constrain(key, { $regex: regex.source, $options: regex.flags });
   }
 
   // ─── Sub-Query Constraints ────────────────────────────────────────────────
 
   public matchesQuery(key: QueryName<FieldsOf<T>>, query: ZenithQuery<any>): this {
-    this._where[key] = {
+    return this._constrain(key, {
       $inQuery: {
         ...query._asSubquery(),
       },
-    };
-    return this;
+    });
   }
 
   public doesNotMatchQuery(key: QueryName<FieldsOf<T>>, query: ZenithQuery<any>): this {
-    this._where[key] = {
+    return this._constrain(key, {
       $notInQuery: {
         ...query._asSubquery(),
       },
-    };
-    return this;
+    });
   }
 
   // ─── Compound Constraints ─────────────────────────────────────────────────
@@ -249,7 +241,11 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
    * Finds all matching objects.
    */
   public async find(options?: { useMasterKey?: boolean; sessionToken?: string }): Promise<T[]> {
-    const res = await RESTController.request("GET", `/classes/${this.className}`, this._buildParams(), options);
+    return await this._find(this._buildParams(), options);
+  }
+
+  private async _find(params: Record<string, any>, options?: { useMasterKey?: boolean; sessionToken?: string }): Promise<T[]> {
+    const res = await RESTController.request("GET", `/classes/${this.className}`, params, options);
     if (res.results && Array.isArray(res.results)) {
       return res.results.map((item: any) => this._toObject(item));
     }
@@ -260,8 +256,7 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
    * Returns the first matching object, or undefined.
    */
   public async first(options?: { useMasterKey?: boolean; sessionToken?: string }): Promise<T | undefined> {
-    this.limit(1);
-    const results = await this.find(options);
+    const results = await this._find({ ...this._buildParams(), limit: 1 }, options);
     return results[0];
   }
 
@@ -284,20 +279,21 @@ export class ZenithQuery<T extends ZenithObject<any> = ZenithObject> {
   }
 
   /**
-   * Iterates over each result, calling callback.
+   * Calls back with every result, one at a time, in pages of 100 by objectId: the callback may delete or change them.
+   * As in Parse, a query with an order, a `skip` or a `limit` is refused.
    */
   public async each(callback: (obj: T) => Promise<void> | void, options?: { useMasterKey?: boolean; sessionToken?: string }): Promise<void> {
-    this.limit(100);
-    let skip = 0;
+    if (this._order?.length || this._skip || this._limit !== undefined) {
+      throw new Error("ZenithQuery.each cannot go through a query with an order, a skip or a limit.");
+    }
+    const page = new ZenithQuery<T>(this.className);
+    Object.assign(page, this, { _where: { ...this._where } });
+    page.limit(100)._order = ["objectId"];
     while (true) {
-      this.skip(skip);
-      const results = await this.find(options);
-      if (results.length === 0) break;
-      for (const obj of results) {
-        await callback(obj);
-      }
-      if (results.length < 100) break;
-      skip += 100;
+      const results = await page.find(options);
+      for (const obj of results) await callback(obj);
+      if (results.length < 100) return;
+      page._constrain("objectId", { $gt: results[99].id });
     }
   }
 

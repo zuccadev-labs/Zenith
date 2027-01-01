@@ -16,9 +16,13 @@ export interface Page {
   results: Row[];
   count: number;
   names: Names;
+  /** More linked records than `LINKED` have the name searched for: some of theirs may be missing. */
+  cut?: boolean;
 }
 
 export const PAGE = 25;
+/** How many linked records a search by name follows: their ids go in the address of the question. */
+export const LINKED = 200;
 
 export interface View {
   q: string;
@@ -58,6 +62,8 @@ interface Asker {
   permissions: readonly string[];
   me: string;
   signal?: AbortSignal;
+  /** A search by the name of what is linked found more than `LINKED`, and goes on with those. */
+  onCut?: () => void;
 }
 
 /** The question a view asks Zenith. The names of what is linked are looked up first: a record only keeps its id. */
@@ -78,10 +84,11 @@ export async function whereOf(book: Book, view: Pick<View, "q" | "filters">, ask
       const other = BOOKS[fieldOf(book, name).to!];
       if (!mayRead(ask.permissions, other)) return [];
       const found = await ask.zenith.call<Page>(routeOf(other), {
-        query: { where: JSON.stringify(anyOf(other, text)), limit: 200 },
+        query: { where: JSON.stringify(anyOf(other, text)), limit: LINKED + 1 },
         signal: ask.signal,
       });
-      return found.results.length ? [{ [`${name}.objectId`]: { $in: found.results.map((r) => r.objectId) } }] : [];
+      if (found.results.length > LINKED) ask.onCut?.();
+      return found.results.length ? [{ [`${name}.objectId`]: { $in: found.results.slice(0, LINKED).map((r) => r.objectId) } }] : [];
     }));
     const some = [...book.search.map((f) => ({ [f]: containing(text) })), ...linked.flat()];
     all.push(some.length ? { $or: some } : { objectId: "" });
@@ -107,7 +114,8 @@ export const listAtoms = Object.fromEntries(
       const ask = get(askerAtom);
       if (!ask) return undefined;
       const view = get(VIEWS[book.id]);
-      return whereOf(book, view, { ...ask, signal }).then((where) =>
+      let cut = false;
+      return whereOf(book, view, { ...ask, signal, onCut: () => (cut = true) }).then((where) =>
         ask.zenith.call<Page>(routeOf(book), {
           query: {
             where: JSON.stringify(where),
@@ -119,7 +127,7 @@ export const listAtoms = Object.fromEntries(
           },
           signal,
         })
-      );
+      ).then((page) => ({ ...page, cut }));
     }, ownerOf),
   ]),
 ) as Record<BookId, ListAtom>;

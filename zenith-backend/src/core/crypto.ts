@@ -8,8 +8,8 @@
  * Clasificación:
  * - **Aleatorios:** `randomBytes`, `randomHex`, `randomString` (sin sesgo de módulo).
  * - **Codificación:** `toHex`, `toBase64`, `fromBase64`, `toBase64Url`, `fromBase64Url`.
- * - **Hash:** `sha256`, `sha256Hex`. Para secretos de un solo uso (tokens de sesión o de
- *   invitación); las contraseñas y las API keys usan Argon2id (`security/api-keys/manager.ts`).
+ * - **Hash:** `sha256`, `sha256Hex`. Para secretos aleatorios (tokens de sesión o de invitación, API keys:
+ *   `security/api-keys/manager.ts`); nunca para contraseñas, que son de engine-auth.
  * - **Firmas:** `hmacSha256`, `hmacSha256Hex` y `signingKey`. Para firmar datos se usa HMAC, nunca
  *   `sha256(datos + clave)`.
  * - **Cifrado en reposo:** `seal` y `unseal` (AES-256-GCM) para secretos que hay que recuperar, como

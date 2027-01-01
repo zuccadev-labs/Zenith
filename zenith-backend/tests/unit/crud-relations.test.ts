@@ -299,3 +299,21 @@ Deno.test("AddRelation of _User: the same answer whether the user exists, is hid
     101,
   );
 });
+
+Deno.test("$relatedTo: a relation protected from the caller is refused (119)", async () => {
+  const db = queryDb({ Post: [{ objectId: "p1" }], Comment: [{ objectId: "c1" }] });
+  const schema = schemaOf({
+    Post: {
+      clp: { get: { "*": true }, update: { "*": true }, protectedFields: { "*": ["likes"] } },
+      fields: { likes: { type: "Relation", targetClass: "Comment" } },
+    },
+    Comment: { fields: {} },
+  });
+  const { crud } = (RestCrudTrait as any).create({ traits: { db, schema, cloud: cloudStub() } });
+  await crud.updateObject("Post", "p1", {
+    likes: { __op: "AddRelation", objects: [ptr("Comment", "c1")] },
+  }, { master: true });
+  const q = { where: { $relatedTo: { object: ptr("Post", "p1"), key: "likes" } } };
+  assertEquals(await code(crud.listClass("Comment", q, ana)), 119);
+  assertEquals(ids(await crud.listClass("Comment", q, { master: true })), ["c1"]);
+});

@@ -3,7 +3,7 @@
  *
  * Subcomandos:
  *   zenith plugin keygen <author-id>
- *     Genera un nuevo par Ed25519 y guarda en ~/.zenith/keys/<author-id>.{pub,priv}
+ *     Genera un par híbrido (ML-DSA-65 y Ed25519; --alg=ed25519, solo Ed25519) y lo guarda en ~/.zenith/keys/<author-id>.{pub,priv}
  *
  *   zenith plugin sign <plugin-file>
  *     Firma el plugin y produce <plugin-file>.manifest.json
@@ -25,10 +25,13 @@
 import { secretArg } from "./_utils.ts";
 import {
   addKey,
+  algOf,
   buildKeyId,
   buildPluginArtifact,
   findKey,
+  generateHybrid,
   generateKeyPair,
+  HYBRID_ALG,
   loadMergedTrustStore,
   loadTrustStore,
   parseManifest,
@@ -71,19 +74,18 @@ function parseFlags(args: string[]): Record<string, string> {
   return out;
 }
 
-function printUsage() {
-  console.log(`zenith plugin \u2014 plugin manifest signing (Ed25519)
+export const HELP = `zenith plugin \u2014 firma de plugins, también frente a ordenadores cuánticos
 
 Subcomandos:
-  keygen <author-id>                  Genera par Ed25519 en ~/.zenith/keys/
+  keygen <author-id>                  Genera un par en ~/.zenith/keys/: híbrido (ML-DSA-65 y Ed25519), o con
+                                      --alg=ed25519 uno solo de Ed25519
   sign   <plugin-file>                Firma el plugin y crea .manifest.json
   verify <plugin-file>                Verifica la firma contra trust store
   trust  <keyId> <publicKeyB64>       Agrega clave al trust store del proyecto
   revoke <keyId> --reason="..."       Revoca una clave
   list                                Lista claves del trust store merged
   help                                Muestra este mensaje
-`);
-}
+`;
 
 // ── keygen ──────────────────────────────────────────────────────────────────
 
@@ -94,7 +96,11 @@ async function cmdKeygen(args: string[]): Promise<void> {
     die(`author-id inv\u00e1lido: "${authorId}" (lowercase alphanumeric + hyphens)`);
   }
 
-  const kp = await generateKeyPair();
+  const { alg = HYBRID_ALG } = parseFlags(args.slice(1));
+  if (alg !== HYBRID_ALG && alg !== "ed25519") {
+    die(`--alg: ${HYBRID_ALG} (por defecto) o ed25519`);
+  }
+  const kp = await (alg === HYBRID_ALG ? generateHybrid() : generateKeyPair());
   const keyId = buildKeyId(authorId, kp.publicKey);
 
   const dir = await ensureKeysDir();
@@ -103,11 +109,11 @@ async function cmdKeygen(args: string[]): Promise<void> {
 
   await writePrivateKeyFile(
     privPath,
-    `# Zenith Ed25519 private key (PKCS8)\n# keyId: ${keyId}\n# KEEP SECRET \u2014 do not commit\n${kp.privateKey}\n`,
+    `# Zenith private key (${alg})\n# keyId: ${keyId}\n# KEEP SECRET \u2014 do not commit\n${kp.privateKey}\n`,
   );
   await Deno.writeTextFile(
     pubPath,
-    `# Zenith Ed25519 public key\n# keyId: ${keyId}\n# alg: Ed25519\n${kp.publicKey}\n`,
+    `# Zenith public key\n# keyId: ${keyId}\n# alg: ${algOf(kp.publicKey)}\n${kp.publicKey}\n`,
   );
 
   printOk(`Par de claves generado:`);
@@ -193,7 +199,11 @@ async function cmdSign(args: string[]): Promise<void> {
   try {
     pubB64 = await publicKeyFromPrivate(privB64);
   } catch (e) {
-    die(`La clave privada no es una clave Ed25519 PKCS8 en base64: ${(e as Error).message}`);
+    die(
+      `La clave privada no es válida (la que escribe zenith plugin keygen, o Ed25519 PKCS8 en base64): ${
+        (e as Error).message
+      }`,
+    );
   }
   const keyId = buildKeyId(authorId, pubB64);
 
@@ -269,7 +279,7 @@ async function cmdTrust(args: string[]): Promise<void> {
     die("Uso: zenith plugin trust <keyId> <publicKeyB64>");
   }
   if (!(await validatePublicKey(publicKeyB64))) {
-    die(`publicKey inv\u00e1lida (no es una clave Ed25519)`);
+    die(`publicKey inv\u00e1lida (ni híbrida ni Ed25519)`);
   }
   const flags = parseFlags(args.slice(2));
   const projectPath = projectTrustPath();
@@ -281,7 +291,7 @@ async function cmdTrust(args: string[]): Promise<void> {
     addKey(store, {
       keyId,
       publicKey: publicKeyB64,
-      alg: "Ed25519",
+      alg: algOf(publicKeyB64),
       addedAt: new Date().toISOString(),
       addedBy: "user",
       ...(flags.label ? { label: flags.label } : {}),
@@ -352,10 +362,8 @@ export async function runPluginCommand(args: string[]): Promise<void> {
       await cmdList();
       break;
     case "help":
-    case "--help":
-    case "-h":
     case undefined:
-      printUsage();
+      console.log(HELP);
       break;
     default:
       die(`Subcomando desconocido: ${sub}\nEjecut\u00e1 'zenith plugin help' para ver opciones.`);

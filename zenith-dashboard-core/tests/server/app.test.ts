@@ -270,6 +270,36 @@ Deno.test("app: the second factor is asked for, checked, and works once", () =>
     assertEquals(await attempt(code), [401, "bad_otp"]);
   }));
 
+Deno.test("app: a used code stays used after a restart when there is a file for it", async () => {
+  const folder = await Deno.makeTempDir();
+  const revokedFile = `${folder}/dashboard.json.signed-out.json`;
+  const step = Math.floor(Date.now() / 30_000);
+  const attempt = (otp: string) => {
+    let status = 0;
+    return withServer(
+      async ({ call }) => {
+        const res = await call("/api/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ user: "careful", pass: "a long password", otp }),
+        });
+        await res.body?.cancel();
+        status = res.status;
+      },
+      {},
+      {},
+      { revokedFile },
+    ).then(() => status);
+  };
+  try {
+    assertEquals(await attempt(await totpAt(MFA, step)), 200);
+    assertEquals(await attempt(await totpAt(MFA, step)), 401);
+    assertEquals(await attempt(await totpAt(MFA, step + 1)), 200, "a later code still gets in");
+  } finally {
+    await Deno.remove(folder, { recursive: true });
+  }
+});
+
 Deno.test("app: a write needs the CSRF token of its session and our own origin", () =>
   withServer(async ({ call, signIn, seen }) => {
     const s = await signIn(), other = await signIn();

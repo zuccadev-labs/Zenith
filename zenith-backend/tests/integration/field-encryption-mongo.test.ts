@@ -121,6 +121,17 @@ Deno.test({
       await assertRejects(() => find({ ssn: { $regex: "^1" } }), ZenithError, "encrypted");
       await crud.updateObject("Patient", a.objectId, { ssn: "333" }, master);
       assertEquals(await find({ ssn: "333" }), ["A"]);
+      // A path into an encrypted field would leave its value in the clear.
+      await assertRejects(
+        () => crud.updateObject("Patient", a.objectId, { "notes.k": "clear" }, master),
+        ZenithError,
+        "encrypted",
+      );
+      await assertRejects(
+        () => traits.db.update("Patient", { objectId: a.objectId }, { "notes.k": "clear" }),
+        ZenithError,
+        "encrypted",
+      );
       await assertRejects(
         () => crud.listClass(TENANT_KEY_CLASS, {}, master),
         ZenithError,

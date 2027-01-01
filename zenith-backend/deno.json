@@ -1,6 +1,6 @@
 {
   "name": "@zuccadev-labs/zenith",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Zenith - The Deterministic BaaS for the AI Era",
   "license": "MIT",
   "exports": {
@@ -16,7 +16,7 @@
   },
   "minimumDependencyAge": {
     "age": "1440",
-    "exclude": ["jsr:@zuccadev-labs/barrits", "jsr:@zuccadev-labs/syncbin-ffi"]
+    "exclude": ["jsr:@zuccadev-labs/barrits", "jsr:@zuccadev-labs/syncbin-ffi", "jsr:@zuccadev-labs/syncbin-sign"]
   },
   "tasks": {
     "dev": "deno run -A --unstable-kv --watch src/mod.ts --mode=development",
@@ -42,6 +42,7 @@
     "@zenith/core": "./src/core/cloud.ts",
     "@zuccadev-labs/barrits": "jsr:@zuccadev-labs/barrits@^0.3.2",
     "@zuccadev-labs/syncbin-ffi": "jsr:@zuccadev-labs/syncbin-ffi@^0.3.2",
+    "@zuccadev-labs/syncbin-sign": "jsr:@zuccadev-labs/syncbin-sign@1.0.0",
     "mongodb": "npm:mongodb@^7.10.1",
     "@platformatic/kafka": "npm:@platformatic/kafka@^2.24.0",
     "cassandra-driver": "npm:cassandra-driver@^4.10.0",

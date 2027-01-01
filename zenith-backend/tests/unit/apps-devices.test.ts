@@ -4,7 +4,7 @@
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { AppsTrait } from "../../src/traits/apps/apps.trait.ts";
-import { DevicesTrait } from "../../src/traits/apps/devices.trait.ts";
+import { DevicesTrait, MAX_DEVICES_PER_USER } from "../../src/traits/apps/devices.trait.ts";
 import { ZenithError } from "../../src/core/errors.ts";
 import { RbacTrait } from "../../src/traits/rbac/rbac.trait.ts";
 import { fakeDb } from "./_fake_db.ts";
@@ -326,4 +326,52 @@ Deno.test("apps: the audit trail names who created, published, changed and yanke
   assertEquals(byAction["release.update"].changes, { rolloutPercent: 50 });
   assertEquals(byAction["release.publish"].releaseId, release.releaseId);
   assertEquals(await code(ana("listAppEvents", {})), 119);
+});
+
+Deno.test("devices: orders that ended long ago do not hide the open ones", async () => {
+  const { db, as } = await setup();
+  const ana = as("ana");
+  const { device, deviceToken } = await ana("registerDevice", {
+    deviceId: "pc-1",
+    name: "PC",
+    platform: "linux",
+    arch: "x86_64",
+    apps: [{ appId: "app", version: "1.0.0" }],
+  });
+  for (let i = 0; i < 600; i++) {
+    await db.create("_UpdateCommand", {
+      owner: "ana",
+      deviceObjectId: device.objectId,
+      appId: "app",
+      channel: "stable",
+      status: "succeeded",
+    });
+  }
+  const order = () => ana("requestAppUpdate", { appId: "app" });
+  await order();
+  assertEquals((await order()).superseded, 1);
+  const open = await ana("listUpdateCommands", { status: ["pending"] });
+  assertEquals([open.total, open.results.length], [1, 1]);
+  // It reaches the computer, which has no release to install.
+  await as(null)("deviceHeartbeat", { deviceToken });
+  assertEquals((await ana("listUpdateCommands", { status: ["pending"] })).total, 0);
+  await order();
+  await ana("revokeDevice", { deviceObjectId: device.objectId });
+  assertEquals((await ana("listUpdateCommands", { status: ["pending"] })).total, 0);
+});
+
+Deno.test("devices: many registrations at once do not pass the limit", async () => {
+  const { db, as } = await setup();
+  for (let i = 0; i < MAX_DEVICES_PER_USER - 1; i++) {
+    await db.create("_Device", { owner: "ana", deviceId: `old-${i}`, revoked: false });
+  }
+  const back = await db.create("_Device", { owner: "ana", deviceId: "back", revoked: true });
+  const register = (deviceId: string) =>
+    as("ana")("registerDevice", { deviceId, name: "PC", platform: "linux", arch: "x86_64" });
+  await Promise.allSettled(["new-1", "new-2", "back"].map(register));
+  const active = () => db.count("_Device", { owner: "ana", revoked: { $ne: true } });
+  assert(await active() <= MAX_DEVICES_PER_USER);
+  assertEquals((await db.read("_Device", back.objectId))!.deviceId, "back");
+  await register("new-3").catch(() => {});
+  assertEquals(await active(), MAX_DEVICES_PER_USER);
 });

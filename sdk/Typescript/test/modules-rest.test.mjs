@@ -163,7 +163,8 @@ test("the calls that only the master key may make send it; those of a person do 
       () => ZenithERP.Employees.list(), () => ZenithERP.Employees.create({}),
       () => rules.listRules(), () => rules.getRule("r"), () => rules.createRule({}), () => rules.updateRule("r", {}), () => rules.toggleRule("r"),
       () => rules.testRule("r", {}), () => rules.getLogs("r"), () => rules.deleteRule("r"), () => rules.listActions(),
-      () => new ZenithCSV(Zenith).import("Contact", "name\nAna"), () => new ZenithCalendar(Zenith).bookSlot("s", "a@example.test"),
+      () => new ZenithCSV(Zenith).import("Contact", "name\nAna"), () => new ZenithCSV(Zenith).export("Contact"),
+      () => new ZenithCSV(Zenith).schema(), () => new ZenithCalendar(Zenith).bookSlot("s", "a@example.test"),
     ];
     for (const call of master) {
       await call();
@@ -189,4 +190,14 @@ test("ZenithCloud.run sends a FormData as is and an object as JSON", async () =>
   assert.equal(calls[0].headers["Content-Type"], undefined); // fetch writes it, with the boundary
   assert.equal(calls[1].body, '{"a":1}');
   assert.equal(calls[1].headers["Content-Type"], "application/json");
+});
+
+test("the lists of the CRM and the employees send every option", async () => {
+  const calls = serve(() => ({ body: { results: [] } }));
+  const options = { limit: 5, skip: 10, order: "-createdAt", where: { a: 1 }, count: true };
+  const { ZenithCRM } = await import("../dist/index.js");
+  for (const list of [ZenithCRM.Contacts.list, ZenithCRM.Leads.list, ZenithCRM.Deals.list, ZenithERP.Employees.list]) await list(options);
+  const query = { limit: "5", skip: "10", order: "-createdAt", where: '{"a":1}' };
+  const sent = calls.map((c) => Object.fromEntries(new URLSearchParams(c.query)));
+  assert.deepEqual(sent, [{ ...query, count: "1" }, { ...query, count: "1" }, { ...query, count: "1" }, query]);
 });

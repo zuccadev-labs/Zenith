@@ -74,16 +74,18 @@ Zen.Cloud.define("quota", (req: ZenCloudRequest) => {
 }, { requireUser: true });
 ```
 
-| Campo                  | Qué es                                                                                                                             |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `params`               | Los parámetros que manda el cliente                                                                                                |
-| `user`                 | `{ objectId, username? }` del usuario con sesión, si lo hay                                                                        |
-| `master`               | `true` si llama la master key o el acceso master                                                                                   |
-| `principal`            | Quién llama: `user` (con `roles`, `tenantId`, `tenantRole`, `mfa` y `authTime`), `apiKey`, `device`, `inbound`, `oauth` o `master` |
-| `tenantId`             | El cliente de la petición, con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md))                                           |
-| `license`              | La licencia en vigor de la micro-app: `{ app, plan, status, limits, expiresAt? }` (`ZenEffectiveLicense`)                          |
-| `headers`, `ip`, `log` | Las cabeceras de la petición sin credenciales, la IP del cliente y un registro con `info` y `error`                                |
-| `context`              | Lo que manda el cliente como contexto ([más abajo](#el-contexto-que-manda-el-cliente))                                             |
+| Campo           | Qué es                                                                                                                             |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `params`        | Los parámetros que manda el cliente                                                                                                |
+| `user`          | `{ objectId, username? }` del usuario con sesión, si lo hay                                                                        |
+| `master`        | `true` si llama la master key o el acceso master                                                                                   |
+| `principal`     | Quién llama: `user` (con `roles`, `tenantId`, `tenantRole`, `mfa` y `authTime`), `apiKey`, `device`, `inbound`, `oauth` o `master` |
+| `tenantId`      | El cliente de la petición, con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md))                                           |
+| `license`       | La licencia en vigor de la micro-app: `{ app, plan, status, limits, expiresAt? }` (`ZenEffectiveLicense`)                          |
+| `headers`, `ip` | Las cabeceras de la petición sin credenciales y la IP del cliente                                                                  |
+| `log`           | Un registro con los niveles de Parse: `error`, `warn`, `info`, `verbose` y `debug`                                                 |
+| `functionName`  | El nombre de la función                                                                                                            |
+| `context`       | Lo que manda el cliente como contexto ([más abajo](#el-contexto-que-manda-el-cliente))                                             |
 
 `tenantRole` es el papel del usuario en ese cliente (`_TenantMember.role`,
 `member` por defecto). `license` falta fuera de una micro-app o sin la pieza
@@ -284,7 +286,9 @@ Zen.Cloud.define("addComment", async (req) => {/* … */}, {
 Si solo quieres que vengan, basta una lista: `fields: ["text", "tone"]`.
 
 Si falla, responde 400 con el código 142 y el texto «Validation failed. …». La
-master key se salta el validador, salvo con `validateMasterKey: true`.
+master key se salta el validador, salvo con `validateMasterKey: true`. En un
+trigger, `skipWithMasterKey: true` hace que con la master key no corra tampoco el
+trigger, como en Parse; en una función no cambia nada.
 
 ### Comprobar al usuario o con tu propio código
 
@@ -370,11 +374,12 @@ Zen.Cloud.define("informe", async (req) => {
 }, { requireUser: true, timeoutMs: 15_000 });
 ```
 
-Al pasarse, responde 504 con el código 124. **El código no se corta**: JavaScript no deja parar una función desde fuera.
+Al pasarse, responde 400 con el código 124. **El código no se corta**: JavaScript no deja parar una función desde fuera.
 Sigue hasta que acaba, y lo que devuelva se descarta. Por eso:
 
 - Pasa `req.signal` a lo que espera (`fetch`), y en un bucle largo mira `req.signal?.aborted`.
-- Lo que ya guardó, guardado queda. Si la app va a reintentar, haz que repetir la llamada no duplique nada.
+- Lo que ya guardó, guardado queda. Si la app va a reintentar, haz que repetir la llamada no duplique nada. El SDK
+  de Parse no repite un 400 por su cuenta.
 - Un bucle que no suelta el procesador bloquea también el reloj, y el servidor entero. Un trabajo pesado va en un
   [job](#jobs).
 
@@ -382,7 +387,7 @@ Vale también para lo que llamas con `Zen.Cloud.run`. En un trigger o un job no 
 
 ### Parámetros sensibles en el log
 
-Lo que una función escribe con `req.log.info` o `req.log.error`, y los
+Lo que una función, un job o un trigger escribe con `req.log`, y los
 parámetros que guarda `_JobStatus`, salen con los valores sensibles cambiados
 por `[redacted]`, a cualquier profundidad. La función recibe los suyos intactos.
 
@@ -460,8 +465,11 @@ Un job es una función larga que lanzas tú, no la app:
 Zen.Cloud.job("cleanup", async (req) => {
   req.message(`limpiando desde ${req.params.since}`);
   // …
+  return "42 borrados"; // el último mensaje, como en Parse
 });
 ```
+
+`req` trae además `jobName`, `jobId` y `log`.
 
 ```bash title="curl"
 curl -X POST http://localhost:1409/jobs/cleanup -H "X-Parse-Application-Id: miapp" \
@@ -489,7 +497,7 @@ Responde enseguida, 200 con las cabeceras `Zen-Job-Status-Id` y
 `X-Parse-Job-Status-Id` (y el mismo id en `{"jobStatusId": …}`), y el job sigue
 en segundo plano. Su estado queda en la clase `_JobStatus`: `status` pasa de
 `running` a `succeeded` o `failed`, `message` guarda el último `req.message()`
-(o el error) y `finishedAt`, cuándo acabó. Léelo con
+(o el error, o el texto que devuelve el job) y `finishedAt`, cuándo acabó. Léelo con
 `GET /classes/_JobStatus/<id>` y la master key. Un nombre que no es un job
 (tampoco una función de `Zen.Cloud.define`) responde 400 con el código 141. Los
 `params` de `_JobStatus` se guardan sin los valores sensibles
@@ -703,6 +711,9 @@ Zen.Cloud.beforeSave("Todo", (req) => {
 - **`afterSave` y `afterDelete`**: el objeto ya está guardado, así que un error
   se registra en el log y no llega al cliente. `afterFind` sí puede rechazar la
   lectura.
+- **`_User`:** el `beforeSave` de un registro corre antes de crear la cuenta: si lanza un error, no se crea nada. Puede
+  añadir campos, no cambiar `username`, `email` ni `emailVerified`, y nunca ve la contraseña. También corre la primera vez
+  que entra una cuenta que no se registró aquí (social, directorio) y cuando un administrador crea una.
 - **`req.context`** es el mismo objeto en toda la operación: lo que pones en
   `beforeSave` lo lees en `afterSave`, y lo mismo al borrar. En un lote, cada
   operación tiene el suyo.
@@ -887,7 +898,8 @@ Zen.API.defineRoute({
 - `req.rawBody` es el cuerpo tal como llegó, en bytes (`Uint8Array`), para
   comprobar una firma. `req.json()` y `req.text()` siguen funcionando. Un cuerpo
   mayor que `maxBodyBytes` recibe 413 (código 116) sin llegar al `handler`.
-- Tus rutas se montan después de las del motor: si coinciden, gana la del motor.
+- Tus rutas se montan después de las del motor: si coinciden, gana la del motor. `/users/…`, `/roles/…` e
+  `/installations/…` son siempre las de sus clases; `/users-report` es tuya.
 - Valen para todas las apps del proceso, salvo las que define el `cloud` de una
   ([Varias apps](./76-varias-apps.md)), y se leen al arrancar: una ruta definida
   más tarde no se sirve hasta reiniciar. Definir otra vez el mismo método y ruta
@@ -1310,6 +1322,17 @@ await Zen.Config.save({ maxItems: 50, old: { __op: "Delete" } }, {
   masterKeyOnly: { apiSecret: true },
 });
 ```
+
+`PUT /config` corre los triggers de `_Config`, como `Parse.Cloud.beforeSave(Parse.Config, …)` en Parse:
+
+```ts
+Zen.Cloud.beforeSave("_Config", (req) => {
+  if (Number(req.object.maxItems) < 0) throw new Error("maxItems no puede ser negativo"); // → 400, código 142
+});
+```
+
+`req.object` trae lo que se manda (en `afterSave`, todos los parámetros) y `req.original`, lo que había. Sirven para rechazar o
+para enterarse: lo que cambies en `req.object` no se guarda. `Zen.Config.save` no los corre.
 
 Cada réplica los guarda 5 segundos. Un cambio se ve al momento en la réplica que
 lo hace, y en las demás en 5 segundos como mucho.

@@ -21,7 +21,7 @@
  */
 import { appToUse } from "../core/app-scope.ts";
 import type { CloudValidator, CloudValidatorFunction } from "../core/cloud.ts";
-import { Zen, zenithContext } from "../core/cloud.ts";
+import { checkHandler, Zen, zenithContext } from "../core/cloud.ts";
 import { ZenithError, type ZenithErrorCode } from "../core/errors.ts";
 import { callApp } from "../core/in-process.ts";
 import { isRequestField } from "../core/parse-js-body.ts";
@@ -62,6 +62,19 @@ export function useParse(Parse: Any, options: UseParseOptions = {}): void {
   // Two requests never share an object, nor what one of them changed in it.
   Parse.Object.disableSingleInstance();
   Core.setRESTController(restController(Parse));
+  // The SDK's own `Parse.Config.get` keeps a copy on the device, for which it asks for `Parse.initialize`.
+  Core.setConfigController({
+    ...Core.getConfigController(),
+    get: async (options: Any) =>
+      converters(Parse).config(
+        (await Core.getRESTController().request("GET", "config", {}, options)).params ?? {},
+      ),
+  });
+  // Parse Server adds it to the SDK: the `zone` of a validator's `rateLimit` is written with it.
+  Parse.Server = {
+    ...Parse.Server,
+    RateLimitZone: Object.freeze({ global: "global", session: "session", user: "user", ip: "ip" }),
+  };
   Object.assign(Parse.Cloud, parseCloud(Parse, options));
 }
 
@@ -171,8 +184,29 @@ function parseCloud(Parse: Any, { openFunctions }: UseParseOptions) {
       : {}),
   });
 
+  /** A trigger on `Parse.Config`: it sees the parameters, and refuses a change by throwing. */
+  const onConfig = (category: string, handler: Any, validator?: Validator) => {
+    const toParse = async (r: Any) => ({
+      ...r,
+      triggerName: category,
+      object: convert.config(r.object),
+      original: r.original && convert.config(r.original),
+      isReadOnly: false,
+    });
+    (Zen.Cloud as Any)[category]("_Config", (r: Any) =>
+      run(async () => {
+        const request = await toParse(r);
+        await handler(request);
+        Object.assign(r.context, request.context);
+      }), validatorOf(validator, toParse));
+  };
   /** A trigger on objects of a class. */
-  const onObject = (category: string, className: string, handler: Any, validator?: Validator) => {
+  const onObject = (category: string, of: unknown, handler: Any, validator?: Validator) => {
+    checkHandler(`Parse.Cloud.${category}`, handler);
+    if (of === Parse.Config && category.endsWith("Save")) {
+      return onConfig(category, handler, validator);
+    }
+    const className = classNameOf(Parse, category, of);
     const toParse = triggerRequest(category, className);
     (Zen.Cloud as Any)[category](className, (r: Any) =>
       run(async () => {
@@ -186,6 +220,7 @@ function parseCloud(Parse: Any, { openFunctions }: UseParseOptions) {
   };
   /** A trigger with no class of its own in the call: a sign-in, a sign-out, a password reset. */
   const onUser = (category: string, className: string, handler: Any, validator?: Validator) => {
+    checkHandler(`Parse.Cloud.${category}`, handler);
     const toParse = triggerRequest(category, className);
     (Zen.Cloud as Any)[category](
       (r: Any) => run(async () => void await handler(await toParse(r))),
@@ -200,6 +235,7 @@ function parseCloud(Parse: Any, { openFunctions }: UseParseOptions) {
 
   return {
     define: (name: string, handler: Any, validator?: Validator) => {
+      checkHandler(`Parse.Cloud.define(${JSON.stringify(name)})`, handler);
       const v = validatorOf(validator, functionRequest);
       // Parse Server's own rule: with nothing said about who calls, anybody does.
       const says = v && ("public" in v || v.requireMaster || v.requireUser ||
@@ -218,22 +254,25 @@ function parseCloud(Parse: Any, { openFunctions }: UseParseOptions) {
           return convert.result(await handler(await functionRequest(r), answer));
         }), openFunctions && !says ? { ...v, public: true } : v);
     },
-    job: (name: string, handler: Any) =>
+    job: (name: string, handler: Any) => {
+      checkHandler(`Parse.Cloud.job(${JSON.stringify(name)})`, handler);
       Zen.Cloud.job(
         name,
         (r: Any) =>
           run(async () =>
             convert.result(await handler({ ...r, params: convert.params(r.params) }))
           ) as Any,
-      ),
+      );
+    },
     ...Object.fromEntries(
       ["beforeSave", "afterSave", "beforeDelete", "afterDelete"].map((category) => [
         category,
         (of: unknown, handler: Any, validator?: Validator) =>
-          onObject(category, classNameOf(Parse, category, of), handler, validator),
+          onObject(category, of, handler, validator),
       ]),
     ),
     beforeFind: (of: unknown, handler: Any, validator?: Validator) => {
+      checkHandler("Parse.Cloud.beforeFind", handler);
       const className = classNameOf(Parse, "beforeFind", of);
       const toParse = queryRequest("beforeFind", className);
       Zen.Cloud.beforeFind(className, (r: Any) =>
@@ -248,6 +287,7 @@ function parseCloud(Parse: Any, { openFunctions }: UseParseOptions) {
         }), validatorOf(validator, toParse));
     },
     afterFind: (of: unknown, handler: Any, validator?: Validator) => {
+      checkHandler("Parse.Cloud.afterFind", handler);
       const className = classNameOf(Parse, "afterFind", of);
       const toParse = queryRequest("afterFind", className);
       Zen.Cloud.afterFind(
@@ -337,6 +377,13 @@ function converters(Parse: Any) {
     object,
     params: (params: Doc) => decode(params ?? {}) as Doc,
     result: encode,
+    /** The parameters of the app's config. */
+    config: (params: Doc) =>
+      Object.assign(new Parse.Config(), {
+        attributes: Object.fromEntries(
+          Object.entries(params).map(([k, v]) => [k, Parse._decode(k, v)]),
+        ),
+      }),
     /** An object as it is stored: its JSON without what only says what it is. */
     stored: (o: Any): Doc => {
       const { className: _c, __type: _t, ...json } = o._toFullJSON();

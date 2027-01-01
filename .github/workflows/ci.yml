@@ -801,9 +801,9 @@ jobs:
       id-token: write # keyless Sigstore signature and GitHub attestations (the workflow's OIDC identity)
       attestations: write
     env:
-      # Optional: with this secret the SBOM and the image ID are signed (docs/development/05-cadena-de-suministro.md).
-      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+      # Optional: with the secret, main signs the SBOM and the image ID (docs/development/05-cadena-de-suministro.md). Only
+      # the steps that sign get the key or its password.
+      SIGN: ${{ github.ref == 'refs/heads/main' && secrets.COSIGN_PRIVATE_KEY != '' }}
       # Optional: the registry the image is published to from main (repository variable).
       REGISTRY: ${{ vars.ZENITH_REGISTRY }}
     steps:
@@ -840,11 +840,14 @@ jobs:
           SHA: ${{ github.sha }}
         run: docker image inspect "zenith-backend:$SHA" --format '{{.Id}}' > zenith-backend.image-id
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: env.COSIGN_PRIVATE_KEY != ''
+        if: env.SIGN == 'true'
         with:
           cosign-release: v3.1.6
       - name: Sign SBOM and image ID, attest SLSA provenance (cosign, own key, no public transparency log)
-        if: env.COSIGN_PRIVATE_KEY != ''
+        if: env.SIGN == 'true'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           # Own key, no public log: verifiable offline with zenith-backend/cosign.pub. The keyless signature follows.
           printf '%s' "$COSIGN_PRIVATE_KEY" > "$RUNNER_TEMP/cosign.key"
@@ -864,8 +867,9 @@ jobs:
       # signature, SLSA provenance and SBOM are attached to its digest (OCI referrers).
       - name: Publish, sign and attest the image in the registry
         id: publish
-        if: env.COSIGN_PRIVATE_KEY != '' && env.REGISTRY != '' && github.ref == 'refs/heads/main'
+        if: env.SIGN == 'true' && env.REGISTRY != ''
         env:
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           REGISTRY_USER: ${{ secrets.ZENITH_REGISTRY_USER }}
           REGISTRY_PASSWORD: ${{ secrets.ZENITH_REGISTRY_PASSWORD }}
           SHA: ${{ github.sha }}
@@ -892,6 +896,9 @@ jobs:
           echo "$img" | tee zenith-backend.image-ref
           { echo "name=$repo"; echo "digest=${img##*@}"; } >> "$GITHUB_OUTPUT"
           docker logout "$REGISTRY"
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/cosign.key"
       # GitHub artifact attestations (free on public repositories): SLSA build provenance and the CycloneDX SBOM,
       # bound to the image digest; `gh attestation verify oci://<image> -R zuccadev-labs/Zenith` checks them.
       - name: GitHub attestation, build provenance
@@ -907,9 +914,6 @@ jobs:
           subject-name: ${{ steps.publish.outputs.name }}
           subject-digest: ${{ steps.publish.outputs.digest }}
           sbom-path: zenith-backend.cdx.json
-      - name: Remove the signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/cosign.key"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-zenith-backend-${{ github.sha }}
@@ -949,6 +953,9 @@ jobs:
             # A standard node rejects a pod with an unsafe sysctl, and nothing static says so.
             if yq 'select(.kind == "Deployment") | .spec.template.spec.securityContext.sysctls // [] | .[].name' "$RUNNER_TEMP/chart/$v.yaml" | grep .; then echo "::error::$v.yaml sets sysctls"; exit 1; fi
           done
+          # The certificate is for the host the Ingress serves.
+          yq -o=json -I=0 'select(.kind == "Ingress") | [.spec.rules[0].host, .spec.tls[0].hosts[0]]' "$RUNNER_TEMP/chart/values-prod.yaml" |
+            tee /dev/stderr | grep -qxF '["api.zenith.io","api.zenith.io"]'
           # Several replicas with a /data each would lose uploaded files: the chart must refuse, and accept a shared place.
           for many in "--set replicaCount=2" "--set autoscaling.enabled=true"; do
             # shellcheck disable=SC2086
@@ -1002,6 +1009,9 @@ jobs:
           docker run --rm -v "$PWD/observability/prometheus:/r:ro" -v "$RUNNER_TEMP/chart:/m:ro" \
             --entrypoint promtool prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 check rules \
             /r/zenith-alerts.yaml /m/values.rules.yaml /m/values-prod.rules.yaml
+          docker run --rm -v "$PWD/observability/prometheus:/r:ro" \
+            --entrypoint promtool prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 test rules \
+            /r/zenith-alerts.test.yaml
 
   # The AWS module is formatted and valid (providers and community modules resolved, no AWS credentials):
   # validated through envs/prod, the root module that configures its providers.

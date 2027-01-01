@@ -2,7 +2,7 @@
  * The second argument of a Cloud Function: Parse's legacy `response` object, still callable as `fail(code, msg)`,
  * through POST /functions/:name and Zen.Cloud.run().
  */
-import { assertEquals, assertRejects } from "@std/assert";
+import { assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { composeZenith } from "../../src/core/compose.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
@@ -194,4 +194,56 @@ Deno.test("cloud response: over HTTP", async () => {
   const res = await caps.send("none");
   assertEquals([res.status, await res.text()], [204, ""]);
   assertEquals((await caps.send("refused")).status, 400);
+});
+
+Deno.test("cloud response: a function past its timeoutMs answers 400, which Parse's SDK does not repeat by itself", async () => {
+  const { cloud, call } = boot();
+  cloud.define("slow", () => new Promise((r) => setTimeout(r, 60)), { timeoutMs: 10 });
+  cloud.define("own", () => {
+    throw new ZenithError(ZenithErrorCode.TIMEOUT, "mine");
+  });
+  const slow = await call("slow");
+  assertEquals([slow.status, slow.body.code], [400, 124]);
+  assertEquals(await call("own"), { status: 400, body: { code: 124, error: "mine" } });
+  await new Promise((r) => setTimeout(r, 70));
+});
+
+Deno.test("cloud functions: request.functionName and a log with every level of Parse", async () => {
+  const { cloud, call } = boot();
+  const names = ["error", "warn", "log", "debug"] as const;
+  const real = names.map((n) => console[n]);
+  const lines: string[] = [];
+  const handler: CloudFunctionHandler = (r) => {
+    for (const level of ["error", "warn", "info", "verbose", "debug"] as const) {
+      r.log[level](`${level} ${r.params.password}`);
+    }
+    return r.functionName;
+  };
+  cloud.define("logs", handler);
+  Zen.Cloud.define("logsGlobal", handler);
+  try {
+    for (const n of names) console[n] = (...a: unknown[]) => void lines.push([n, ...a].join(" "));
+    assertEquals((await call("logs", { password: "hunter22" })).body.result, "logs");
+    assertEquals(await Zen.Cloud.run("logsGlobal", {}), "logsGlobal");
+  } finally {
+    names.forEach((n, i) => console[n] = real[i]);
+  }
+  assertEquals(lines.slice(0, 5), [
+    "error [Cloud:logs] error [redacted]",
+    "warn [Cloud:logs] warn [redacted]",
+    "log [Cloud:logs] info [redacted]",
+    "debug [Cloud:logs] verbose [redacted]",
+    "debug [Cloud:logs] debug [redacted]",
+  ]);
+  assertEquals(lines.length, 10);
+});
+
+Deno.test("cloud functions: a function or a job without code is refused when it is defined", () => {
+  const { cloud } = boot();
+  for (const bad of [undefined, null, {}, "x"] as unknown[]) {
+    const handler = bad as CloudFunctionHandler;
+    assertThrows(() => cloud.define("bad", handler), Error);
+    assertThrows(() => Zen.Cloud.define("bad", handler), TypeError, 'define("bad")');
+    assertThrows(() => Zen.Cloud.job("bad", handler as never), TypeError, 'job("bad")');
+  }
 });

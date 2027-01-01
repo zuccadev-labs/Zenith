@@ -18,6 +18,7 @@
  * and pass the customer's key policies and cap (tenant.trait.ts, deviceKeys). Off until
  * `engineAuth.deviceAuthorization` is set: every route answers 501.
  */
+import { limitAddressOf } from "../../core/net.ts";
 import { randomBytes, randomString, sha256Hex, toBase64Url } from "../../core/crypto.ts";
 import { MICRO_APPS } from "../../core/micro-apps.ts";
 import { audit } from "../../security/api-keys/audit.ts";
@@ -356,7 +357,7 @@ export class DeviceAuthorization {
     ip: string,
     appId: string,
   ): Promise<Record<string, unknown>> {
-    if (!await this.#codeByIp.take(ip)) throw limited();
+    if (!await this.#codeByIp.take(limitAddressOf(ip))) throw limited();
     const app = body.app;
     if (typeof app !== "string" || !this.#offered(app)) {
       throw invalid("app: a micro-app this server offers to devices.");
@@ -407,7 +408,7 @@ export class DeviceAuthorization {
     ip: string,
     appId: string,
   ): Promise<Record<string, unknown>> {
-    if (!await this.#pollByIp.take(ip)) throw limited();
+    if (!await this.#pollByIp.take(limitAddressOf(ip))) throw limited();
     if (body.grant_type !== undefined && body.grant_type !== DEVICE_CODE_GRANT) {
       throw grantError("unsupported_grant_type", `grant_type must be ${DEVICE_CODE_GRANT}.`);
     }

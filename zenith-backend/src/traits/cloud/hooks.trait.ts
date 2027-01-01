@@ -36,7 +36,8 @@ import { randomBytes, toBase64Url } from "../../core/crypto.ts";
 import {
   checkOutboundUrl,
   type OutboundPolicy,
-  safeFetch,
+  outboundRequest,
+  type OutboundResult,
   webhookOutboundPolicy,
 } from "../../security/outbound-http.ts";
 import { productionMode } from "../../core/pipeline.ts";
@@ -130,9 +131,9 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
             await webhookHeaders([signingSecret], `hook_${toBase64Url(randomBytes(12))}`, body),
           );
         }
-        let res: Response;
+        let res: OutboundResult;
         try {
-          res = await safeFetch(url, { method: "POST", headers, body }, policy);
+          res = await outboundRequest(url, { method: "POST", headers, body }, policy);
         } catch (e) {
           throw new ZenithError(
             ZenithErrorCode.SCRIPT_FAILED,
@@ -140,7 +141,7 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
             400,
           );
         }
-        const text = await res.text().catch(() => "");
+        const text = new TextDecoder().decode(res.body);
         if (res.status < 200 || res.status >= 300) {
           throw new ZenithError(
             ZenithErrorCode.SCRIPT_FAILED,

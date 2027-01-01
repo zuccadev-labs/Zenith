@@ -250,7 +250,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-Cuerpo: `{ steps }`, 1 por defecto.
+Solo las del proyecto, de la última aplicada hacia atrás; nunca las del motor (`engine: true` en el estado). Cuerpo: `{ steps }`, 1 por defecto.
 
 **Cuerpo** (`application/json`)
 
@@ -308,7 +308,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `total`, `pending`, `migrations`, `migrations[].name`, `migrations[].status`, `migrations[].registered`, `migrations[].appliedAt`.
+- `200`: correcto. Campos: `total`, `pending`, `migrations`, `migrations[].name`, `migrations[].status`, `migrations[].registered`, `migrations[].engine`, `migrations[].appliedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

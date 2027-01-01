@@ -10,6 +10,7 @@ import {
   P,
   ParseError,
   requestPasswordReset,
+  type SaveTriggers,
   userRoutes,
 } from "./engine-auth.ts";
 import { type HandoffOptions, SessionHandoff } from "./handoff.ts";
@@ -148,7 +149,10 @@ export const UserManagementTrait = createTraitDescriptor({
         if (cfg.passkeys !== undefined && typeof cfg.passkeys !== "boolean") {
           throw new Error("engineAuth.passkeys must be true or false.");
         }
-        const next = new EngineAuthFacade(cfg, caps["database-crud"] as AuthCrud, opts);
+        const next = new EngineAuthFacade(cfg, caps["database-crud"] as AuthCrud, {
+          ...opts,
+          triggers: () => caps["cloud"] as SaveTriggers | undefined,
+        });
         // `engineAuth.mfa`: a bad value throws here, so the boot stops.
         const policy = new MfaPolicy(
           cfg.mfa,
@@ -282,6 +286,9 @@ export const UserManagementTrait = createTraitDescriptor({
        * Deletes the account behind a `_User` the CRUD is about to delete, and what hangs from it: with only the
        * profile gone, the person could still sign in. Without engine-auth's account socket there is none to reach.
        */
+      /** Ends one session by its `_Session` id, also in engine-auth; `userId`: only if it is theirs. */
+      endSession: async (objectId: string, userId?: string): Promise<boolean> =>
+        await facade!.endSessionById(objectId, userId),
       deleteLogin: async (objectId: string) => {
         try {
           await accountAdmin?.removeLogin(objectId);
@@ -389,6 +396,12 @@ export const UserManagementTrait = createTraitDescriptor({
       sessionStands: async (ref: string, userId: string) =>
         facade ? await facade.sessionStands(ref, userId) : true,
       sessionIdentity: async (ref: string) => (facade ? await facade.sessionIdentity(ref) : null),
+      /** Whether the MFA policy holds this session back (the sockets ask; HTTP has its gate). */
+      mfaHolds: async (
+        auth: { userId: string; mfa?: boolean; groups?: string[]; roles?: string[] },
+      ): Promise<boolean> =>
+        auth.mfa !== true &&
+        (await mfaPolicy?.requires(auth.userId, auth.groups, auth.roles) ?? false),
       /**
        * Pipeline hook: the `_Role` names of a verified user, inherited ones included (security/roles.ts). They
        * join `ctx.auth.roles`, so ACL `role:<name>`, CLP rules and Cloud Code validators see them.

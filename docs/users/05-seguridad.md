@@ -154,7 +154,8 @@ curl -X PUT http://localhost:1409/schemas/Todo \
 | `addField`                   | Guardar un campo que el esquema de la clase no tiene |
 
 Cada operación admite `{"*": true}` (cualquiera), `{"requiresAuthentication": true}` (cualquier usuario con
-sesión), el `objectId` de un usuario o `role:<nombre>`. Una operación que no aparece queda abierta (en Parse Server, cerrada). Si el CLP no te
+sesión), el `objectId` de un usuario o `role:<nombre>`. Una operación que no aparece queda abierta (en Parse Server, cerrada). En las clases
+del servidor (`_User`, `_Role`…) el CLP no se aplica, salvo `protectedFields`: cada persona llega solo a su usuario. Si el CLP no te
 deja, la respuesta es 403 con el código 119; si lo que falta es la sesión que pide `requiresAuthentication`, 404 con el 101,
 como en Parse Server.
 
@@ -165,7 +166,8 @@ como en Parse Server.
   ([Cloud Code](./07-cloud-code.md)).
 - `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas; `protectedFields`, si lo mandas, se
   sustituye entero ([Campos protegidos](#campos-protegidos)).
-- `POST /schemas/<Clase>` solo crea: si la clase ya existe responde 103, y se cambia con `PUT`. Cambiar el tipo de un
+- `POST /schemas/<Clase>` solo crea: si la clase ya existe, también si la defines en tu código, responde 103, y se cambia
+  con `PUT`. Una operación que no existe (`fnd`) o un permiso que no es `true` responde 107. Cambiar el tipo de un
   campo responde 255; borrarlo (`{"__op": "Delete"}`) borra también sus valores en todos los objetos.
 - Con `addField: {}`, quien no es la master key solo guarda los campos declarados en el esquema: un campo nuevo es
   403 con el código 119, también al cambiar un objeto. Sin regla `addField`, el campo se guarda (como en Parse),
@@ -794,6 +796,8 @@ Los límites por IP de las rutas de cuenta (`/requestPasswordReset`, `/verificat
 que no está en `trustedProxies`, responden 503 (código 1) hasta que el despliegue la da. Con un contador compartido,
 un solo cliente agotaría el límite de todos.
 
+Un cliente IPv6 cuenta por su red /64, no por cada dirección: tiene miles de millones para cambiar.
+
 La master key y `Zen-Internal-Token` no tienen límite. Una petición con una API key válida cuenta en el límite de su
 key, no en el de su IP; `/login` y `POST /users` cuentan además por IP, para que una `pk_` dentro de una app no
 levante la protección contra fuerza bruta.
@@ -860,12 +864,12 @@ a las peticiones previas del navegador y pone CORS en cada respuesta:
 | Cualquier otra, también un error         | Con las mismas cabeceras CORS                                          |
 | La subida a WebSocket (101) de LiveQuery | Sin tocar                                                              |
 
-| Cabecera                        | Valor                                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------------------------ |
-| `Access-Control-Allow-Origin`   | `*`                                                                                        |
-| `Access-Control-Allow-Methods`  | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`                                             |
-| `Access-Control-Allow-Headers`  | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente |
-| `Access-Control-Expose-Headers` | `Zen-Job-Status-Id`, `X-Parse-Job-Status-Id`, `Zen-Max-Records` y `Retry-After`            |
+| Cabecera                        | Valor                                                                                                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Access-Control-Allow-Origin`   | `*`                                                                                                                                                                        |
+| `Access-Control-Allow-Methods`  | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`                                                                                                                             |
+| `Access-Control-Allow-Headers`  | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente                                                                                 |
+| `Access-Control-Expose-Headers` | `Zen-Job-Status-Id`, `X-Parse-Job-Status-Id`, `X-Parse-Push-Status-Id`, `Zen-Max-Records`, `Retry-After`, `Location` y las de las subidas por partes (`Tus-*`, `Upload-*`) |
 
 Cada cabecera de Parse (`X-Parse-*`) tiene su nombre propio `Zen-*`, y el servidor acepta las dos: los SDK de Parse
 siguen funcionando y el SDK de Zenith manda las dos. Las cabeceras nuevas de Zenith solo existen como `Zen-*`.
@@ -963,7 +967,7 @@ await vault.transitCreateKey("support-secrets", { derived: true }); // una vez; 
 
 Zen.Cloud.define("support_save_token", async (req) => {
   const t = vault.forTenant("support-secrets"); // el cliente de la petición; sin cliente, lanza
-  const ciphertext = await t.encrypt(req.params.token); // vault:v1:…
+  const ciphertext = await t.encrypt(String(req.params.token)); // vault:v1:…
   // …guarda ciphertext; más tarde: await t.decrypt(ciphertext)
 }, { requireUser: true });
 ```

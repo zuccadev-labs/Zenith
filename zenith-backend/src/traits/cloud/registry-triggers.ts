@@ -5,7 +5,7 @@
  * The traits that own each moment call this (cloud code for classes and files, engine-auth for login and logout).
  * It works the same in `zen dev` and in a compiled app: no copying at load time.
  */
-import { _cloudCodeRegistry, type CloudValidator, ZenDB } from "../../core/cloud.ts";
+import { _cloudCodeRegistry, type CloudValidator, functionLog, ZenDB } from "../../core/cloud.ts";
 import { type CallLimiter, checkValidator, countCall, type ValidatedCaller } from "./validator.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -67,6 +67,10 @@ export async function validateTrigger(
   }
 }
 
+/** `skipWithMasterKey`: the trigger does not run for the master key (after its validator, as in Parse Server). */
+export const skipsTrigger = (v: CloudValidator | undefined, r: TriggerRequest): boolean =>
+  v?.skipWithMasterKey === true && r.master === true;
+
 /**
  * Runs the registry's trigger for `category` and `key` (a class name, `_User`, `_Session`, `_File`…), if there is
  * one. Returns whether it ran and what it returned. Errors propagate: the caller decides whether they block.
@@ -83,12 +87,10 @@ export async function runRegistryTrigger(
   const request = Object.defineProperties({
     className: key,
     context: r.context ?? {},
-    log: {
-      info: (...a: unknown[]) => console.log(`[Cloud:${category}:${key}]`, ...a),
-      error: (...a: unknown[]) => console.error(`[Cloud:${category}:${key}]`, ...a),
-    },
+    log: functionLog(`${category}:${key}`),
   }, Object.getOwnPropertyDescriptors(r)) as TriggerRequest;
   await validateTrigger(entry.validator, category, request, `${category}:${key}`, limiter);
+  if (skipsTrigger(entry.validator, request)) return { ran: false };
   // deno-lint-ignore no-explicit-any
   const out = await (entry.handler as any)(request);
   // A handler may put another object in its place instead of adding to it (Parse merges it back).

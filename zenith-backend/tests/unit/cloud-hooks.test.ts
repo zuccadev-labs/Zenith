@@ -300,3 +300,30 @@ Deno.test("hooks: declarations are validated with Parse's error 143", async () =
   ) as any;
   assert(e.message.includes("non-public"));
 });
+
+Deno.test({
+  name: "hooks: an answer without end fails the call instead of filling the memory",
+  ...sanitize,
+  fn: async () => {
+    const chunk = new Uint8Array(1024 * 1024).fill(120);
+    let sent = 0;
+    const rx = receiver(() =>
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            if (sent++ < 60) c.enqueue(chunk);
+            else c.close();
+          },
+        }),
+      )
+    );
+    const { cloud, hooks } = boot();
+    try {
+      await hooks.createFunction({ functionName: "big", url: `${rx.base}/fn` });
+      await assertRejects(() => cloud.run("big", {}, {}), Error, "larger than");
+      assert(sent < 60);
+    } finally {
+      await rx.stop();
+    }
+  },
+});

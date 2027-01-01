@@ -122,7 +122,7 @@ zen GET "/zen/csv/export/Obra?fields=direccion,estado"
 ```
 
 Sirve para cualquier clase, y da lo que quien llama puede leer por `/classes`: los permisos son los mismos. Las clases del
-CRM y del ERP, solo con la master key. Como mucho salen 10 000 filas; no avisa si había más, así que divide la exportación
+CRM y del ERP, solo con la master key. En el SDK, [`ZenithCSV`](./80-clases-del-sdk.md#csv-zenithcsv). Como mucho salen 10 000 filas; no avisa si había más, así que divide la exportación
 con `where`. Una celda que empieza por `=`, `+`, `-` o `@` lleva delante un `'`, para que una hoja de cálculo no la ejecute.
 
 ## Relacionado

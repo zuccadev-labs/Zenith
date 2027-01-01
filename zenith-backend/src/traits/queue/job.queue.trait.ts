@@ -11,8 +11,10 @@
  * - **Reintentos:** si el worker lanza, el trabajo vuelve a la cola con espera exponencial (2, 4, 8 s…,
  *   máximo 1 h, ±10 %). Al agotar `maxAttempts` queda `failed` (cola de mensajes muertos) y se puede
  *   reintentar con `retry(jobId)`.
- * - **Al menos una vez:** si una instancia cae mientras procesa, otra lo retoma al vencer la concesión
- *   (`leaseMs`, 5 min por defecto). Los workers deben ser idempotentes.
+ * - **Al menos una vez:** la instancia que lo procesa renueva su concesión (`leaseMs`, 5 min por defecto) mientras dura
+ *   (`core/durable-worker.ts`); si cae, otra lo retoma cuando vence. Los workers deben ser idempotentes, y poner un tope
+ *   a lo que esperan: uno que no acaba nunca ocupa un hueco para siempre, aunque no frena a los demás.
+ * - **Al parar** no toma más y espera a los que están en marcha.
  * - **Tipos sin worker:** si esta instancia no tiene worker para un tipo, no reclama el trabajo y lo deja
  *   para otra que sí lo tenga.
  * - **API HTTP** (solo master key): `POST /queue/enqueue`, `GET /queue/jobs?status=` y
@@ -21,14 +23,16 @@
 import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes } from "../../core/gates.ts";
-import { claimDue, isLeased, scan } from "../../core/outbox.ts";
+import { durableWorker } from "../../core/durable-worker.ts";
+import { isLeased, scan } from "../../core/outbox.ts";
+import { ensureRetention } from "../../core/retention.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 
 export const JOB_CLASS = "_Job";
 
 /** What the queue asks of `_Job`: the due jobs by priority (every second), one by id or by key, and the newest. */
 const JOB_INDEXES: Parameters<typeof ensureIndexes>[2] = [
-  [JOB_CLASS, { status: 1, priority: -1, nextAttemptAt: 1 }],
+  [JOB_CLASS, { status: 1, type: 1, priority: -1, nextAttemptAt: 1 }],
   [JOB_CLASS, { status: 1, createdAt: -1 }],
   [JOB_CLASS, { createdAt: -1 }],
   [JOB_CLASS, { jobId: 1 }],
@@ -120,70 +124,63 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
         status: j.status === "pending" && isLeased(j, clock()) ? "running" : j.status,
       });
 
-      const finish = async (job: Job, patch: Partial<Job>) =>
-        await db.update(JOB_CLASS, { objectId: job.objectId }, { ...patch, leaseUntil: null });
+      /** What a failed attempt leaves: the next one with its backoff, or the dead-letter state. */
+      const failure = (job: Job, e: unknown, started: number): Partial<Job> => {
+        const lastError = (e as Error)?.message ?? String(e);
+        const dead = job.attempts >= job.maxAttempts;
+        count(job, dead ? "failed" : "retry", clock() - started);
+        if (!dead) {
+          return {
+            status: "pending",
+            lastError,
+            nextAttemptAt: iso(clock() + backoffMs(job.attempts, random)),
+          };
+        }
+        console.warn(
+          `[queue] job ${job.jobId} (${job.type}) failed after ${job.attempts} attempts: ${lastError}`,
+        );
+        return { status: "failed", lastError, finishedAt: iso(clock()), nextAttemptAt: null };
+      };
 
-      const run = async (job: Job): Promise<Job> => {
-        const attempts = (job.attempts ?? 0) + 1;
-        const worker = workers.get(job.type)!;
-        const started = clock();
-        try {
-          const result = await worker(job.data, { jobId: job.jobId, attempt: attempts });
-          count(job, "completed", clock() - started);
-          return view(
-            await finish(job, {
+      const worker = durableWorker<Job>({
+        db,
+        cls: JOB_CLASS,
+        name: "queue",
+        leaseMs,
+        concurrency,
+        pollMs: options.intervalMs,
+        now: clock,
+        order: "-priority,nextAttemptAt",
+        // A type without a worker here waits for an instance that has one.
+        where: () => workers.size ? { type: { $in: [...workers.keys()] } } : null,
+        run: async (job) => {
+          const started = clock();
+          try {
+            const result = await workers.get(job.type)!(job.data, {
+              jobId: job.jobId,
+              attempt: job.attempts,
+            });
+            count(job, "completed", clock() - started);
+            return {
               status: "completed",
-              attempts,
               result: result ?? null,
               finishedAt: iso(clock()),
               nextAttemptAt: null,
               lastError: undefined,
-            }),
-          );
-        } catch (e) {
-          const lastError = (e as Error)?.message ?? String(e);
-          const dead = attempts >= job.maxAttempts;
-          count(job, dead ? "failed" : "retry", clock() - started);
-          if (dead) {
-            console.warn(
-              `[queue] job ${job.jobId} (${job.type}) failed after ${attempts} attempts: ${lastError}`,
-            );
-            return view(
-              await finish(job, {
-                status: "failed",
-                attempts,
-                lastError,
-                finishedAt: iso(clock()),
-                nextAttemptAt: null,
-              }),
-            );
+            };
+          } catch (e) {
+            return failure(job, e, started);
           }
-          return view(
-            await finish(job, {
-              status: "pending",
-              attempts,
-              lastError,
-              nextAttemptAt: iso(clock() + backoffMs(attempts, random)),
-            }),
-          );
-        }
-      };
+        },
+        // A result the database refuses (too large, circular) is a failed attempt.
+        failed: (job, e) => failure(job, e, clock()),
+      });
 
       /** Reclama y procesa hasta `limit` trabajos vencidos, por prioridad y después por antigüedad. */
-      const processDue = async (limit = concurrency): Promise<Job[]> => {
-        const claimed = await claimDue<Job>(db, JOB_CLASS, {
-          now: clock(),
-          limit,
-          leaseMs,
-          order: "-priority,nextAttemptAt",
-          accept: (j) => workers.has(j.type),
-        });
-        return await Promise.all(claimed.map(run));
-      };
+      const processDue = async (limit = concurrency): Promise<Job[]> =>
+        (await worker.take(limit)).filter((j) => j !== null).map(view);
 
-      let timer: ReturnType<typeof setInterval> | null = null;
       let gauges: ReturnType<typeof setInterval> | null = null;
-      let busy = false;
       /** Backlog gauges for dashboards and alerts (every 30 s with the worker). */
       const reportBacklog = async () => {
         if (!metrics) return;
@@ -198,6 +195,8 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
             throw new TypeError("registerWorker(type, handler)");
           }
           workers.set(jobType, handler);
+          // At 0 before the first failure: the alert compares with it (ZenithJobsDeadLettered).
+          metrics?.increment("zenith_jobs_total", { type: jobType, result: "failed" }, 0);
         },
 
         enqueue: async (type: string, data: unknown, opts: EnqueueOptions = {}): Promise<Job> => {
@@ -282,27 +281,18 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
         },
 
         startBackground() {
-          if (timer !== null) return;
+          if (gauges !== null) return;
           void ensureIndexes(db, "queue", JOB_INDEXES);
-          timer = setInterval(async () => {
-            if (busy) return;
-            busy = true;
-            try {
-              await processDue();
-            } catch (e) {
-              console.warn(`[queue] ${(e as Error).message}`);
-            } finally {
-              busy = false;
-            }
-          }, options.intervalMs ?? 1000);
-          Deno.unrefTimer(timer);
+          void ensureRetention(db, "queue", JOB_CLASS, ["completed", "failed"]);
+          worker.start();
           gauges = setInterval(() => void reportBacklog().catch(() => {}), 30_000);
           Deno.unrefTimer(gauges);
         },
-        stopBackground() {
-          if (timer !== null) clearInterval(timer);
+        /** Resolves when the jobs in progress have ended. */
+        stopBackground(): Promise<void> {
           if (gauges !== null) clearInterval(gauges);
-          timer = gauges = null;
+          gauges = null;
+          return worker.stop();
         },
         reportBacklog,
         /** Alias anterior de `startBackground`; devuelve la función para pararlo. */

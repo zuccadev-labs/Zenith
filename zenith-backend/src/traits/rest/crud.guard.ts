@@ -696,8 +696,8 @@ export function normalizeAcl(acl: unknown): Acl {
 /**
  * An ACL from Cloud Code (`Zen.DB`), read as Parse Server reads one: an entry is any key (a user id, `role:<name>`,
  * `tenant:<id>`, `*`), a permission grants only with `true` under `read`/`write` (or the stored `r`/`w`), and
- * anything else in it grants nothing. Refused (123) only what Parse refuses or cannot be stored: a non-object, the
- * SDK's `*unresolved` placeholder, and keys that are empty, start with `$` or hold a `.`.
+ * anything else in it grants nothing. Refused (123): a non-object, as the ACL or as an entry, the SDK's `*unresolved`
+ * placeholder, and keys that are empty, start with `$` or hold a `.`.
  */
 export function normalizeCloudAcl(acl: unknown): Acl {
   if (!acl || typeof acl !== "object" || Array.isArray(acl)) {
@@ -708,7 +708,14 @@ export function normalizeCloudAcl(acl: unknown): Acl {
     if (!who || who === "*unresolved" || who.startsWith("$") || who.includes(".")) {
       throw fail(ZenithErrorCode.INVALID_ACL, `Invalid ACL entry: ${JSON.stringify(who)}.`);
     }
-    if (!perm || typeof perm !== "object" || Array.isArray(perm)) continue;
+    // Dropping it would store an object nobody, or somebody else, can read, and say nothing.
+    if (perm === null || perm === undefined) continue;
+    if (typeof perm !== "object" || Array.isArray(perm)) {
+      throw fail(
+        ZenithErrorCode.INVALID_ACL,
+        `Invalid ACL permissions for ${JSON.stringify(who)}.`,
+      );
+    }
     const p = perm as Doc;
     const e: { r?: true; w?: true } = {};
     if (p.read === true || p.r === true) e.r = true;
@@ -950,9 +957,13 @@ function withPointers(v: unknown): unknown {
 /**
  * The fields of a client write, without the server's own (`objectId`, `createdAt`, `updatedAt`).
  * `ACL` is normalised (with `acl`: Cloud Code passes its own reading). Parse operations (`{__op: …}`) are kept for
- * `applyOps`.
+ * `applyOps`. With `nested` (an update that can store it) a name may be a path into an Object field, `stats.games`.
  */
-export function clientFields(body: unknown, acl: (acl: unknown) => unknown = normalizeAcl): Doc {
+export function clientFields(
+  body: unknown,
+  acl: (acl: unknown) => unknown = normalizeAcl,
+  nested = false,
+): Doc {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw fail(ZenithErrorCode.INVALID_JSON, "The body must be a JSON object.");
   }
@@ -963,13 +974,43 @@ export function clientFields(body: unknown, acl: (acl: unknown) => unknown = nor
       out.ACL = acl(v);
       continue;
     }
-    if (!FIELD_NAME.test(k)) {
+    const path = nested && k.includes(".") && FIELD_PATH.test(k) && !k.includes(".__") &&
+      !OWNED_ROOTS.has(rootOf(k));
+    if (!FIELD_NAME.test(k) && !path) {
       throw fail(ZenithErrorCode.INVALID_KEY_NAME, `Invalid field name: ${JSON.stringify(k)}.`);
     }
     checkStored(v, 0);
     out[k] = withPointers(v);
   }
+  // `stats` and `stats.games` together have no order: which one is the last is not said.
+  for (const k of Object.keys(out)) {
+    for (let at = k.indexOf("."); at > 0; at = k.indexOf(".", at + 1)) {
+      if (k.slice(0, at) in out) {
+        throw fail(ZenithErrorCode.INVALID_KEY_NAME, `${k.slice(0, at)} and ${k} in one write.`);
+      }
+    }
+  }
   return out;
+}
+
+/** The field a path goes into: `stats` of `stats.games`. */
+export const rootOf = (path: string): string => path.split(".", 1)[0];
+/** Fields of the server with more than one part, which no path writes into. */
+const OWNED_ROOTS = new Set([...SERVER_FIELDS, "ACL", "tenantId"]);
+
+/** The object that holds the last name of `path` in `root`, with the missing ones added; 111 if one is not an object. */
+function holderOf(root: unknown, path: string[], name: string): Doc {
+  let at = root as Doc;
+  for (const k of [...path, undefined]) {
+    if (
+      !at || typeof at !== "object" || Object.getPrototypeOf(at) !== Object.prototype || at.__type
+    ) {
+      throw fail(ZenithErrorCode.INCORRECT_TYPE, `${name} does not go into an Object field.`);
+    }
+    if (k === undefined) break;
+    at = Object.hasOwn(at, k) && at[k] !== null ? at[k] : (at[k] = {});
+  }
+  return at;
 }
 
 const isOp = (v: unknown): v is { __op: string } & Doc =>
@@ -981,17 +1022,26 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * - `store`: what goes to the database. `Increment`, `AddUnique`, `Remove` and `Delete` stay
  *   operations (the MongoDB adapter applies them atomically); `Add` becomes the new array, so two
  *   concurrent `Add`s can lose one.
- * - `result`: the values the fields end up with, for the response and the beforeSave hooks.
+ * - `result`: the values the fields end up with, for the response and the beforeSave hooks. Of a path, its whole field.
  */
 export function applyOps(existing: Doc, data: Doc): { store: Doc; result: Doc } {
   const store: Doc = {};
   const result: Doc = {};
+  /** What a path writes into: a copy of its field, one for all its paths. */
+  const into = (name: string): [Doc, string] => {
+    if (!name.includes(".")) return [result, name];
+    const [root, ...path] = name.split(".");
+    result[root] ??= structuredClone(existing[root] ?? {});
+    return [holderOf(result[root], path.slice(0, -1), name), path.at(-1)!];
+  };
   for (const [k, v] of Object.entries(data)) {
+    const [holder, last] = into(k);
+    const nested = holder !== result;
     if (!isOp(v)) {
-      store[k] = result[k] = v;
+      store[k] = holder[last] = v;
       continue;
     }
-    const cur = existing[k];
+    const cur = nested ? (Object.hasOwn(holder, last) ? holder[last] : undefined) : existing[k];
     const objects = Array.isArray(v.objects) ? v.objects : null;
     switch (v.__op) {
       case "Increment": {
@@ -1002,12 +1052,17 @@ export function applyOps(existing: Doc, data: Doc): { store: Doc; result: Doc } 
           throw fail(ZenithErrorCode.INCORRECT_TYPE, `${k} is not a number.`);
         }
         store[k] = { __op: "Increment", amount: v.amount };
-        result[k] = (cur ?? 0) + v.amount;
+        holder[last] = (cur ?? 0) + v.amount;
         break;
       }
       case "Delete":
         store[k] = { __op: "Delete" };
-        result[k] = undefined;
+        if (nested) delete holder[last];
+        else result[k] = undefined;
+        break;
+      // Its value is for the object this write creates: one that exists keeps what it has.
+      case "SetOnInsert":
+        if (existing.objectId === undefined) store[k] = holder[last] = v.amount;
         break;
       case "Add":
       case "AddUnique":
@@ -1030,7 +1085,7 @@ export function applyOps(existing: Doc, data: Doc): { store: Doc; result: Doc } 
             for (let i = arr.length - 1; i >= 0; i--) if (same(arr[i], o)) arr.splice(i, 1);
           }}
         store[k] = v.__op === "Add" ? arr : { __op: v.__op, objects };
-        result[k] = arr;
+        holder[last] = arr;
         break;
       }
       default:

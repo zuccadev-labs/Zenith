@@ -383,3 +383,24 @@ Deno.test("record access: a tenant-scoped record is readable only from a request
     defineSchema("Project", {}, {});
   }
 });
+
+Deno.test("timeline: a page reads no more than it needs of each kind, and counts them all", async () => {
+  const { call, db, d1 } = await setup();
+  const on = { targetClassName: "Project", targetId: d1.objectId };
+  const at = (i: number) => new Date(Date.UTC(2027, 0, 1, 0, i)).toISOString();
+  for (let i = 0; i < 10; i++) {
+    await db.create("Note", { ...on, n: i * 2, createdAt: at(i * 2) });
+    await db.create("Task", { ...on, n: i * 2 + 1, createdAt: at(i * 2 + 1) });
+  }
+  let most = 0;
+  const find = db.find;
+  db.find = async (c, where, opts) => {
+    const rows = await find(c, where, opts);
+    most = Math.max(most, rows.length);
+    return rows;
+  };
+  const path = `/zen/timeline/Project/${d1.objectId}?limit=3&skip=2`;
+  const { body } = await call(user("u1"), "GET", path);
+  assertEquals(body.results.map((x: any) => x.n), [17, 16, 15]);
+  assertEquals([body.total, body.hasMore, most], [20, true, 5]);
+});
