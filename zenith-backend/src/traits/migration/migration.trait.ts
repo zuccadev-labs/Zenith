@@ -15,6 +15,22 @@ const TURN_SECONDS = 60;
 /** How often a replica that waits for another's migrations looks again. */
 const WAIT_MS = 500;
 
+/**
+ * The migrations the engine and its pieces register. `rollback` never undoes them: this version of the engine needs the
+ * data as they leave it, and the next boot would apply them again. A new one goes here (a test checks it).
+ */
+export const ENGINE_MIGRATIONS: ReadonlySet<string> = new Set([
+  "002_parse_values_as_bson",
+  "003_no_stored_passwords",
+  "004_polygons_as_geojson",
+  "calendar_001_owner_acl",
+  "crm_001_owner_acl",
+  "email_001_owner_acl",
+  "erp_001_order_class",
+  "erp_002_customer_acl",
+  "favtags_001_tag_scope",
+]);
+
 /** Another process is running migrations, and the caller did not want to wait. */
 class MigrationsBusyError extends Error {}
 
@@ -89,7 +105,9 @@ export const MigrationTrait = createTraitDescriptor({
         for (const r of records) {
           if (r.status === "failed") continue;
           traitApi.appliedMigrations.add(r.name);
-          if (r.appliedAt) traitApi.appliedAt.set(r.name, r.appliedAt);
+          // A record without `appliedAt` still says when it was written.
+          const at = r.appliedAt ?? r.createdAt;
+          if (at) traitApi.appliedAt.set(r.name, String(at));
         }
         return Array.from(traitApi.appliedMigrations);
       },
@@ -169,21 +187,19 @@ export const MigrationTrait = createTraitDescriptor({
         }, options.wait);
       },
 
+      /** Reverts the last `steps` migrations of the project, the last one applied first; never the engine's own. */
       rollback: (steps: number = 1, options: { wait?: boolean } = {}) =>
         exclusive(async (stillOurs) => {
           await traitApi.loadApplied();
-          const allMigs = Array.from(traitApi.registeredMigrations.entries()) as Array<
-            [string, ZenithMigration]
-          >;
-          const applied: ZenithMigration[] = allMigs.filter(([name, _m]) =>
-            traitApi.appliedMigrations.has(name)
-          ).map(([_n, m]) => m);
-          applied.sort((a: ZenithMigration, b: ZenithMigration) => b.name.localeCompare(a.name));
-          const toRevert: ZenithMigration[] = applied.slice(0, steps);
+          const when = (name: string): string => traitApi.appliedAt.get(name) ?? "";
+          const toRevert = [...traitApi.registeredMigrations.keys() as Iterable<string>]
+            .filter((name) => traitApi.appliedMigrations.has(name) && !ENGINE_MIGRATIONS.has(name))
+            .sort((a, b) => when(b).localeCompare(when(a)) || b.localeCompare(a))
+            .slice(0, steps);
           const results: any[] = [];
-          for (const mig of toRevert) {
+          for (const name of toRevert) {
             stillOurs();
-            results.push(await traitApi.runDown(mig.name));
+            results.push(await traitApi.runDown(name));
           }
           return { reverted: results.length, results };
         }, options.wait),
@@ -221,6 +237,7 @@ export const MigrationTrait = createTraitDescriptor({
           name,
           status: traitApi.appliedMigrations.has(name) ? "applied" : "pending",
           registered: traitApi.registeredMigrations.has(name),
+          engine: ENGINE_MIGRATIONS.has(name),
           ...(traitApi.appliedAt.get(name) ? { appliedAt: traitApi.appliedAt.get(name) } : {}),
         })),
       };
@@ -263,7 +280,8 @@ export const MigrationTrait = createTraitDescriptor({
         _openapi: {
           tag: "Schema",
           summary: "Revierte las últimas migraciones aplicadas",
-          description: "Cuerpo: { steps }, 1 por defecto.",
+          description:
+            "Solo las del proyecto, de la última aplicada hacia atrás; nunca las del motor (`engine: true` en el estado). Cuerpo: { steps }, 1 por defecto.",
         },
         handler: (req: Request) =>
           answered(async () => {
@@ -310,6 +328,7 @@ export const MigrationTrait = createTraitDescriptor({
           name: "string!",
           status: oneOf(["applied", "pending"]),
           registered: "boolean!",
+          engine: "boolean!",
           appliedAt: "date",
         })),
       }),

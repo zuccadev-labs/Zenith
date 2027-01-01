@@ -108197,7 +108197,7 @@
       "post": {
         "operationId": "post_zen_migrations_rollback",
         "summary": "Revierte las últimas migraciones aplicadas",
-        "description": "Cuerpo: { steps }, 1 por defecto.",
+        "description": "Solo las del proyecto, de la última aplicada hacia atrás; nunca las del motor (`engine: true` en el estado). Cuerpo: { steps }, 1 por defecto.",
         "tags": [
           "Schema"
         ],
@@ -108485,6 +108485,9 @@
                           "registered": {
                             "type": "boolean"
                           },
+                          "engine": {
+                            "type": "boolean"
+                          },
                           "appliedAt": {
                             "type": "string",
                             "format": "date-time"
@@ -108492,7 +108495,8 @@
                         },
                         "required": [
                           "name",
-                          "registered"
+                          "registered",
+                          "engine"
                         ]
                       }
                     }

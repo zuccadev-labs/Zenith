@@ -173,11 +173,11 @@ lea la salida del proceso ([ADR-006](../investigations/adr/06-prometheus-remote-
 `zen dev` y `zen compile` registran en el motor cada archivo de `migrations/` al arrancar; uno nuevo necesita
 reiniciar `zen dev`. Después:
 
-| Comando                        | Ruta                            | Qué hace                                                                                       |
-| ------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `migrate status`               | `GET /zen/migrations/status`    | Cada migración, aplicada o pendiente, con la fecha en que se aplicó                            |
-| `migrate run`                  | `POST /zen/migrations/run`      | Aplica las pendientes en orden de nombre (la fecha del prefijo) y para en la primera que falla |
-| `migrate rollback [--steps N]` | `POST /zen/migrations/rollback` | Revierte las N últimas aplicadas (1 por defecto, hasta 100) con su `down`                      |
+| Comando                        | Ruta                            | Qué hace                                                                                                                                        |
+| ------------------------------ | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migrate status`               | `GET /zen/migrations/status`    | Cada migración, aplicada o pendiente, con la fecha en que se aplicó                                                                             |
+| `migrate run`                  | `POST /zen/migrations/run`      | Aplica las pendientes en orden de nombre (la fecha del prefijo) y para en la primera que falla                                                  |
+| `migrate rollback [--steps N]` | `POST /zen/migrations/rollback` | Revierte con su `down` las N últimas tuyas (1 por defecto, hasta 100), por la fecha en que se aplicaron. Las del motor y sus piezas no se tocan |
 
 Lo aplicado queda en la clase `_Migration`. Un intento fallido también deja su registro, con `status: "failed"`,
 pero no cuenta como aplicado: el siguiente `run` lo vuelve a intentar. No hay una transacción alrededor de cada

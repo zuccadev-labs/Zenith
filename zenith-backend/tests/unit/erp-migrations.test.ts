@@ -120,7 +120,9 @@ Deno.test("the ERP trait registers the migration: run, status and rollback throu
       "erp_002_customer_acl",
     ]);
     await migrations.migrate(); // applied: not run again
-    await migrations.rollback(2);
+    // One of the engine's own: a rollback leaves it; reverting it is an explicit call.
+    assertEquals((await migrations.rollback(2)).reverted, 0);
+    await migrations.runDown("erp_001_order_class");
     assertEquals(db.rows.Order.map((o) => o.objectId).sort(), ["o1", "s1"]);
   } finally {
     console.log = log;
