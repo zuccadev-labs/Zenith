@@ -245,7 +245,8 @@ calcula para la app y cada tenant con claves (hasta 200; más, 102 pidiendo `ten
   o `VAULT_ADDR`). `hashicorp`, contra un Vault 2.2.2 en modo dev, con un token que solo tiene la política de la guía;
   con la 0.1.1, por `SYNCBIN_KEYRING_VAULT_*` (con un `VAULT_ADDR` que apuntaba a otra parte) y por `VAULT_*`, y
   `SYNCBIN_KEYRING_VAULT_ADDR` sin su token falla al arrancar el keyring. No contra OpenBao, ni con un namespace
-  (Vault Enterprise), ni por TLS. El CI no la descarga: allí solo corre el doble.
+  (Vault Enterprise), ni por TLS. El CI corre las dos pasadas con engine-vault 0.10.1; en un pull request sin acceso a los
+  secretos, solo el doble.
 - `keyring.check` con las bibliotecas reales de engine-vault 0.3.2 (`local`; `hashicorp` con su `features.json`, sin
   la biblioteca y con ella pero sin `features.json`) y su ausencia con las de 0.3.1. No he probado un `features.json`
   que no lista el conector, un sha256 que no coincide, un conector que responde `external` ni `SYNCBIN_KEYRING_DIR`.

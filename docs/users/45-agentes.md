@@ -40,7 +40,7 @@ Zen.Agents.registerAgent({
 });
 
 Zen.Cloud.define("preguntar", async (req) => {
-  const { finalAnswer } = await Zen.Agents.run("mis_tareas", req.params.pregunta);
+  const { finalAnswer } = await Zen.Agents.run("mis_tareas", String(req.params.pregunta));
   return finalAnswer;
 }, { requireUser: true });
 ```

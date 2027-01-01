@@ -863,12 +863,12 @@ a las peticiones previas del navegador y pone CORS en cada respuesta:
 | Cualquier otra, también un error         | Con las mismas cabeceras CORS                                          |
 | La subida a WebSocket (101) de LiveQuery | Sin tocar                                                              |
 
-| Cabecera                        | Valor                                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------------------------ |
-| `Access-Control-Allow-Origin`   | `*`                                                                                        |
-| `Access-Control-Allow-Methods`  | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`                                             |
-| `Access-Control-Allow-Headers`  | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente |
-| `Access-Control-Expose-Headers` | `Zen-Job-Status-Id`, `X-Parse-Job-Status-Id`, `Zen-Max-Records` y `Retry-After`            |
+| Cabecera                        | Valor                                                                                                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Access-Control-Allow-Origin`   | `*`                                                                                                                                                                        |
+| `Access-Control-Allow-Methods`  | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`                                                                                                                             |
+| `Access-Control-Allow-Headers`  | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente                                                                                 |
+| `Access-Control-Expose-Headers` | `Zen-Job-Status-Id`, `X-Parse-Job-Status-Id`, `X-Parse-Push-Status-Id`, `Zen-Max-Records`, `Retry-After`, `Location` y las de las subidas por partes (`Tus-*`, `Upload-*`) |
 
 Cada cabecera de Parse (`X-Parse-*`) tiene su nombre propio `Zen-*`, y el servidor acepta las dos: los SDK de Parse
 siguen funcionando y el SDK de Zenith manda las dos. Las cabeceras nuevas de Zenith solo existen como `Zen-*`.
@@ -966,7 +966,7 @@ await vault.transitCreateKey("support-secrets", { derived: true }); // una vez; 
 
 Zen.Cloud.define("support_save_token", async (req) => {
   const t = vault.forTenant("support-secrets"); // el cliente de la petición; sin cliente, lanza
-  const ciphertext = await t.encrypt(req.params.token); // vault:v1:…
+  const ciphertext = await t.encrypt(String(req.params.token)); // vault:v1:…
   // …guarda ciphertext; más tarde: await t.decrypt(ciphertext)
 }, { requireUser: true });
 ```

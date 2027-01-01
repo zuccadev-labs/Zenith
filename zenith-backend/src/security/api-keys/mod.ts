@@ -7,7 +7,7 @@
  *   - Types:    ApiKeyRecord, ApiKeyCreateOptions, etc.
  *   - Scopes:   hasScope, hasAllScopes, DEFAULT_SCOPES, DEFAULT_RATE_LIMITS
  *   - Manager:  ApiKeyManager, hashSecret, verifySecret, parseKey, buildKey
- *   - Store:    InMemoryStore, MongoDBStore (stub)
+ *   - Store:    InMemoryStore, MongoDBStore
  *   - Audit:    audit.created, audit.verified, audit.rejected, ...
  *   - MW:       extractAndVerifyKey, requireScope, PerKeyRateLimiter
  *

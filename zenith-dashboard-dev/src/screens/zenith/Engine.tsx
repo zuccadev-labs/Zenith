@@ -103,7 +103,7 @@ function Migrations() {
   const call = useCall();
   const actions = (list: Migration[]) => {
     const pending = list.filter((m) => m.status === "pending").length;
-    const last = list.filter((m) => m.status === "applied").sort((a, b) => (a.appliedAt ?? "").localeCompare(b.appliedAt ?? "") || a.name.localeCompare(b.name)).at(-1);
+    const last = list.filter((m) => m.status === "applied" && !m.engine).sort((a, b) => (a.appliedAt ?? "").localeCompare(b.appliedAt ?? "") || a.name.localeCompare(b.name)).at(-1);
     return (
       <div className="page__bar">
         {pending

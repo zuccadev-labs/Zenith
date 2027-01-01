@@ -272,7 +272,9 @@ Las URI se imprimen sin contraseña y sin parámetros. Qué se copia, qué se co
 - **Sin auditoría externa:** `syncbin-sign` no la ha tenido. Para falsificar una firma hay que romper también la mitad Ed25519.
 - `zen plugin sign <archivo> --author=<autor>` escribe `<archivo>.manifest.json`. El archivo va primero y las
   opciones solo en la forma `--opción=valor`: `--author` (obligatoria), `--version` (por defecto `0.0.0`),
-  `--permissions` (por defecto `data:read`), `--key` y `--contact`. La clave privada sale de `--key`, de
+  `--permissions` (por defecto `data:read`), `--key` y `--contact`. **Los permisos solo se declaran:** van firmados, pero el
+  motor no los hace cumplir y un plugin puede hacer lo mismo que tu servidor. Y tanto la firma como `plugins.lock.json`
+  cubren los archivos de la primera carpeta de `plugins/`, no los que importen de una subcarpeta. La clave privada sale de `--key`, de
   `ZENITH_PLUGIN_KEY` o de `~/.zenith/keys/<autor>.priv`, por ese orden. `--key=-` la lee de la entrada estándar;
   un valor escrito en la orden funciona, pero avisa. La pública, que da el `keyId`, se
   deriva de la privada: no hace falta `~/.zenith/keys/<autor>.pub`.

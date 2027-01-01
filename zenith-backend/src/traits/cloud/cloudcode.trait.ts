@@ -74,6 +74,7 @@ import {
 import {
   profileOf,
   runRegistryTrigger,
+  skipsTrigger,
   type TriggerRequest,
   validateTrigger,
 } from "./registry-triggers.ts";
@@ -160,7 +161,8 @@ export const CloudCodeTrait = createTraitDescriptor({
       return v
         ? (async (
           r: AnyRequest,
-        ) => (await validate(v, category, r, name, limiter()), fn(r))) as unknown as F
+        ) => (await validate(v, category, r, name, limiter()),
+          skipsTrigger(v, r) ? undefined : fn(r))) as unknown as F
         : fn;
     };
     /**
@@ -337,6 +339,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         // A copy: defaults set by the validator must not leak into the caller's object.
         params = { ...params };
         const request: CloudFunctionRequest = {
+          functionName: name,
           params,
           user: context.user as { objectId: string; username?: string } | undefined,
           master: (context.master as boolean) || false,
@@ -549,15 +552,21 @@ export const CloudCodeTrait = createTraitDescriptor({
           );
           Deno.unrefTimer(alive);
           try {
-            await handler({
+            const out = await handler({
               params: params ?? {},
               jobId: jobStatusId,
+              jobName: name,
+              log: functionLog(name, redact, params ?? {}),
               message: (msg: string) => void record({ message: clean(String(msg)) }),
               ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
               ...(origin.schedule ? { schedule: origin.schedule } : {}),
             });
             clearInterval(alive);
-            await record({ status: "succeeded", finishedAt: new Date().toISOString() });
+            await record({
+              status: "succeeded",
+              ...(out && typeof out === "string" ? { message: clean(out) } : {}),
+              finishedAt: new Date().toISOString(),
+            });
           } catch (e) {
             clearInterval(alive);
             console.error(
@@ -878,7 +887,11 @@ export const CloudCodeTrait = createTraitDescriptor({
               const reason = e instanceof ZenReauthRequired || e instanceof ZenLicenseRequired
                 ? { reason: e.reason }
                 : {};
-              return json(code === ZenithErrorCode.REQUEST_LIMIT_EXCEEDED ? 429 : 400, {
+              const status = code === ZenithErrorCode.REQUEST_LIMIT_EXCEEDED
+                ? 429
+                // A timeout (124) too: Parse's SDK repeats a 5xx by itself, and the function is still running.
+                : 400;
+              return json(status, {
                 ...(e instanceof ZenithError ? e.extra : {}),
                 code,
                 error: err.message ?? "Cloud function failed.",

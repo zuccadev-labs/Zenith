@@ -449,3 +449,26 @@ Deno.test("automation: a stored event keeps its sensitive fields sealed", async 
   }
   assertEquals([got, stored], ["open-123", "sealed-123"]);
 });
+
+Deno.test("automation: add_tag puts a tag once, and says what fails", async () => {
+  const { db, events, rule, settle, routes } = rig();
+  await rule("Deal.updated", [{ type: "add_tag", params: { tagId: "t1" } }], { className: "Deal" });
+  await events.emit("Deal.updated", { objectId: "d1", className: "Deal" });
+  await settle(1);
+  await events.emit("Deal.updated", { objectId: "d1", className: "Deal" });
+  assertEquals((await settle(2)).map((l) => l.status), ["success", "success"]);
+  assertEquals(db.rows.TagAssignment.map((t) => [t.targetClassName, t.targetId, t.tag.objectId]), [
+    ["Deal", "d1", "t1"],
+  ]);
+
+  const create = db.create;
+  db.create =
+    ((c: string, d: any) =>
+      c === "TagAssignment" ? Promise.reject(new Error("disk full")) : create(c, d)) as any;
+  await events.emit("Deal.updated", { objectId: "d2", className: "Deal" });
+  const failed = (await settle(3)).find((l) => l.recordId === "d2")!;
+  assertEquals([failed.status, failed.error], ["error", "disk full"]);
+
+  const described = JSON.stringify(routes.find((r) => r.method === "POST")._openapi);
+  assert(described.includes("{ field, op, value }"), "the specification names what is read");
+});

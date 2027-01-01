@@ -97,7 +97,7 @@ Decides qué pasa si el servidor tiene una versión más nueva que la que tenía
 ```ts
 new ZenithOffline({
   conflict: ({ write, server }) =>
-    write.className === "Nota" ? { texto: `${server.get("texto")}\n${write.fields.texto}` } : "client",
+    write.className === "Nota" ? { texto: `${server.get("texto")}\n${write.fields?.texto ?? ""}` } : "client",
 });
 ```
 

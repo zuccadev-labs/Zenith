@@ -39,7 +39,7 @@ await Zen.VectorDB.upsert("faq", "devoluciones", "Tienes 30 días para devolverl
 });
 
 Zen.Cloud.define("preguntar", async (req) => {
-  return await Zen.VectorDB.search("faq", req.params.texto, { topK: 3, filter: { idioma: "es" } });
+  return await Zen.VectorDB.search("faq", String(req.params.texto), { topK: 3, filter: { idioma: "es" } });
 }, { requireUser: true });
 ```
 

@@ -156,3 +156,23 @@ Deno.test("a job at work renews its record, and stops when it ends", async () =>
     globalThis.clearInterval = clear;
   }
 });
+
+Deno.test("a job knows its name, has a log, and the text it returns is its message", async () => {
+  const db = fakeDb();
+  const name = `told${crypto.randomUUID().slice(0, 8)}`;
+  const seen: unknown[] = [];
+  ZenCloud.job(name, ({ jobName, log, message, params }) => {
+    message("half way");
+    seen.push(jobName, Object.keys(log).sort());
+    return params.quiet ? 7 : `done with ${params.token}`;
+  });
+  // deno-lint-ignore no-explicit-any
+  const { cloud } = (CloudCodeTrait as any).create({ traits: { db } });
+  await (await cloud.startJob(name, { token: "abcd1234" })).done;
+  await (await cloud.startJob(name, { quiet: true })).done;
+  assertEquals(seen.slice(0, 2), [name, ["debug", "error", "info", "verbose", "warn"]]);
+  assertEquals(
+    db.rows[JOB_STATUS_CLASS].map((r: Record<string, unknown>) => [r.status, r.message]),
+    [["succeeded", "done with [redacted]"], ["succeeded", "half way"]],
+  );
+});

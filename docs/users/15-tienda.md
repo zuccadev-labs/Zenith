@@ -53,7 +53,7 @@ por página.
 ## Invitados: el `sessionId`
 
 Un carrito de invitado no tiene usuario: lo identifica el `sessionId` que manda el cliente, así que ese valor es el
-secreto del carrito. El servidor rechaza (401) un `sessionId` de menos de 16 caracteres al crear el carrito, y
+secreto del carrito. El servidor rechaza (400, código 212) un `sessionId` de menos de 16 caracteres al crear el carrito, y
 después solo deja tocarlo a quien manda el mismo valor.
 
 El cliente lo genera una vez, al azar, y lo guarda:

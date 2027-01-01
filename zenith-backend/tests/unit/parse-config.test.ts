@@ -234,3 +234,49 @@ Deno.test("wire: /classes answers ACLs as read/write and accepts both shapes", a
   const read = await call(master, "GET", `/classes/Post/${created.body.objectId}`);
   assertEquals(read.body.ACL, { "*": { read: true }, u1: { read: true, write: true } });
 });
+
+Deno.test("config: PUT runs the triggers of _Config: beforeSave can refuse, afterSave cannot", async () => {
+  const { call, db, api } = configSetup();
+  // deno-lint-ignore no-explicit-any
+  const seen: any[] = [];
+  Zen.Cloud.beforeSave("_Config", (r) => {
+    seen.push(["before", { ...r.object }, r.original, r.master]);
+    if (r.object.limit === 0) throw new Error("limit is above 0");
+    (r.object as Record<string, unknown>).limit = 99;
+    r.context.step = 1;
+  });
+  Zen.Cloud.afterSave("_Config", (r) => {
+    seen.push(["after", { ...r.object }, r.original, r.context.step]);
+    throw new Error("nobody hears this");
+  });
+  try {
+    assertEquals((await call(master, "PUT", "/config", { params: { limit: 5 } })).status, 200);
+    assertEquals(seen.splice(0), [["before", { limit: 5 }, undefined, true], [
+      "after",
+      { limit: 5 },
+      undefined,
+      1,
+    ]]);
+    assertEquals((await call(master, "PUT", "/config", { params: { name: "x" } })).status, 200);
+    assertEquals(seen.splice(0), [["before", { name: "x" }, { limit: 5 }, true], [
+      "after",
+      { limit: 5, name: "x" },
+      { limit: 5 },
+      1,
+    ]]);
+    assertEquals(await call(master, "PUT", "/config", { params: { limit: 0 } }), {
+      status: 400,
+      body: { code: 142, error: "limit is above 0" },
+    });
+    assertEquals(db.rows._GlobalConfig[0].params, { limit: 5, name: "x" });
+    seen.length = 0;
+    // What cannot be stored, and who cannot store it, reach no trigger; nor does the app's own code.
+    assertEquals((await call(master, "PUT", "/config", { params: { "a.b": 1 } })).status, 400);
+    assertEquals((await call(user("u1"), "PUT", "/config", { params: { limit: 1 } })).status, 403);
+    await api.update({ params: { limit: 6 } });
+    assertEquals(seen, []);
+  } finally {
+    Zen.Cloud.beforeSave("_Config", () => {});
+    Zen.Cloud.afterSave("_Config", () => {});
+  }
+});

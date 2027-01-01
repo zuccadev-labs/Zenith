@@ -123,6 +123,7 @@ import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
 import { appKeysOf, loadOrCreateAppKeys } from "./security/app-keys.ts";
 import { internalTokenPolicy } from "./security/internal-token.ts";
+import { parseOptionWarnings } from "./core/parse-server-options.ts";
 import { proxyBootWarnings, setCredentialedOrigins } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.ts";
@@ -1063,6 +1064,7 @@ async function bootZenithApp(
       );
       console.log(`[ZenithBoot] Rate limit store: ${kind}`);
     }
+    for (const line of parseOptionWarnings(config)) console.warn(line);
     for (const line of proxyBootWarnings(config, isProductionMode())) console.warn(line);
 
     // engine-auth: users, sessions and token verification. A bad configuration stops the boot

@@ -71581,7 +71581,7 @@
                                 "type": "object",
                                 "properties": {},
                                 "additionalProperties": true,
-                                "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                                "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                               }
                             },
                             "required": [
@@ -71730,7 +71730,7 @@
                         "type": "object",
                         "properties": {},
                         "additionalProperties": true,
-                        "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                        "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                       }
                     },
                     "required": [
@@ -71852,7 +71852,7 @@
                           "type": "object",
                           "properties": {},
                           "additionalProperties": true,
-                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                         }
                       },
                       "required": [
@@ -72058,7 +72058,7 @@
                           "type": "object",
                           "properties": {},
                           "additionalProperties": true,
-                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                         }
                       },
                       "required": [
@@ -72207,7 +72207,7 @@
                         "type": "object",
                         "properties": {},
                         "additionalProperties": true,
-                        "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                        "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                       }
                     },
                     "required": [
@@ -72325,7 +72325,7 @@
                           "type": "object",
                           "properties": {},
                           "additionalProperties": true,
-                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                         }
                       },
                       "required": [
@@ -73007,7 +73007,7 @@
                           "type": "object",
                           "properties": {},
                           "additionalProperties": true,
-                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, operator, value }"
+                          "description": "Un grupo { and: [...] } u { or: [...] } de { field, op, value }"
                         }
                       },
                       "required": [

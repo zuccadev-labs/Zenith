@@ -570,3 +570,29 @@ Deno.test("cloud validator: rateLimit on the triggers of a class counts what cli
     `rateLimit of beforeSave ${cls}`,
   );
 });
+
+Deno.test("cloud triggers: with skipWithMasterKey the master key does not run the trigger, and the others do", async () => {
+  const cls = `SK_${crypto.randomUUID().slice(0, 8)}`;
+  const { cloud } = cloudTrait();
+  const ran: string[] = [];
+  ZenCloud.beforeSave(cls, () => void ran.push("global"), { skipWithMasterKey: true });
+  cloud.beforeSave(cls, () => void ran.push("trait"), { skipWithMasterKey: true });
+  await cloud.runBeforeSave(cls, { object: {}, master: true });
+  assertEquals(ran, []);
+  await cloud.runBeforeSave(cls, { object: {}, master: false });
+  assertEquals(ran, ["global", "trait"]);
+
+  // With validateMasterKey, the validator still has its say (Parse Server).
+  ZenCloud.beforeSave(cls, () => void ran.push("never"), {
+    fields: ["foo"],
+    validateMasterKey: true,
+    skipWithMasterKey: true,
+  });
+  await assertRejects(
+    () => cloud.runBeforeSave(cls, { object: {}, master: true }),
+    CloudValidationError,
+    "Please specify data for foo.",
+  );
+  await cloud.runBeforeSave(cls, { object: { foo: 1 }, master: true });
+  assertEquals(ran, ["global", "trait"]);
+});

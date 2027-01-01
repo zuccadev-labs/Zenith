@@ -68,8 +68,8 @@ Levanté todos los servicios en local, con volúmenes vacíos y las versiones nu
   - Novu 3.19: sano, sin errores de cola;
   - CoreDNS 1.15 resuelve `zen.ll` y los nombres externos.
 
-Después de esa prueba, Dependabot (grupo `lab-images`) subió en el compose MariaDB a 13.0.2, Postal a 3.4.0 y Novu
-a 3.20.0.
+Después de esa prueba, Dependabot (grupo `lab-images`) subió en el compose MariaDB a 13.1.2, Postal a 3.5.0 y Novu
+a 3.21.0.
 
 ## Credenciales MQTT de los dispositivos
 
@@ -155,5 +155,5 @@ RustFS, Zitadel, Keycloak, Postal, Novu), y SurrealDB y Qdrant usaban las contra
 
 ## Lo que no he comprobado
 
-El laboratorio con las versiones que fija hoy `lab-infra/docker/docker-compose.yml` (MariaDB 13.0.2, Postal 3.4.0,
-Novu 3.20.0): la lista de comprobaciones de arriba es de las versiones anteriores.
+El laboratorio con las versiones que fija hoy `lab-infra/docker/docker-compose.yml` (MariaDB 13.1.2, Postal 3.5.0,
+Novu 3.21.0): la lista de comprobaciones de arriba es de las versiones anteriores.

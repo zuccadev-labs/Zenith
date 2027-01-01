@@ -380,7 +380,8 @@ paginar, así que `limit`, `skip` y `count` cuentan solo lo legible. Además:
 
 - la clase tiene que estar definida en el esquema;
 - su permiso de clase `find` te tiene que dejar consultar;
-- las clases que empiezan por `_` (`_User`, `_Session`…) son solo de la master key.
+- las clases que empiezan por `_` (`_User`, `_Role`…) son solo de la master key. De `_Session`, cada usuario lista las
+  suyas ([Sesiones](./04-usuarios-y-sesiones.md)).
 
 Si algo de esto falla, la respuesta es 403 con el código 119. Más en [Seguridad](./05-seguridad.md).
 
