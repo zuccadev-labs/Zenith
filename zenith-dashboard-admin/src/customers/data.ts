@@ -97,15 +97,18 @@ export const goneAtom = atom((get) => {
   return status === "error" && error instanceof ApiError && error.status === 404;
 });
 
-/** The page of the members, which starts again with each customer. */
-const membersPage = atom({ id: "", page: 1 });
-export const membersPageAtom = atom(
-  (get) => {
-    const now = get(membersPage);
-    return now.id === get(customerIdAtom) ? now.page : 1;
-  },
-  (get, set, page: number) => set(membersPage, { id: get(customerIdAtom) ?? "", page }),
-);
+/** The page of a list of the customer, which starts again with each one. */
+const customerPage = () => {
+  const held = atom({ id: "", page: 1 });
+  return atom(
+    (get) => {
+      const now = get(held);
+      return now.id === get(customerIdAtom) ? now.page : 1;
+    },
+    (get, set, page: number) => set(held, { id: get(customerIdAtom) ?? "", page }),
+  );
+};
+export const membersPageAtom = customerPage();
 export const membersAtom = part<Page<Member>>((zenith, id, signal, get) =>
   zenith.call(customerPath(id, "/members"), { query: pageQuery(get(membersPageAtom)), signal }));
 export const invitationsAtom = part<Invitation[]>((zenith, id, signal) =>
@@ -220,9 +223,9 @@ export const licencesAtom = resourceAtom<LicencesPage>((get, signal) => {
   const { app, status, page } = get(licencesViewAtom);
   return get(zenithAtom)?.call(LICENCES, { query: { app: app || undefined, status: status || undefined, ...pageQuery(page) }, signal });
 }, ownerOf);
-export const customerLicencesAtom = part<Licence[]>(
-  (zenith, id, signal) =>
-    zenith.call<{ results: Licence[] }>(LICENCES, { query: { tenantId: id, limit: 100 }, signal }).then((r) => r.results),
+export const customerLicencesPageAtom = customerPage();
+export const customerLicencesAtom = part<Page<Licence>>(
+  (zenith, id, signal, get) => zenith.call(LICENCES, { query: { tenantId: id, ...pageQuery(get(customerLicencesPageAtom)) }, signal }),
   (get) => get(allowsAtom).readLicences,
 );
 

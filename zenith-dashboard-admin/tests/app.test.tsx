@@ -172,3 +172,38 @@ it("an address of no app says so and offers the ones there are", async () => {
   await see(/There is no app at this address/);
   await see(/Lumen/);
 });
+
+it("a search by name that leaves linked records out says so", async () => {
+  answers["GET /apps/store/z/admin/me"] = [200, CRM_ME];
+  answers[CONTACTS] = [200, { results: Array.from({ length: 201 }, (_, i) => ({ objectId: `c${i}` })), count: 201, names: {} }];
+  answers["GET /apps/store/z/admin/crm/leads"] = [200, { results: [], count: 0, names: {} }];
+  await open("/apps/store/leads");
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(screen.querySelector("search input")).toBeTruthy();
+  });
+  expect(screen.textContent).not.toMatch(/linked records have that name/);
+  const input = screen.querySelector<HTMLInputElement>("search input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "eva");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await see(/More than 200 linked records have that name/);
+});
+
+it("the licences of a customer come page by page", async () => {
+  answers["GET /apps/store/z/admin/me"] = [200, { ...ME, permissions: ["licenses:*", "tenants:read"] }];
+  answers["GET /apps/store/z/admin/tenants/acme"] = [200, { tenantId: "acme", name: "Aceros", status: "active" }];
+  answers["GET /apps/store/z/admin/licenses/apps"] = [200, { results: [] }];
+  answers["GET /apps/store/z/admin/licenses"] = [200, (q: URLSearchParams) => ({
+    results: Array.from({ length: 30 }, (_, i) => ({ objectId: `l${i}`, app: "shop", plan: `plan-${i}`, status: "revoked" }))
+      .slice(Number(q.get("skip")), Number(q.get("skip")) + Number(q.get("limit"))),
+    ...(q.get("count") ? { count: 30 } : {}),
+    names: {},
+  })];
+  await open("/apps/store/customers/acme");
+  await see(/plan-24/);
+  expect(screen.textContent).not.toMatch(/plan-25/);
+  await act(async () => [...screen.querySelectorAll<HTMLElement>("nav button, nav a")].find((b) => b.textContent === "2")!.click());
+  await see(/plan-29/);
+});
