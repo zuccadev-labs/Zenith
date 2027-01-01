@@ -463,6 +463,7 @@ function routeSpec(method: string, path: string): RouteSpec {
           "application/json": {
             schema: { type: "object", additionalProperties: true, example: { name: "World" } },
           },
+          "multipart/form-data": { schema: { type: "object", additionalProperties: true } },
         },
       },
       responses: {

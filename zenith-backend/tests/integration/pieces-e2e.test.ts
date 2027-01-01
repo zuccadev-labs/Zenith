@@ -294,6 +294,33 @@ Deno.test({
         400,
         "at most 7 days",
       );
+      // A file straight to a function, through the whole server: larger than a JSON body may be, and not past files.maxBytes.
+      (app.engine as any).cloud.define("size", ({ params }: any) => [
+        params.note,
+        params.doc.filename,
+        params.doc.data.length,
+      ]);
+      const toFunction = (bytes: number) => {
+        const form = new FormData();
+        form.append("note", "hola");
+        form.append("doc", new File([new Uint8Array(bytes)], "a.bin"));
+        return app.handler!(Object.assign(
+          new Request("http://zenith.test/functions/size", {
+            method: "POST",
+            body: form,
+            headers: { "X-Parse-Application-Id": appId, "X-Parse-Master-Key": master },
+          }),
+          { __socketAddr: { hostname: "127.0.0.1" } },
+        ));
+      };
+      const sized = await toFunction(3 * 1024 * 1024);
+      assertEquals([sized.status, (await sized.json()).result], [200, [
+        "hola",
+        "a.bin",
+        3 * 1024 * 1024,
+      ]]);
+      const tooBig = await toFunction(11 * 1024 * 1024);
+      assertEquals([tooBig.status, (await tooBig.json()).code], [413, 116]);
       Deno.env.delete("ZENITH_FILES_DIR");
       await Deno.remove(filesDir, { recursive: true });
 

@@ -5,6 +5,7 @@
  * `sanitizePayload` quita, en cualquier nivel, los campos de sesión, contraseña, authData y hashes de
  * los objetos Parse. Parse Server los reenvía tal cual (y además las cabeceras del cliente); Zenith no.
  */
+import { encodeBase64 } from "@std/encoding/base64";
 
 /** Campos que nunca salen hacia un tercero, en cualquier nivel: credenciales y secretos de objetos Parse. */
 const SENSITIVE_KEYS = new Set([
@@ -31,6 +32,8 @@ export const isSensitiveKey = (key: string): boolean => SENSITIVE_KEYS.has(key);
 export function sanitizePayload(data: unknown, depth = 0): unknown {
   if (depth > 20 || data === null || typeof data !== "object") return data;
   if (Array.isArray(data)) return data.map((v) => sanitizePayload(v, depth + 1));
+  // The file of a multipart call to a function: as Parse writes bytes, not one property per byte.
+  if (data instanceof Uint8Array) return { __type: "Bytes", base64: encodeBase64(data) };
   return Object.fromEntries(
     Object.entries(data as Record<string, unknown>).filter(([k]) => !SENSITIVE_KEYS.has(k)).map((
       [k, v],

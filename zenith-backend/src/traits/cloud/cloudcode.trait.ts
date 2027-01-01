@@ -34,6 +34,9 @@ import {
 import { ensureIndexes } from "../../core/gates.ts";
 import { appOfFunction } from "../../core/micro-apps.ts";
 import { redactParams, scrubText, sensitiveValues } from "../../security/sanitize.ts";
+import { DEFAULT_MAX_BODY_BYTES } from "../../core/body-limit.ts";
+import { DEFAULT_MAX_UPLOAD_BYTES } from "../storage/upload-policy.ts";
+import { functionBody, type FunctionBodyLimits } from "./function-body.ts";
 import { createScheduler, SCHEDULE_CLASS, SCHEDULE_RENEW_MS } from "./scheduler.ts";
 import { cloudCodeListingRoutes, type SourceOptions } from "./cloud-code-listing.ts";
 import {
@@ -253,6 +256,10 @@ export const CloudCodeTrait = createTraitDescriptor({
     // ─── Scheduled jobs (Zen.Cloud.schedule) ───
     const SCHEDULE_TICK_MS = 15_000;
     let appId: string | undefined;
+    let bodyLimits: FunctionBodyLimits = {
+      json: DEFAULT_MAX_BODY_BYTES,
+      upload: DEFAULT_MAX_UPLOAD_BYTES,
+    };
     let source: SourceOptions = { enabled: false, paths: [], compiled: Deno.build.standalone };
     let scheduleTimer: ReturnType<typeof setInterval> | null = null;
     let purgeTimers: Array<ReturnType<typeof setTimeout>> = [];
@@ -569,8 +576,13 @@ export const CloudCodeTrait = createTraitDescriptor({
 
       /** The app this engine serves (mod.ts): scheduled jobs run in its context. */
       configure: (
-        o: { appId?: string; source?: Pick<SourceOptions, "enabled" | "paths"> } = {},
+        o: {
+          appId?: string;
+          source?: Pick<SourceOptions, "enabled" | "paths">;
+          bodyLimits?: FunctionBodyLimits;
+        } = {},
       ) => {
+        if (o.bodyLimits) bodyLimits = o.bodyLimits;
         if (typeof o.appId === "string" && o.appId) appId = o.appId;
         if (o.source) source = { ...o.source, compiled: Deno.build.standalone };
       },
@@ -791,18 +803,23 @@ export const CloudCodeTrait = createTraitDescriptor({
           requestBody: {
             content: {
               "application/json": { schema: { type: "object", additionalProperties: true } },
+              "multipart/form-data": { schema: { type: "object", additionalProperties: true } },
             },
           },
         },
         // Who may call it is decided per function (validator.ts, functionAccess): master-only unless its
         // validator opens it. API keys need functions:invoke, or functions:invoke:<name|prefix*> covering this one.
         access: "public" as const,
+        // The handler reads it, once it knows that the caller may run the function.
+        maxBodyBytes: "own" as const,
         handler: async (
-          req: Request,
+          incoming: Request,
           // deno-lint-ignore no-explicit-any
           ctx: any,
         ) => {
-          const functionName = decodeURIComponent(new URL(req.url).pathname.split("/").pop() ?? "");
+          const functionName = decodeURIComponent(
+            new URL(incoming.url).pathname.split("/").pop() ?? "",
+          );
           const entry = functionEntry(functionName);
           // An unknown function answers like a master-only one: a caller without the master key cannot tell
           // which functions exist.
@@ -812,7 +829,7 @@ export const CloudCodeTrait = createTraitDescriptor({
             functionScope(functionName),
           );
           if (refusal) return refusal;
-          const body = await req.json().catch(() => ({}));
+          const { req, params: body } = await functionBody(incoming, bodyLimits);
           const json = (status: number, payload: unknown) =>
             new Response(wireJson(payload), {
               status,

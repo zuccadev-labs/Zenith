@@ -319,6 +319,8 @@ export type { ZenVaultAdapter, ZenVaultTenantTransit } from "./core/types.ts";
 export type { InboundIdentity, RequestWithRawBody } from "./core/inbound.ts";
 // The namespace cloud code uses: `import { Zen } from "@zuccadev-labs/zenith"` (cloud/main.ts).
 export { Zen } from "./core/cloud.ts";
+// A file of a multipart call to a Cloud Function, in its `params`.
+export type { CloudFunctionFile } from "./traits/cloud/function-body.ts";
 // What `Zen.Cloud.httpRequest` throws: branch on `code`, not on the message.
 export { CLOUD_HTTP_ERROR_CODES, CloudHttpError } from "./core/cloud.ts";
 export type {
@@ -1495,12 +1497,14 @@ async function bootZenithApp(
     } | undefined;
     tenantCap?.configure?.({ publicServerURL: config.publicServerURL });
     // Scheduled Cloud Code jobs run in this app's context (Zen.Cloud.schedule).
+    const { limits } = serverSettings(config, isProductionMode());
     (engineCaps["cloud"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,
       source: {
         enabled: config.cloudCodeSource === true,
         paths: [config.cloudCodePath ?? []].flat(),
       },
+      bodyLimits: { json: limits.maxBodyBytes, upload: limits.maxUploadBytes },
     });
     (engineCaps["workflow"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,
