@@ -18,8 +18,8 @@ curl -X POST http://localhost:1409/zen/automation/rules \
   -d '{
     "name": "Trato ganado",
     "trigger": {
-      "event": "Deal.updated",
-      "conditions": { "and": [{ "field": "stage", "op": "eq", "value": "won" }] }
+      "event": "CRM.dealUpdated",
+      "conditions": { "and": [{ "field": "changes.stage", "op": "eq", "value": "won" }] }
     },
     "actions": [
       { "type": "create_task", "params": { "title": "Llamar al cliente", "dueInDays": 1 } },
@@ -28,8 +28,10 @@ curl -X POST http://localhost:1409/zen/automation/rules \
   }'
 ```
 
-- **`event`** es un nombre exacto (`Deal.updated`), un prefijo (`Deal.*`) o `*`. Cada objeto que se crea, cambia o
-  borra emite `<Clase>.created`, `.updated` o `.deleted`; las piezas emiten además los suyos, como `CRM.dealUpdated`.
+- **`event`** es un nombre exacto (`Todo.updated`), un prefijo (`Todo.*`) o `*`. Cada objeto que se crea, cambia o
+  borra por `/classes`, `/batch` o `Zen.DB` emite `<Clase>.created`, `.updated` o `.deleted`.
+- **Las rutas de una pieza emiten los suyos**, no esos: un trato que cambia en `/zen/crm` o en el panel emite
+  `CRM.dealUpdated`, no `Deal.updated`. Ese evento trae `objectId` y, en `changes`, solo lo que cambió.
 - **`conditions`** se combinan con `and` y `or`. Operadores: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `notIn`,
   `contains`, `is` e `isNot`.
 - **`actions`** se ejecutan en orden. Si una falla, las siguientes se ejecutan igual.

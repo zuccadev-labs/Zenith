@@ -73,18 +73,18 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-| Nombre               | Tipo       | Requerido | Descripción                                                                 |
-| -------------------- | ---------- | --------- | --------------------------------------------------------------------------- |
-| `name`               | `string`   | Sí        |                                                                             |
-| `description`        | `string`   | No        |                                                                             |
-| `isActive`           | `boolean`  | No        |                                                                             |
-| `trigger`            | `object`   | Sí        |                                                                             |
-| `trigger.event`      | `string`   | Sí        | El evento que la dispara: Contact.created                                   |
-| `trigger.className`  | `string`   | No        |                                                                             |
-| `trigger.conditions` | `object`   | No        | Un grupo `{ and: [...] }` u `{ or: [...] }` de `{ field, operator, value }` |
-| `actions`            | `object[]` | Sí        | Los pasos, en orden                                                         |
-| `actions[].type`     | `string`   | Sí        |                                                                             |
-| `actions[].params`   | `object`   | No        |                                                                             |
+| Nombre               | Tipo       | Requerido | Descripción                                                           |
+| -------------------- | ---------- | --------- | --------------------------------------------------------------------- |
+| `name`               | `string`   | Sí        |                                                                       |
+| `description`        | `string`   | No        |                                                                       |
+| `isActive`           | `boolean`  | No        |                                                                       |
+| `trigger`            | `object`   | Sí        |                                                                       |
+| `trigger.event`      | `string`   | Sí        | El evento que la dispara: Contact.created                             |
+| `trigger.className`  | `string`   | No        |                                                                       |
+| `trigger.conditions` | `object`   | No        | Un grupo `{ and: [...] }` u `{ or: [...] }` de `{ field, op, value }` |
+| `actions`            | `object[]` | Sí        | Los pasos, en orden                                                   |
+| `actions[].type`     | `string`   | Sí        |                                                                       |
+| `actions[].params`   | `object`   | No        |                                                                       |
 
 No admite otros campos.
 
@@ -146,18 +146,18 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-| Nombre               | Tipo       | Requerido | Descripción                                                                 |
-| -------------------- | ---------- | --------- | --------------------------------------------------------------------------- |
-| `name`               | `string`   | No        |                                                                             |
-| `description`        | `string`   | No        |                                                                             |
-| `isActive`           | `boolean`  | No        |                                                                             |
-| `trigger`            | `object`   | No        |                                                                             |
-| `trigger.event`      | `string`   | Sí        | El evento que la dispara: Contact.created                                   |
-| `trigger.className`  | `string`   | No        |                                                                             |
-| `trigger.conditions` | `object`   | No        | Un grupo `{ and: [...] }` u `{ or: [...] }` de `{ field, operator, value }` |
-| `actions`            | `object[]` | No        | Los pasos, en orden                                                         |
-| `actions[].type`     | `string`   | Sí        |                                                                             |
-| `actions[].params`   | `object`   | No        |                                                                             |
+| Nombre               | Tipo       | Requerido | Descripción                                                           |
+| -------------------- | ---------- | --------- | --------------------------------------------------------------------- |
+| `name`               | `string`   | No        |                                                                       |
+| `description`        | `string`   | No        |                                                                       |
+| `isActive`           | `boolean`  | No        |                                                                       |
+| `trigger`            | `object`   | No        |                                                                       |
+| `trigger.event`      | `string`   | Sí        | El evento que la dispara: Contact.created                             |
+| `trigger.className`  | `string`   | No        |                                                                       |
+| `trigger.conditions` | `object`   | No        | Un grupo `{ and: [...] }` u `{ or: [...] }` de `{ field, op, value }` |
+| `actions`            | `object[]` | No        | Los pasos, en orden                                                   |
+| `actions[].type`     | `string`   | Sí        |                                                                       |
+| `actions[].params`   | `object`   | No        |                                                                       |
 
 No admite otros campos.
 
