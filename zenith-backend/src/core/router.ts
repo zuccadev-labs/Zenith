@@ -562,6 +562,7 @@ export class ZenithRouter {
               // An inbound route dropped the caller's session: Cloud Code it reaches runs as nobody.
               auth: route.inbound ? undefined : ctx.auth,
               device: deviceOf(req.headers.get("user-agent"), ctx.clientVersion),
+              client: { ip: ctx.clientIp, source: ctx.clientIpSource },
               // The customer and principal after the gates, so Zen.Cloud.run keeps them. Never a master
               // principal: Cloud Code does not inherit the master key.
               ...(typeof enrichedCtx.tenantId === "string"

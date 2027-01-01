@@ -522,7 +522,7 @@ jobs:
             tests/integration/media-room-tenants-e2e.test.ts
           # Parse's own SDK, with a lock file of its own: its dependencies are not the engine's.
           deno test --allow-all --no-check --unstable-kv --frozen --lock=tests/integration/parse-js-sdk.lock \
-            tests/integration/parse-js-sdk.test.ts
+            tests/integration/parse-js-sdk.test.ts tests/integration/parse-cloud-code.test.ts
       # A company's directory: 389 Directory Server over TLS.
       - name: Sign-in with a company's directory (LDAP)
         if: steps.creds.outputs.ok == 'true'

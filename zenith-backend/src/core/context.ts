@@ -12,7 +12,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CellErrorInfo } from "../traits/cells/portable.ts";
 import type { Device } from "./device.ts";
-import type { ZenithAuthContext, ZenithPrincipal } from "./types.ts";
+import type { ZenithAuthContext, ZenithPrincipal, ZenithRequestContext } from "./types.ts";
 
 export interface ZenithContext {
   appId: string;
@@ -24,6 +24,8 @@ export interface ZenithContext {
   principal?: ZenithPrincipal;
   /** The browser and system the request comes from, for the session a sign-in opens. */
   device?: Device;
+  /** Where the request comes from, for the calls its Cloud Code makes to the app (core/in-process.ts). */
+  client?: { ip?: string; source?: ZenithRequestContext["clientIpSource"] };
   /** Set while a job runs (its name): not a request, so `Zen.Cloud.run` may name a customer. */
   job?: string;
   /** Set while a server boots and while shared Cloud Code loads: what is registered then is every app's. */

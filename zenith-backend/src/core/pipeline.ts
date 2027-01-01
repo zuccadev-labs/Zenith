@@ -11,6 +11,7 @@
 
 import { currentApp } from "./app-scope.ts";
 import { asRequest, zenithContext } from "./context.ts";
+import { inProcess } from "./in-process.ts";
 import { keepSessionToken } from "./session-token.ts";
 import type { ZenithRequestContext } from "./types.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
@@ -339,7 +340,8 @@ export function extractContext(
       appId: expectedAppId,
     });
 
-    let isMasterKeyValid = false;
+    // The app's own Cloud Code asking for the master key (`useMasterKey` of the Parse SDK), as `Zen.DB` does.
+    let isMasterKeyValid = inProcess(req)?.master === true;
     // Master access that only reads (security/read-only.ts): it only ever narrows isMasterKeyValid.
     let readOnly = false;
     let credentialCheck: Awaited<ReturnType<typeof extractAndVerifyKey>> | null = null;
@@ -492,9 +494,11 @@ export function extractContext(
       });
     }
 
+    const own = inProcess(req);
     return {
-      clientIp: resolvedClientIp,
-      clientIpSource,
+      // Cloud Code calls for whoever called it. Never an address that gives access: it has no say in the master key.
+      clientIp: own ? own.client?.ip ?? "" : resolvedClientIp,
+      clientIpSource: own?.client?.source ?? clientIpSource,
       // An API key names its app, as a Stripe key does: a client that sends only `Authorization` (an MCP client)
       // needs no app header. The key was already checked to be of this app.
       appId: headers.get("Zen-Application-Id") ?? headers.get("X-Parse-Application-Id") ??
@@ -840,6 +844,9 @@ export function applyRateLimit(
     // An API key has its own limit, except on log-in and sign-up: a publishable key (pk_) ships in every
     // client, so it must not lift the per-address limit against brute force.
     if (ctx.apiKey && !isSensitive) return ctx;
+    // What Cloud Code asks of its own app was counted with the request that runs it, but a sign-in counts for its client.
+    const own = inProcess(req);
+    if (own && !(isSensitive && own.client?.ip)) return ctx;
     // EMQX calls /iot/mqtt/* from one address for every device of the fleet: with the shared secret, the per-device
     // failure limit of the IoT trait governs those calls, not the per-IP one (a fleet reconnecting would get 429).
     if (url.pathname.startsWith("/iot/mqtt/") && await isMqttBroker(req)) return ctx;

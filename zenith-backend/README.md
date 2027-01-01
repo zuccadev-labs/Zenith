@@ -120,6 +120,7 @@ More in [Security](https://zuccadev-labs.github.io/Zenith/docs/users/seguridad).
 | --- | --- |
 | `@zuccadev-labs/zenith` | `Zen`, `createZenithApp`, the configuration types, the business traits and the adapters |
 | `@zuccadev-labs/zenith/openapi` | `generateProjectOpenApi(config)`: the OpenAPI 3.1 spec of a project without starting it |
+| `@zuccadev-labs/zenith/parse` | `useParse(Parse)`: runs Cloud Code written for Parse Server, with your own `npm:parse` |
 | `@zuccadev-labs/zenith/plugin-signing` | Ed25519 plugin signing and trust store, used by `zen plugin` |
 
 ## License

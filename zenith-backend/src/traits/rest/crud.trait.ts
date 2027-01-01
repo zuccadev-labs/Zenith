@@ -1106,6 +1106,8 @@ export const RestCrudTrait = createTraitDescriptor({
       schema?.applyDefaults?.(className, data);
       validate(className, data);
       if (triggers) await cloud.runBeforeSave(className, request);
+      // A trigger may write an ACL as Parse does (`read`, `write`): it is stored as any other.
+      if (data.ACL !== undefined) data.ACL = cloudAcl(data.ACL);
       // A beforeSave trigger may change the object (Parse Server); the result is validated again.
       for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
       // Cloud Code may date what it imports (Zen.DB.insert kept a createdAt it was given); a client never.
@@ -1330,6 +1332,10 @@ export const RestCrudTrait = createTraitDescriptor({
       if (triggers) await cloud.runBeforeSave(className, request);
       // What the trigger changed is saved too (Parse Server); before, only creates kept it.
       const changed = triggerChanges(given, merged);
+      if (changed.ACL !== undefined) {
+        changed.ACL = cloudAcl(changed.ACL);
+        if (merged.ACL !== undefined) merged.ACL = changed.ACL;
+      }
       Object.assign(store, changed);
       validate(className, merged, [...written, ...Object.keys(changed)]);
       const conditional = !!unchanged && !!db.supports?.("updateIf") && !!db.supports?.("deleteIf");
