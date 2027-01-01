@@ -78,12 +78,12 @@ Más del 5 % de las respuestas son 5xx desde hace 5 minutos.
 
 ### ZenithSLOBurnRateFast
 
-En la última hora ha fallado más del 1,44 % de las peticiones. A ese ritmo, el margen de errores de un mes (0,1 %) se acaba
-en dos días. Se atiende como [ZenithHighErrorRate](#zenithhigherrorrate), ya.
+En la última hora ha fallado más del 0,72 % de las peticiones. El objetivo es contestar bien el 99,95 % en 30 días; a ese
+ritmo, el margen de errores de todo el mes (0,05 %) se acaba en dos días. Se atiende como [ZenithHighErrorRate](#zenithhigherrorrate), ya.
 
 ### ZenithSLOBurnRateSlow
 
-En las últimas 6 horas ha fallado más del 0,6 %: un goteo que no llega a caída. Busca qué ruta lo causa con la primera
+En las últimas 6 horas ha fallado más del 0,3 %: un goteo que no llega a caída y acaba con el margen del mes en cinco días. Busca qué ruta lo causa con la primera
 consulta y `[6h]` en vez de `[5m]`. Puede esperar a la mañana.
 
 ## Latencia
@@ -224,7 +224,7 @@ Alguien usa la master key por HTTP. En producción viene apagada, así que algui
 
 ### ZenithInternalTokenRejected
 
-Llegan tokens internos que no valen, desde hace 5 minutos.
+En los últimos 15 minutos llegó algún token interno que no vale.
 
 - **Mira** el motivo en el log: `kubectl -n zenith logs <pod> | grep zenith.internal_token`.
 - **Haz:** si es un servicio tuyo, suele ser el reloj (más de 30 segundos de diferencia), otra `appId` o una clave que ya se

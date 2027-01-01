@@ -1,0 +1,27 @@
+# promtool test rules: the alerts about a single event fire with the first one, because the engine exports their
+# counters at 0 before it (without that sample, rate() and increase() have nothing to compare the first event with).
+rule_files: [zenith-alerts.yaml]
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - { series: 'up{job="zenith",instance="a"}', values: "1x31" }
+      - series: 'zenith_master_key_usage_total{job="zenith",instance="a"}'
+        values: "0x20 1x10"
+      - series: 'zenith_internal_token_total{job="zenith",instance="a",outcome="rejected"}'
+        values: "0x20 1x10"
+      - series: 'zenith_webhook_endpoints_disabled_total{job="zenith",instance="a"}'
+        values: "0x20 1x10"
+      - series: 'zenith_jobs_total{job="zenith",instance="a",type="email",result="failed"}'
+        values: "0x20 1x10"
+    promql_expr_test:
+      - expr: count(ALERTS{alertstate="firing"}) or vector(0)
+        eval_time: 10m
+        exp_samples: [{ labels: "{}", value: 0 }]
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 12m30s
+        exp_samples:
+          - { labels: '{alertname="ZenithInternalTokenRejected"}', value: 1 }
+          - { labels: '{alertname="ZenithJobsDeadLettered"}', value: 1 }
+          - { labels: '{alertname="ZenithMasterKeyUsed"}', value: 1 }
+          - { labels: '{alertname="ZenithWebhookEndpointDisabled"}', value: 1 }
