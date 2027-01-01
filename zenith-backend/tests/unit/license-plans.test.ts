@@ -319,6 +319,30 @@ Deno.test("metering: requestsPerSecond answers 429 only when set; the safety cap
   assertEquals([counted.ok, counted.denied], [5, 2]);
 });
 
+Deno.test("metering: requestsPerMinute holds without a rate limit store", async () => {
+  MICRO_APPS.clear();
+  ZenApps.define({
+    id: "memory",
+    functions: "memory_",
+    plans: { slow: { requestsPerMinute: 2 }, free: {} },
+  });
+  const e = await engine({});
+  e.traits.cloud.define("memory_ping", () => "pong", { requireUser: true });
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "acme" });
+  await e.call("POST", "/licenses", {
+    ...MASTER,
+    body: { tenantId: "acme", app: "memory", plan: "slow" },
+  });
+  const key = await e.tenantKey("acme", ["functions:invoke"]);
+  const got = [];
+  for (let i = 0; i < 3; i++) {
+    got.push(
+      (await e.call("POST", "/functions/memory_ping", { headers: bearer(key), body: {} })).status,
+    );
+  }
+  assertEquals(got, [200, 200, 429]);
+});
+
 Deno.test("metering: ZENITH_TENANT_SAFETY_RPS is a positive whole number, else the default", () => {
   const warn = console.warn;
   console.warn = () => {};
