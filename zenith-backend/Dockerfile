@@ -7,7 +7,7 @@
 # the older libzutool_auth: mount the libraries and point `engineAuth.libDir` (or SYNCBIN_LIB_DIR) at them.
 
 # 1. Build — Debian (glibc), the same libc as the runtime image.
-FROM denoland/deno:2.9.10@sha256:1a0ab94dea00a082299e85063c19ffb821ab797f3c5f7539212a866bb1ebe34c AS builder
+FROM denoland/deno:2.9.8@sha256:a0d88a7fcbd44f062cba2748e19df67d30290ad12aa203c7c1e0b12462c483f0 AS builder
 
 WORKDIR /app
 
