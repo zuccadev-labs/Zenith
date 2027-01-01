@@ -22,6 +22,14 @@
 
 - **An ACL set in a `beforeSave`** may use Parse's `read` and `write`. One that is not valid is refused (123).
 - **`POST /functions/:name`** reads the body after checking who calls, so a refused call no longer costs its body.
+- **Helm chart:** without `DENO_ENV` and `LOG_LEVEL`, which Zenith never read.
+
+### Fixed
+
+- **`zen plugin trust`** removed the project's other trusted and revoked keys. They stay now: look at your
+  `.zenith/trusted-keys.json` if you ran it more than once.
+- **`zen plugin revoke`** said a key was revoked when only the global file trusted it, and did nothing. It is revoked in the
+  project now, and a key nobody trusts is an error.
 
 ## [0.18.0] — 2026-12-31
 

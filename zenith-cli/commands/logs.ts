@@ -23,6 +23,7 @@ const LEVEL_COLORS: Record<string, string> = {
 };
 const RESET = "\x1b[0m";
 
+// deno-lint-ignore no-explicit-any
 function formatLog(entry: any): string {
   const ts = new Date(entry.timestamp ?? entry.createdAt ?? Date.now()).toISOString();
   const level = (entry.level ?? "info").toLowerCase();
@@ -108,8 +109,9 @@ export async function run(args: string[]): Promise<void> {
           }
         }
       }
-    } catch (e: any) {
-      if (e.name !== "AbortError") console.error("❌ Error:", e.message);
+    } catch (e) {
+      const { name, message } = e as Error;
+      if (name !== "AbortError") console.error("❌ Error:", message);
     }
     return;
   }

@@ -149,10 +149,6 @@ vault:
 
 # ── Env vars ─────────────────────────────────────────────────────────────────
 env:
-  - name: DENO_ENV
-    value: production
-  - name: LOG_LEVEL
-    value: info
   # The uploaded files, in a bucket every replica shares: put yours. On AWS the pod's role (serviceAccount) gives access.
   - name: ZENITH_FILES_S3_BUCKET
     value: zenith-prod-files

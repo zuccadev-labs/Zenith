@@ -150,7 +150,7 @@ export async function run(args: string[]): Promise<void> {
       }
       case "cancel":
       case "delete": {
-        const res = await zenApiCall(cfg, "DELETE", `/zen/calendar/events/${id}`);
+        await zenApiCall(cfg, "DELETE", `/zen/calendar/events/${id}`);
         console.log(`✅ Evento cancelado.`);
         break;
       }

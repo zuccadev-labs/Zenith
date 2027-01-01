@@ -81,7 +81,6 @@ autoscaling: { enabled: false }
 resources: { requests: { cpu: 100m, memory: 200Mi }, limits: { cpu: "1", memory: 600Mi } }
 extraConfig: []
 env:
-  - { name: DENO_ENV, value: production }
   - { name: ZENITH_RATE_LIMIT_PER_MINUTE, value: "1000000" }
 YAML
 helm() {

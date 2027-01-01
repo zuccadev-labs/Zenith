@@ -490,13 +490,13 @@ Deno.test("tenants and licenses: customers, licenses and usage through the serve
       "GET /metering/usage",
     ]);
     assertEquals((seen[1].body as { status: string }).status, "suspended");
-    assertEquals((seen[2].body as any).oauth, {
+    assertEquals((seen[2].body as Record<string, unknown>).oauth, {
       issuer: "https://login.acme.test",
       scopes: ["memory"],
     });
-    assertEquals((seen[4].body as any).tenantId, "acme");
-    assertEquals((seen[4].body as any).metadata, { memory: { admin: true } });
-    assertEquals((seen[5].body as any).limits, { maxRecords: 5 });
+    assertEquals((seen[4].body as Record<string, unknown>).tenantId, "acme");
+    assertEquals((seen[4].body as Record<string, unknown>).metadata, { memory: { admin: true } });
+    assertEquals((seen[5].body as Record<string, unknown>).limits, { maxRecords: 5 });
     assertEquals(
       await main(["licenses", "grant", "--tenant", "acme"]),
       1,
