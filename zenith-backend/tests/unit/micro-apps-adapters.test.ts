@@ -106,6 +106,39 @@ Deno.test("oidc: a token of the customer's issuer verifies; wrong audience, issu
   assertEquals(p.fetches(), fetched, "keys are cached");
 });
 
+Deno.test("oidc: an issuer that is down is asked once, and the keys already known keep working", async () => {
+  const p = await idp();
+  let down = true, asked = 0;
+  const v = new OidcVerifier(
+    ((url: string) => {
+      asked++;
+      return down ? Promise.reject(new Error("down")) : p.fetchFn(url);
+    }) as typeof fetch,
+  );
+  const want = { issuer: ISSUER, audience: AUD };
+  const token = await p.sign(p.good);
+  const all = await Promise.all(Array.from({ length: 20 }, () => v.verify(token, want)));
+  assert(all.every((r) => !r.ok && r.reason === "jwks_unavailable"));
+  assertEquals(asked, 2, "one try of its two metadata addresses, whatever the number of tokens");
+  await v.verify(token, want);
+  assertEquals(asked, 2, "the failure is remembered");
+  const real = Date.now;
+  try {
+    down = false;
+    Date.now = () => real() + 31_000;
+    assert((await v.verify(token, want)).ok);
+    down = true;
+    Date.now = () => real() + 31_000 + 301_000;
+    const late = await p.sign({ ...p.good, exp: Math.floor(Date.now() / 1000) + 300 });
+    assert(
+      (await v.verify(late, want)).ok,
+      "down past the cache time: the known keys still verify",
+    );
+  } finally {
+    Date.now = real;
+  }
+});
+
 Deno.test("oidc: issuer metadata that names another issuer is refused", async () => {
   const fetchFn = ((url: string) =>
     Promise.resolve(

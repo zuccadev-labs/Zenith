@@ -418,3 +418,27 @@ Deno.test("mfa: a handed-off session inherits its parent's second factor, never 
   assertEquals(db.tables["_Session"][3].mfa, false, "no parent: no second factor");
   await assertRejects(() => f.logInMfa({}, "203.0.113.9"), ParseError);
 });
+
+Deno.test("mfa policy: a held-back session opens no socket; with its second factor it does", async () => {
+  const { sessionAuthenticator } = await import("../../src/core/ws.ts");
+  const { UserManagementTrait } = await import("../../src/traits/auth/user.trait.ts");
+  const parts = (UserManagementTrait as any).create({
+    traits: { "database-crud": memCrud().crud },
+  });
+  parts["user-manager"].configure({
+    issuer: "https://auth.test",
+    clientId: "zenith",
+    audience: "https://api.test",
+    sessionKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))),
+    mfa: { enabled: true, requiredUsers: ["u1"] },
+  });
+  const open = (sub: string, mfa: boolean) =>
+    sessionAuthenticator({
+      ...parts.authentication,
+      resolveUserRoles: undefined,
+      verifySession: () => Promise.resolve({ sub, mfa, via: "session" }),
+    })("r:token");
+  assertEquals(await open("u1", false), null);
+  assertEquals((await open("u1", true))?.user?.objectId, "u1");
+  assertEquals((await open("u2", false))?.user?.objectId, "u2");
+});

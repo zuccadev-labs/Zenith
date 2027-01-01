@@ -708,7 +708,14 @@ export function normalizeCloudAcl(acl: unknown): Acl {
     if (!who || who === "*unresolved" || who.startsWith("$") || who.includes(".")) {
       throw fail(ZenithErrorCode.INVALID_ACL, `Invalid ACL entry: ${JSON.stringify(who)}.`);
     }
-    if (!perm || typeof perm !== "object" || Array.isArray(perm)) continue;
+    // Dropping it would store an object nobody, or somebody else, can read, and say nothing.
+    if (perm === null || perm === undefined) continue;
+    if (typeof perm !== "object" || Array.isArray(perm)) {
+      throw fail(
+        ZenithErrorCode.INVALID_ACL,
+        `Invalid ACL permissions for ${JSON.stringify(who)}.`,
+      );
+    }
     const p = perm as Doc;
     const e: { r?: true; w?: true } = {};
     if (p.read === true || p.r === true) e.r = true;

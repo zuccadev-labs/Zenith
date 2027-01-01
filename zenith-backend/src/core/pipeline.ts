@@ -29,7 +29,7 @@ import {
   verifyInternalToken,
 } from "../security/internal-token.ts";
 import { audit } from "../security/api-keys/audit.ts";
-import { ipAllowed, parseCidr } from "./net.ts";
+import { ipAllowed, limitAddressOf, parseCidr } from "./net.ts";
 import {
   auditInternalGrantUsed,
   auditMasterKeyRefused,
@@ -573,6 +573,7 @@ export const CORS_ALLOW_HEADERS = [
   "Zen-Master-Key",
   "Zen-Session-Token",
   "Zen-Api-Key",
+  "X-API-Key",
   "Zen-Tenant-Id",
   "Zen-File-Data",
   "Zen-Act-As-Operator",
@@ -835,7 +836,7 @@ export function applyRateLimit(
     const url = new URL(req.url);
     // [H-02] The address resolved by extractContext (socket, or X-Forwarded-For only behind a
     // trusted proxy). Reading the header here would let any client pick its own bucket.
-    const identifier = ctx.clientIp ?? "unknown";
+    const identifier = limitAddressOf(ctx.clientIp ?? "unknown");
 
     // Endpoints de autenticación: cuota estricta contra fuerza bruta
     // Passwordless and passkey second-factor sign-ins count with log-in (POST /users with authData is a sign-in too).

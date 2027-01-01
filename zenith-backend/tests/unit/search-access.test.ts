@@ -212,3 +212,42 @@ Deno.test("opensearch: documents carry their read principals; a caller's search 
   await os.ensureAclMapping!("Note");
   assertEquals(calls[4].body.properties._readers.type, "keyword");
 });
+
+Deno.test("search: encrypted and protected fields are neither searched nor sent to an index", async () => {
+  const db = queryDb({ Note: [{ objectId: "n1", title: "alpha", ssn: "x", pay: "alpha" }] });
+  const schema = schemaOf({
+    Note: {
+      clp: { find: { "*": true }, get: { "*": true }, protectedFields: { "*": ["pay"] } },
+      fields: {
+        title: { type: "String" },
+        ssn: { type: "String", sensitive: true },
+        pay: { type: "String" },
+      },
+    },
+  });
+  const { crud } = (RestCrudTrait as any).create({ traits: { db, schema, cloud: cloudStub() } });
+  const asked: string[] = [];
+  const s = (SearchTrait as any).create({
+    traits: {
+      db: {
+        ...db,
+        find: (c: string, where: unknown, o: unknown) => {
+          asked.push(JSON.stringify(where));
+          return (db as any).find(c, where, o);
+        },
+      },
+      schema,
+      crud: {
+        ...crud,
+        listClass: (c: string, q: any, ctx: unknown) => {
+          asked.push(JSON.stringify(q.where));
+          return crud.listClass(c, q, ctx);
+        },
+      },
+    },
+  });
+  const call = routerFor(s.search_routes);
+  const r = await call(user("u2"), "GET", "/zen/search?q=alpha&types=Note");
+  assertEquals([r.status, ids(r.body)], [200, ["n1"]], "a protected field does not hide the class");
+  assert(asked.length > 0 && !asked.some((w) => w.includes("ssn") || w.includes("pay")));
+});

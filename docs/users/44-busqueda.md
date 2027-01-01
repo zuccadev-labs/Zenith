@@ -61,7 +61,8 @@ cada vez, y un reinicio sigue donde estaba.
 
 - **Permisos:** el índice solo propone objetos. Zenith los vuelve a leer con los permisos de quien busca, así que un
   objeto borrado o que ya no puedes ver no sale, aunque el índice vaya retrasado.
-- **Lo que no se copia:** los campos cifrados (`sensitive`) y los de `protectedFields`.
+- **Lo que no se copia:** los campos cifrados (`sensitive`) y los de `protectedFields`. Si proteges un campo que ya estaba
+  en el índice, rehazlo.
 - **Borrados:** salen del índice al borrarlos por la API. Los demás, en un repaso diario.
 
 `GET /zen/search/indexes` (master key) dice cuántos objetos tiene cada índice y cuándo se puso al día. Tras cambiar de

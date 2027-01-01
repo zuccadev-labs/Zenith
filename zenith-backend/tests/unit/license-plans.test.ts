@@ -275,6 +275,16 @@ Deno.test("keys: an unlimited license lifts the customer's key cap; a plan witho
       body: { name: "x", scopes: ["functions:invoke"] },
     });
   assertEquals((await mk()).status, 403, "memory's maxKeys 1 holds: struct's plan says nothing");
+  const all = await (await e.call("GET", "/licenses", MASTER)).json();
+  // deno-lint-ignore no-explicit-any
+  const memory = all.results.find((l: any) => l.app === "memory").objectId;
+  await e.call("PUT", `/licenses/${memory}`, { ...MASTER, body: { limits: { maxKeys: 3 } } });
+  const burst = await Promise.all([mk(), mk(), mk(), mk(), mk()]);
+  assertEquals(
+    burst.filter((k) => k.status === 201).length,
+    2,
+    "two left, however many ask at once",
+  );
   const id = (await r.json()).objectId;
   await e.call("PUT", `/licenses/${id}`, { ...MASTER, body: { unlimited: true } });
   assertEquals((await mk()).status, 201, "an unlimited license lifts the cap");

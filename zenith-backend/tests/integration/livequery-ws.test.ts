@@ -544,3 +544,43 @@ Deno.test("livequery: whereGuard (fieldEncryption) refuses a where at subscribe 
     await r.stop();
   }
 });
+
+Deno.test("livequery: each subscriber gets the file URLs it may open, never the writer's", async () => {
+  const r = rig({
+    signFiles: async (objects, caller) => {
+      for (const o of objects) {
+        if (caller.user?.objectId === "ana") o.photo.url = "signed-for-ana";
+        else delete o.photo.url;
+      }
+    },
+  });
+  const stored = { __type: "File", name: "p.png", url: "signed-for-the-writer" };
+  try {
+    const [ana, bob] = [await r.client("t-ana"), await r.client("t-bob")];
+    for (const c of [ana, bob]) {
+      await c.nextOf("connected");
+      c.send({ op: "subscribe", requestId: 1, query: { className: "Note", where: {} } });
+      await c.nextOf("subscribed");
+    }
+    const row = note("n1", { photo: stored, ACL: { "*": { r: true } } });
+    await r.lq.publish("update", "Note", row, row);
+    const [a, b] = [await ana.nextOf("update"), await bob.nextOf("update")];
+    assertEquals([a.object.photo.url, a.original.photo.url], ["signed-for-ana", "signed-for-ana"]);
+    assertEquals([b.object.photo.url, b.original.photo.url], [undefined, undefined]);
+    assertEquals(b.object.photo.name, "p.png");
+    assertEquals(stored.url, "signed-for-the-writer", "the published object is not changed");
+  } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("livequery: one user cannot take every connection", async () => {
+  const r = rig({ limits: { maxConnectionsPerUser: 2 } });
+  try {
+    for (let i = 0; i < 2; i++) await (await r.client("t-ana")).nextOf("connected");
+    assertEquals((await (await r.client("t-ana")).nextOf("error")).code, 303);
+    await (await r.client("t-bob")).nextOf("connected");
+  } finally {
+    await r.stop();
+  }
+});

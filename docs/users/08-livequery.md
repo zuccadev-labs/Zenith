@@ -54,6 +54,8 @@ Los cinco eventos llegan igual que con el SDK de Zenith (probado con `parse` 8.7
 LiveQuery nunca enseña algo que `GET /classes` no enseñaría al mismo usuario. Cada evento se comprueba, para cada
 suscriptor, contra el CLP de la clase y el ACL del objeto.
 
+- Un archivo llega con su `url` firmada solo a quien puede leerlo; los demás reciben su nombre.
+- Con `engineAuth.mfa`, una sesión a la que le falta el segundo factor no conecta (209).
 - Hace falta una sesión de usuario: sin ella, `connect` funciona, pero `subscribe` responde 209.
 - La clase tiene que existir en el esquema y su CLP permitir `find`; si no, 119.
 - Una sesión limitada a una micro-app (el traspaso con `app`) solo se suscribe a las clases que su app declara en
@@ -199,6 +201,8 @@ relojes de las réplicas tienen que coincidir dentro de ese margen (NTP).
 
 | Qué                            | Límite                                             |
 | ------------------------------ | -------------------------------------------------- |
+| Conexiones de un usuario       | 100 por réplica; la siguiente, error 303           |
+| Conexiones de una dirección    | 1000 por réplica (429); cada red IPv6 /64 es una   |
 | Suscripciones por conexión     | 100                                                |
 | Tamaño de un mensaje           | 64 KiB                                             |
 | Mensajes                       | 200 cada 10 s                                      |

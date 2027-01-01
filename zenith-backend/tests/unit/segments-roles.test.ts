@@ -41,6 +41,7 @@ function seed() {
   };
   const watched = {
     ...db,
+    listClasses: () => Promise.resolve(Object.keys(db.rows)),
     find: (c: string, where: Record<string, unknown> = {}, opts: Record<string, unknown> = {}) => {
       reads.push(`${c}:${JSON.stringify(where)}`);
       for (const field of ["users", "roles"]) {
@@ -175,4 +176,23 @@ Deno.test("segments: the routes list them, keep their refreshInterval and delete
     "segment not found",
   );
   await assertRejects(() => call(master, "DELETE", at), ZenithError, "segment not found");
+});
+
+Deno.test("export: a person's sessions are listed without what opens them", async () => {
+  const { db, seg } = seed();
+  db.rows["_Session"] = [{
+    objectId: "s1",
+    user: { __type: "Pointer", className: "_User", objectId: "u1" },
+    createdWith: { action: "login" },
+    tokenHash: "h",
+    refresh: "sealed",
+    access: "sealed",
+    sid: "x",
+  }];
+  const out = await seg.exportUserData("u1");
+  assertEquals(Object.keys(out.relatedObjects._Session[0]).sort(), [
+    "createdWith",
+    "objectId",
+    "user",
+  ]);
 });

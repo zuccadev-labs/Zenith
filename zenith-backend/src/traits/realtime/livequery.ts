@@ -46,6 +46,7 @@
  * a user session; it sees what `/classes` shows a key (objects without an ACL, or whose ACL grants `*` or its
  * customer). A revoked or expired key, like an ended session, closes its socket at the next recheck.
  */
+import { limitAddressOf } from "../../core/net.ts";
 import { isDeepStrictEqual } from "node:util";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
@@ -78,6 +79,7 @@ import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
 import { scopedClassAllowed } from "../auth/session-scope.ts";
+import { fileRefs } from "../storage/storage.trait.ts";
 
 /** The class of customers' members (tenant.trait.ts): its deletes close the removed member's sockets. */
 export const TENANT_MEMBER_CLASS = "_TenantMember";
@@ -93,6 +95,10 @@ export type LiveQueryOp = "create" | "update" | "delete";
 export interface LiveQueryLimits extends SocketLimits {
   /** Open LiveQuery sockets on this process. */
   maxConnections: number;
+  /** Of them, the ones of one user. */
+  maxConnectionsPerUser: number;
+  /** Of them, the ones of one client address. */
+  maxConnectionsPerIp: number;
   maxSubscriptionsPerConnection: number;
   /** Time to send `connect` after the socket opens. */
   connectTimeoutMs: number;
@@ -103,6 +109,8 @@ export interface LiveQueryLimits extends SocketLimits {
 export const DEFAULT_LIVEQUERY_LIMITS: LiveQueryLimits = {
   ...DEFAULT_SOCKET_LIMITS,
   maxConnections: 10_000,
+  maxConnectionsPerUser: 100,
+  maxConnectionsPerIp: 1000,
   maxSubscriptionsPerConnection: 100,
   connectTimeoutMs: 10_000,
   sessionRecheckMs: 5 * 60_000,
@@ -129,6 +137,13 @@ export interface LiveQueryDeps {
    * ZenithError it throws is the subscription's error (102).
    */
   whereGuard?: (className: string, where: Doc) => Promise<void>;
+  /**
+   * Fresh URLs, in place, for the files of `objects` that `caller` may read, and none for the rest (the storage
+   * piece): the stored `url` is the one its writer was given. Without it, every file goes without its `url`.
+   */
+  signFiles?: (objects: Doc[], caller: SocketCaller, base?: string) => Promise<void>;
+  /** The address the files of this request are served from. */
+  fileBase?: (req: Request) => string | undefined;
   /** The channels of these sockets; without it, their operations are unknown. */
   channels?: ChannelHub;
   limits?: Partial<LiveQueryLimits>;
@@ -169,6 +184,8 @@ interface Connection {
   operator?: boolean;
   /** The client's address as the pipeline resolved it for the upgrade request (`ctx.clientIp`), for audit lines. */
   clientIp?: string;
+  /** Where the files of its events are served from. */
+  fileBase?: string;
 }
 
 const fail = (code: ZenithErrorCode, msg: string) => new ZenithError(code, msg, 400);
@@ -626,6 +643,17 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       notify("connect_error", conn, errorOf(ZenithErrorCode.SCRIPT_FAILED, message));
       return conn.guard.close(4003, "Refused by beforeConnect.");
     }
+    const userId = caller.user?.objectId;
+    if (
+      userId &&
+      countOpen((c) => c !== conn && c.connected && c.caller.user?.objectId === userId) >=
+        limits.maxConnectionsPerUser
+    ) {
+      const message = "Too many LiveQuery connections of this user.";
+      sendError(conn, ZenithErrorCode.LIVEQUERY_QUOTA_EXCEEDED, message, false);
+      notify("connect_error", conn, errorOf(ZenithErrorCode.LIVEQUERY_QUOTA_EXCEEDED, message));
+      return conn.guard.close(4003, message);
+    }
     conn.caller = caller;
     conn.connected = true;
     conn.guard.send({ op: "connected", clientId: conn.clientId });
@@ -840,6 +868,19 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
   const sees = (sub: Subscription, obj: Doc | undefined, clp: Doc | null) =>
     !!obj && matchesWhere(obj, sub.where) && mayRead(sub, obj, clp);
 
+  /** The objects with the file URLs of `caller`. Copied when they hold a file: other subscribers get the same rows. */
+  const withFileUrls = async (
+    [object, original]: [Doc, Doc | undefined],
+    caller: SocketCaller,
+    base?: string,
+  ): Promise<[Doc, Doc | undefined]> => {
+    if (!fileRefs([object, original]).length) return [object, original];
+    const copies = structuredClone([object, original]) as [Doc, Doc | undefined];
+    if (deps.signFiles) await deps.signFiles(copies.filter((o) => !!o) as Doc[], caller, base);
+    else for (const f of fileRefs(copies)) delete f.url;
+    return copies;
+  };
+
   const deliver = async (
     conn: Connection,
     sub: Subscription,
@@ -876,6 +917,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       }
     } catch (e) {
       log(`afterLiveQueryEvent failed; ${event} not sent`, e);
+      return;
+    }
+    try {
+      [out, orig] = await withFileUrls([out, orig], sub.caller, conn.fileBase);
+    } catch (e) {
+      log(`signing the files failed; ${event} not sent`, e);
       return;
     }
     conn.guard.send({
@@ -928,6 +975,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     }
   };
 
+  const countOpen = (which: (c: Connection) => boolean) => {
+    let n = 0;
+    for (const c of connections) if (which(c)) n++;
+    return n;
+  };
+
   const handleUpgrade = (req: Request, ctx: ZenithRequestContext & Record<string, unknown>) => {
     if (!isUpgrade(req)) {
       return jsonResponse(426, ZenithErrorCode.INVALID_JSON, "Expected a WebSocket upgrade.");
@@ -937,6 +990,22 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         503,
         ZenithErrorCode.LIVEQUERY_QUOTA_EXCEEDED,
         "Too many LiveQuery connections.",
+      );
+    }
+    const clientIp = typeof ctx.clientIp === "string" && ctx.clientIp ? ctx.clientIp : undefined;
+    // Not behind a proxy Zenith was not told about: every client would count as that one address.
+    const told = ctx.clientIpSource !== "relayed" && ctx.clientIpSource !== "unknown" &&
+      !/^(127\.|::1$)/.test(clientIp ?? "");
+    const place = clientIp && told && limitAddressOf(clientIp);
+    if (
+      place &&
+      countOpen((c) => !!c.clientIp && limitAddressOf(c.clientIp) === place) >=
+        limits.maxConnectionsPerIp
+    ) {
+      return jsonResponse(
+        429,
+        ZenithErrorCode.LIVEQUERY_QUOTA_EXCEEDED,
+        "Too many LiveQuery connections from this address.",
       );
     }
     const { socket, response } = Deno.upgradeWebSocket(upgradeSource(req), {
@@ -957,7 +1026,8 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       subs: new Map(),
       ...(headerTenant ? { headerTenant } : {}),
       ...(headerOperator ? { headerOperator } : {}),
-      ...(typeof ctx.clientIp === "string" && ctx.clientIp ? { clientIp: ctx.clientIp } : {}),
+      ...(clientIp ? { clientIp } : {}),
+      fileBase: deps.fileBase?.(req),
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Messages are handled one at a time, in order: a subscribe that awaits the schema is not overtaken.

@@ -703,6 +703,9 @@ Zen.Cloud.beforeSave("Todo", (req) => {
 - **`afterSave` y `afterDelete`**: el objeto ya está guardado, así que un error
   se registra en el log y no llega al cliente. `afterFind` sí puede rechazar la
   lectura.
+- **`_User`:** el `beforeSave` de un registro corre antes de crear la cuenta: si lanza un error, no se crea nada. Puede
+  añadir campos, no cambiar `username`, `email` ni `emailVerified`, y nunca ve la contraseña. También corre la primera vez
+  que entra una cuenta que no se registró aquí (social, directorio) y cuando un administrador crea una.
 - **`req.context`** es el mismo objeto en toda la operación: lo que pones en
   `beforeSave` lo lees en `afterSave`, y lo mismo al borrar. En un lote, cada
   operación tiene el suyo.

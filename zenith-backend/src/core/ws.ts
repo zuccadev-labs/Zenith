@@ -95,6 +95,9 @@ export function sessionAuthenticator(
   opts: { appSessions?: boolean } = {},
 ): (token: string) => Promise<SocketCaller | null> {
   const step = resolveAuthentication(authService);
+  const service = authService as {
+    mfaHolds?: (auth: NonNullable<ZenithRequestContext["auth"]>) => Promise<boolean>;
+  } | undefined;
   return async (token: string) => {
     if (typeof token !== "string" || !token || token.length > 4096) return null;
     const ctx = await step(new Request("http://zenith.local/"), {
@@ -102,6 +105,8 @@ export function sessionAuthenticator(
       sessionToken: token,
     } as ZenithRequestContext);
     if (!ctx.auth?.userId) return null;
+    // The MFA policy gate only sees HTTP requests; a session it holds back opens no socket either.
+    if (await service?.mfaHolds?.(ctx.auth)) return null;
     // A session limited to one micro-app (a handoff with `app`) reaches that app's functions and routes. Of the
     // sockets, only LiveQuery takes it (`appSessions`), and then only for the app's own classes (livequery.ts).
     if (ctx.auth.app && !opts.appSessions) return null;

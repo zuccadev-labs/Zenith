@@ -579,15 +579,15 @@ existe `account/purged-since`, lo avisa una vez en el log y se apaga.
 
 Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, que son públicas:
 
-| Ruta                             | Cuerpo                        | Qué hace                                                                                   |
-| -------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
-| `POST /requestPasswordReset`     | `email`                       | Envía un enlace para elegir otra contraseña. Responde `{}` exista o no la cuenta           |
-| `POST /account/resetPassword`    | `email`, `token`, `password`  | Pone la contraseña nueva con el código del enlace y cierra todas las sesiones de la cuenta |
-| `POST /verificationEmailRequest` | `email`                       | Envía el enlace de verificación. Responde `{}` exista o no la cuenta                       |
-| `POST /account/verifyEmail`      | `email`, `token`              | Marca el correo como verificado (`emailVerified`)                                          |
-| `POST /account/password`         | `currentPassword`, `password` | Cambia la contraseña; mantiene esta sesión, cierra las demás y avisa por correo            |
-| `POST /account/email`            | `email`, `currentPassword`    | Cambia el correo; el nuevo queda sin verificar y recibe el enlace, y el anterior, un aviso |
-| `POST /account/username`         | `username`                    | Cambia el nombre de usuario (3 a 64 letras, dígitos, `.`, `_` o `-`)                       |
+| Ruta                             | Cuerpo                        | Qué hace                                                                                                                     |
+| -------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `POST /requestPasswordReset`     | `email`                       | Envía un enlace para elegir otra contraseña. Responde `{}` exista o no la cuenta, y aunque falle el correo (queda en el log) |
+| `POST /account/resetPassword`    | `email`, `token`, `password`  | Pone la contraseña nueva con el código del enlace y cierra todas las sesiones de la cuenta                                   |
+| `POST /verificationEmailRequest` | `email`                       | Envía el enlace de verificación. Responde `{}` exista o no la cuenta                                                         |
+| `POST /account/verifyEmail`      | `email`, `token`              | Marca el correo como verificado (`emailVerified`)                                                                            |
+| `POST /account/password`         | `currentPassword`, `password` | Cambia la contraseña; mantiene esta sesión, cierra las demás y avisa por correo                                              |
+| `POST /account/email`            | `email`, `currentPassword`    | Cambia el correo; el nuevo queda sin verificar y recibe el enlace, y el anterior, un aviso                                   |
+| `POST /account/username`         | `username`                    | Cambia el nombre de usuario (3 a 64 letras, dígitos, `.`, `_` o `-`)                                                         |
 
 - **Al darse de alta** (`POST /users`), si las cuentas están configuradas, el usuario recibe ya el enlace de
   verificación. El perfil nace con `emailVerified: false`, y el cliente no puede ponerlo a `true`. Si el correo no
@@ -1436,7 +1436,7 @@ Con la pieza `segmentation` (`features: { gdpr: true }`), dos rutas con acceso m
 
 | Ruta                        | Qué hace                                                                                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /gdpr/export/:userId`  | Su `_User`, sus objetos por clase y la ficha de sus archivos, sin credenciales                                                      |
+| `GET /gdpr/export/:userId`  | Su `_User`, sus objetos por clase y la ficha de sus archivos, sin credenciales (de sus sesiones, cuándo y cómo entró)               |
 | `DELETE /gdpr/user/:userId` | Borra su cuenta de acceso, sesiones, claves, suscripciones push, archivos, objetos y, al final, su `_User`. Responde qué ha borrado |
 
 Un objeto es suyo si lleva su id en `userId` o un puntero en `user`. Si algo falla a medias, responde con un error: repite

@@ -12,6 +12,7 @@
  *   `POST /login`, `POST /login/mfa` and `GET /users/me` so the app asks the user to choose one
  *   (`POST /account/username`). A failure to read the view only leaves the hint out.
  */
+import { limitAddressOf } from "../../core/net.ts";
 import { P, ParseError, usernameRefusal } from "./engine-auth.ts";
 import { AccountApiError, type AccountLookupApi, isAnonymousAccount } from "./account-client.ts";
 import { Limiter, type SharedLimits } from "./account-flows.ts";
@@ -53,7 +54,7 @@ export class AccountLookup {
     body: Record<string, unknown>,
     ip: string,
   ): Promise<{ available: boolean; username: string }> {
-    if (!await this.#checkByIp.take(ip)) {
+    if (!await this.#checkByIp.take(limitAddressOf(ip))) {
       throw new ParseError(P.REQUEST_LIMIT_EXCEEDED, "Too many requests; try again later.", 429);
     }
     const raw = typeof body.username === "string" ? body.username : "";

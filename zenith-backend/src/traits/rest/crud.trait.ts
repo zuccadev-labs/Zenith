@@ -103,6 +103,7 @@ import {
   checkProtectedQuery,
   classProtectedFields,
   hideProtectedFields,
+  rowProtectedFields,
 } from "./protected-fields.ts";
 import { textFields } from "../../adapters/database/parse-values.ts";
 import type { StoredIndex } from "../db/db.trait.ts";
@@ -624,7 +625,12 @@ export const RestCrudTrait = createTraitDescriptor({
       caller: Caller,
     ): Promise<string[]> => {
       const def = await classFor(owner.className, "get", caller);
-      await readFor(owner.className, owner.objectId, "get", caller, def);
+      const row = await readFor(owner.className, owner.objectId, "get", caller, def);
+      // A protected relation is not read through its members either.
+      const clp = await clpFor(owner.className, caller, def);
+      if (clp && rowProtectedFields(owner.className, clp, caller, row).includes(key)) {
+        throw forbidden(`This user is not allowed to query ${key} on class ${owner.className}`);
+      }
       const rows: Doc[] = await db.find(joinClass(key, owner.className), {
         owningId: owner.objectId,
       }, { limit: MAX_RELATED + 1 });
@@ -1380,7 +1386,11 @@ export const RestCrudTrait = createTraitDescriptor({
         liveQuery("update", className, updated, original);
       });
       if (className === USER && !caller.master) return publicProfile(updated);
-      // The answer to a write does not carry what the caller could not read back.
+      // The answer to a write does not carry what the caller could not read back: a field, or the whole object.
+      const readable = caller.master || className === INSTALLATION ||
+        aclAllows(updated.ACL, "r", caller) &&
+          clpAllows(def?.clp, "get", caller) && clpRowAllows(def?.clp, "get", caller, updated);
+      if (!readable) return { objectId, updatedAt: updated.updatedAt };
       return shown(className, await clpFor(className, caller, def), caller, updated);
     };
 

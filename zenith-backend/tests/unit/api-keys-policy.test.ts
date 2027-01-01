@@ -145,3 +145,15 @@ Deno.test("policy: the manager enforces it on create, verify and rotate", async 
   assert(life > 29 * 86_400_000 && life <= 30 * 86_400_000 + 60_000, `lifetime ${life}`);
   assertEquals((await manager.verify(rotated.plaintext, "203.0.113.9")).valid, false);
 });
+
+Deno.test("limitAddressOf: an IPv6 client counts by its /64, an IPv4 one by its address", async () => {
+  const { limitAddressOf } = await import("../../src/core/net.ts");
+  for (const ip of ["2001:db8:1:2::1", "2001:0db8:1:2:ffff:0:0:9", "2001:DB8:1:2::1%eth0"]) {
+    assertEquals(limitAddressOf(ip), "2001:db8:1:2::/64");
+  }
+  assertEquals(limitAddressOf("::1"), "0:0:0:0::/64");
+  assertEquals(limitAddressOf("2001:db8:1:3::1"), "2001:db8:1:3::/64");
+  for (const ip of ["198.51.100.1", "::ffff:198.51.100.1", "unknown"]) {
+    assertEquals(limitAddressOf(ip), ip);
+  }
+});

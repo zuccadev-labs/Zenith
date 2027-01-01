@@ -11,6 +11,7 @@ import { sessionAuthenticator } from "../../core/ws.ts";
 import { createLiveQueryServer, type LiveQueryOp } from "./livequery.ts";
 import { type LiveQueryFanout, localFanout } from "./fanout.ts";
 import { createChannelHub } from "./channels.ts";
+import { fileRefs } from "../storage/storage.trait.ts";
 import { errRes, jsonObject, jsonRes } from "../../core/trait-utils.ts";
 import { ZenithErrors } from "../../core/errors.ts";
 import { SUPERADMIN } from "../../security/permissions.ts";
@@ -62,6 +63,13 @@ export const RealtimeTrait = createTraitDescriptor({
         const roles = await resolve(userId);
         return Array.isArray(roles) && roles.map(String).includes(SUPERADMIN);
       },
+      signFiles: async (objects, caller, base) => {
+        const storage = deps.traits["storage"];
+        if (typeof storage?.signFileFields === "function") {
+          await storage.signFileFields(objects, caller, { base });
+        } else for (const f of fileRefs(objects)) delete f.url;
+      },
+      fileBase: (req: Request) => deps.traits["storage"]?.urlBase?.(req),
       // The fieldEncryption piece, when composed: ranges and patterns on sensitive fields answer 102.
       whereGuard: async (className: string, where: Record<string, unknown>) => {
         const fe = deps.traits["field-encryption"];

@@ -439,6 +439,24 @@ export const SchemaManagementTrait = createTraitDescriptor({
       loaded.delete(className);
       revision++;
     };
+    /**
+     * The class to change, read again from _SCHEMA: another instance may have changed it since this one cached it, and
+     * writing the cached copy would undo that (a class it closed would open again).
+     */
+    const toChange = async (className: string): Promise<any> => {
+      loaded.delete(className);
+      await traitApi.resolve(className);
+      return traitApi.own(className);
+    };
+    /** Stores only the parts of `schema` that changed; all of it the first time (a class defined in code). */
+    const store = async (className: string, schema: any, ...parts: string[]) => {
+      schema.updatedAt = new Date().toISOString();
+      const patch = schema.objectId
+        ? Object.fromEntries([...parts, "updatedAt"].map((k) => [k, schema[k]]))
+        : schema;
+      await db.upsert("_SCHEMA", { className }, patch);
+      changed(className);
+    };
     /** The definitions stored in _SCHEMA, by class. */
     const storedSchemas = async (): Promise<Map<string, any>> => {
       const stored = new Map<string, any>();
@@ -771,23 +789,19 @@ export const SchemaManagementTrait = createTraitDescriptor({
       ) => {
         // The check may read the class again from the database: the copy to change is the one it leaves.
         await checkSensitive(className, { [fieldName]: { type: fieldType, ...options } });
-        const schema = traitApi.own(className);
+        const schema = await toChange(className);
         if (!schema) throw new Error(`class not found: ${className}`);
         schema.fields[fieldName] = { type: fieldType, ...options };
-        schema.updatedAt = new Date().toISOString();
-        await db.upsert("_SCHEMA", { className }, schema);
-        changed(className);
+        await store(className, schema, "fields");
         return schema;
       },
 
       deleteColumn: async (className: string, fieldName: string) => {
         await checkSensitive(className, { [fieldName]: null });
-        const schema = traitApi.own(className);
+        const schema = await toChange(className);
         if (!schema) throw new Error(`class not found: ${className}`);
         delete schema.fields[fieldName];
-        schema.updatedAt = new Date().toISOString();
-        await db.upsert("_SCHEMA", { className }, schema);
-        changed(className);
+        await store(className, schema, "fields");
         return schema;
       },
 
@@ -800,15 +814,12 @@ export const SchemaManagementTrait = createTraitDescriptor({
         fieldName: string,
         patch: Record<string, unknown>,
       ) => {
-        await traitApi.resolve(className);
-        const schema = traitApi.own(className);
+        const schema = await toChange(className);
         if (!schema?.fields?.[fieldName]) {
           throw new Error(`field not found: ${className}.${fieldName}`);
         }
         schema.fields[fieldName] = { ...schema.fields[fieldName], ...patch };
-        schema.updatedAt = new Date().toISOString();
-        await db.upsert("_SCHEMA", { className }, schema);
-        changed(className);
+        await store(className, schema, "fields");
         return schema;
       },
 
@@ -838,7 +849,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
 
       /** `adding`: fields the same request adds, which the CLP may already name. */
       setCLP: async (className: string, clp: any, adding: Record<string, any> = {}) => {
-        const schema = traitApi.own(className);
+        const schema = await toChange(className);
         if (!schema) throw new Error(`class not found: ${className}`);
         // As Parse: keys and field names it knows; a server class's fields are the server's, not all declared.
         const added = Object.fromEntries(
@@ -855,9 +866,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         // explicit `*` grants, so restricting reads would open anonymous writes: the new CLP replaces it instead.
         const base = isImplicitDefaultClp(schema.clp) ? {} : schema.clp;
         schema.clp = { ...base, ...clp };
-        schema.updatedAt = new Date().toISOString();
-        await db.upsert("_SCHEMA", { className }, schema);
-        changed(className);
+        await store(className, schema, "clp");
         return schema;
       },
 
@@ -1101,7 +1110,9 @@ export const SchemaManagementTrait = createTraitDescriptor({
 
     const createClass = async (className: string, body: any) => {
       if (
-        traitApi.systemClasses.includes(className) || await db.findOne("_SCHEMA", { className })
+        // A piece's class (collaboration's `Note`) may still be taken over by a project's own.
+        traitApi.systemClasses.includes(className) || codeSchemaFields(className) ||
+        await db.findOne("_SCHEMA", { className })
       ) {
         throw schemaError(
           ZenithErrorCode.INVALID_CLASS_NAME,
@@ -1224,8 +1235,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         handler: async (req: Request, ctx: any) => {
           const className = writtenClass(req, ctx);
           const body = await bodyOf(req);
-          await traitApi.resolve(className);
-          if (!traitApi.own(className)) {
+          if (!await toChange(className)) {
             return json({
               code: ZenithErrorCode.INVALID_CLASS_NAME,
               error: `Class ${className} does not exist.`,
@@ -1259,14 +1269,12 @@ export const SchemaManagementTrait = createTraitDescriptor({
             } else await traitApi.addColumn(className, fieldName, fieldDef.type, fieldDef);
           }
           if (specs.length || body.fields) {
-            const schema = traitApi.own(className);
+            const schema = await toChange(className);
             for (const { name, spec } of specs) {
               if (spec) schema.indexes = { ...schema.indexes, [name]: spec };
               else if (schema.indexes) delete schema.indexes[name];
             }
-            schema.updatedAt = new Date().toISOString();
-            await db.upsert("_SCHEMA", { className }, schema);
-            changed(className);
+            await store(className, schema, "indexes");
             await traitApi.applyIndexes(className, specs, body.fields ?? {});
           }
           return json(parseSchema(traitApi.getSchema(className)));

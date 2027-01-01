@@ -41,8 +41,8 @@ function checkUserColumn(name: unknown, fields: Doc | null, where: string): void
 
 /**
  * Checks what a CLP says about fields when a schema is saved, as Parse does (107 otherwise): `readUserFields`,
- * `writeUserFields` and the `pointerFields` of each operation must be arrays of fields that hold users, and
- * `protectedFields` as {@link validateProtectedFields}. `fields`: the class's declared fields, or `null` for a server
+ * `writeUserFields` and the `pointerFields` of each operation must be arrays of fields that hold users, every other key
+ * an operation with its grants (`true`), and `protectedFields` as {@link validateProtectedFields}. `fields`: the class's declared fields, or `null` for a server
  * class.
  */
 export function validateClpFields(clp: Doc | null | undefined, fields: Doc | null): void {
@@ -58,6 +58,25 @@ export function validateClpFields(clp: Doc | null | undefined, fields: Doc | nul
       );
     }
     for (const name of list) checkUserColumn(name, fields, group);
+  }
+  for (const [op, rule] of Object.entries(clp)) {
+    if (["readUserFields", "writeUserFields", "protectedFields"].includes(op)) continue;
+    // A mistyped operation, or a grant that is not one, would leave the class more open than it reads.
+    if (!OPERATIONS.includes(op)) {
+      throw invalid(`${op} is not a valid operation for class level permissions`);
+    }
+    if (!rule || typeof rule !== "object" || Array.isArray(rule)) {
+      throw invalid(`'${String(rule)}' is not a valid value for class level permissions ${op}`);
+    }
+    for (const [who, v] of Object.entries(rule as Doc)) {
+      if (who !== "pointerFields" && v !== true) {
+        throw invalid(
+          `'${String(v)}' is not a valid value for class level permissions ${op}:${who}:${
+            String(v)
+          }`,
+        );
+      }
+    }
   }
   for (const op of OPERATIONS) {
     const list = clp[op]?.pointerFields;
