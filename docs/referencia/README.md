@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 717 rutas con todas las piezas: 372 se montan con las piezas por defecto y 345 son de piezas opcionales, marcadas en su página.
+Documenta 714 rutas con todas las piezas: 372 se montan con las piezas por defecto y 342 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 249 son master, 377 son de usuario y 91 son públicas.
+De ellas, 246 son master, 377 son de usuario y 91 son públicas.
 
 ## Errores
 
@@ -91,7 +91,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)               | 6     | Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido.                                 |
 | [Cumplimiento](./48-cumplimiento.md)                       | 3     | Registro de auditoría y campos con datos personales.                                                               |
 | [Claves E2EE](./49-claves-e2ee.md)                         | 3     | Claves públicas por dispositivo para el cifrado de extremo a extremo.                                              |
-| [Salas SFrame](./50-salas-sframe.md)                       | 3     | Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.                                                     |
+| [Jobs](./50-jobs.md)                                       | 8     | Los horarios de los jobs, lanzarlos ya y sus ejecuciones.                                                          |
 | [Eventos](./51-eventos.md)                                 | 2     | Emitir eventos de dominio y reproducir el registro de eventos.                                                     |
 | [IoT](./52-iot.md)                                         | 12    | Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.                                   |
 | [Push](./53-push.md)                                       | 9     | Enviar notificaciones push.                                                                                        |
@@ -108,32 +108,31 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Backup](./64-backup.md)                                   | 5     | Rutas de Backup.                                                                                                   |
 | [Device Authorization](./65-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
 | [Flags](./66-flags.md)                                     | 7     | Rutas de Flags.                                                                                                    |
-| [Jobs](./67-jobs.md)                                       | 8     | Rutas de Jobs.                                                                                                     |
 
 ## Piezas opcionales
 
 Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.ts`, con `features.<clave>: true`.
 
-| Clave             | Rutas | Secciones                                                                |
-| ----------------- | ----- | ------------------------------------------------------------------------ |
-| `admin`           | 184   | [Administración](./62-administracion.md)                                 |
-| `agents`          | 4     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
-| `ai`              | 7     | [IA](./45-ia.md)                                                         |
-| `cdn`             | 3     | [CDN](./20-cdn.md)                                                       |
-| `cms`             | 30    | [CMS](./35-cms.md)                                                       |
-| `compliance`      | 3     | [Cumplimiento](./48-cumplimiento.md)                                     |
-| `e2ee_media`      | 6     | [Claves E2EE](./49-claves-e2ee.md), [Salas SFrame](./50-salas-sframe.md) |
-| `events`          | 2     | [Eventos](./51-eventos.md)                                               |
-| `fieldEncryption` | 8     | [Cifrado de campos](./63-cifrado-de-campos.md)                           |
-| `gdpr`            | 6     | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)                             |
-| `iot`             | 12    | [IoT](./52-iot.md)                                                       |
-| `licenses`        | 8     | [Licencias](./55-licencias.md)                                           |
-| `mcp`             | 5     | [MCP](./57-mcp.md)                                                       |
-| `mediaSfu`        | 12    | [Salas de medios](./15-salas-de-medios.md)                               |
-| `metering`        | 2     | [Consumo](./56-consumo.md)                                               |
-| `multiTenant`     | 20    | [Clientes](./54-clientes.md)                                             |
-| `push`            | 9     | [Push](./53-push.md)                                                     |
-| `saas`            | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md)                 |
-| `timeseries`      | 4     | [Series temporales](./58-series-temporales.md)                           |
-| `vectordb`        | 6     | [Base vectorial](./59-base-vectorial.md)                                 |
-| `workflow`        | 11    | [Workflows](./60-workflows.md)                                           |
+| Clave             | Rutas | Secciones                                                |
+| ----------------- | ----- | -------------------------------------------------------- |
+| `admin`           | 184   | [Administración](./62-administracion.md)                 |
+| `agents`          | 4     | [Orquestador de agentes](./44-orquestador-de-agentes.md) |
+| `ai`              | 7     | [IA](./45-ia.md)                                         |
+| `cdn`             | 3     | [CDN](./20-cdn.md)                                       |
+| `cms`             | 30    | [CMS](./35-cms.md)                                       |
+| `compliance`      | 3     | [Cumplimiento](./48-cumplimiento.md)                     |
+| `e2ee_media`      | 3     | [Claves E2EE](./49-claves-e2ee.md)                       |
+| `events`          | 2     | [Eventos](./51-eventos.md)                               |
+| `fieldEncryption` | 8     | [Cifrado de campos](./63-cifrado-de-campos.md)           |
+| `gdpr`            | 6     | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)             |
+| `iot`             | 12    | [IoT](./52-iot.md)                                       |
+| `licenses`        | 8     | [Licencias](./55-licencias.md)                           |
+| `mcp`             | 5     | [MCP](./57-mcp.md)                                       |
+| `mediaSfu`        | 12    | [Salas de medios](./15-salas-de-medios.md)               |
+| `metering`        | 2     | [Consumo](./56-consumo.md)                               |
+| `multiTenant`     | 20    | [Clientes](./54-clientes.md)                             |
+| `push`            | 9     | [Push](./53-push.md)                                     |
+| `saas`            | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md) |
+| `timeseries`      | 4     | [Series temporales](./58-series-temporales.md)           |
+| `vectordb`        | 6     | [Base vectorial](./59-base-vectorial.md)                 |
+| `workflow`        | 11    | [Workflows](./60-workflows.md)                           |

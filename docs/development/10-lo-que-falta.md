@@ -142,7 +142,7 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
   Flutter.
 - **LiveQuery:** el SDK de Parse para Apple contra este servidor (sí los de Zenith, Android y Dart); el fan-out de MongoDB con mucho tráfico de escritura
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
-- **Medios:** Safari, redes distintas y las salas SFrame con la pieza encendida. Las
+- **Medios:** Safari y redes distintas. Las
   llamadas entre Chrome y Firefox en una máquina, sí ([Medios](../users/12-medios-en-tiempo-real.md#límites)).
 - **Llamadas grandes con LiveKit (`mediaSfu`):** redes distintas, TURN tras un NAT real, teléfonos, Safari,
   LiveKit Cloud y varios nodos de LiveKit. El cifrado de extremo a extremo está probado en Chrome; en los demás
