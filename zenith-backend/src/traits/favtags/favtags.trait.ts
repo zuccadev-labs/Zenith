@@ -29,6 +29,7 @@ import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { canReadRecord, recordRef } from "../rest/record-access.ts";
 import { tagScopeMigration } from "./favtags-migrations.ts";
 import {
+  createOnce,
   defineTraitClasses,
   errRes,
   jsonRes,
@@ -144,10 +145,13 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
           targetId,
         });
         if (existing.length > 0) {
-          await db.delete("Favorite", { objectId: existing[0].objectId });
+          await Promise.all(
+            existing.map((f: any) => db.delete("Favorite", { objectId: f.objectId })),
+          );
           return { added: false };
         }
-        const favorite = await db.create("Favorite", {
+        const key = [userId, targetClassName, targetId];
+        const { row: favorite } = await createOnce(db, "Favorite", key, {
           user: ptr("_User", userId),
           targetClassName,
           targetId,
@@ -350,13 +354,15 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
           targetId: ref.objectId,
         });
         if (existing.length > 0) return existing[0];
-        return db.create("TagAssignment", {
+        const key = [tagId, ref.className, ref.objectId];
+        const { row } = await createOnce(db, "TagAssignment", key, {
           tag: ptr("Tag", tagId),
           targetClassName: ref.className,
           targetId: ref.objectId,
           assignedBy: userIdOf(ctx) ? ptr("_User", userIdOf(ctx)!) : null,
           createdAt: now(),
         });
+        return row;
       },
 
       async unassign(
@@ -372,8 +378,9 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
           targetClassName: ref.className,
           targetId: ref.objectId,
         });
-        if (!existing.length) return { success: true };
-        await db.delete("TagAssignment", { objectId: existing[0].objectId });
+        await Promise.all(
+          existing.map((a: any) => db.delete("TagAssignment", { objectId: a.objectId })),
+        );
         return { success: true };
       },
 

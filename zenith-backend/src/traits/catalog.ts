@@ -45,7 +45,6 @@ import { BillingTrait } from "./billing/billing.trait.ts";
 import { SegmentationTrait } from "./users/segmentation.trait.ts";
 import { EventStreamingTrait } from "./events/events.trait.ts";
 import { E2EEKeysTrait } from "./media/e2ee-keys.trait.ts";
-import { SFrameSignalingTrait } from "./media/sframe-signaling.trait.ts";
 import { VectorDBTrait } from "./vectordb/vectordb.trait.ts";
 import { IoTTrait } from "./iot/iot.trait.ts";
 import { AgentOrchestratorTrait } from "./agents/agent.orchestrator.trait.ts";
@@ -318,8 +317,8 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     feature: "e2ee_media",
     group: "security",
     default: false,
-    summary: "Claves E2EE y señalización SFrame",
-    traits: [E2EEKeysTrait, SFrameSignalingTrait],
+    summary: "Claves públicas de cada dispositivo para cifrar de extremo a extremo",
+    traits: [E2EEKeysTrait],
   },
 
   // ── Plataforma ──────────────────────────────────────────────────────────────

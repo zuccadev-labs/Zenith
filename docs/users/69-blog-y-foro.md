@@ -61,7 +61,9 @@ zen POST /zen/forum/replies/$RESPUESTA/accept
 zen GET /zen/forum/threads/$HILO
 ```
 
-- Cada uno edita y borra lo suyo. La respuesta que resuelve el hilo la elige quien lo abrió, y el hilo pasa a `solved`.
+- Cada uno edita y borra lo suyo. La respuesta que resuelve el hilo la elige quien lo abrió, y el hilo pasa a `solved`; si
+  está cerrado, sigue cerrado.
+- Un hilo trae sus respuestas, de la más antigua a la más nueva, hasta 1000. Con más, pídelo por páginas: `?limit=100&skip=100`.
 - Un voto por persona y contenido; votar otra vez lo cambia.
 - **Moderar es de la master key:** crear categorías, fijar y cerrar hilos, y borrar lo de otros. No hay un rol de moderador:
   si lo necesitas, ponlo en una función de Cloud Code.

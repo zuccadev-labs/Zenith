@@ -8,6 +8,7 @@
  * serialización de respuestas ni lógica de paginación.
  */
 
+import { sha256Hex } from "./crypto.ts";
 import { ZenithError, ZenithErrorCode } from "./errors.ts";
 
 // ─── Respuestas HTTP estandarizadas (Parse Server compat) ─────────────────────
@@ -83,6 +84,27 @@ export function errRes(err: any): Response {
 export const isDuplicate = (e: unknown): boolean =>
   (e as { code?: unknown })?.code === 11000 ||
   /\bE11000\b/.test(String((e as Error)?.message ?? ""));
+
+/**
+ * Creates the one `cls` row there is for `key`, whose id comes from it: of two requests at once the database refuses
+ * the second, which gets the row of the first. Rows from before keep their own id, so look for one first. It needs no
+ * unique index, that a project with duplicates could not build.
+ */
+export async function createOnce(
+  db: any,
+  cls: string,
+  key: unknown[],
+  doc: Record<string, any>,
+): Promise<{ row: any; created: boolean }> {
+  const objectId = (await sha256Hex(JSON.stringify(key))).slice(0, 24);
+  try {
+    return { row: await db.create(cls, { ...doc, objectId }), created: true };
+  } catch (e) {
+    const row = isDuplicate(e) && await db.read(cls, objectId);
+    if (!row) throw e;
+    return { row, created: false };
+  }
+}
 
 /** The request's body as a JSON object; anything else is Parse's 107 (400), not a 500. */
 export async function jsonObject(req: Request): Promise<Record<string, any>> {

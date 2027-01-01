@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { sha256Hex } from "../../src/core/crypto.ts";
 import { WorkspaceTrait } from "../../src/traits/workspace/workspace.trait.ts";
+import { master, memDb, routerFor, user } from "./_route_harness.ts";
 
 /** In-memory db with the subset of the adapter the trait uses. */
 function fakeDb() {
@@ -143,4 +144,27 @@ Deno.test("workspace: two invitations accepted at once make one membership", asy
   assertEquals(db.rows.WorkspaceMember.length, 1);
   assertEquals(a.objectId, b.objectId);
   assertEquals(db.rows.WorkspaceInvitation.map((i) => i.status), ["accepted", "accepted"]);
+});
+
+Deno.test("workspace: its last administrator can neither stop being one nor leave", async () => {
+  const db = memDb();
+  const t = (WorkspaceTrait as any).create({ traits: { db } });
+  const call = routerFor(t.workspace_routes);
+  const member = async (id: string, role: string) =>
+    `/zen/workspace/members/${(await t.workspace.team.add("ws1", id, role, "u0")).objectId}`;
+  const ana = await member("ana", "admin");
+  const bea = await member("bea", "member");
+
+  for (const patch of [{ role: "member" }, { status: "inactive" }]) {
+    assertEquals((await call(user("ana"), "PUT", ana, patch)).status, 409);
+  }
+  assertEquals((await call(user("ana"), "DELETE", ana)).status, 409);
+  assertEquals((await call(user("ana"), "GET", ana)).body.role, "admin");
+  assertEquals((await call(user("ana"), "PUT", ana, { avatarUrl: "/a.png" })).status, 200);
+
+  // With another one it may; anybody else leaves when they like.
+  assertEquals((await call(user("ana"), "PUT", bea, { role: "admin" })).status, 200);
+  assertEquals((await call(user("ana"), "DELETE", ana)).status, 204);
+  assertEquals((await call(user("bea"), "DELETE", bea)).status, 409);
+  assertEquals((await call(master, "DELETE", bea)).status, 204);
 });

@@ -134,6 +134,92 @@ async function priceForDestination(Zen: any, cart: any, rule: CountryRule) {
   };
 }
 
+/** A stored date (a `Date`, an ISO string or a Parse Date) in milliseconds; NaN when there is none. */
+const timeOf = (value: any): number => value ? new Date(value.iso ?? value).getTime() : NaN;
+
+/** What `discount` takes off `subtotal` right now. Throws why it cannot be used. */
+function discountOn(discount: any, subtotal: number): { discount: number; freeShipping: boolean } {
+  const { code, type, value, minOrderAmount } = discount;
+  if (discount.isActive === false) {
+    throw ZenithErrors.notFound(`Discount code '${code}' not found or inactive.`);
+  }
+  if (timeOf(discount.validFrom) > Date.now()) {
+    throw ZenithErrors.invalidRequest(`Discount code '${code}' is not valid yet.`);
+  }
+  if (timeOf(discount.validUntil) < Date.now()) {
+    throw ZenithErrors.invalidRequest(`Discount code '${code}' has expired.`);
+  }
+  if (minOrderAmount && subtotal < minOrderAmount) {
+    throw ZenithErrors.invalidRequest(`Minimum order amount is $${minOrderAmount}.`);
+  }
+  const off = type === "percentage" ? subtotal * (value / 100) : type === "fixed" ? value : 0;
+  return {
+    discount: parseFloat(Math.min(off, subtotal).toFixed(2)),
+    freeShipping: type === "free_shipping",
+  };
+}
+
+/** The discount stored under `code`, however its letters were written when it was created. */
+function findDiscount(db: any, code: string): Promise<any> {
+  return db.findOne("Discount", {
+    where: { code: { $in: [...new Set([code, code.toUpperCase(), code.toLowerCase()])] } },
+  });
+}
+
+/**
+ * The cart's discount for what it holds now: the conditions of its code are checked every time, and while they are
+ * not met it takes nothing off. Without a code, what the operator wrote in the cart, never more than the subtotal.
+ */
+async function currentDiscount(db: any, cart: any, subtotal: number) {
+  if (!cart.discountCode) {
+    return {
+      discount: Math.min(cart.discount ?? 0, subtotal),
+      freeShipping: !!cart.freeShipping,
+    };
+  }
+  const stored = await findDiscount(db, cart.discountCode);
+  try {
+    if (stored) return discountOn(stored, subtotal);
+  } catch { /* not usable now */ }
+  return { discount: 0, freeShipping: false };
+}
+
+/** Writes the lines of an active cart, with the discount and the total that go with them. */
+async function saveCart(db: any, cart: any, items: any[]) {
+  const subtotal = cartSubtotal(items);
+  const { discount, freeShipping } = await currentDiscount(db, cart, subtotal);
+  const total = parseFloat((subtotal - discount).toFixed(2));
+  const saved = await db.updateIf("Cart", cart.objectId, { status: "active" }, {
+    items,
+    discount,
+    freeShipping,
+    total,
+    updatedAt: new Date().toISOString(),
+  });
+  if (!saved) throw ZenithErrors.invalidRequest("Cart is no longer active. Cannot modify.");
+  return { cartId: cart.objectId, items, discount, total };
+}
+
+/** Takes one use of a discount, in one step: of two carts at once, only one gets the last use. */
+async function takeUse(db: any, discount: any): Promise<void> {
+  const one = { usedCount: { __op: "Increment", amount: 1 } };
+  if (!discount.maxUses) {
+    await db.update("Discount", discount.objectId, one);
+    return;
+  }
+  for (let now = discount; now; now = await findDiscount(db, discount.code)) {
+    if ((now.usedCount ?? 0) >= discount.maxUses) {
+      throw ZenithErrors.invalidRequest(
+        `Discount code '${discount.code}' has reached its usage limit.`,
+      );
+    }
+    // It fails only when another cart took a use meanwhile.
+    const mine = { usedCount: now.usedCount ?? null };
+    if (await db.updateIf("Discount", discount.objectId, mine, one)) return;
+  }
+  throw ZenithErrors.notFound(`Discount code '${discount.code}' not found or inactive.`);
+}
+
 async function releaseStock(Zen: any, items: any[]): Promise<void> {
   for (const item of items) {
     await Zen.DB.update("Product", item.productId, {
@@ -142,31 +228,76 @@ async function releaseStock(Zen: any, items: any[]): Promise<void> {
   }
 }
 
+/** How long a checkout is let alone before somebody else ends it. */
+const CHECKOUT_LEASE_MS = 300_000;
+
+/** The field of a product that says how many units a checkout took from it, until that checkout ends. */
+const holdOf = (run: string) => `storeHold_${run}`;
+
+/** The units of each product: two lines of one product are one reservation. */
+function unitsOf(items: any[]): Map<string, { qty: number; name: string }> {
+  const units = new Map<string, { qty: number; name: string }>();
+  for (const { productId, productName, qty } of items) {
+    units.set(productId, {
+      qty: (units.get(productId)?.qty ?? 0) + qty,
+      name: productName ?? productId,
+    });
+  }
+  return units;
+}
+
 /**
  * Reserva stock con una actualización condicional: se resta solo si alcanza. No hay sobreventa,
- * y un checkout no se rechaza por otro que al final falló.
+ * y un checkout no se rechaza por otro que al final falló. The same write leaves the units in the product under the
+ * checkout's name, so whoever ends the checkout knows what it took (`settleCheckout`).
  */
-async function reserveStock(Zen: any, items: any[]): Promise<void> {
-  const reserved: any[] = [];
-  try {
-    for (const item of items) {
-      const updated = await Zen.DB.updateIf(
-        "Product",
-        item.productId,
-        { stockQty: { $gte: item.qty } },
-        { stockQty: { __op: "Increment", amount: -item.qty } },
-      );
-      if (!updated) {
-        throw ZenithErrors.invalidRequest(
-          `Insufficient stock for '${item.productName ?? item.productId}'.`,
-        );
-      }
-      reserved.push(item);
-    }
-  } catch (err) {
-    await releaseStock(Zen, reserved);
-    throw err;
+async function reserveStock(Zen: any, items: any[], run: string): Promise<void> {
+  for (const [productId, { qty, name }] of unitsOf(items)) {
+    const updated = await Zen.DB.updateIf(
+      "Product",
+      productId,
+      { stockQty: { $gte: qty } },
+      { stockQty: { __op: "Increment", amount: -qty }, [holdOf(run)]: qty },
+    );
+    if (!updated) throw ZenithErrors.invalidRequest(`Insufficient stock for '${name}'.`);
   }
+}
+
+/**
+ * Ends a checkout, and may be repeated by anybody: with its order written, the units are sold and the cart is
+ * completed; without it, what it took goes back and the cart is active again. Returns the order, if there is one.
+ */
+async function settleCheckout(db: any, cart: any, written?: any): Promise<any> {
+  const run = cart.checkoutRun;
+  const order = written ?? await db.findOne("Order", { where: { checkoutRun: run } });
+  for (const productId of unitsOf(cart.items ?? []).keys()) {
+    const product = await db.findOne("Product", { where: { objectId: productId } });
+    const held = product?.[holdOf(run)];
+    if (!held) continue;
+    await db.updateIf("Product", productId, { [holdOf(run)]: held }, {
+      [holdOf(run)]: { __op: "Delete" },
+      ...(order ? {} : { stockQty: { __op: "Increment", amount: held } }),
+    });
+  }
+  await db.updateIf("Cart", cart.objectId, { status: "checkout", checkoutRun: run }, {
+    status: order ? "completed" : "active",
+    updatedAt: new Date().toISOString(),
+  });
+  return order;
+}
+
+/** Ends a checkout whose process died; false while it may still be running, or when somebody else took it. */
+async function resumeCheckout(db: any, cart: any): Promise<boolean> {
+  const { checkoutRun, checkoutAt } = cart;
+  if (!checkoutRun || checkoutAt > Date.now() - CHECKOUT_LEASE_MS) return false;
+  const mine = await db.updateIf("Cart", cart.objectId, {
+    status: "checkout",
+    checkoutRun,
+    checkoutAt,
+  }, { checkoutAt: Date.now() });
+  if (!mine) return false;
+  await settleCheckout(db, cart);
+  return true;
 }
 
 /**
@@ -212,6 +343,9 @@ export function installEcommercePlugin(Zen: any) {
     currency: { type: "String", defaultValue: "USD" },
     status: { type: "String", defaultValue: "active" }, // active|checkout|abandoned|completed
     discountCode: { type: "String" },
+    freeShipping: { type: "Boolean" },
+    checkoutRun: { type: "String" }, // The checkout that has it, and since when (ms)
+    checkoutAt: { type: "Number" },
   });
 
   Zen.Cloud.defineSchema?.("Order", {
@@ -233,6 +367,8 @@ export function installEcommercePlugin(Zen: any) {
     shippedAt: { type: "Date" },
     deliveredAt: { type: "Date" },
     trackingNumber: { type: "String" },
+    checkoutRun: { type: "String" }, // The checkout that wrote it
+    stockReturned: { type: "Boolean" }, // Cancelled, and its units are back
     items: { type: "Array", defaultValue: [] }, // Snapshot de los items al momento del pago
   });
 
@@ -335,15 +471,7 @@ export function installEcommercePlugin(Zen: any) {
       });
     }
 
-    const total = parseFloat(items.reduce((s: number, i: any) => s + i.subtotal, 0).toFixed(2));
-    const finalTotal = parseFloat(Math.max(0, total - (cart.discount ?? 0)).toFixed(2));
-
-    await db.update("Cart", cart.objectId, {
-      items,
-      total: finalTotal,
-      updatedAt: new Date().toISOString(),
-    });
-    return { cartId: cart.objectId, items, total: finalTotal };
+    return await saveCart(db, cart, items);
   }, SHOPPER);
 
   /**
@@ -388,20 +516,13 @@ export function installEcommercePlugin(Zen: any) {
     }
 
     const items = (cart.items ?? []).filter((i: any) => i.productId !== productId);
-    const total = parseFloat(items.reduce((s: number, i: any) => s + i.subtotal, 0).toFixed(2));
-    const finalTotal = parseFloat(Math.max(0, total - (cart.discount ?? 0)).toFixed(2));
-
-    await db.update("Cart", cartId, {
-      items,
-      total: finalTotal,
-      updatedAt: new Date().toISOString(),
-    });
-    return { cartId, items, total: finalTotal };
+    return await saveCart(db, cart, items);
   }, SHOPPER);
 
   /**
    * Procesa el checkout: valida dueño, reserva stock, crea Order y actualiza Cart a completed.
-   * Si algo falla, devuelve el stock y deja el carrito activo.
+   * Si algo falla, devuelve el stock y deja el carrito activo. One cut half way is ended by `store_resumeCheckouts`,
+   * or by the next checkout of its cart.
    */
   Zen.Cloud.define("store_checkout", async (request: any) => {
     const { cartId, shippingAddress, paymentMethod, paymentRef } = request.params;
@@ -409,9 +530,12 @@ export function installEcommercePlugin(Zen: any) {
       throw ZenithErrors.invalidRequest("cartId, shippingAddress, and paymentMethod are required.");
     }
 
-    const cart = await db.findOne("Cart", { where: { objectId: cartId } });
+    let cart = await db.findOne("Cart", { where: { objectId: cartId } });
     if (!cart) throw ZenithErrors.notFound(`Cart ${cartId} not found.`);
     assertCartAccess(cart, resolveActor(request));
+    if (cart.status === "checkout" && await resumeCheckout(db, cart)) {
+      cart = await db.findOne("Cart", { where: { objectId: cartId } });
+    }
     if (cart.status !== "active") {
       throw ZenithErrors.invalidRequest(`Cart status is '${cart.status}'. Cannot checkout.`);
     }
@@ -428,6 +552,17 @@ export function installEcommercePlugin(Zen: any) {
       }
     }
 
+    // Nobody pays a total other than the one the cart showed: if its discount changed, it is saved and said.
+    const offer = await currentDiscount(db, cart, cartSubtotal(cart.items));
+    if (
+      offer.discount !== (cart.discount ?? 0) || offer.freeShipping !== !!cart.freeShipping
+    ) {
+      const { total } = await saveCart(db, cart, cart.items);
+      throw ZenithErrors.invalidRequest(
+        `The discount of this cart has changed: its total is now ${total}. Review it and check out again.`,
+      );
+    }
+
     const rule = await findCountryRule(store, shippingAddress);
     const priced = await priceForDestination(store, cart, rule);
     const { subtotal, tax, shipping, discount, total } = computeTotals({
@@ -438,17 +573,32 @@ export function installEcommercePlugin(Zen: any) {
     });
 
     // Solo una llamada gana el carrito, aunque lleguen dos a la vez
+    const checkoutRun = crypto.randomUUID().replaceAll("-", "");
     const claimed = await db.updateIf("Cart", cartId, { status: "active" }, {
       status: "checkout",
+      checkoutRun,
+      checkoutAt: Date.now(),
     });
     if (!claimed) throw ZenithErrors.invalidRequest("Cart is already being checked out.");
 
-    let stockReserved = false;
+    const run = { ...cart, checkoutRun };
+    let order;
     try {
-      await reserveStock(store, cart.items);
-      stockReserved = true;
+      const taken = await db.findOne("Cart", { where: { objectId: cartId } });
+      const sold = (c: any) => JSON.stringify([c.items, c.discount, c.freeShipping]);
+      if (sold(taken) !== sold(cart)) {
+        throw ZenithErrors.invalidRequest("Cart changed meanwhile. Check out again.");
+      }
+      await reserveStock(store, cart.items, checkoutRun);
+      // shortcut: an insert that takes longer than the lease could still write an order whose units went back; a
+      // unique key shared by the order and the release would close it.
+      const mine = { status: "checkout", checkoutRun };
+      if (!await db.updateIf("Cart", cartId, mine, { checkoutAt: Date.now() })) {
+        throw ZenithErrors.invalidRequest("The checkout took too long. Check out again.");
+      }
 
-      const order = await db.insert("Order", {
+      order = await db.insert("Order", {
+        checkoutRun,
         cart: { __type: "Pointer", className: "Cart", objectId: cartId },
         user: cart.user,
         ownerId: cart.ownerId,
@@ -473,29 +623,41 @@ export function installEcommercePlugin(Zen: any) {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
-
-      await db.update("Cart", cartId, {
-        status: "completed",
-        updatedAt: new Date().toISOString(),
-      });
-
-      return { order, total };
     } catch (err) {
-      if (stockReserved) await releaseStock(store, cart.items);
-      await db.update("Cart", cartId, {
-        status: "active",
-        updatedAt: new Date().toISOString(),
-      });
-      throw err;
+      // The insert may have failed with the order written: then the sale stands. If this cannot end, the job does.
+      order = await settleCheckout(db, run).catch(() => undefined);
+      if (!order) throw err;
+      return { order, total };
     }
+    await settleCheckout(db, run, order).catch((e: Error) =>
+      console.warn(`[Ecommerce Plugin] Checkout of cart ${cartId} left to resume: ${e.message}`)
+    );
+    return { order, total };
   }, SHOPPER);
+
+  /** Ends the checkouts whose process died: the units go back or, if the order was written, the cart is completed. */
+  Zen.Cloud.job?.("store_resumeCheckouts", async () => {
+    const cut = await db.find("Cart", {
+      where: { status: "checkout", checkoutAt: { $lte: Date.now() - CHECKOUT_LEASE_MS } },
+      order: "checkoutAt",
+      limit: 100,
+    });
+    for (const cart of cut) {
+      await resumeCheckout(db, cart).catch((e: Error) =>
+        console.warn(`[Ecommerce Plugin] Checkout of cart ${cart.objectId}: ${e.message}`)
+      );
+    }
+  });
+  Zen.Cloud.schedule?.("store_resumeCheckouts", { every: "5m", job: "store_resumeCheckouts" });
 
   /**
    * Aplica un código de descuento al carrito.
    */
   Zen.Cloud.define("store_applyDiscount", async (request: any) => {
     const { cartId, code } = request.params;
-    if (!cartId || !code) throw ZenithErrors.invalidRequest("cartId and code are required.");
+    if (!cartId || !code || typeof code !== "string") {
+      throw ZenithErrors.invalidRequest("cartId and code are required.");
+    }
 
     const cart = await db.findOne("Cart", { where: { objectId: cartId } });
     if (!cart) throw ZenithErrors.notFound(`Cart ${cartId} not found.`);
@@ -504,46 +666,30 @@ export function installEcommercePlugin(Zen: any) {
       throw ZenithErrors.invalidRequest(`Cart status is '${cart.status}'. Cannot modify.`);
     }
 
-    const discount = await db.findOne("Discount", {
-      where: { code: code.toUpperCase(), isActive: true },
-    });
+    const discount = await findDiscount(db, code);
     if (!discount) throw ZenithErrors.notFound(`Discount code '${code}' not found or inactive.`);
+    const subtotal = cartSubtotal(cart.items ?? []);
+    const { discount: discountAmount, freeShipping } = discountOn(discount, subtotal);
 
-    const now = new Date();
-    if (discount.validUntil && new Date(discount.validUntil) < now) {
-      throw ZenithErrors.invalidRequest(`Discount code '${code}' has expired.`);
-    }
-    if (discount.maxUses && discount.usedCount >= discount.maxUses) {
-      throw ZenithErrors.invalidRequest(`Discount code '${code}' has reached its usage limit.`);
-    }
+    // Reaplicar el mismo código en el mismo carrito no consume otro uso
+    const again = cart.discountCode?.toUpperCase() === discount.code.toUpperCase();
+    if (!again) await takeUse(db, discount);
 
-    const subtotal = cart.items?.reduce((s: number, i: any) => s + i.subtotal, 0) ?? 0;
-
-    if (discount.minOrderAmount && subtotal < discount.minOrderAmount) {
-      throw ZenithErrors.invalidRequest(`Minimum order amount is $${discount.minOrderAmount}.`);
-    }
-
-    let discountAmount = 0;
-    if (discount.type === "percentage") {
-      discountAmount = parseFloat((subtotal * (discount.value / 100)).toFixed(2));
-    } else if (discount.type === "fixed") {
-      discountAmount = Math.min(discount.value, subtotal);
-    }
-
-    const newTotal = parseFloat(Math.max(0, subtotal - discountAmount).toFixed(2));
-    await db.update("Cart", cartId, {
+    const newTotal = parseFloat((subtotal - discountAmount).toFixed(2));
+    const saved = await db.updateIf("Cart", cartId, { status: "active" }, {
       discount: discountAmount,
-      freeShipping: discount.type === "free_shipping",
-      discountCode: code,
+      freeShipping,
+      discountCode: discount.code,
       total: newTotal,
       updatedAt: new Date().toISOString(),
     });
-
-    // Reaplicar el mismo código en el mismo carrito no consume otro uso
-    if (cart.discountCode !== code) {
-      await db.update("Discount", discount.objectId, {
-        usedCount: { __op: "Increment", amount: 1 },
-      });
+    if (!saved) {
+      if (!again) {
+        await db.update("Discount", discount.objectId, {
+          usedCount: { __op: "Increment", amount: -1 },
+        });
+      }
+      throw ZenithErrors.invalidRequest("Cart is no longer active. Cannot modify.");
     }
 
     return { applied: true, discountAmount, newTotal };
@@ -589,13 +735,14 @@ export function installEcommercePlugin(Zen: any) {
     if (!cart) throw ZenithErrors.notFound(`Cart ${cartId} not found.`);
     assertCartAccess(cart, resolveActor(request));
 
+    const offer = await currentDiscount(db, cart, cartSubtotal(cart.items ?? []));
     const rule = await findCountryRule(store, shippingAddress);
-    const priced = await priceForDestination(store, cart, rule);
+    const priced = await priceForDestination(store, { ...cart, ...offer }, rule);
     return {
       ...computeTotals({
         subtotal: priced.subtotal,
         discount: priced.discount,
-        freeShipping: !!cart.freeShipping,
+        freeShipping: offer.freeShipping,
         rule,
       }),
       currency: rule.currency,
@@ -721,7 +868,13 @@ export function installEcommercePlugin(Zen: any) {
 
     // Cancelar antes del envío libera lo reservado en el checkout
     const cancellable = !["cancelled", "shipped", "delivered"].includes(original?.status);
-    if (obj.status === "cancelled" && original && cancellable) {
+    // Several requests may cancel it at once, each with the same original: one of them returns the units.
+    if (
+      obj.status === "cancelled" && original && cancellable &&
+      await db.updateIf("Order", obj.objectId, { stockReturned: { $ne: true } }, {
+        stockReturned: true,
+      })
+    ) {
       await releaseStock(store, obj.items ?? []);
       for (const item of (obj.items ?? [])) {
         await db.insert("StockMovement", {
@@ -766,6 +919,6 @@ export function installEcommercePlugin(Zen: any) {
   });
 
   console.log(
-    "[Ecommerce Plugin] ✅ E-Commerce Core installed: 8 schemas, 11 functions, 2 triggers.",
+    "[Ecommerce Plugin] ✅ E-Commerce Core installed: 8 schemas, 11 functions, 2 triggers, 1 job.",
   );
 }

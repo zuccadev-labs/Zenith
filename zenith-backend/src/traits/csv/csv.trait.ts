@@ -44,6 +44,8 @@ import {
 /** The classes a CSV file loads: records of the CRM and the ERP. Any other class: `/zen/import/:className` or `/batch`. */
 const IMPORTABLE = ["Contact", "Lead", "Deal", "Account", "Product", "Employee", "Invoice"];
 
+/** Most records an import inserts at once. */
+const MAX_BATCH = 1000;
 /** Most rows one export writes. */
 export const MAX_EXPORT_ROWS = 10_000;
 /** Fields every export may carry. */
@@ -153,6 +155,10 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
             `The class '${className}' cannot be imported.`,
           );
         }
+        const batchSize = options.batchSize ?? 50;
+        if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > MAX_BATCH) {
+          throw ZenithErrors.validationFailed(`batchSize must be from 1 to ${MAX_BATCH}.`);
+        }
         const rows = parseCsvObjects(csvText);
         if (!rows.length) throw ZenithErrors.validationFailed("The CSV has no rows.");
 
@@ -206,7 +212,6 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         }
 
         // Inserción por lotes
-        const batchSize = options.batchSize ?? 50;
         let inserted = 0;
         for (let i = 0; i < valid.length; i += batchSize) {
           const batch = valid.slice(i, i + batchSize);
@@ -338,8 +343,8 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
             {
               name: "batchSize",
               in: "query",
-              schema: { type: "integer" },
-              description: "Registros por lote (default 50)",
+              schema: { type: "integer", minimum: 1, maximum: MAX_BATCH },
+              description: "Registros por lote, de 1 a 1000 (default 50)",
             },
           ],
         },
@@ -348,7 +353,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
             const p = pathParams("/zen/csv/import/:className", req.url)!;
             const url = new URL(req.url);
             const dryRun = url.searchParams.get("dryRun") === "true";
-            const batchSize = parseInt(url.searchParams.get("batchSize") ?? "50", 10);
+            const batchSize = Number(url.searchParams.get("batchSize") ?? "50");
 
             const contentType = req.headers.get("content-type") ?? "";
 

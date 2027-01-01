@@ -137,10 +137,32 @@ function suite(
           Array.from({ length: 6 }, () => call("store_checkout", { cartId, ...CHECKOUT }, "buyer")),
         );
         assertEquals(repeated.filter((r) => r.status === "fulfilled").length, 1);
-        assertEquals(
-          stockOf(await adapter.findOne("Product", { where: { objectId: plenty.objectId } })),
-          8,
+        const sold: any = await adapter.findOne("Product", {
+          where: { objectId: plenty.objectId },
+        });
+        assertEquals(stockOf(sold), 8);
+        // What the checkout held is sold: nothing of it is left in the product.
+        assertEquals(Object.keys(sold).filter((k) => k.startsWith("storeHold")), []);
+
+        await adapter.insert("Discount", {
+          code: "last",
+          type: "fixed",
+          value: 1,
+          maxUses: 2,
+          usedCount: 0,
+          isActive: true,
+        } as any);
+        const asking = await Promise.all(users.map(async (_, i) => {
+          const user = `code-${i}`;
+          const { cartId } = await call("store_addToCart", { productId: plenty.objectId }, user);
+          return { user, cartId };
+        }));
+        const given = await Promise.allSettled(
+          asking.map(({ user, cartId }) =>
+            call("store_applyDiscount", { cartId, code: "LAST" }, user)
+          ),
         );
+        assertEquals(given.filter((r) => r.status === "fulfilled").length, 2);
       }),
   });
 }

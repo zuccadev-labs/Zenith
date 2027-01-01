@@ -1462,9 +1462,8 @@ async function bootZenithApp(
 
     if (config.features?.e2ee_media) {
       console.log(
-        `[Zenith] Loading E2EE Media Module (Mode: ${
-          config.features.e2ee_mode || "strict_sframe"
-        })`,
+        "[Zenith] e2eeMedia: device public keys at /e2ee/keys. The /sframe/rooms routes were removed: they never " +
+          "gave out keys, and calls (/media/:roomId) do not depend on this piece.",
       );
       if (engine.setE2EEMode) engine.setE2EEMode(config.features.e2ee_mode || "strict_sframe");
     }

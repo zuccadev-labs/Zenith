@@ -403,7 +403,7 @@ export interface ZenithConfig {
     readonly events?: boolean; // Activa EventStreamingTrait (registro de eventos y Kafka)
 
     // Fase 21: Military-Grade E2EE Media & Signaling
-    readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait
+    readonly e2ee_media?: boolean; // Activa E2EEKeysTrait (/e2ee/keys)
     readonly e2ee_mode?: "strict_sframe" | "hop_by_hop"; // "strict_sframe" (Zero-Knowledge) o "hop_by_hop" (estándar SFU)
 
     // Phase 3.A: features adicionales detectados en mod.ts

@@ -30,10 +30,17 @@ const RULE = {
 };
 
 function matches(doc: any, where: any = {}): boolean {
+  // A missing field equals null, as in MongoDB.
+  const ops: Record<string, (x: any, v: any) => boolean> = {
+    $gte: (x, v) => x >= v,
+    $lte: (x, v) => x <= v,
+    $ne: (x, v) => x !== v,
+    $in: (x, v) => v.includes(x),
+  };
   return Object.entries<any>(where).every(([key, value]) =>
-    value && typeof value === "object" && "$gte" in value
-      ? doc[key] >= value.$gte
-      : doc[key] === value
+    value && typeof value === "object"
+      ? Object.entries(value).every(([op, v]) => ops[op](doc[key], v))
+      : (doc[key] ?? null) === (value ?? null)
   );
 }
 
@@ -46,13 +53,19 @@ function setup(stock = 5) {
   const triggers = new Map<string, (request: any) => Promise<any>>();
   let nextId = 1;
   let failInsertOn: string | undefined;
+  // Called before every write; what it throws is the write's failure.
+  let onWrite: (op: string, cls: string, patch: any) => void = () => {};
+  const jobs = new Map<string, () => Promise<void>>();
 
   const table = (name: string) => (tables[name] ??= []);
   const apply = (doc: any, patch: any) => {
     for (const [key, value] of Object.entries<any>(patch)) {
-      doc[key] = value?.__op === "Increment"
-        ? (doc[key] ?? 0) + value.amount
-        : structuredClone(value);
+      if (value?.__op === "Delete") delete doc[key];
+      else {
+        doc[key] = value?.__op === "Increment"
+          ? (doc[key] ?? 0) + value.amount
+          : structuredClone(value);
+      }
     }
     return structuredClone(doc);
   };
@@ -70,6 +83,7 @@ function setup(stock = 5) {
     insert: async (name: string, doc: any) => {
       await Promise.resolve();
       if (failInsertOn === name) throw new Error("insert failed");
+      onWrite("insert", name, doc);
       const created = { ...structuredClone(doc), objectId: `${name}-${nextId++}` };
       table(name).push(created);
       return structuredClone(created);
@@ -83,6 +97,7 @@ function setup(stock = 5) {
     // Sin await entre comprobar y escribir: atómico, como en el motor real
     updateIf: async (name: string, id: string, conditions: any, patch: any) => {
       await Promise.resolve();
+      onWrite("updateIf", name, patch);
       const doc = table(name).find((d) => d.objectId === id);
       return doc && matches(doc, conditions) ? apply(doc, patch) : null;
     },
@@ -103,6 +118,7 @@ function setup(stock = 5) {
       },
       afterSave: (name: string, handler: any) => triggers.set(`afterSave:${name}`, handler),
       beforeSave: (name: string, handler: any) => triggers.set(`beforeSave:${name}`, handler),
+      job: (name: string, handler: any) => jobs.set(name, handler),
     },
   };
 
@@ -165,6 +181,10 @@ function setup(stock = 5) {
     triggers,
     stock: () => table("Product")[0].stockQty,
     cart: (id: string) => table("Cart").find((c) => c.objectId === id),
+    onWrite: (hook: typeof onWrite) => {
+      onWrite = hook;
+    },
+    resume: () => jobs.get("store_resumeCheckouts")!(),
     failInsert: (name?: string) => {
       failInsertOn = name;
     },
@@ -497,6 +517,133 @@ Deno.test("applyDiscount - reaplicar el código no consume otro uso", async () =
   assertEquals(t.tables.Discount[0].usedCount, 1);
 });
 
+/** A cart of `u1` with two units of p1 (10 each), and the code `offer` is stored with. */
+async function withCode(offer: any) {
+  const t = setup(20);
+  const d = { objectId: "d1", code: "PROMO", type: "fixed", value: 15, isActive: true };
+  t.tables.Discount = [{ ...d, usedCount: 0, ...offer }];
+  const { cartId } = await t.call("store_addToCart", { productId: "p1", qty: 2 }, { user: "u1" });
+  const as = (name: string, params: any = {}) =>
+    t.call(name, { cartId, ...params }, { user: "u1" });
+  return { ...t, cartId, as, apply: (code = "PROMO") => as("store_applyDiscount", { code }) };
+}
+
+Deno.test("discount - it is worked out again when the cart changes", async () => {
+  const t = await withCode({ minOrderAmount: 20 });
+  t.tables.Product.push({ objectId: "p2", name: "Mouse", salePrice: 5, stockQty: 9 });
+  assertEquals((await t.apply()).newTotal, 5);
+  await t.as("store_addToCart", { productId: "p2" });
+  assertEquals([t.cart(t.cartId).discount, t.cart(t.cartId).total], [15, 10]);
+
+  // Below the minimum it takes nothing off: the order is never free.
+  await t.as("store_removeFromCart", { productId: "p1" });
+  assertEquals([t.cart(t.cartId).discount, t.cart(t.cartId).total], [0, 5]);
+  const { order } = await t.as("store_checkout", CHECKOUT);
+  assertEquals([order.discount, order.total], [0, 10.5]);
+});
+
+Deno.test("discount - a percentage follows the subtotal", async () => {
+  const t = await withCode({ type: "percentage", value: 50 });
+  await t.apply();
+  await t.as("store_addToCart", { productId: "p1", qty: 2 });
+  assertEquals([t.cart(t.cartId).discount, t.cart(t.cartId).total], [20, 20]);
+});
+
+Deno.test("discount - one that ended before the checkout is not sold silently, nor given", async () => {
+  const t = await withCode({});
+  await t.apply();
+  t.tables.Discount[0].validUntil = "2020-01-01T00:00:00.000Z";
+  const quote = await t.as("store_quote", { shippingAddress: CHECKOUT.shippingAddress });
+  assertEquals(quote.discount, 0);
+  const err = await assertRejects(() => t.as("store_checkout", CHECKOUT), ZenithError);
+  assertEquals(err.httpStatus, 400);
+  assertEquals([t.cart(t.cartId).status, t.cart(t.cartId).total], ["active", 20]);
+  const { order } = await t.as("store_checkout", CHECKOUT);
+  assertEquals([order.discount, order.total], [0, 27]);
+});
+
+Deno.test("discount - not before validFrom, and a code is found however it was written", async () => {
+  const later = await withCode({ validFrom: new Date(Date.now() + 60_000) });
+  await assertStatus(later.apply(), 400);
+  assertEquals(later.tables.Discount[0].usedCount, 0);
+
+  const t = await withCode({ code: "verano", validFrom: { __type: "Date", iso: "2020-01-01" } });
+  await t.apply("Verano");
+  assertEquals((await t.apply("VERANO")).newTotal, 5);
+  assertEquals(t.tables.Discount[0].usedCount, 1);
+});
+
+Deno.test("discount - of many carts at once, only maxUses get it", async () => {
+  const t = await withCode({ maxUses: 2 });
+  const users = ["a", "b", "c", "d", "e"];
+  const carts: string[] = [];
+  for (const user of users) {
+    carts.push((await t.call("store_addToCart", { productId: "p1" }, { user })).cartId);
+  }
+  const all = await Promise.allSettled(
+    users.map((user, i) =>
+      t.call("store_applyDiscount", { cartId: carts[i], code: "PROMO" }, { user })
+    ),
+  );
+  assertEquals(all.filter((r) => r.status === "fulfilled").length, 2);
+  assertEquals(t.tables.Discount[0].usedCount, 2);
+  // The cart that has it may apply it again.
+  const i = all.findIndex((r) => r.status === "fulfilled");
+  await t.call("store_applyDiscount", { cartId: carts[i], code: "PROMO" }, { user: users[i] });
+});
+
+// ─── A checkout that is cut ──────────────────────
+
+/** From its `at`-th write on, the database does not answer: as when the process dies there. */
+function dieAt(t: ReturnType<typeof setup>, at: number) {
+  let n = 0;
+  t.onWrite(() => {
+    if (++n >= at) throw new Error("gone");
+  });
+}
+
+Deno.test("checkout - cut at any write, it ends whole: sold with its order, or as if nothing", async () => {
+  const outcomes = new Set<string>();
+  for (let at = 2; at <= 8; at++) {
+    const t = setup(5);
+    t.tables.Product.push({ objectId: "p2", name: "Mouse", salePrice: 5, stockQty: 5 });
+    await t.call("store_addToCart", { productId: "p1", qty: 2 }, { user: "u1" });
+    const { cartId } = await t.call("store_addToCart", { productId: "p2" }, { user: "u1" });
+    dieAt(t, at);
+    await t.call("store_checkout", { cartId, ...CHECKOUT }, { user: "u1" }).catch(() => {});
+    t.onWrite(() => {});
+
+    const before = structuredClone(t.tables);
+    await t.resume();
+    // It may still be running: nobody touches it yet.
+    if (before.Cart[0].status === "checkout") assertEquals(t.tables, before);
+    t.cart(cartId).checkoutAt -= 600_000;
+    await Promise.all([t.resume(), t.resume()]);
+
+    const sold = t.tables.Order?.length === 1;
+    outcomes.add(t.cart(cartId).status);
+    assertEquals(t.cart(cartId).status, sold ? "completed" : "active", `write ${at}`);
+    assertEquals(t.tables.Product.map((p) => p.stockQty), sold ? [3, 4] : [5, 5], `write ${at}`);
+    assertEquals(Object.keys(t.tables.Product[0]).filter((k) => k.startsWith("storeHold")), []);
+  }
+  assertEquals(outcomes, new Set(["active", "completed"]));
+});
+
+Deno.test("checkout - with the order written, a failure after it does not give the units back", async () => {
+  const t = setup(5);
+  const { cartId } = await t.call("store_addToCart", { productId: "p1", qty: 2 }, { user: "u1" });
+  t.onWrite((_op, cls, patch) => {
+    if (cls === "Cart" && patch.status === "completed") throw new Error("gone");
+  });
+  const { order } = await t.call("store_checkout", { cartId, ...CHECKOUT }, { user: "u1" });
+  assertEquals([order.status, t.stock()], ["pending", 3]);
+  t.onWrite(() => {});
+  t.cart(cartId).checkoutAt -= 600_000;
+  // The next checkout of the cart ends it too, without waiting for the job.
+  await assertStatus(t.call("store_checkout", { cartId, ...CHECKOUT }, { user: "u1" }), 400);
+  assertEquals([t.cart(cartId).status, t.tables.Order.length, t.stock()], ["completed", 1, 3]);
+});
+
 // ─── Motor por país ──────────────────────────────
 
 Deno.test("checkout - calcula impuesto y envío con la regla del país", async () => {
@@ -639,6 +786,16 @@ Deno.test("cancelar orden - devuelve el stock una sola vez", async () => {
   assertEquals(t.stock(), 5);
   await trigger({ object: cancelled, original: cancelled });
   assertEquals(t.stock(), 5);
+});
+
+Deno.test("cancel - two at once return the units once", async () => {
+  const t = setup(5);
+  const order = await paidOrder(t);
+  const request = { object: { ...order, status: "cancelled" }, original: order };
+  const trigger = t.triggers.get("afterSave:Order")!;
+  await Promise.all([trigger(request), trigger(request)]);
+  assertEquals(t.stock(), 5);
+  assertEquals(t.tables.StockMovement.length, 1);
 });
 
 Deno.test("cancelar orden - no devuelve stock si ya se envió", async () => {

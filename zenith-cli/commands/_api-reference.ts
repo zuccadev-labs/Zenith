@@ -225,11 +225,7 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
   ],
   ["Compliance", "Cumplimiento", "Registro de auditoría y campos con datos personales."],
   ["E2EE", "Claves E2EE", "Claves públicas por dispositivo para el cifrado de extremo a extremo."],
-  [
-    "Sframe Signaling",
-    "Salas SFrame",
-    "Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.",
-  ],
+  ["Jobs", "Jobs", "Los horarios de los jobs, lanzarlos ya y sus ejecuciones."],
   ["Events", "Eventos", "Emitir eventos de dominio y reproducir el registro de eventos."],
   [
     "IOT",

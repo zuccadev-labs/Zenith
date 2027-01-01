@@ -197,13 +197,17 @@ export const DevicesTrait = createTraitDescriptor({
     const audienceOf = (roles: unknown, segments: unknown) =>
       resolveAudience(db, caps["segmentation"], roles, segments);
 
-    /** Resolves and hands over this computer's open orders: `delivered`, with their release, or failed/expired. */
-    const deliver = async (d: Doc): Promise<Doc[]> => {
-      const rows: Doc[] = await db.find(COMMAND_CLASS, { deviceObjectId: d.objectId }, {
+    /** The open orders that match, the oldest first. */
+    const openOrders = (where: Doc): Promise<Doc[]> =>
+      db.find(COMMAND_CLASS, { ...where, status: { $in: OPEN } }, {
+        order: "createdAt",
         limit: 500,
       });
+
+    /** Resolves and hands over this computer's open orders: `delivered`, with their release, or failed/expired. */
+    const deliver = async (d: Doc): Promise<Doc[]> => {
       const out: Doc[] = [];
-      for (const c of rows.filter((x) => OPEN.includes(x.status))) {
+      for (const c of await openOrders({ deviceObjectId: d.objectId })) {
         if (c.status === "pending" && Date.now() - Date.parse(c.createdAt) > EXPIRE_MS) {
           await db.update(COMMAND_CLASS, c.objectId, {
             status: "cancelled",
@@ -350,14 +354,10 @@ export const DevicesTrait = createTraitDescriptor({
       if (!ARCH.test(arch)) throw bad("arch: x86_64, aarch64…");
       const deviceId = p.deviceId.trim();
       const existing = await db.findOne(DEVICE_CLASS, { owner, deviceId });
-      if (!existing || existing.revoked) {
-        const active = (await db.find(DEVICE_CLASS, { owner }, { limit: 1000 })).filter((x: Doc) =>
-          !x.revoked
-        );
-        if (active.length >= MAX_DEVICES_PER_USER) {
-          throw forbidden(`At most ${MAX_DEVICES_PER_USER} active computers per user.`);
-        }
-      }
+      const another = !existing || existing.revoked;
+      const active = () => db.count(DEVICE_CLASS, { owner, revoked: { $ne: true } });
+      const tooMany = () => forbidden(`At most ${MAX_DEVICES_PER_USER} active computers per user.`);
+      if (another && await active() >= MAX_DEVICES_PER_USER) throw tooMany();
       const token = `dvt_${encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)))}`;
       const fields = {
         name,
@@ -385,6 +385,19 @@ export const DevicesTrait = createTraitDescriptor({
           ACL: {},
           ...fields,
         });
+      // Asked again after writing, and put back: several at once cannot all pass.
+      if (another && await active() > MAX_DEVICES_PER_USER) {
+        if (existing) {
+          const { tokenHash = null, revokedTokenHash = null, revokedAt = null } = existing;
+          await db.update(DEVICE_CLASS, existing.objectId, {
+            revoked: true,
+            tokenHash,
+            revokedTokenHash,
+            revokedAt,
+          });
+        } else await db.delete(DEVICE_CLASS, saved.objectId);
+        throw tooMany();
+      }
       return { deviceToken: token, device: publicDevice(saved) };
     }, user);
 
@@ -397,28 +410,31 @@ export const DevicesTrait = createTraitDescriptor({
         revokedAt: now(),
         ...(str(req.params?.reason, 300) ? { revokeReason: str(req.params?.reason, 300) } : {}),
       });
-      for (
-        const c of await db.find(COMMAND_CLASS, { deviceObjectId: d.objectId }, { limit: 500 })
-      ) {
-        if (OPEN.includes(c.status)) {
-          await db.update(COMMAND_CLASS, c.objectId, {
-            status: "cancelled",
-            message: "device revoked",
-            finishedAt: now(),
-          });
-        }
+      for (const c of await openOrders({ deviceObjectId: d.objectId })) {
+        await db.update(COMMAND_CLASS, c.objectId, {
+          status: "cancelled",
+          message: "device revoked",
+          finishedAt: now(),
+        });
       }
       return { device: publicDevice(await db.read(DEVICE_CLASS, d.objectId)) };
     }, user);
 
     cloud.define("listMyDevices", async (req: Doc) => {
-      const rows: Doc[] = (await db.find(DEVICE_CLASS, { owner: userId(req) }, { limit: 1000 }))
-        .filter((d: Doc) => !d.revoked || req.params?.includeRevoked === true)
-        .sort((a: Doc, b: Doc) =>
-          String(b.lastSeenAt ?? "").localeCompare(String(a.lastSeenAt ?? ""))
-        );
-      const size = Math.min(Math.max(Number(req.params?.pageSize) || 100, 1), 100);
-      return { results: rows.slice(0, size).map(publicDevice), total: rows.length };
+      const { results, total } = await findPage(
+        db,
+        DEVICE_CLASS,
+        {
+          owner: userId(req),
+          ...(req.params?.includeRevoked === true ? {} : { revoked: { $ne: true } }),
+        },
+        "-lastSeenAt",
+        {
+          limit: Math.min(Math.max(Number(req.params?.pageSize) || 100, 1), 100),
+          skip: 0,
+        },
+      );
+      return { results: results.map(publicDevice), total };
     }, user);
 
     const heartbeat = async (req: Doc, update: boolean) => {
@@ -490,15 +506,16 @@ export const DevicesTrait = createTraitDescriptor({
       for (const k of ["deviceObjectId", "appId", "batchId"]) {
         if (typeof p[k] === "string" && p[k]) where[k] = p[k];
       }
-      let rows: Doc[] = await db.find(COMMAND_CLASS, where, { limit: 5000 });
       if (Array.isArray(p.status) && p.status.length) {
-        rows = rows.filter((c) => p.status.includes(c.status));
+        where.status = { $in: p.status.filter((s: unknown) => typeof s === "string") };
       }
-      rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-      const size = Math.min(Math.max(Number(p.pageSize) || 50, 1), 200);
+      const { results: rows, total } = await findPage(db, COMMAND_CLASS, where, "-createdAt", {
+        limit: Math.min(Math.max(Number(p.pageSize) || 50, 1), 200),
+        skip: 0,
+      });
       const names = new Map<string, string>();
       const out = [];
-      for (const c of rows.slice(0, size)) {
+      for (const c of rows) {
         if (c.deviceObjectId && !names.has(c.deviceObjectId)) {
           names.set(
             c.deviceObjectId,
@@ -507,7 +524,7 @@ export const DevicesTrait = createTraitDescriptor({
         }
         out.push(commandRow(c, names.get(c.deviceObjectId)));
       }
-      return { results: out, total: rows.length };
+      return { results: out, total };
     }, user);
 
     cloud.define("requestAppUpdate", async (req: Doc) => {
@@ -527,51 +544,42 @@ export const DevicesTrait = createTraitDescriptor({
         }
       }
       let targets: Doc[];
-      const hasApp = (d: Doc) => (d.apps ?? []).some((a: Doc) => a.appId === p.appId);
+      const withApp = { revoked: { $ne: true }, "apps.appId": p.appId };
       if (Array.isArray(p.deviceObjectIds) && p.deviceObjectIds.length) {
         if (p.deviceObjectIds.length > 500) throw bad("deviceObjectIds: at most 500.");
         targets = [];
         for (const id of p.deviceObjectIds) targets.push(await ownDevice(req, id));
       } else if (p.allDevices === true) {
         if (!manager) throw forbidden("Updating every computer needs a manager role.");
-        targets = (await db.find(DEVICE_CLASS, {}, { limit: 5000 })).filter((d: Doc) =>
-          !d.revoked && hasApp(d)
-        );
+        targets = await db.find(DEVICE_CLASS, withApp, { limit: 5000 });
       } else if (p.roles !== undefined || p.segments !== undefined) {
         // An audience: the computers of the users holding any of `roles` or in any of `segments`.
         if (!manager) throw forbidden("Updating an audience's computers needs a manager role.");
         const owners = new Set(await audienceOf(p.roles, p.segments));
         targets = owners.size
-          ? (await db.find(DEVICE_CLASS, { owner: { $in: [...owners] } }, { limit: 5000 }))
-            .filter((d: Doc) => !d.revoked && hasApp(d) && owners.has(d.owner))
+          ? await db.find(DEVICE_CLASS, { ...withApp, owner: { $in: [...owners] } }, {
+            limit: 5000,
+          })
           : [];
       } else {
         const owner = typeof p.userId === "string" && p.userId ? p.userId : me;
         if (owner !== me && !manager) {
           throw forbidden("Updating another user's computers needs a manager role.");
         }
-        targets = (await db.find(DEVICE_CLASS, { owner }, { limit: 1000 })).filter((d: Doc) =>
-          !d.revoked && hasApp(d)
-        );
+        targets = await db.find(DEVICE_CLASS, { ...withApp, owner }, { limit: 1000 });
       }
       targets = targets.filter((d) => !d.revoked);
       const batchId = `b_${encodeBase64Url(crypto.getRandomValues(new Uint8Array(9)))}`;
       let superseded = 0;
       const commands = [];
       for (const d of targets) {
-        for (
-          const c of await db.find(COMMAND_CLASS, { deviceObjectId: d.objectId, appId: p.appId }, {
-            limit: 200,
-          })
-        ) {
-          if (OPEN.includes(c.status)) {
-            await db.update(COMMAND_CLASS, c.objectId, {
-              status: "cancelled",
-              message: "superseded",
-              finishedAt: now(),
-            });
-            superseded++;
-          }
+        for (const c of await openOrders({ deviceObjectId: d.objectId, appId: p.appId })) {
+          await db.update(COMMAND_CLASS, c.objectId, {
+            status: "cancelled",
+            message: "superseded",
+            finishedAt: now(),
+          });
+          superseded++;
         }
         const created = await db.create(COMMAND_CLASS, {
           batchId,

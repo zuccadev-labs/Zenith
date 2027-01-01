@@ -22,11 +22,13 @@ import {
 } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { randomHex } from "../../core/crypto.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import {
   defineTraitClasses,
   errRes,
+  isDuplicate,
   jsonRes,
   pathParams,
   queryParams,
@@ -625,17 +627,33 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     /**
      * Converts a lead into a deal: the deal gets the lead's owner, ACL and workspace, and the lead moves to `won`
-     * only once the deal exists.
+     * only once the deal exists. The lead names its deal before there is one (`dealRun`), so two conversions at once,
+     * or one after another that was cut, make the same deal.
      */
     const convertLead = async (leadId: string, body: unknown, ctx: any) => {
       const a = await accessOf(db, ctx);
       const p = pickFields(body ?? {}, CONVERT_RULES);
-      const lead = await recordFor(db, "Lead", leadId, a, "w");
-      if (lead.stage === "won" || lead.stage === "lost") {
-        throw ZenithErrors.invalidRequest(`Lead ${leadId} is already '${lead.stage}'.`);
+      let lead = await recordFor(db, "Lead", leadId, a, "w");
+      const open = () => {
+        if (lead.stage === "won" || lead.stage === "lost") {
+          throw ZenithErrors.invalidRequest(`Lead ${leadId} is already '${lead.stage}'.`);
+        }
+      };
+      open();
+      if (!lead.dealRun) {
+        await db.updateIf("Lead", leadId, { dealRun: null, stage: lead.stage ?? null }, {
+          dealRun: randomHex(12),
+        });
+        lead = await recordFor(db, "Lead", leadId, a, "w");
+        open();
+      }
+      const dealId = lead.dealRun;
+      if (!dealId) {
+        throw ZenithErrors.invalidRequest(`Lead ${leadId} changed meanwhile: try again.`);
       }
       const stage = p.stage ?? "proposal";
       const deal = await createDoc("Deal", {
+        objectId: dealId,
         title: p.dealTitle ?? `Deal de Lead ${leadId}`,
         owner: lead.owner,
         pipeline: p.pipeline ?? "default",
@@ -649,17 +667,22 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         ...(lead.workspaceId ? { workspaceId: lead.workspaceId } : {}),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
+      }).catch(async (e) => {
+        const made = isDuplicate(e) && await db.read("Deal", dealId);
+        if (!made) throw e;
+        return made;
       });
       if (lead.contact?.objectId) {
         await db.update("Deal", { objectId: deal.objectId }, {
           contacts: { __op: "AddRelation", objects: [lead.contact] },
         });
       }
-      await db.update("Lead", { objectId: leadId }, {
+      const won = await db.updateIf("Lead", leadId, { dealRun: dealId }, {
         stage: "won",
+        dealRun: { __op: "Delete" },
         updatedAt: new Date().toISOString(),
       });
-      if (events) events.emit("CRM.leadConverted", { leadId, dealId: deal.objectId });
+      if (won && events) events.emit("CRM.leadConverted", { leadId, dealId: deal.objectId });
       return { deal, leadId, converted: true };
     };
 

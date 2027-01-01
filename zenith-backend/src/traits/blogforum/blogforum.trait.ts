@@ -36,6 +36,7 @@ import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/b
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import {
+  createOnce,
   defineTraitClasses,
   errRes,
   jsonRes,
@@ -618,8 +619,15 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { results: await Promise.all(page.map((t: any) => threadView(t, ctx, isEntitled))) };
       },
 
-      /** A thread with its replies (oldest first); a premium one is locked like a premium post. */
-      async getThread(objectId: string, ctx: any = { master: true }) {
+      /**
+       * A thread with its replies (oldest first, `limit` and `skip` of them: at most 1000); a premium one is locked
+       * like a premium post.
+       */
+      async getThread(
+        objectId: string,
+        ctx: any = { master: true },
+        q: Record<string, any> = {},
+      ) {
         const thread = await threadFor(objectId, ctx);
         await db.update("ForumThread", { objectId }, {
           viewCount: { __op: "Increment", amount: 1 },
@@ -628,8 +636,13 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         const isEntitled = entitlementOf(ctx);
         const locked = await threadView(thread, ctx, isEntitled);
         if (locked !== thread) return locked;
-        const replies = await db.find("ForumReply", { "thread.objectId": objectId });
-        return { ...thread, replies: sortResults(replies, "createdAt") };
+        const { limit, skip } = parsePage({ limit: "1000", ...q });
+        const replies = await db.find("ForumReply", { "thread.objectId": objectId }, {
+          order: "createdAt,objectId",
+          limit: limit || 1000,
+          skip: skip || 0,
+        });
+        return { ...thread, replies };
       },
 
       async createThread(data: Record<string, any>, ctx: any) {
@@ -749,9 +762,14 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         };
         if (thread.solvedReply?.objectId === objectId) {
           patch.solvedReply = null;
-          patch.status = "open";
         }
         await db.update("ForumThread", { objectId: reply.thread.objectId }, patch);
+        // One that a moderator closed stays closed.
+        if (patch.solvedReply === null) {
+          await db.updateIf("ForumThread", thread.objectId, { status: "solved" }, {
+            status: "open",
+          });
+        }
         return { success: true };
       },
 
@@ -771,9 +789,12 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
           updatedAt: now(),
         });
         await db.update("ForumThread", { objectId: thread.objectId }, {
-          status: "solved",
           solvedReply: ptr("ForumReply", replyId),
           updatedAt: now(),
+        });
+        // One that a moderator closed stays closed.
+        await db.updateIf("ForumThread", thread.objectId, { status: { $ne: "closed" } }, {
+          status: "solved",
         });
         if (events) events.emit("Forum.solved", { threadId: thread.objectId, replyId });
         return { success: true };
@@ -850,35 +871,48 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (value !== 1 && value !== -1) {
           throw ZenithErrors.validationFailed("value must be 1 or -1.");
         }
-        if (targetClassName === "BlogPost") await postFor(targetId, ctx);
-        else if (targetClassName === "ForumThread") await threadFor(targetId, ctx);
-        else await replyFor(targetId, ctx);
+        const target = targetClassName === "BlogPost"
+          ? await postFor(targetId, ctx)
+          : targetClassName === "ForumThread"
+          ? await threadFor(targetId, ctx)
+          : (await replyFor(targetId, ctx)).reply;
 
         const me = userIdOf(ctx)!;
-        const existing = await db.find("ContentVote", {
+        let change = 0;
+        let [mine] = await db.find("ContentVote", {
           targetClassName,
           targetId,
           "user.objectId": me,
         });
-        if (existing.length > 0) {
-          await db.update("ContentVote", { objectId: existing[0].objectId }, {
-            value,
-            updatedAt: now(),
-          });
-        } else {
-          await db.create("ContentVote", {
+        if (!mine) {
+          const { row, created } = await createOnce(db, "ContentVote", [
+            me,
+            targetClassName,
+            targetId,
+          ], {
             targetClassName,
             targetId,
             value,
             user: ptr("_User", me),
             createdAt: now(),
           });
+          mine = row;
+          if (created) change = value;
         }
-        // Recalcular voteCount
-        const allVotes = await db.find("ContentVote", { targetClassName, targetId });
-        const voteCount = allVotes.reduce((sum: number, v: any) => sum + (v.value ?? 0), 0);
-        await db.update(targetClassName, { objectId: targetId }, { voteCount, updatedAt: now() });
-        return { voteCount };
+        // Whoever changes the vote adds the difference, once: nobody reads the votes of the others.
+        if (
+          mine.value !== value &&
+          await db.updateIf("ContentVote", mine.objectId, { value: mine.value }, {
+            value,
+            updatedAt: now(),
+          })
+        ) change = value - mine.value;
+        if (!change) return { voteCount: target.voteCount ?? 0 };
+        const counted = await db.update(targetClassName, { objectId: targetId }, {
+          voteCount: { __op: "Increment", amount: change },
+          updatedAt: now(),
+        });
+        return { voteCount: counted?.voteCount ?? 0 };
       },
     };
 
@@ -1052,7 +1086,8 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         "/zen/forum/threads/:objectId",
         "Lee un hilo con sus respuestas",
         FORUM,
-        async (_r, ctx, p) => jsonRes(await forum.getThread(p.objectId, ctx)),
+        async (req, ctx, p) =>
+          jsonRes(await forum.getThread(p.objectId, ctx, queryParams(new URL(req.url)))),
       ),
       route(
         "PUT",

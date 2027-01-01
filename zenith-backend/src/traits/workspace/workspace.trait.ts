@@ -138,6 +138,12 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // ── traitApi ──────────────────────────────────────────────────────────────
 
+    /** What of a member may be changed. */
+    const memberPatch = (data: Record<string, any>): { role?: string; status?: string } =>
+      Object.fromEntries(
+        Object.entries(data).filter(([k]) => ["role", "status", "avatarUrl"].includes(k)),
+      );
+
     const api = {
       // ── Members ──────────────────────────────────────────────────────────────
 
@@ -153,10 +159,10 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
       async updateMember(objectId: string, data: { role?: string; status?: string }, ctx: any) {
         const existing = await db.read("WorkspaceMember", objectId);
         if (!existing) throw ZenithErrors.notFound("WorkspaceMember", objectId);
-        // Solo admin puede cambiar roles
-        const allowed = ["role", "status", "avatarUrl"];
-        const patch = Object.fromEntries(Object.entries(data).filter(([k]) => allowed.includes(k)));
-        return db.update("WorkspaceMember", { objectId }, { ...patch, updatedAt: now() });
+        return db.update("WorkspaceMember", { objectId }, {
+          ...memberPatch(data),
+          updatedAt: now(),
+        });
       },
       async removeMember(objectId: string, ctx: any) {
         const existing = await db.read("WorkspaceMember", objectId);
@@ -254,9 +260,10 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     };
 
-    // ── The operator's team ───────────────────────────────────────────────────
-    // `/admin/workspaces` (traits/admin/admin-engage.ts), which checks its permissions. A workspace that has an active
-    // administrator keeps one.
+    // ── The team ──────────────────────────────────────────────────────────────
+    // What `/admin/workspaces` (traits/admin/admin-engage.ts) and the routes below do for a person, once each has
+    // checked its permissions. A workspace that has an active administrator keeps one: only the master key may leave it
+    // without.
 
     const nobodyLeft = () =>
       new ZenithError(
@@ -460,7 +467,11 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
                 throw ZenithErrors.forbidden("Only a workspace admin may change members.");
               }
             }
-            return jsonRes(await api.updateMember(p.objectId, body, ctx));
+            return jsonRes(
+              me
+                ? await team.change(p.objectId, memberPatch(body))
+                : await api.updateMember(p.objectId, body, ctx),
+            );
           } catch (e) {
             return errRes(e);
           }
@@ -479,7 +490,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
             if (me && me.role !== "admin" && target.objectId !== me.objectId) {
               throw ZenithErrors.forbidden("Only a workspace admin may remove members.");
             }
-            await api.removeMember(p.objectId, ctx);
+            await (me ? team.remove(p.objectId) : api.removeMember(p.objectId, ctx));
             return new Response(null, { status: 204 });
           } catch (e) {
             return errRes(e);

@@ -166,7 +166,7 @@ export interface CryptoService {
 
 /**
  * Media streaming service (E2EE, SFU).
- * Exposed by MediaStreamTrait, E2EEKeysTrait and SFrameSignalingTrait.
+ * Exposed by MediaStreamTrait.
  */
 export interface MediaService {
   /** Sets the E2EE mode (`strict_sframe` or `hop_by_hop`). */

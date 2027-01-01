@@ -157,3 +157,31 @@ Deno.test("views: anonymous callers and API keys without a session are refused",
     403,
   );
 });
+
+Deno.test("views: a list reads from the database only what the caller may see", async () => {
+  const { call, db } = setup();
+  await member(db, "u1", "ws1");
+  const view = (name: string, owner: string, extra = {}) =>
+    db.create("ZenithView", {
+      name,
+      objectType: "Deal",
+      owner: { __type: "Pointer", className: "_User", objectId: owner },
+      isShared: false,
+      ...extra,
+    });
+  await view("theirs", "u2");
+  await view("b mine", "u1", { position: 2 });
+  await view("a shared", "u2", { isShared: true, workspaceId: "ws1", position: 1 });
+  await view("another team's", "u2", { isShared: true, workspaceId: "ws2" });
+  await view("for all", "u2", { isShared: true, position: 3 });
+  const read: string[] = [];
+  const find = db.find;
+  db.find = async (c, where, opts) => {
+    const rows = await find(c, where, opts);
+    if (c === "ZenithView") read.push(...rows.map((r) => r.name));
+    return rows;
+  };
+  const { body } = await call(user("u1"), "GET", "/zen/views?objectType=Deal");
+  assertEquals(body.results.map((v: any) => v.name), ["a shared", "b mine", "for all"]);
+  assertEquals(read.length, 3);
+});

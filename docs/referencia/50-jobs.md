@@ -1,15 +1,15 @@
 ---
 title: "Jobs (API)"
 sidebar_label: "Jobs"
-description: "Rutas de Jobs."
+description: "Los horarios de los jobs, lanzarlos ya y sus ejecuciones."
 tipo: referencia
-sidebar_position: 67
+sidebar_position: 50
 generado: zen generate docs
 ---
 
 # Jobs
 
-Rutas de Jobs.
+Los horarios de los jobs, lanzarlos ya y sus ejecuciones.
 
 | Operación                                                                        | Ruta                                     | Acceso |
 | -------------------------------------------------------------------------------- | ---------------------------------------- | ------ |
