@@ -173,7 +173,7 @@ Sin alguna de ellas, esas rutas responden 501 ([Usuarios y sesiones](./04-usuari
 engineAuth: {
   // …
   accountSocket: "/run/engine-auth/engine-auth.sock", // la API local de cuentas de engine-auth 0.1.5+
-  passwordMinLength: 8, // el mismo que el passwordMinLength de engine-auth
+  passwordMinLength: 15, // el mismo que el passwordMinLength de engine-auth, que por defecto es 15
 },
 email: {
   adapter: "ses", // Amazon SES (API v2); o un EmailAdapter propio

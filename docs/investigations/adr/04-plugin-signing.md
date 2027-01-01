@@ -9,6 +9,10 @@ fecha: 2026-06-06
 
 Cierra el hallazgo H-5 de la auditoría de seguridad (fase 1.E).
 
+> **Nota del 2027-01-01.** Está hecha la fase 1: la firma, el almacén de confianza y las claves revocadas en él. La 2 y la 3
+> no: los plugins de `src/plugins/` no llevan manifiesto, sin un almacén de confianza basta el hash, y los permisos del manifiesto se
+> firman pero no se aplican ([Lo que falta](../../development/10-lo-que-falta.md#planeado-y-nunca-construido)).
+
 ## Contexto
 
 El cargador de plugins (`src/mod.ts`) comprobaba que cada plugin coincidiera con un SHA-256 de

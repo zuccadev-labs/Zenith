@@ -45,5 +45,6 @@ sesiones de usuario cuyo rol incluye `admin.role` (`superadmin` por defecto):
 ## Consecuencias
 
 - Una sesión de administrador robada gestiona clientes y licencias hasta que caduca o se cierra. Por eso la lista es
-  corta, hay auditoría y conviene `allowedIps`. Falta un segundo factor: engine-auth no lo ofrece todavía.
+  corta, hay auditoría y conviene `allowedIps`. Nota del 2027-01-01: engine-auth ya da un segundo factor;
+  exígeselo a ese rol con `engineAuth.mfa.requiredRoles`.
 - Dar o quitar el rol sigue siendo una operación de master, en la máquina del servidor.

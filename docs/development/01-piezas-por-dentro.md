@@ -34,14 +34,14 @@ que publica una capacidad. Qué piezas hay y cómo se encienden está en
 
 ### `barrits build`
 
-`deno task barrits build .` describe hoy 77 traits: los 69 de `src/traits/` y 8 de fuera (los adaptadores de
-`src/adapters/` y `src/core/server.trait.ts`). barrits 0.3.1 solo lee los JSDoc bajo una carpeta `traits/`, así que
-`barrits.config.ts` pasa esos 8 como `contracts.traits`, leídos de su mismo JSDoc. El CLI además exige una carpeta
+`deno task barrits build .` describe hoy 77 traits: los 71 de `src/traits/` y 6 de fuera (los adaptadores de
+`src/adapters/` y `src/core/server.trait.ts`). barrits 0.3.2 solo lee los JSDoc bajo una carpeta `traits/`, así que
+`barrits.config.ts` pasa esos 6 como `contracts.traits`, leídos de su mismo JSDoc. El CLI además exige una carpeta
 `barrits/`; por eso existe `zenith-backend/barrits/`, vacía. El trait de las funciones de tiempo de ejecución
 (`core/runtime-features.ts`) no aparece: se crea al arrancar, a partir de la configuración.
 
-Quedan seis avisos, que no son errores: tres adaptadores de base de datos proveen `database-crud` (a propósito: se
-elige uno), y `ZenithCloudHooks`, `ZenithJobQueue` y `ZenithWebhookManager` se crean con una función
+Quedan siete avisos, que no son errores: tres adaptadores de base de datos proveen `database-crud` (a propósito: se
+elige uno); el JSDoc de `ZenithParseConfig` nombra una capacidad, `fallback-routes`, que solo da al arrancar; y `ZenithCloudHooks`, `ZenithJobQueue` y `ZenithWebhookManager` se crean con una función
 (`createJobQueueTrait()`…) en lugar de llamar a `createTraitDescriptor` en el propio `export`.
 
 Antes las etiquetas estaban en el JSDoc del módulo, que barrits no asocia a ningún `export`, y

@@ -322,11 +322,11 @@ antes**:
 Zen.Cloud.define("guardar_bucket", async (req) => {
   await exigirAdministrador(req); // tu comprobación
   return await Zen.Files.tenants.set(req.tenantId!, {
-    bucket: req.params.bucket,
-    endpoint: req.params.servidor, // https://host; sin él, AWS S3
-    region: req.params.region, // obligatoria en AWS; Cloudflare R2 usa "auto"
-    accessKeyId: req.params.id,
-    secretAccessKey: req.params.secreto,
+    bucket: String(req.params.bucket),
+    endpoint: req.params.servidor as string | undefined, // https://host; sin él, AWS S3
+    region: req.params.region as string | undefined, // obligatoria en AWS; Cloudflare R2 usa "auto"
+    accessKeyId: String(req.params.id),
+    secretAccessKey: String(req.params.secreto),
   });
 }, { requireUser: true });
 ```

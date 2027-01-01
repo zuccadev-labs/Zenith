@@ -122,7 +122,8 @@ datos todavía puede cambiarla entera por una copia antigua; si eso te preocupa,
 ## Lo que no hace todavía
 
 - Cambiar el correo o la contraseña de otra persona: la contraseña la cambia ella con «he olvidado mi contraseña».
-- Descargar el registro o borrar lo antiguo: crece sin límite.
+- Descargar el registro, o decir aquí cuánto se guarda: crece sin límite salvo que pongas `compliance.retentionDays` en
+  `zen.config.ts` ([cómo](./70-cola-y-cache.md)).
 - Cambiar de qué otros roles toma permisos un rol: se hace en el panel de desarrollo.
 
 ## Lo que no he comprobado

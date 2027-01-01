@@ -37,7 +37,7 @@ Responde 201 con el objeto guardado y su dirección en la cabecera `Location`:
   "title": "Comprar leche",
   "done": false,
   "priority": 2,
-  "ACL": { "<id de alice>": { "r": true, "w": true } },
+  "ACL": { "<id de alice>": { "read": true, "write": true } },
   "createdAt": "2026-12-03T10:00:00.000Z",
   "updatedAt": "2026-12-03T10:00:00.000Z",
   "objectId": "6750c0ffee0000000000abcd"

@@ -279,7 +279,9 @@ Zen.Apps.define({
   // requestsPerMinute, requestsPerSecond, maxKeys, maxMembers) están siempre.
   limitsSchema: { maxRecords: { label: "Recuerdos", description: "Recuerdos guardados del cliente", min: 1 } },
   keyPolicy: (creator, requested) =>
-    requested.metadata.memory?.admin ? "Solo el operador crea keys de administración." : undefined,
+    (requested.metadata.memory as { admin?: boolean } | undefined)?.admin
+      ? "Solo el operador crea keys de administración."
+      : undefined,
 });
 ```
 

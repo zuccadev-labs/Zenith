@@ -185,6 +185,10 @@ En 2026-12 comprobé en el código que siguen ahí: los índices, `w: "majority"
 import("mongodb")` de `store.ts`; `getTests()` y el puente de `erp.test.ts`; los tres imports de `src/mod.ts`; la
 guarda `LUX_DB_URL`; y `tests/unit/mongodb-store.test.ts`.
 
+> **Nota del 2027-01-01.** De esa lista ya no están `getTests()`, `zenith-test-runner.ts`, `erp.test.ts` ni
+> `security.test.ts`: sus pruebas son hoy `Deno.test` normales. Tampoco `lux-cache.adapter.ts`, cuya caché lleva ahora la
+> pieza `cache`; `src/mod.ts` importa solo los de git y vault.
+
 ## Lo que no he comprobado
 
 - Las cifras de pruebas (178, 163, 9 ignoradas) son las de 2026-06-06; hoy el número es otro y no las he vuelto a

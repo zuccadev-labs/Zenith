@@ -239,8 +239,9 @@ authentication service refused the request.», nunca con la descripción de engi
 
 ## Códigos que todavía no llegan
 
-- De los rangos propios, hoy se emiten 301 y 303 (LiveQuery), 352 y 355 (sala de medios), 450 (CAPTCHA), 502 (un servicio
-  externo que falla), 600 y 601 (`Zen.Shell`) y 650 (sin conexión con la base). Los demás están definidos y reservados.
+- De los rangos propios, hoy se emiten 301 y 303 (LiveQuery), 352 y 355 (sala de medios), 450 (CAPTCHA), 502 (falta
+  configurar el servicio que necesita una pieza), 600 y 601 (`Zen.Shell`) y 650 (otro cambió el objeto antes). Un servicio
+  externo o una base que no responde es 100. Los demás están definidos y reservados.
 - El SDK de cliente todavía no tiene los tres códigos del rango 600 (`SHELL_COMMAND_NOT_ALLOWED`,
   `SHELL_EXECUTION_FAILED` y `PLUGIN_INITIALIZATION_ERROR`).
 - El registro de usuarios responde 105 (`INVALID_KEY_NAME`) a un campo que empieza por `_` o contiene `$` o `.`.

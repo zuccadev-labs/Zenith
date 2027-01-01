@@ -8,11 +8,15 @@ tipo: guia
 Con `GET /zen/search`, de la pieza `search`, que viene encendida:
 
 ```bash
-curl "$Z/zen/search?q=alba&types=Contact,Note&limit=20" -H "X-Parse-Session-Token: …"
+curl "$Z/zen/search?q=alba&types=Cliente,Nota&limit=20" -H "X-Parse-Session-Token: …"
 ```
 
 Responde `results` (cada objeto con `_type`, su clase, y `_score`, de mejor a peor) y `total`. Un usuario encuentra lo
 que podría leer por `/classes` y nada más. La clase necesita un esquema: se busca en sus campos `String`.
+
+¿No sale nada? Mira los permisos de la clase: una que tu sesión no puede consultar se salta sin avisar. Por eso con una
+sesión normal no salen `Contact`, `Deal` y las demás del CRM y el ERP, que se leen por sus propias rutas. Sin `types`, busca
+solo en ellas: nombra tus clases.
 
 | Cómo busca      | Qué encuentra                                    | Qué necesita                         |
 | --------------- | ------------------------------------------------ | ------------------------------------ |
@@ -77,6 +81,8 @@ Si quitas una clase de la configuración, su índice se queda como está. Bórra
 
 ## Límites
 
+- **En la base se miran los 10 primeros campos `String`** del esquema y, de cada clase, los 1.000 primeros objetos que contienen
+  el texto. Con más, `total` se queda corto y puede faltar el mejor: para clases grandes, OpenSearch.
 - 20 clases y 100 resultados por búsqueda. El texto, 128 caracteres; por significado, 2.000.
 - Por significado se usan los primeros 8.000 caracteres de cada objeto.
 - **20 búsquedas por significado al minuto** por usuario o API key, porque cada una paga un embedding: cámbialo con

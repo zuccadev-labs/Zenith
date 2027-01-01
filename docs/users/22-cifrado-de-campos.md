@@ -85,13 +85,15 @@ carpeta, en ese orden, y usa la primera que lo lista. Con `installed: true` la c
 syncbin, que ya trae las tres y su `features.json`. Si falta algo, el arranque falla con el mensaje del engine-vault,
 que dice qué pasa y en qué carpetas buscó:
 
-| Qué falta                                                                                                       | El mensaje empieza                                                                                                           |
-| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| El `features.json` (la biblioteca está)                                                                         | ``the keyring provider `hashicorp` is not installed: there is libzutool_keyring_hashicorp.so in <dir> but no features.json`` |
-| La entrada en `features.json`                                                                                   | ``the keyring provider `hashicorp` is not installed: the features.json in <dir> does not list keyring_hashicorp``            |
-| La biblioteca y su entrada, en todas las carpetas                                                               | ``the keyring provider `hashicorp` is not installed: keyring_hashicorp is in none of these folders``                         |
-| Una biblioteca cambiada: su sha256 no es el fijado                                                              | `… does not match the sha256 pinned in <dir>/features.json`                                                                  |
-| entorno del proceso de Zenith, nunca de su configuración. Usa sus variables propias, `SYNCBIN_KEYRING_VAULT_*`: |                                                                                                                              |
+| Qué falta                                          | El mensaje empieza                                                                                                           |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| El `features.json` (la biblioteca está)            | ``the keyring provider `hashicorp` is not installed: there is libzutool_keyring_hashicorp.so in <dir> but no features.json`` |
+| La entrada en `features.json`                      | ``the keyring provider `hashicorp` is not installed: the features.json in <dir> does not list keyring_hashicorp``            |
+| La biblioteca y su entrada, en todas las carpetas  | ``the keyring provider `hashicorp` is not installed: keyring_hashicorp is in none of these folders``                         |
+| Una biblioteca cambiada: su sha256 no es el fijado | `… does not match the sha256 pinned in <dir>/features.json`                                                                  |
+
+El conector lee la conexión con Vault del entorno del proceso de Zenith, nunca de su configuración. Usa sus variables
+propias, `SYNCBIN_KEYRING_VAULT_*`:
 
 | Variable                          | Qué es                                                                      |
 | --------------------------------- | --------------------------------------------------------------------------- |
@@ -146,6 +148,13 @@ retención corta y sepárala de las copias de la base de datos; lo mismo con las
 :::
 
 Para el keyring `local` todavía no hay rotación de la clave maestra.
+
+:::caution
+
+Con la pieza encendida no hay transacciones: un lote con `transaction: true` responde 400 con el código 108, toque o no un
+campo cifrado ([Todas o ninguna](./02-objetos.md#todas-o-ninguna)).
+
+:::
 
 ## Marcar un campo
 

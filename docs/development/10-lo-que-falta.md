@@ -43,7 +43,7 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
   0.1.1, sin él responde 422 «missing field `email`», y con `""`, 400 «Enter a valid e-mail address.»).
 - **Usuarios anónimos** de Parse (por diseño). El `authData` de proveedores y las llaves de acceso funcionan con
   engine-auth 0.2.3 ([Usuarios y sesiones](../users/04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
-- **Entrar con un enlace o un código por correo, o con un código por SMS.** Los códigos de engine-auth (hasta la 0.6.8)
+- **Entrar con un enlace o un código por correo, o con un código por SMS.** Los códigos de engine-auth (hasta la 0.6.9)
   solo valen para verificar el correo y para restablecer la contraseña, y ninguno abre una sesión; las cuentas no
   tienen teléfono. No lo compongo en Zenith con lo que hay (`account/code-redeem` y `account/session-issue`): esa
   sesión se saltaría el segundo factor de la cuenta y diría que vino de otra web.
@@ -112,6 +112,27 @@ Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto e
 - **Pasar a celdas** `realtime` (salas), `ratelimit`, `workflow` y `ZenithAgentOrchestrator`.
 - **CPU por celda:** las [peticiones](../users/11-celdas.md#límites-y-métricas-por-clase) se cuentan y se limitan; la CPU no,
   porque ni Deno ni workerd la dan por llamada.
+
+## Planeado y nunca construido
+
+Lo prometieron un ADR o un documento previo y no existe. No hay fecha:
+
+- **Permisos de los plugins.** El manifiesto los declara y los firma ([ADR-004](../investigations/adr/04-plugin-signing.md)),
+  pero nada los hace cumplir: un plugin corre con todo el acceso del motor.
+- **Plugins oficiales firmados**, con una raíz de confianza de Zenith y una lista de claves revocadas que se descargue. Hoy
+  una clave se revoca a mano, en el almacén de cada servidor.
+- **API keys por red:** reglas por Tor, ASN o país ([ADR-015](../investigations/adr/15-api-key-access-policy.md)). Hoy, por IP y CIDR.
+- **Rotación automática de los certificados de mTLS**, hoy a mano ([ADR-002](../investigations/adr/02-mtls.md)).
+- **La sección `webhooks` de la OpenAPI**, con el cuerpo de cada evento que sale.
+- **Métricas por OTLP** ([ADR-006](../investigations/adr/06-prometheus-remote-write-loki.md)). Hoy van por `/metrics` o
+  `remote_write`; por OTLP salen solo las trazas.
+- **Vault: certificados (PKI) y credenciales temporales de MongoDB** ([ADR-008](../investigations/adr/08-hashicorp-vault.md)). El
+  cliente sabe pedir un certificado, pero ninguna pieza lo usa.
+- **Adaptadores propios de PostgreSQL y MySQL.** PostgreSQL funciona a través de FerretDB; MySQL, no.
+- **SDK propios para móviles.** `sdk/Swift`, `sdk/Android`, `sdk/Dart` y las demás están vacías: se usan los de Parse.
+
+Y lo que funciona sin pantalla en ninguno de los dos paneles: el buzón compartido, los calendarios, los agentes, las series
+temporales, los vectores, el índice de búsqueda, las reglas de IoT, las llamadas y la CDN.
 
 ## Huecos de compatibilidad con Parse
 
@@ -333,7 +354,7 @@ cuatro cosas:
   `zenith_api_keys`, el servidor escucha en todas las interfaces y Caddy registra en su log las cabeceras con
   credenciales salvo `Authorization` y `Cookie`.
 
-Quedan sin cambiar: un campo nuevo que `addField` permite no se añade al esquema (Parse sí lo añade), la validación
+Quedaron sin cambiar entonces (lo de hoy, en [Objetos](../users/02-objetos.md)): un campo nuevo que `addField` permite no se añade al esquema (Parse sí lo añade), la validación
 del esquema solo comprueba los tipos `Number` y `Boolean`, y la pieza `runner` monta `/shell/exec` (solo master; el
 binario de `zen compile` no tiene permiso para lanzar procesos, así que no ejecuta nada).
 

@@ -111,7 +111,8 @@ mensaje genérico y el detalle va al log.
 `aud` era opcional, así que un token firmado para otra app, o cualquier JWT firmado con la misma clave, era un token
 master. Ahora `aud` tiene que ser el Application ID e `iss` `zenith-internal`. La cabecera lleva `kid` (los 16
 primeros caracteres del SHA-256 en base64url de la clave pública), y el servidor acepta la clave actual y, durante
-una rotación, `previousPublicKey`. `ZENITH_INTERNAL_TOKEN_ONE_TIME=on` guarda cada `jti` hasta que caduca, con un
+una rotación, `previousPublicKey`. `ZENITH_INTERNAL_TOKEN_ONE_TIME=on` hace que cada token valga una vez,
+también entre réplicas: su `jti` se apunta en la base de datos hasta que caduca. Cada proceso guarda además los suyos, con un
 máximo de 10 000: con la caché llena rechaza tokens nuevos en lugar de olvidar uno que podría repetirse.
 
 ## Acceso master de solo lectura

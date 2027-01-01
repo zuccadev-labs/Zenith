@@ -38,8 +38,8 @@ Zenith no entrega avisos por su cuenta: se los pasa a engine-push.
 - Un solo daemon entrega los avisos de todo el ecosistema, y Zenith lo llama igual que el hub y zagent.
 - Queda pendiente:
   - rutas para que un usuario gestione sus propias suscripciones (hoy, desde Cloud Code con `enginePush.subscribe`);
-  - el correo transaccional (restablecer la contraseña y verificar el correo), que sigue en el adaptador de Postal,
-    porque necesita HTML y remitente propio.
+  - el correo transaccional (restablecer la contraseña y verificar el correo), que no va por engine-push
+    porque necesita HTML y remitente propio. Sale por Amazon SES o por el `EmailAdapter` de la app; el de Postal se quitó.
 
 ## Verificación
 

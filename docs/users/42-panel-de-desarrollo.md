@@ -67,9 +67,10 @@ Sin usuarios, el panel solo escucha en tu máquina y entra cualquiera que esté 
 | `apps[].mediaHosts`                                         | De qué servidores puede mostrar imágenes, vídeo y audio (abajo)                |
 | `apps[].actionHosts`                                        | A qué servidores pueden llamar los botones del panel de información (abajo)    |
 | `apps[].captcha`                                            | El CAPTCHA que pide tu Zenith para entrar con una cuenta (abajo)               |
-| `apps[].production`, `iconName`, `iconsFolder`              | Marca de producción y logotipo                                                 |
+| `apps[].production`, `iconName`                             | Marca de producción y el archivo del logotipo, dentro de `iconsFolder`         |
 | `apps[].primaryBackgroundColor`, `secondaryBackgroundColor` | Dos colores para distinguir la app en la lista y en su menú                    |
 | `users[].readOnly`, `users[].apps`                          | Quién solo mira, y qué apps ve cada cual                                       |
+| `iconsFolder`                                               | La carpeta de los logotipos. Una para todo el panel, no una por app            |
 | `host`, `port`, `mountPath`                                 | Dónde escucha: `127.0.0.1`, `4040` y la raíz                                   |
 | `sslKey`, `sslCert`, `trustProxy`, `allowInsecureHTTP`      | HTTPS propio, un proxy delante, o aceptar HTTP desde fuera                     |
 | `cookieSessionSecret`, `cookieSessionMaxAge`                | Clave de las sesiones (32 caracteres; la misma en cada réplica) y cuánto duran |
@@ -430,6 +431,12 @@ carpeta entera en `/config` y deja que el usuario 1993 escriba en ella.
   sus valores, no la suma repartida entre los campos.
 - La consola de JavaScript no sube archivos: hazlo desde la clase.
 - La sección de seguridad añade a `/security` un repaso propio de los permisos de tus clases, con un enlace a cada una.
+
+## Lo que no tiene pantalla
+
+Funciona por la API o desde Cloud Code, pero ninguno de los dos paneles lo enseña: el buzón compartido y los calendarios, los
+agentes y sus conversaciones, las series temporales, las colecciones de vectores, los índices de búsqueda, las reglas de
+alertas de IoT, las llamadas y sus grabaciones, y la CDN.
 
 ## Lo que no he comprobado
 
