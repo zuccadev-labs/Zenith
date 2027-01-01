@@ -16,16 +16,17 @@ Deno.test("router: each request runs in its own context (app and user, never mas
   const dispatch = router.dispatch();
   const call = (ctx: any) => dispatch(new Request("http://x/ctx"), ctx).then((r) => r.json());
   const [ana, master] = await Promise.all([
-    call({ appId: "a1", auth: { userId: "ana", roles: [] } }),
+    call({ appId: "a1", clientIp: "203.0.113.9", auth: { userId: "ana", roles: [] } }),
     call({ appId: "a2", masterKey: true }),
   ]);
   // The principal rides along (Zen.Cloud.run keeps it); never a master one.
   assertEquals(ana, {
     appId: "a1",
     auth: { userId: "ana", roles: [] },
+    client: { ip: "203.0.113.9" },
     principal: { kind: "user", userId: "ana", roles: [] },
   });
-  assertEquals(master, { appId: "a2" });
+  assertEquals(master, { appId: "a2", client: {} });
   assertEquals(zenithContext.getStore(), undefined, "nothing leaks outside the request");
 });
 

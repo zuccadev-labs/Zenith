@@ -41,6 +41,9 @@ const CREDENTIALS: Record<string, string> = {
 /** Body fields the SDK sends that Zenith has no use for. */
 const DROPPED = new Set(["_method", "_MaintenanceKey"]);
 const METHODS = new Set(["GET", "POST", "PUT", "DELETE"]);
+/** Whether a field of the body says who or how, and is not data (parse/mod.ts). */
+export const isRequestField = (k: string): boolean =>
+  Object.hasOwn(CREDENTIALS, k) || DROPPED.has(k) || k === "_context";
 
 /** The route of a file upload (POST /files/:filename). */
 const FILE_UPLOAD = /^\/files\/[^/]+$/;

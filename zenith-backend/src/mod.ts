@@ -162,6 +162,7 @@ import {
 import { forgetApp } from "./core/app-scope.ts";
 import { zenithContext } from "./core/context.ts";
 import { loadCloud, type ZenithCloud } from "./core/cloud-loader.ts";
+import { setAppHandler } from "./core/in-process.ts";
 export type { ZenithCloud, ZenithCloudFunction } from "./core/cloud-loader.ts";
 import { EVENT_JOB_TYPE } from "./core/cloud-events.ts";
 import {
@@ -1758,6 +1759,8 @@ async function bootZenithApp(
       if (info?.remoteAddr) peer.__socketAddr ??= info.remoteAddr;
       return route(req);
     });
+
+    if (route) setAppHandler(config.appId, route);
 
     // Last: a call can arrive as soon as it listens.
     const grpc = engineCaps["grpc"] as GrpcService | undefined;

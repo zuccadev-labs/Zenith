@@ -34,28 +34,29 @@ de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-pa
 
 ## Lo que cambia a propósito
 
-| En Parse Server                                      | En Zenith                                              |
-| ---------------------------------------------------- | ------------------------------------------------------ |
-| La master key vale desde cualquier sitio             | Solo desde la máquina del servidor                     |
-| Un cliente crea una clase al guardar en ella         | La clase tiene que estar definida antes                |
-| Un objeto sin ACL es público                         | Es solo de quien lo crea                               |
-| Una función de Cloud Code la llama cualquiera        | Solo la master key, salvo que la abras                 |
-| Las contraseñas están en `_User`                     | Las cuentas están en engine-auth; `_User` es el perfil |
-| La master key crea usuarios en `/classes/_User`      | La cuenta se crea con `POST /users`; `password` da 501 |
-| `GET /login?username=…`                              | Solo `POST /login`: responde 405 a `GET`               |
-| Una REST API key única                               | API keys con scopes, lista de IP y rotación            |
-| Crear y actualizar responden con unos pocos campos   | Responden con el objeto entero                         |
-| Un hook `after*` que falla puede romper la petición  | Se registra en el log y no deshace nada                |
-| Sin sesión se lee un objeto sin ACL                  | Sin sesión solo se lee lo que tiene `*` en el ACL      |
-| El CLP por defecto deja escribir sin sesión          | Escribir sin sesión pide un CLP `*` puesto a propósito |
-| La URL de un archivo vale para siempre               | Es firmada, caduca en una hora y se renueva al leer    |
-| Un archivo lo lee quien tenga su URL                 | Solo quien sube, salvo `files.publicRead` o su ACL     |
-| Cambiar la contraseña con `PUT /users/<id>`          | Responde 501: la contraseña está en engine-auth        |
-| El registro (`POST /users`) cabe en un `/batch`      | Se manda solo: dentro de un lote responde 119          |
-| Escucha en el puerto 1337 por defecto                | En el 1409 (`ZENITH_PORT` lo cambia)                   |
-| `request.headers` trae todas las cabeceras           | Llega sin credenciales                                 |
-| El primer valor de un campo fija su tipo             | Solo se comprueba lo que declara el esquema            |
-| Un `{"__type": "Object"}` donde va un puntero da 111 | Se guarda como su puntero                              |
+| En Parse Server                                                 | En Zenith                                              |
+| --------------------------------------------------------------- | ------------------------------------------------------ |
+| La master key vale desde cualquier sitio                        | Solo desde la máquina del servidor                     |
+| Un cliente crea una clase al guardar en ella                    | La clase tiene que estar definida antes                |
+| Un objeto sin ACL es público                                    | Es solo de quien lo crea                               |
+| Una función de Cloud Code la llama cualquiera                   | Solo la master key, salvo que la abras                 |
+| El tamaño de los archivos se limita con `maxUploadSize` (20 MB) | Con `files.maxBytes`, en bytes (10 MiB)                |
+| Las contraseñas están en `_User`                                | Las cuentas están en engine-auth; `_User` es el perfil |
+| La master key crea usuarios en `/classes/_User`                 | La cuenta se crea con `POST /users`; `password` da 501 |
+| `GET /login?username=…`                                         | Solo `POST /login`: responde 405 a `GET`               |
+| Una REST API key única                                          | API keys con scopes, lista de IP y rotación            |
+| Crear y actualizar responden con unos pocos campos              | Responden con el objeto entero                         |
+| Un hook `after*` que falla puede romper la petición             | Se registra en el log y no deshace nada                |
+| Sin sesión se lee un objeto sin ACL                             | Sin sesión solo se lee lo que tiene `*` en el ACL      |
+| El CLP por defecto deja escribir sin sesión                     | Escribir sin sesión pide un CLP `*` puesto a propósito |
+| La URL de un archivo vale para siempre                          | Es firmada, caduca en una hora y se renueva al leer    |
+| Un archivo lo lee quien tenga su URL                            | Solo quien sube, salvo `files.publicRead` o su ACL     |
+| Cambiar la contraseña con `PUT /users/<id>`                     | Responde 501: la contraseña está en engine-auth        |
+| El registro (`POST /users`) cabe en un `/batch`                 | Se manda solo: dentro de un lote responde 119          |
+| Escucha en el puerto 1337 por defecto                           | En el 1409 (`ZENITH_PORT` lo cambia)                   |
+| `request.headers` trae todas las cabeceras                      | Llega sin credenciales                                 |
+| El primer valor de un campo fija su tipo                        | Solo se comprueba lo que declara el esquema            |
+| Un `{"__type": "Object"}` donde va un puntero da 111            | Se guarda como su puntero                              |
 
 Cada fila tiene su explicación en la página del tema: [Seguridad](./05-seguridad.md) para la master key, el ACL,
 los CLP, las lecturas sin sesión y las API keys; [Objetos](./02-objetos.md) para las respuestas;
@@ -78,8 +79,42 @@ calla o falla:
 
 ### Cloud Code
 
-Tus archivos de `cloud/` no corren sin cambios. Los nombres son los mismos (`define`, `beforeSave`, `afterFind`…), pero no hay un
-`Parse` global y los objetos llegan como datos, no como `Parse.Object`:
+Tienes dos caminos: seguir con tu `main.js` o pasarlo a `Zen.Cloud`.
+
+#### Seguir con tu `main.js`
+
+Deja tu archivo en `cloud/main.js` y crea a su lado `cloud/main.ts`:
+
+```ts title="cloud/main.ts"
+import Parse from "npm:parse@8/node";
+import { useParse } from "jsr:@zuccadev-labs/zenith/parse";
+
+useParse(Parse, { openFunctions: true });
+Object.assign(globalThis, { Parse });
+await import("./main.js");
+```
+
+- **Funciona:** `Parse.Cloud.define` y `job`, los triggers de objetos, de consultas y de sesión, y `Parse.Query`, `save()`,
+  `destroy()`, `Parse.File` y `Parse.Cloud.run` dentro de ellos, con `useMasterKey` o con la sesión del usuario.
+- **`openFunctions: true`** deja que cualquiera llame a una función cuyo validador no dice quién puede, como en Parse Server.
+  Sin esa opción, esas funciones son solo para la master key.
+- **La master key no viaja:** `useMasterKey: true` vale dentro de Cloud Code aunque el servidor no la acepte por HTTP.
+
+Lo que cambia:
+
+| Qué                                                               | En Zenith                                                                  |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `require(…)` y `module.exports` en tu código                      | Deno los lee si el archivo se llama `.cjs`; en un `.js`, usa `import`      |
+| `request.user.getSessionToken()`                                  | Da una marca que solo vale en las llamadas de esa petición, no el token    |
+| Triggers de LiveQuery y de archivos                               | Dan un error al arrancar: escríbelos con `Zen.Cloud`                       |
+| Cambiar una relación en `beforeSave`                              | Da un error: hazlo en `afterSave`                                          |
+| `include`, `select`, `exclude` o `readPreference` en `beforeFind` | Dan un error: ahí solo cambian el filtro, el orden, `limit` y `skip`       |
+| Una función que se llama a sí misma                               | Se corta a las 32 llamadas                                                 |
+| Dos apps en el mismo proceso                                      | Cada una con su propio archivo: Deno carga un mismo `main.js` una sola vez |
+
+#### Pasarlo a `Zen.Cloud`
+
+Los nombres son los mismos (`define`, `beforeSave`, `afterFind`…) y los objetos llegan como datos, no como `Parse.Object`:
 
 | En Parse Server                                        | En Zenith                                                                              |
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------- |
@@ -335,6 +370,8 @@ Parse Server sin pasarla por `zen parse import` no está probado.
 
 ## Lo que no he comprobado
 
+- `useParse` con el Cloud Code de una app en producción ni en un binario de `zen compile`: la prueba usa `npm:parse` 8.7.2
+  y un `main.js` escrito para ella.
 - `zen parse import --accounts` con el `authData` de una base escrita por un Parse Server real: la prueba usa una base
   que imita la suya (`_auth_data_<proveedor>` con `id` y token, y uno a `null`). La vinculación de lo importado, contra
   engine-auth 0.2.3 real por su socket, con un proveedor OpenID Connect local, no con Google, Apple ni GitHub.

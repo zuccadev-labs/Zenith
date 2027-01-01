@@ -51,6 +51,7 @@ import {
   type ZenWorkflowsAPI,
 } from "./cloud-registrations.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
+import { forgetAppHandler } from "./in-process.ts";
 import {
   applySchema,
   checkSchemaUpdate,
@@ -4435,6 +4436,7 @@ export function setEngine(appId: string, engine: Engine): void {
 export function removeApp(appId: string): void {
   if (lastEngine === engines.get(appId)) lastEngine = null;
   engines.delete(appId);
+  forgetAppHandler(appId);
   ZenAppRegistry.delete(appId);
   forgetApp(appId);
 }
