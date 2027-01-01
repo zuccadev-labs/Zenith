@@ -1,4 +1,4 @@
-/** Sessions signed out before they expired. In this process, and in a file when there is one, for the next start. */
+/** What no longer lets anyone in: sessions signed out before they expired and one-time codes already used. In this process, and in a file when there is one, for the next start. */
 export class Revoked {
   readonly #until = new Map<string, number>();
   readonly #file?: string;
@@ -24,7 +24,12 @@ export class Revoked {
     return this.#until.has(sid);
   }
 
-  /** `exp`, in seconds, is when the session would have ended on its own. */
+  /** The `exp` it was added with, or 0. */
+  until(key: string): number {
+    return this.#until.get(key) ?? 0;
+  }
+
+  /** `exp`, in seconds, is when it would have ended on its own. */
   async add(sid: string, exp: number): Promise<void> {
     const now = Date.now() / 1000;
     for (const [old, until] of this.#until) if (until < now) this.#until.delete(old);
@@ -36,7 +41,7 @@ export class Revoked {
         await Deno.writeTextFile(`${file}.new`, JSON.stringify(Object.fromEntries(this.#until)), { mode: 0o600 });
         await Deno.rename(`${file}.new`, file);
       } catch {
-        console.warn(`[dashboard] ${file} cannot be written: a restart forgets who signed out.`);
+        console.warn(`[dashboard] ${file} cannot be written: a restart forgets who signed out and the codes used.`);
       }
     });
     await this.#writing;

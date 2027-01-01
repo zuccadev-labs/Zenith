@@ -35,6 +35,9 @@ const FORMAT = { day: "%Y-%m-%d", month: "%Y-%m", year: "%Y" };
 /** Fields a view can group by. */
 export const groupable = (f: Field): boolean => ["String", "Number", "Boolean", "Date", "Pointer"].includes(f.type);
 
+/** The most groups a view asks for. */
+export const MAX_GROUPS = 500;
+
 export function pipelineOf(source: Source): Record<string, unknown>[] {
   if (source.kind === "pipeline") return source.pipeline;
   if (source.kind === "function") return [];
@@ -47,7 +50,7 @@ export function pipelineOf(source: Source): Record<string, unknown>[] {
       },
     },
     { $sort: bucket ? { _id: 1 } : { value: -1, _id: 1 } },
-    { $limit: 500 },
+    { $limit: MAX_GROUPS },
   ];
 }
 

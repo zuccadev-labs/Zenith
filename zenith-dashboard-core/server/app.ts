@@ -87,8 +87,6 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
   for (const { appId, config: own } of config.apps) {
     if (own) settingsClasses.set(appId, [...(settingsClasses.get(appId) ?? []), own.className]);
   }
-  /** The last one-time code step of each user. */
-  const usedSteps = new Map<string, number>();
   const cookiePath = config.mountPath || "/";
   // The same work for a user that does not exist, so the answer's time does not tell which ones do.
   const decoy = config.users.length ? hashPassword(crypto.randomUUID()) : null;
@@ -168,11 +166,14 @@ export function createDashboard({ config, distDir, audit, wait: hold = sleep }: 
         digits: user.mfaDigits,
         period: user.mfaPeriod,
       });
-      if (step === null || step <= (usedSteps.get(user.user) ?? -1)) {
+      // When the last code stops being valid: only a later one gets in, also after a restart.
+      const used = `otp:${user.user}`;
+      const until = ((step ?? 0) + 2) * (user.mfaPeriod ?? 30);
+      if (step === null || until <= revoked.until(used)) {
         log({ ...event, "event.outcome": "failure", reason: "otp" });
         return wrong("Wrong one-time code.", "bad_otp");
       }
-      usedSteps.set(user.user, step);
+      await revoked.add(used, until);
     }
     byAddress.clear(client.ip);
     byPair.clear(pair);

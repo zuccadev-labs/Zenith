@@ -287,6 +287,8 @@ export class ZenithERP {
     async list(options: ERPListOptions = {}): Promise<ERPListResult<ERPEmployee>> {
       const params: Record<string, any> = {};
       if (options.limit !== undefined) params.limit = options.limit;
+      if (options.skip  !== undefined) params.skip  = options.skip;
+      if (options.order !== undefined) params.order = options.order;
       if (options.where !== undefined) params.where = options.where;
       return RESTController.request("GET", "/zen/erp/employees", params, MASTER);
     },

@@ -1,18 +1,19 @@
 /** A customer: what it is called and how it stands, its people, its licences and what it uses. */
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useState } from "react";
-import { Alert, Badge, Button, ConfirmDialog, DescriptionList, EmptyState, Field, Input, Item, ItemGroup, useToast } from "@zuccadev-labs/zuix/zui";
+import { Alert, Badge, Button, ConfirmDialog, DescriptionList, EmptyState, Field, Input, Item, ItemGroup, Pagination, useToast } from "@zuccadev-labs/zuix/zui";
 import { Ask } from "../books/Ask";
 import { useFormat } from "../format";
 import { texts } from "../i18n";
 import { zenithAtom } from "../state";
+import { PAGE } from "../ui/list";
 import { Loaded } from "../ui/Loaded";
 import { Screen } from "../ui/Screen";
 import { useLinks } from "../ui/links";
 import { useQuickTask } from "../ui/use-task";
 import { CustomerAiPanel } from "./Ai";
 import { CustomerBucketPanel } from "./Bucket";
-import { allowsAtom, appsAtom, type Customer, customerAtom, customerLicencesAtom, customerPath, goneAtom, nameOfApp } from "./data";
+import { allowsAtom, appsAtom, type Customer, customerAtom, customerLicencesAtom, customerLicencesPageAtom, customerPath, goneAtom, nameOfApp } from "./data";
 import { LicenceForm } from "./LicenceForm";
 import { LicenceMenu, useTerm } from "./Licences";
 import { Members } from "./People";
@@ -87,6 +88,7 @@ function LicencesOf({ customer }: { customer: Customer }) {
   const allows = useAtomValue(allowsAtom);
   const list = useAtomValue(customerLicencesAtom);
   const reload = useSetAtom(customerLicencesAtom);
+  const [page, setPage] = useAtom(customerLicencesPageAtom);
   const apps = useAtomValue(appsAtom).data ?? [];
   const [creating, setCreating] = useState(false);
   if (list.data === null) return null;
@@ -98,10 +100,11 @@ function LicencesOf({ customer }: { customer: Customer }) {
       </div>
       <Loaded of={list} reload={reload} rows={2}>
         {(all) =>
-          all!.length
+          all!.count
             ? (
+              <>
               <ItemGroup divided aria-label={c("licences")}>
-                {all!.map((l) => (
+                {all!.results.map((l) => (
                   <Item
                     key={l.objectId}
                     size="sm"
@@ -117,6 +120,8 @@ function LicencesOf({ customer }: { customer: Customer }) {
                   />
                 ))}
               </ItemGroup>
+              {all!.count > PAGE ? <Pagination page={page} pageCount={Math.ceil(all!.count / PAGE)} onPageChange={setPage} /> : null}
+              </>
             )
             : <p className="quiet">{t("noLicencesHere")}</p>}
       </Loaded>

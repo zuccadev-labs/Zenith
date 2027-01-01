@@ -215,10 +215,10 @@ export type { CSVImportResult, CSVSupportedClass } from "./automation/ZenithAuto
 
 // ─── Fase 3: Email / Calendar / Automation ───────────────────────────────────
 export { ZenithEmail } from "./comms/ZenithEmailCalendar.js";
-export type { EmailChannel, MessageThread, EmailMessage } from "./comms/ZenithEmailCalendar.js";
+export type { EmailChannel, EmailChannelInput, EmailSyncResult, MessageThread, EmailMessage } from "./comms/ZenithEmailCalendar.js";
 
 export { ZenithCalendar } from "./comms/ZenithEmailCalendar.js";
-export type { CalendarChannel, CalendarEvent, CalendarSlot } from "./comms/ZenithEmailCalendar.js";
+export type { CalendarChannel, CalendarChannelInput, CalendarSyncResult, CalendarEvent, CalendarSlot } from "./comms/ZenithEmailCalendar.js";
 
 export { ZenithAutomation } from "./automation/ZenithAutomationCSV.js";
 export type {

@@ -109,7 +109,7 @@ export class ZenithCSV {
 
   /** Esquema de clases y campos disponibles para Import/Export */
   async schema(): Promise<{ classes: Array<{ name: string; fields: string[]; required: string[] }> }> {
-    return await RESTController.send("GET", "/zen/csv/schema");
+    return await RESTController.send("GET", "/zen/csv/schema", { useMasterKey: true });
   }
 
   /**
@@ -136,14 +136,17 @@ export class ZenithCSV {
   /**
    * Exportar registros como CSV y descargar el blob.
    * En browser, dispara descarga automática. En Node/Deno retorna el texto.
+   * Con la master key en `Zenith.initialize`, cualquier clase; con la sesión de una persona, lo que ella puede leer, y
+   * nada de las clases del CRM y del ERP.
    */
   async export(
-    className: CSVSupportedClass,
+    className: CSVSupportedClass | (string & {}),
     opts?: { filter?: object; fields?: string[]; filename?: string }
   ): Promise<string> {
     const text: string = await RESTController.send("GET", `/zen/csv/export/${enc(className)}`, {
       query: { filter: opts?.filter, fields: opts?.fields?.join(",") },
       as: "text",
+      useMasterKey: true,
     });
 
     // Browser: disparar descarga

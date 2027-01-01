@@ -58,9 +58,9 @@ float    simTemperature = 22.0f;  // Simulación de sensor DHT22
 // ── CALLBACK DE COMANDOS ─────────────────────────────────────────────────────
 
 /**
- * Se llama cuando el backend envía un comando al dispositivo.
- * Ejemplo: POST /iot/devices/esp32-factory-01/command
- *          Body: {"action": "SET_LED", "r": 255, "g": 0, "b": 0}
+ * Se llama cuando llega un comando al dispositivo. Zenith no los envía: publícalo tú en el broker.
+ * Ejemplo: tema zenith/commands/my-factory/esp32-factory-01
+ *          mensaje {"action": "SET_LED", "r": 255, "g": 0, "b": 0}
  */
 void onZenithCommand(const char* commandType, JsonDocument& payload) {
   Serial.print("[CMD] Received: ");
@@ -187,14 +187,8 @@ void loop() {
         temperature, humidity, pressure, current);
     }
 
-    // ── Detección de anomalía → Alert ────────────────────────────────────
+    // ── Anomalía: aquí solo cambia el LED. Para que Zenith avise, crea una regla con POST /iot/rules ──
     if (temperature > ALERT_TEMP_THRESHOLD) {
-      device.sendAlert(
-        "HIGH_TEMPERATURE",    // Código de alerta (mapea al backend)
-        "critical",            // Severidad
-        temperature,           // Valor actual
-        ALERT_TEMP_THRESHOLD   // Umbral
-      );
       // LED rojo = alerta
       analogWrite(PIN_LED_R, 255);
       analogWrite(PIN_LED_G, 0);

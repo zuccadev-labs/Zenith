@@ -10,7 +10,7 @@ import { useLinks } from "../ui/links";
 import { useQuickTask } from "../ui/use-task";
 import { BOOKS, DEAL_STAGES, routeOf } from "./definitions";
 import { useMoney } from "./show";
-import { askerOf, nameOf, type Page, viewOf, whereOf } from "./state";
+import { askerOf, LINKED, nameOf, type Page, viewOf, whereOf } from "./state";
 import { bookTexts, valueLabel } from "./texts";
 
 export const boardViewAtom = atom<"board" | "list">("board");
@@ -30,9 +30,10 @@ const boardAtom = resourceAtom<Column[]>((get, signal) => {
   const ask = get(askerOf);
   if (!ask) return undefined;
   const { q, filters: { stage: _all, ...filters } } = get(viewOf("deals"));
+  let cut = false;
   return (async () => {
     const [where, summary] = await Promise.all([
-      whereOf(book, { q, filters }, { ...ask, signal }),
+      whereOf(book, { q, filters }, { ...ask, signal, onCut: () => (cut = true) }),
       ask.zenith.call<Summary>("/admin/crm/pipeline/summary", { signal }),
     ]);
     // The stages everyone has, and the ones this business made up.
@@ -40,10 +41,13 @@ const boardAtom = resourceAtom<Column[]>((get, signal) => {
     const narrowed = Object.keys(where).length > 0;
     return await Promise.all(stages.map(async (stage) => ({
       stage,
-      page: await ask.zenith.call<Page>(routeOf(book), {
-        query: { where: JSON.stringify({ $and: [where, { stage }] }), order: "-updatedAt", limit: PER_STAGE, count: 1 },
-        signal,
-      }),
+      page: {
+        ...await ask.zenith.call<Page>(routeOf(book), {
+          query: { where: JSON.stringify({ $and: [where, { stage }] }), order: "-updatedAt", limit: PER_STAGE, count: 1 },
+          signal,
+        }),
+        cut,
+      },
       // What a whole stage adds up to says nothing of a search.
       totals: narrowed ? [] : summary.stages.find((s) => s.stage === stage)?.totals ?? [],
     })));
@@ -90,6 +94,7 @@ function Columns({ columns }: { columns: Column[] }) {
   const cut = columns.filter((x) => x.page.count > x.page.results.length);
   return (
     <>
+      {columns.some((x) => x.page.cut) ? <p className="quiet">{t("linkedCut", { n: LINKED })}</p> : null}
       <KanbanBoard
         label={t("board")}
         columns={shown}

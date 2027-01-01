@@ -204,6 +204,7 @@ export class ZenithCRM {
       if (options.skip  !== undefined) params.skip  = options.skip;
       if (options.order !== undefined) params.order = options.order;
       if (options.where !== undefined) params.where = options.where;
+      if (options.count)               params.count = "1";
       return RESTController.request("GET", "/zen/crm/leads", params);
     },
 
@@ -258,6 +259,7 @@ export class ZenithCRM {
       if (options.skip  !== undefined) params.skip  = options.skip;
       if (options.order !== undefined) params.order = options.order;
       if (options.where !== undefined) params.where = options.where;
+      if (options.count)               params.count = "1";
       return RESTController.request("GET", "/zen/crm/deals", params);
     },
 

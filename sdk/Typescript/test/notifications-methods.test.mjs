@@ -31,3 +31,16 @@ test("markAllRead uses POST on /zen/notifications/read-all", async () => {
   const calls = await capture(() => new ZenithNotifications(Zenith).markAllRead());
   assert.deepEqual(calls, [{ url: "http://zenith.invalid/zen/notifications/read-all", method: "POST" }]);
 });
+
+test("subscribe hands over each notification, without the envelope of the stream", async () => {
+  const sent = { objectId: "n1", type: "info", body: "Hola", isRead: false };
+  const original = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(`: heartbeat\n\ndata: ${JSON.stringify({ event: "notification", data: sent })}\n\n`, { headers: { "content-type": "text/event-stream" } });
+  try {
+    const got = await new Promise((resolve, reject) => new ZenithNotifications(Zenith).subscribe(resolve, reject));
+    assert.deepEqual(got, sent);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

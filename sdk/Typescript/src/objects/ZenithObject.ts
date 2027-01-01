@@ -28,6 +28,23 @@ function toWire(value: any): any {
   return Array.isArray(value?.objects) && value.__op ? { ...value, objects: value.objects.map(toWire) } : value;
 }
 
+/** `list` and the elements of `more` it does not have; two references to the same object are the same element. */
+function union(list: any[], more: any[]): any[] {
+  const seen = new Set(list.map((x) => JSON.stringify(toWire(x))));
+  const added = more.filter((x) => {
+    const key = JSON.stringify(toWire(x));
+    return !seen.has(key) && seen.add(key);
+  });
+  return [...list, ...added];
+}
+
+/** The list a field holds, empty without one. */
+function listOf(key: string, value: any): any[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`"${key}" is not a list.`);
+  return value;
+}
+
 /**
  * @class ZenithObject
  * Core data model for Zenith. Full parity with Parse.Object.
@@ -137,20 +154,23 @@ export class ZenithObject<F extends object = Record<string, any>> {
   public set(fields: { [K in WritableName<F>]?: WritableValue<F[K]> }): this;
   public set(keyOrObj: string | Record<string, any>, value?: any): this {
     if (typeof keyOrObj === "string") {
-      this._attributes[keyOrObj] = value;
-      this._dirty.add(keyOrObj);
+      this._assign(keyOrObj, value);
     } else {
       for (const k in keyOrObj) {
         if (k === "objectId") this.objectId = keyOrObj[k];
         else if (k === "createdAt") this.createdAt = ZenithObject.parseApiDate(keyOrObj[k]);
         else if (k === "updatedAt") this.updatedAt = ZenithObject.parseApiDate(keyOrObj[k]);
-        else {
-          this._attributes[k] = keyOrObj[k];
-          this._dirty.add(k);
-        }
+        else this._assign(k, keyOrObj[k]);
       }
     }
     return this;
+  }
+
+  /** A new value, which replaces any operation still to save on the field. */
+  private _assign(key: string, value: any): void {
+    this._attributes[key] = value;
+    delete this._pendingOps[key];
+    this._dirty.add(key);
   }
 
   public unset(key: WritableName<F>): this {
@@ -174,18 +194,39 @@ export class ZenithObject<F extends object = Record<string, any>> {
   // ─── Atomic Operations ────────────────────────────────────────────────────
 
   /**
+   * Adds an operation to what the field has to save, merged as Parse does: over a value not saved yet it gives another
+   * value, and over one of its kind a single operation (`join`). Parse cannot merge two different ones either: it throws.
+   * The field holds the result (`apply`) at once.
+   */
+  private _operate(key: string, op: FieldOperation, apply: (value: any) => any, join: (earlier: FieldOperation) => FieldOperation): this {
+    const earlier = this._pendingOps[key];
+    const unset = earlier?.__op === "Delete";
+    if (earlier && !unset && earlier.__op !== op.__op) {
+      throw new Error(`"${key}" has a pending ${earlier.__op}: call save() before ${op.__op}.`);
+    }
+    if (unset && op.__op === "Remove") return this;
+    const sendsValue = unset || (!earlier && (this._dirty.has(key) || (!this.objectId && key in this._attributes)));
+    this._attributes[key] = apply(this._attributes[key]);
+    if (sendsValue) delete this._pendingOps[key];
+    else this._pendingOps[key] = earlier ? join(earlier) : op;
+    this._dirty.add(key);
+    return this;
+  }
+
+  /**
    * Atomically increments a numeric field.
    * @example score.increment("score", 100);
    */
   public increment(key: WritableName<F>, amount = 1): this {
-    const existing = this._pendingOps[key];
-    if (existing?.__op === "Increment") {
-      this._pendingOps[key] = { __op: "Increment", amount: existing.amount + amount };
-    } else {
-      this._pendingOps[key] = { __op: "Increment", amount };
-    }
-    this._dirty.add(key);
-    return this;
+    return this._operate(
+      key,
+      { __op: "Increment", amount },
+      (value) => {
+        if (value !== undefined && value !== null && typeof value !== "number") throw new Error(`"${key}" is not a number.`);
+        return (value ?? 0) + amount;
+      },
+      (earlier) => ({ __op: "Increment", amount: earlier.amount + amount }),
+    );
   }
 
   public decrement(key: WritableName<F>, amount = 1): this {
@@ -196,18 +237,25 @@ export class ZenithObject<F extends object = Record<string, any>> {
    * Atomically adds elements to an array field, only if not already present.
    */
   public addUnique(key: WritableName<F>, objects: any[]): this {
-    this._pendingOps[key] = { __op: "AddUnique", objects };
-    this._dirty.add(key);
-    return this;
+    return this._operate(
+      key,
+      { __op: "AddUnique", objects },
+      (value) => union(listOf(key, value), objects),
+      (earlier) => ({ __op: "AddUnique", objects: union(earlier.objects, objects) }),
+    );
   }
 
   /**
    * Atomically removes elements from an array field.
    */
   public remove(key: WritableName<F>, objects: any[]): this {
-    this._pendingOps[key] = { __op: "Remove", objects };
-    this._dirty.add(key);
-    return this;
+    const gone = new Set(objects.map((x) => JSON.stringify(toWire(x))));
+    return this._operate(
+      key,
+      { __op: "Remove", objects },
+      (value) => listOf(key, value).filter((x) => !gone.has(JSON.stringify(toWire(x)))),
+      (earlier) => ({ __op: "Remove", objects: union(earlier.objects, objects) }),
+    );
   }
 
   // ─── Private helpers ──────────────────────────────────────────────────────
@@ -248,6 +296,10 @@ export class ZenithObject<F extends object = Record<string, any>> {
     if (this.objectId) {
       const res = await RESTController.request("PUT", `/classes/${this.className}/${this.objectId}`, payload, options);
       if (res.updatedAt) this.updatedAt = new Date(res.updatedAt);
+      // What an operation left: others may have written the field too.
+      for (const key in this._pendingOps) {
+        if (res[key] !== undefined) this._attributes[key] = res[key];
+      }
     } else {
       // For new objects, send all attributes
       const all = Object.fromEntries(Object.entries(this._attributes).map(([k, v]) => [k, toWire(v)]));
@@ -255,8 +307,7 @@ export class ZenithObject<F extends object = Record<string, any>> {
       this._hydrate(res);
     }
 
-    this._dirty.clear();
-    this._pendingOps = {};
+    this._settled();
     return this;
   }
 
@@ -292,7 +343,14 @@ export class ZenithObject<F extends object = Record<string, any>> {
 
   // ─── Internals ────────────────────────────────────────────────────────────
 
-  private _hydrate(data: Record<string, any>): void {
+  /** Nothing left to save: the server has every field as it is here. */
+  protected _settled(): void {
+    this._dirty.clear();
+    this._pendingOps = {};
+  }
+
+  /** Takes what the server said, which is not a change to save. */
+  protected _hydrate(data: Record<string, any>): void {
     for (const k in data) {
       if (k === "objectId") this.objectId = data[k];
       else if (k === "createdAt") this.createdAt = ZenithObject.parseApiDate(data[k]);
