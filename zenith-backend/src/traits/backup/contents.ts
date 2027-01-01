@@ -41,7 +41,7 @@ export const OWN_PART = "it has its own part of the backup";
 
 /** Why each of the others stays out. Any other server class: {@link UNKNOWN}. */
 const LEFT_OUT = new Map<string, string>([
-  ...because(OWN_PART, "_SCHEMA", "_GlobalConfig"),
+  ...because(OWN_PART, "_SCHEMA", "_GlobalConfig", "_Config"),
   ...because(
     "sessions, invitations and codes: they are asked for again",
     ...["_Session", "_SessionHandoff", "_DeviceAuthorization", "_AuthPurgeSync"],

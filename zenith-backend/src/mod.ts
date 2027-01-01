@@ -146,7 +146,6 @@ import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
 import { noStoredPasswordsMigration } from "./migrations/003_no_stored_passwords.ts";
 import { polygonsAsGeoJsonMigration } from "./migrations/004_polygons_as_geojson.ts";
-import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
 import {
@@ -1486,7 +1485,6 @@ async function bootZenithApp(
         "[Zenith] e2eeMedia: device public keys at /e2ee/keys. The /sframe/rooms routes were removed: they never " +
           "gave out keys, and calls (/media/:roomId) do not depend on this piece.",
       );
-      if (engine.setE2EEMode) engine.setE2EEMode(config.features.e2ee_mode || "strict_sframe");
     }
 
     // Metrics to remote_write and logs to Loki when the environment names them (ADR-006). A bad URL

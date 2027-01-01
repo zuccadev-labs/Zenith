@@ -420,7 +420,6 @@ Feature flags (attack surface reduction): turn business layers on or off so pure
 - `features.gdpr` (`boolean`): Activa SegmentationTrait (Derecho al olvido, Data Portability)
 - `features.events` (`boolean`): Activa EventStreamingTrait (registro de eventos y Kafka)
 - `features.e2ee_media` (`boolean`): Activa E2EEKeysTrait (/e2ee/keys)
-- `features.e2ee_mode` (`"strict_sframe" | "hop_by_hop"`): "strict_sframe" (Zero-Knowledge) o "hop_by_hop" (estándar SFU)
 - `features.vectordb` (`boolean`): Activa VectorDBTrait (Qdrant, Milvus, Weaviate)
 - `features.iot` (`boolean`): Activa IoTTrait (MQTT, CoAP, device shadow)
 - `features.agents` (`boolean`): Activa AgentOrchestratorTrait (multi-agent workflows)

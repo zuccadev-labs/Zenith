@@ -41,7 +41,6 @@ const TEST_CONFIG: ZenithConfig = {
     ai: true,
     gdpr: false,
     e2ee_media: true,
-    e2ee_mode: "strict_sframe",
   },
 } as any;
 

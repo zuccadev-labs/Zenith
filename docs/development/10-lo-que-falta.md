@@ -33,6 +33,17 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   (código 108) y con las diferencias que cuenta [PostgreSQL](../users/77-postgresql.md). El 2026-12-31 le pasé 20.000 objetos de MongoDB y
   medí su velocidad; faltan una base grande y un despliegue de producción.
 
+Y los fallos menores que dejó la auditoría del 2027-01-01, sin arreglar en la 0.21.0:
+
+- **Avisos al momento:** `GET /zen/notifications/stream` sigue abierto cuando la sesión que lo abrió se cierra.
+- **Agentes:** dos mensajes a la vez en la misma conversación se leen y se escriben enteros, y uno puede perderse.
+- **Comentarios:** una mención a alguien que no existe se guarda sin comprobar.
+- **IA:** `ai.embed` no cuenta en el límite por usuario.
+- **MQTT:** el bloqueo por contraseñas falladas es por dispositivo: quien conozca su id puede dejarlo fuera un rato.
+- **Contraseñas:** el mínimo que Zenith comprueba (8) es menor que el de engine-auth (15), que es el que vale.
+- **Clases sin esquema:** guardar con la master key en una clase que no existe no crea su esquema, como sí hace Parse.
+- **Paneles:** los contadores del menú paran en 500.
+
 ## Lo que espera a engine-auth
 
 engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:

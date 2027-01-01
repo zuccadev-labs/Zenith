@@ -20,7 +20,7 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { MongoClient } from "mongodb";
 import type { DatabaseAdapter } from "../../core/types.ts";
 import type { DatabaseLayer, MainDatabase } from "../../core/database-layer.ts";
-import { mongoDatabaseName, mongoTarget } from "../../core/mongo-uri.ts";
+import { mongoClientOptions, mongoDatabaseName, mongoTarget } from "../../core/mongo-uri.ts";
 import { createMongoAdapter } from "../../adapters/database/mongo.adapter.ts";
 import {
   type ClassDatabase,
@@ -173,7 +173,7 @@ export const ClassDatabasesTrait = createTraitDescriptor({
           for (const { name, uri, database, classes } of plan) {
             let client: MongoClient;
             try {
-              client = new MongoClient(uri);
+              client = new MongoClient(uri, mongoClientOptions(uri));
             } catch {
               // The driver's message may quote a part of the URI.
               throw new Error(`databases.${name}.uri: not a valid MongoDB connection string.`);

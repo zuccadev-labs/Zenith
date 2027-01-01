@@ -939,7 +939,7 @@ Por su objectId, sin sessionToken. La de otra persona responde 101, como si no e
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `user`, `createdWith`, `createdWith.action`, `createdWith.authProvider`, `restricted`, `expiresAt`, `expiresAt.__type`, `expiresAt.iso`, `installationId`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -966,7 +966,7 @@ Por su objectId. La cierra también en engine-auth. La de otra persona responde 
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

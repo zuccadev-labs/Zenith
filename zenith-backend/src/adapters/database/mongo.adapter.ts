@@ -315,6 +315,14 @@ export function createMongoAdapter(
     ) as Record<string, 1 | -1 | typeof TEXT_SCORE>;
   };
 
+  /** Makes the text index of `field`, or waits for the one that another request is making. */
+  const makeTextIndex = (collection: string, field: string) =>
+    db.collection(collection)
+      .createIndex({ [field]: "text" }, { name: `${field}_text`, ...indexLimit() }).catch((e) => {
+        // The collection has one already, of other fields.
+        if (![85, 86].includes((e as { code?: number }).code ?? 0)) throw e;
+      });
+
   /**
    * The text index `field` is searched with. A collection has one: it is made for the first field that is searched, as
    * in Parse Server, and a search on a field it does not hold is refused, where Parse Server answers with what matches
@@ -331,12 +339,7 @@ export function createMongoAdapter(
     };
     let fields = await indexed();
     if (!fields) {
-      await col.createIndex({ [field]: "text" }, { name: `${field}_text`, ...indexLimit() }).catch(
-        (e) => {
-          // Another request made one meanwhile, of another field.
-          if (![85, 86].includes((e as { code?: number }).code ?? 0)) throw e;
-        },
-      );
+      await makeTextIndex(collection, field);
       fields = await indexed() ?? {};
     }
     if (!(field in fields) && !("$**" in fields)) {
@@ -362,7 +365,12 @@ export function createMongoAdapter(
     if (texts.length > 1) throw ZenithErrors.invalidQuery(ONE_TEXT);
     if (texts.length) await coverText(collection, texts[0]);
     try {
-      return await timed(fn);
+      return await timed(fn).catch(async (e) => {
+        // An index still being built is listed already, and cannot be used yet (IndexNotFound).
+        if (!texts.length || (e as { code?: number }).code !== 27) throw e;
+        await makeTextIndex(collection, texts[0]);
+        return await timed(fn);
+      });
     } catch (e) {
       if (texts.length && isTextRefusal(e)) {
         throw ZenithErrors.invalidQuery(

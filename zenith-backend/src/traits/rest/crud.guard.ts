@@ -696,8 +696,8 @@ export function normalizeAcl(acl: unknown): Acl {
 /**
  * An ACL from Cloud Code (`Zen.DB`), read as Parse Server reads one: an entry is any key (a user id, `role:<name>`,
  * `tenant:<id>`, `*`), a permission grants only with `true` under `read`/`write` (or the stored `r`/`w`), and
- * anything else in it grants nothing. Refused (123) only what Parse refuses or cannot be stored: a non-object, the
- * SDK's `*unresolved` placeholder, and keys that are empty, start with `$` or hold a `.`.
+ * anything else in it grants nothing. Refused (123): a non-object, as the ACL or as an entry, the SDK's `*unresolved`
+ * placeholder, and keys that are empty, start with `$` or hold a `.`.
  */
 export function normalizeCloudAcl(acl: unknown): Acl {
   if (!acl || typeof acl !== "object" || Array.isArray(acl)) {

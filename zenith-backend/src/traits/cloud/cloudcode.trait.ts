@@ -264,6 +264,7 @@ export const CloudCodeTrait = createTraitDescriptor({
     };
     let source: SourceOptions = { enabled: false, paths: [], compiled: Deno.build.standalone };
     let scheduleTimer: ReturnType<typeof setInterval> | null = null;
+    const jobsInProgress = new Set<Promise<void>>();
     let purgeTimers: Array<ReturnType<typeof setTimeout>> = [];
     const db = () => deps.traits?.["db"];
     const scheduler = createScheduler({
@@ -580,6 +581,8 @@ export const CloudCodeTrait = createTraitDescriptor({
             });
           }
         });
+        jobsInProgress.add(done);
+        void done.finally(() => jobsInProgress.delete(done));
         return { jobStatusId, done };
       },
 
@@ -644,11 +647,13 @@ export const CloudCodeTrait = createTraitDescriptor({
         }, SCHEDULE_TICK_MS);
         Deno.unrefTimer(scheduleTimer);
       },
-      stopBackground: () => {
+      /** Resolves when the jobs in progress have ended; the caller puts the limit (core/lifecycle.ts). */
+      stopBackground: async () => {
         if (scheduleTimer !== null) clearInterval(scheduleTimer);
         scheduleTimer = null;
         for (const t of purgeTimers) clearTimeout(t);
         purgeTimers = [];
+        await Promise.all(jobsInProgress);
       },
 
       /** A function and its validator, local or global (mcp reads the tool declarations). */

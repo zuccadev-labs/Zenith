@@ -176,3 +176,21 @@ Deno.test("a job knows its name, has a log, and the text it returns is its messa
     [["succeeded", "done with [redacted]"], ["succeeded", "half way"]],
   );
 });
+
+Deno.test("stopping waits for the jobs in progress, which record how they ended", async () => {
+  const db = fakeDb();
+  const end = Promise.withResolvers<void>();
+  const name = `stop${crypto.randomUUID().slice(0, 8)}`;
+  ZenCloud.job(name, () => end.promise);
+  // deno-lint-ignore no-explicit-any
+  const { cloud } = (CloudCodeTrait as any).create({ traits: { db } });
+  await cloud.startJob(name);
+  await new Promise((r) => setTimeout(r, 5));
+  let stopped = false;
+  const stop = cloud.stopBackground().then(() => stopped = true);
+  await new Promise((r) => setTimeout(r, 5));
+  assertEquals(stopped, false);
+  end.resolve();
+  await stop;
+  assertEquals(db.rows[JOB_STATUS_CLASS][0].status, "succeeded");
+});

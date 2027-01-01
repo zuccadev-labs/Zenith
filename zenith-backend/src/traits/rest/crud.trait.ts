@@ -2471,6 +2471,16 @@ export const RestCrudTrait = createTraitDescriptor({
       updatedAt: "date",
       ACL: "object",
     });
+    const session = object({
+      objectId: "string!",
+      user: "object! Un puntero a _User",
+      createdWith: object({ action: "string!", authProvider: "string" }),
+      restricted: "boolean Limitada a una micro-app",
+      expiresAt: parseDate,
+      installationId: "string",
+      createdAt: "date",
+      updatedAt: "date",
+    });
     describeAnswers(crud_routes, {
       [`POST /classes/${INSTALLATION}`]: { 201: device, 200: device },
       [`GET /classes/${INSTALLATION}/:objectId`]: device,
@@ -2480,18 +2490,11 @@ export const RestCrudTrait = createTraitDescriptor({
         count: "integer Con count=1",
       }),
       "GET /sessions": object({
-        results: listOf(object({
-          objectId: "string!",
-          user: "object! Un puntero a _User",
-          createdWith: object({ action: "string!", authProvider: "string" }),
-          restricted: "boolean Limitada a una micro-app",
-          expiresAt: parseDate,
-          installationId: "string",
-          createdAt: "date",
-          updatedAt: "date",
-        })),
+        results: listOf(session),
         count: "integer Con count=1",
       }),
+      "GET /sessions/:objectId": session,
+      "DELETE /sessions/:objectId": empty,
       "GET /classes/:className/:objectId": record,
       "POST /classes/:className": { 201: record },
       "PUT /classes/:className/:objectId": record,

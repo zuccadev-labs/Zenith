@@ -59837,6 +59837,74 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "user": {
+                      "type": "object",
+                      "description": "Un puntero a _User"
+                    },
+                    "createdWith": {
+                      "type": "object",
+                      "properties": {
+                        "action": {
+                          "type": "string"
+                        },
+                        "authProvider": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "action"
+                      ]
+                    },
+                    "restricted": {
+                      "type": "boolean",
+                      "description": "Limitada a una micro-app"
+                    },
+                    "expiresAt": {
+                      "type": "object",
+                      "properties": {
+                        "__type": {
+                          "type": "string"
+                        },
+                        "iso": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "__type",
+                        "iso"
+                      ]
+                    },
+                    "installationId": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "objectId",
+                    "user"
+                  ]
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad Request - parámetros inválidos",
             "content": {
@@ -59896,9 +59964,6 @@
                 }
               }
             }
-          },
-          "2XX": {
-            "description": "OK"
           }
         },
         "security": [
@@ -59928,6 +59993,18 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "description": "Vacío"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad Request - parámetros inválidos",
             "content": {
@@ -59987,9 +60064,6 @@
                 }
               }
             }
-          },
-          "2XX": {
-            "description": "OK"
           }
         },
         "security": [
