@@ -9,7 +9,7 @@ body:
     id: version
     attributes:
       label: Package and version
-      placeholder: "@zuccadev-labs/zenith 0.18.0"
+      placeholder: "@zuccadev-labs/zenith 0.19.0"
     validations:
       required: true
   - type: textarea

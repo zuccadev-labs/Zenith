@@ -6,7 +6,13 @@
 
 ---
 
-## Unreleased
+## [0.19.0] — 2027-01-01
+
+### Before you upgrade
+
+- **If you ran `zen plugin trust` more than once in a project,** look at its `.zenith/trusted-keys.json`: keys may be missing
+  (see Fixed).
+- **A `beforeSave` that sets an ACL that is not an object** now makes the write fail (123).
 
 ### Added
 
@@ -16,7 +22,7 @@
 - **Cloud Code written for Parse Server runs on Zenith:** `useParse(Parse)` from `@zuccadev-labs/zenith/parse`, with your own
   `npm:parse`. Functions, jobs, object, query and session triggers get `Parse.Object` and `Parse.Query`, and `useMasterKey`
   works inside Cloud Code without the master key over HTTP. `openFunctions: true` opens functions as Parse Server does.
-- **SDK (zenith-client):** `ZenithCloud.run(name, formData)`. It needs a server from this version on.
+- **SDK (zenith-client):** `ZenithCloud.run(name, formData)`. In 0.14.0; it needs a server 0.19.0 or later.
 
 ### Changed
 
