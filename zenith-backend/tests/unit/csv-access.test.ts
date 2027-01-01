@@ -144,3 +144,19 @@ open,negotiation,2026-03-01,`,
   assertEquals(deals.said, ["2026-02-01T00:00:00.000Z", null]);
   assertEquals(deals.open, [null, null]);
 });
+
+Deno.test("csv import: a batchSize that is not a size is refused before anything is inserted", async () => {
+  const { call, db } = setup();
+  for (const size of ["abc", "0", "-1", "1.5", "1001"]) {
+    const path = `/zen/csv/import/Contact?batchSize=${size}`;
+    assertEquals((await call(master, "POST", path, "name\nAna\nBea\n")).status, 400, size);
+  }
+  assertEquals((await db.find("Contact")).length, 1);
+  const ok = await call(
+    master,
+    "POST",
+    "/zen/csv/import/Contact?batchSize=1",
+    "name\nAna\nBea\n",
+  );
+  assertEquals(JSON.parse(ok.text).inserted, 2);
+});
