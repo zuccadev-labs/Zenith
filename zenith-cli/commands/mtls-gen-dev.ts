@@ -26,6 +26,7 @@
  *   stdout:            "SPKI pin of server cert: sha256-..."
  */
 
+import { createHash } from "node:crypto";
 import { join } from "@std/path";
 import { parseArgs } from "@std/cli/parse-args";
 
@@ -53,22 +54,11 @@ async function opensslAvailable(): Promise<boolean> {
   }
 }
 
+/** The pin as the engine computes it (`computeSpkiPin`): SHA-256 of the public key's DER. */
 async function extractSpkiPin(certPath: string): Promise<string> {
-  // openssl x509 -pubkey -noout produces a PEM-encoded public key (SPKI).
-  // Then we hash it with openssl dgst -sha256 -binary | base64.
-  const pubkey = await runOpenssl(["x509", "-in", certPath, "-pubkey", "-noout"]);
-  const spkiPem = pubkey.match(/-----BEGIN PUBLIC KEY-----[\s\S]+?-----END PUBLIC KEY-----/)?.[0];
-  if (!spkiPem) throw new Error("Could not extract public key from cert");
-
-  const tmpKey = await Deno.makeTempFile({ suffix: ".pub" });
-  try {
-    await Deno.writeTextFile(tmpKey, spkiPem);
-    const hashB64 = await runOpenssl(["dgst", "-sha256", "-binary", tmpKey]);
-    const b64 = btoa(String.fromCharCode(...new Uint8Array(new TextEncoder().encode(hashB64))));
-    return `sha256-${b64}`;
-  } finally {
-    await Deno.remove(tmpKey);
-  }
+  const pem = await runOpenssl(["x509", "-in", certPath, "-pubkey", "-noout"]);
+  const der = pem.replace(/-----[^-]+-----|\s/g, "");
+  return `sha256-${createHash("sha256").update(der, "base64").digest("base64")}`;
 }
 
 export async function runMtlsGenDev(argv: string[] = Deno.args): Promise<void> {
@@ -243,7 +233,7 @@ subjectAltName = DNS:${cn}-client
   console.log("⚠️  DEV ONLY. These certs are self-signed and have no revocation path.");
 
   // Cleanup CSR + ext files
-  for (const f of [serverCsr, serverExt, clientCsr, clientExt, `${caPem}.srl`]) {
+  for (const f of [serverCsr, serverExt, clientCsr, clientExt, join(outDir, "ca.srl")]) {
     try {
       await Deno.remove(f);
     } catch { /* ignore */ }
