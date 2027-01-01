@@ -27,7 +27,7 @@ import {
 } from "./_backup.ts";
 import { loadZenConfig, type ZenCLIConfig } from "./_utils.ts";
 
-const HELP = `
+export const HELP = `
 zen restore — restaura una copia de zen backup en una app
 
   zen restore <carpeta>

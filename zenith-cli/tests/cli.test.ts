@@ -165,6 +165,7 @@ Deno.test("init: the project structure, a random master key, never overwrites", 
       "deno.json",
       "deno.lock",
       ".gitignore",
+      ".dockerignore",
       "cloud/main.ts",
       "plugins/.gitkeep",
     ]
@@ -192,7 +193,16 @@ Deno.test("init: the project structure, a random master key, never overwrites", 
   for (const k of ['cloudCodePath: "./cloud/main.ts"', 'pluginsPath: "./plugins"']) {
     assert(config.includes(k), k);
   }
-  assert((await Deno.readTextFile(join(p, ".gitignore"))).includes(".env"));
+  const ignored = async (file: string) => (await Deno.readTextFile(join(p, file))).split("\n");
+  // The project's trusted keys are versioned, or a CI build would skip the signatures of the plugins.
+  const gitignore = await ignored(".gitignore");
+  for (const line of [".env", ".zenith/*", "!.zenith/trusted-keys.json", ".zenith-tls"]) {
+    assert(gitignore.includes(line), line);
+  }
+  const dockerignore = await ignored(".dockerignore");
+  for (const line of ["**/.env", ".zenith/*", "!.zenith/trusted-keys.json", ".zenith-tls"]) {
+    assert(dockerignore.includes(line), line);
+  }
 
   const before = await Deno.readTextFile(join(p, ".env"));
   await assertRejects(() => inDir(p, () => runDevCommand("init", [])), Error, "ya existe");
@@ -312,7 +322,8 @@ async function withFakeServer(
   const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, async (req) => {
     const body = req.body ? await req.json().catch(() => null) : null;
     seen.push({ method: req.method, path: new URL(req.url).pathname, headers: req.headers, body });
-    return Response.json(reply(req) ?? {});
+    const answer = reply(req);
+    return answer instanceof Response ? answer : Response.json(answer ?? {});
   });
   const env = {
     ZENITH_SERVER_URL: `http://127.0.0.1:${server.addr.port}`,
@@ -881,4 +892,324 @@ Deno.test("fields shred: without --yes it only says what it would destroy and fa
     assertEquals(seen.filter((s) => s.method === "DELETE").length, 1);
     assert(seen.every((s) => s.headers.get("x-parse-master-key")));
   });
+});
+
+/** What `fn` prints, by any of the console's methods. */
+async function printed(fn: () => Promise<unknown>): Promise<string> {
+  const out: string[] = [];
+  const keep = { log: console.log, error: console.error, warn: console.warn };
+  console.log = console.error = console.warn = (...args: unknown[]) =>
+    void out.push(args.join(" "));
+  try {
+    await fn();
+  } finally {
+    Object.assign(console, keep);
+  }
+  return out.join("\n");
+}
+
+Deno.test("init in a folder with its own .gitignore adds to it", async () => {
+  const dir = await tmp();
+  await Deno.writeTextFile(join(dir, ".gitignore"), "mine");
+  await inDir(dir, () => runDevCommand("init", []));
+  const lines = (await Deno.readTextFile(join(dir, ".gitignore"))).split("\n");
+  assert(lines.includes("mine") && lines.includes(".env"));
+});
+
+Deno.test("--help prints the help of every command and runs none", async () => {
+  await withFakeServer(() => ({}), async (seen) => {
+    await withEnv({ ZENITH_MASTER_KEY: undefined, ZENITH_API_KEY: undefined }, async () => {
+      for (const name of new Set([...commandTable().values()].map((c) => c.name))) {
+        for (const args of [[name, "--help"], [name, "run", "-h"]]) {
+          let code: number | undefined;
+          const out = await printed(async () => code = await main(args));
+          assertEquals(code, 0, args.join(" "));
+          assertStringIncludes(out, name);
+        }
+      }
+      // Without a subcommand, the help too: no key needed.
+      for (const name of ["webhook", "email", "calendar", "automation"]) {
+        let code: number | undefined;
+        const out = await printed(async () => code = await main([name]));
+        assertEquals(code, 0, name);
+        assertStringIncludes(out, "Uso:");
+      }
+    });
+    assertEquals(seen, []);
+    assertEquals([...Deno.readDirSync(".")], [], "nothing written");
+  });
+});
+
+Deno.test("what fails exits with an error", async () => {
+  const refused = () => Response.json({ code: 1, error: "no \x1b[2Jsuch column" }, { status: 500 });
+  await withFakeServer(refused, async (seen) => {
+    const commands = [
+      ["migrate", "run"],
+      ["migrate", "status"],
+      ["migrate", "rollback"],
+      ["logs"],
+      ["logs", "--follow"],
+    ];
+    for (const args of commands) {
+      let code: number | undefined;
+      const out = await printed(async () => code = await main(args));
+      assertEquals(code, 1, args.join(" "));
+      assertStringIncludes(out, "such column");
+      assert(!out.includes("\x1b"), "the server's text moves no cursor");
+    }
+    assertEquals(seen.length, commands.length);
+    const wrong = [["migrate", "x"], ["webhook", "x"], ["email", "x"], ["email", "threads", "x"]];
+    wrong.push(["calendar", "x"], ["calendar", "slots", "x"], ["calendar", "ics", "x"]);
+    wrong.push(["automation", "x"], ["generate", "x"], ["deploy", "--target", "x"]);
+    wrong.push(["deploy", "--target", "x", "--dry-run"], ["migrate", "create"]);
+    for (const args of wrong) assertEquals(await main(args), 1, args.join(" "));
+    assertEquals(seen.length, commands.length);
+  });
+});
+
+Deno.test("a redirect is an error: the key reaches no other address", async () => {
+  const reached: string[] = [];
+  const other = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, (req) => {
+    reached.push(req.url);
+    return Response.json({ results: [] });
+  });
+  try {
+    const to = `http://127.0.0.1:${other.addr.port}/`;
+    await withFakeServer(() => Response.redirect(to, 307), async (seen) => {
+      const commands = [
+        ["tenants", "list"],
+        ["licenses", "usage", "--csv"],
+        ["logs"],
+        ["logs", "--follow"],
+        ["migrate", "run"],
+        ["migrate", "status"],
+        ["migrate", "rollback"],
+      ];
+      for (const args of commands) {
+        let code: number | undefined;
+        const out = await printed(async () => code = await main(args));
+        assertEquals(code, 1, args.join(" "));
+        assertStringIncludes(out, "ZENITH_SERVER_URL");
+      }
+      assertEquals(seen.length, commands.length);
+    });
+    assertEquals(reached, []);
+  } finally {
+    await other.shutdown();
+  }
+});
+
+Deno.test("licenses usage --csv: of the customer that was asked for", async () => {
+  const asked: string[] = [];
+  await withFakeServer((req) => {
+    asked.push(new URL(req.url).search);
+    return new Response("month,tenantId\n");
+  }, async () => {
+    const args = ["licenses", "usage", "--csv", "--month", "2026-12", "--tenant", "acme"];
+    assertEquals(await main(args), 0);
+  });
+  assertEquals(asked, ["?month=2026-12&tenantId=acme"]);
+});
+
+Deno.test("calendar and email: each nested subcommand sends its own argument, or none", async () => {
+  await withFakeServer(() => ({ results: [] }), async (seen) => {
+    const range = ["--start", "2027-01-01T10:00:00Z", "--end", "2027-01-01T11:00:00Z"];
+    assertEquals(await main(["calendar", "slots", "list", "chan1"]), 0);
+    assertEquals(await main(["calendar", "slots", "create", "chan1", ...range]), 0);
+    assertEquals(await main(["calendar", "slots", "book", "slot1", "--email", "a@b.co"]), 0);
+    assertEquals(await main(["calendar", "events", "delete", "ev1"]), 0);
+    assertEquals(await main(["email", "channels", "delete", "chan1"]), 0);
+    assertEquals(seen.map((s) => `${s.method} ${s.path}`), [
+      "GET /zen/calendar/channels/chan1/slots",
+      "POST /zen/calendar/channels/chan1/slots",
+      "POST /zen/calendar/slots/slot1/book",
+      "DELETE /zen/calendar/events/ev1",
+      "DELETE /zen/email/channels/chan1",
+    ]);
+    // Without it nothing is sent: before, the name of the subcommand was.
+    for (
+      const args of [
+        ["calendar", "slots", "list"],
+        ["calendar", "slots", "create", ...range],
+        ["calendar", "channels", "delete"],
+        ["calendar", "events", "delete"],
+        ["calendar", "ics", "channel"],
+        ["email", "channels", "delete"],
+        ["email", "threads", "get"],
+        ["email", "threads", "close"],
+      ]
+    ) assertEquals(await main(args), 1, args.join(" "));
+    assertEquals(seen.length, 5);
+  });
+});
+
+Deno.test("email and calendar channels create: host and credentials, never the password as an argument", async () => {
+  await withFakeServer(() => ({ objectId: "c1" }), async (seen) => {
+    const mail = ["email", "channels", "create", "--email", "a@b.co", "--provider", "imap"];
+    const dav = ["calendar", "channels", "create", "--email", "a@b.co", "--provider", "caldav"];
+    await withEnv({ ZENITH_CHANNEL_PASSWORD: "s3cret" }, async () => {
+      const hosts = ["--imap-host", "imap.b.co", "--smtp-host", "smtp.b.co", "--smtp-port", "587"];
+      assertEquals(await main([...mail, ...hosts]), 0);
+      assertEquals(await main([...dav, "--url", "https://dav.b.co/a/", "--user", "ana"]), 0);
+      assertEquals(await main(mail), 1, "needs --imap-host");
+      assertEquals(await main(dav), 1, "needs --url");
+    });
+    assertEquals(seen.map((s) => s.body), [
+      {
+        name: "a@b.co",
+        email: "a@b.co",
+        provider: "imap",
+        imapHost: "imap.b.co",
+        smtpHost: "smtp.b.co",
+        smtpPort: 587,
+        credentials: { password: "s3cret" },
+      },
+      {
+        name: "a@b.co",
+        email: "a@b.co",
+        provider: "caldav",
+        url: "https://dav.b.co/a/",
+        credentials: { user: "ana", password: "s3cret" },
+      },
+    ]);
+  });
+});
+
+Deno.test("tables and logs: no control characters of the server; an object is readable", async () => {
+  const nasty = "a\x1b]0;title\x07\x1b[1Ab\u009b2Jc\nd";
+  await withFakeServer((req) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/zen/automation/rules") {
+      const trigger = { event: "Lead.*", className: "Lead" };
+      return {
+        results: [{ objectId: "r1", name: nasty, trigger, lastRunAt: { iso: "2027-01-01" } }],
+      };
+    }
+    return { results: [{ level: "error", service: nasty, message: nasty }] };
+  }, async () => {
+    const table = await printed(() => main(["automation", "list"]));
+    assertStringIncludes(table, "Lead.* Lead");
+    assertStringIncludes(table, "2027-01-01");
+    assertEquals(table.split("\n").length, 6, "one line per row");
+    const logs = await printed(() => main(["logs"]));
+    const json = await printed(() => main(["logs", "--json"]));
+    assertEquals(JSON.parse(json).message, nasty, "--json keeps the text, escaped");
+    // The colour of the level is the CLI's own.
+    // deno-lint-ignore no-control-regex
+    for (const out of [table, logs.replaceAll(/\x1b\[\d+m/g, ""), json]) {
+      // deno-lint-ignore no-control-regex
+      assert(!/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(out), JSON.stringify(out));
+    }
+  });
+});
+
+Deno.test("generate: a fresh zen init project needs nothing more than its .env", async () => {
+  const dir = await tmp();
+  await inDir(dir, () => runDevCommand("init", ["fresh"]));
+  const out = await new Deno.Command(Deno.execPath(), {
+    args: [
+      "run",
+      "-A",
+      "--no-check",
+      "--config",
+      new URL("../deno.json", import.meta.url).pathname,
+      new URL("../zen.ts", import.meta.url).pathname,
+      "generate",
+      "openapi",
+    ],
+    cwd: join(dir, "fresh"),
+    clearEnv: true,
+    env: Object.fromEntries(
+      Object.entries(Deno.env.toObject()).filter(([k]) => !k.startsWith("ZENITH_")),
+    ),
+    stdout: "null",
+    stderr: "piped",
+  }).output();
+  assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
+  await Deno.stat(join(dir, "fresh", "docs", "openapi.json"));
+  await Deno.remove(dir, { recursive: true });
+});
+
+Deno.test(".env is read as deno run --env-file reads it, which is how zen dev runs the server", async () => {
+  const dir = await tmp();
+  await Deno.writeTextFile(
+    join(dir, ".env"),
+    [
+      "# comment",
+      "ZT_PLAIN=plain",
+      "ZT_TWICE=first",
+      "ZT_TWICE=second",
+      'ZT_DOUBLE="quoted value" # comment',
+      "ZT_SINGLE='single $ZT_PLAIN'",
+      "ZT_COMMENT=with # comment",
+      "export ZT_EXPORT=exported",
+      "ZT_EQUALS=mongodb://h/db?a=b&c=d",
+      'ZT_LINES="two\nlines"',
+      "ZT_EXPAND=$ZT_PLAIN/x",
+      'ZT_BRACES="${ZT_PLAIN}/$ZT_MISSING"',
+      "ZT_EMPTY=",
+      " ZT_SPACES = spaced ",
+      'ZT_ESCAPE="a\\nb\\"c\\$d"',
+      "ZT_HASH=abc#def",
+      "ZT_DOLLARS=pa$$w\\$x$",
+      'ZT_QUOTES=a"b"c',
+      'ZT_AFTER="a"b',
+      'ZT_TAB="a\\tb\\\\c"',
+      "not a variable",
+      "ZT_SET=from the file",
+      "ZT_CRLF=windows\r",
+      "ZT_LAST=last",
+    ].join("\n"),
+  );
+  const show = `console.log(JSON.stringify(Object.fromEntries(
+    Object.entries(Deno.env.toObject()).filter(([k]) => k.startsWith("ZT_")).sort())))`;
+  const utils = new URL("../commands/_utils.ts", import.meta.url).href;
+  const config = new URL("../deno.json", import.meta.url).pathname;
+  await Deno.writeTextFile(join(dir, "theirs.ts"), show);
+  await Deno.writeTextFile(
+    join(dir, "ours.ts"),
+    `const { loadDotEnv } = await import(${JSON.stringify(utils)}); await loadDotEnv(); ${show}`,
+  );
+  const run = async (args: string[]) => {
+    const out = await new Deno.Command(Deno.execPath(), {
+      args: ["run", "-A", "--no-check", "--config", config, ...args],
+      cwd: dir,
+      env: { ZT_SET: "from the environment" },
+      stderr: "inherit",
+    }).output();
+    return JSON.parse(new TextDecoder().decode(out.stdout));
+  };
+  const theirs = await run(["--env-file=.env", "theirs.ts"]);
+  assertEquals(theirs.ZT_DOUBLE, "quoted value");
+  assertEquals(await run(["ours.ts"]), theirs);
+  await Deno.remove(dir, { recursive: true });
+});
+
+Deno.test("deploy --target k8s: one replica, inside the cluster, with time to start", async () => {
+  const { manifestOf } = await import("../commands/deploy.ts");
+  const manifest = manifestOf("prod", "registry.example.com/app:1");
+  assertStringIncludes(manifest, "replicas: 1\n");
+  assertStringIncludes(manifest, "type: ClusterIP");
+  assertStringIncludes(manifest, "startupProbe:");
+  assertStringIncludes(manifest, "namespace: prod");
+});
+
+Deno.test("mtls-gen-dev: the pin is the one the engine computes, and no leftovers", async () => {
+  const { computeSpkiPin } = await import("../../zenith-backend/src/traits/cluster/mtls.ts");
+  const dir = await tmp();
+  await inDir(dir, async () => {
+    const out = await printed(async () => assertEquals(await main(["mtls-gen-dev"]), 0));
+    const pin = await computeSpkiPin(await Deno.readTextFile(".zenith-tls/server.pem"));
+    assertStringIncludes(out, `ZENITH_PEER_SPKI_PINS="${pin}"`);
+    const files = [...Deno.readDirSync(".zenith-tls")].map((e) => e.name).sort();
+    assertEquals(files, [
+      "ca.key",
+      "ca.pem",
+      "client.key",
+      "client.pem",
+      "server.key",
+      "server.pem",
+    ]);
+  });
+  await Deno.remove(dir, { recursive: true });
 });

@@ -22,9 +22,9 @@
  * las keys que crea, dentro de sus scopes, su lista de IP y su caducidad.
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { loadZenConfig, secretArg, zenApiCall } from "./_utils.ts";
+import { loadZenConfig, printable, secretArg, zenApiCall } from "./_utils.ts";
 
-const HELP = `
+export const HELP = `
 zen api-keys — API keys de la app (en el servidor)
 
   list                         Lista las claves (nunca el secreto)
@@ -89,7 +89,7 @@ export async function run(argv: string[]): Promise<void> {
           : "activa";
         const ips = k.allowedIps?.length ? `  IP: ${k.allowedIps.join(",")}` : "";
         console.log(
-          `${k.id}  ${k.prefix}_${k.env}  ${status.padEnd(8)}  ${k.name}  [${
+          `${k.id}  ${k.prefix}_${k.env}  ${status.padEnd(8)}  ${printable(k.name)}  [${
             k.scopes.join(",")
           }]${ips}  último uso: ${k.lastUsedAt ?? "nunca"}`,
         );

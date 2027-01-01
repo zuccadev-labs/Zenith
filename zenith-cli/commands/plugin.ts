@@ -71,8 +71,7 @@ function parseFlags(args: string[]): Record<string, string> {
   return out;
 }
 
-function printUsage() {
-  console.log(`zenith plugin \u2014 plugin manifest signing (Ed25519)
+export const HELP = `zenith plugin \u2014 plugin manifest signing (Ed25519)
 
 Subcomandos:
   keygen <author-id>                  Genera par Ed25519 en ~/.zenith/keys/
@@ -82,8 +81,7 @@ Subcomandos:
   revoke <keyId> --reason="..."       Revoca una clave
   list                                Lista claves del trust store merged
   help                                Muestra este mensaje
-`);
-}
+`;
 
 // ── keygen ──────────────────────────────────────────────────────────────────
 
@@ -352,10 +350,8 @@ export async function runPluginCommand(args: string[]): Promise<void> {
       await cmdList();
       break;
     case "help":
-    case "--help":
-    case "-h":
     case undefined:
-      printUsage();
+      console.log(HELP);
       break;
     default:
       die(`Subcomando desconocido: ${sub}\nEjecut\u00e1 'zenith plugin help' para ver opciones.`);

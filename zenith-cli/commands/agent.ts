@@ -13,9 +13,9 @@
  */
 import { parseArgs } from "@std/cli/parse-args";
 import { TextLineStream } from "@std/streams/text-line-stream";
-import { loadZenConfig, printJson, printTable, zenApiCall } from "./_utils.ts";
+import { loadZenConfig, printable, printJson, printTable, zenApiCall } from "./_utils.ts";
 
-const HELP = `
+export const HELP = `
 zen agent — Agentes ADK del backend
 
   list                       Agentes disponibles
@@ -54,7 +54,7 @@ export async function run(argv: string[]): Promise<void> {
         sessionId: args.session,
       });
       if (args.json) return printJson(res);
-      return void console.log(res.finalAnswer ?? JSON.stringify(res));
+      return void console.log(printable(res.finalAnswer ?? JSON.stringify(res)));
     }
     case "chat": {
       const session = await zenApiCall(cfg, "POST", `/zen/agents/${id(agent)}/sessions`);
@@ -71,7 +71,7 @@ export async function run(argv: string[]): Promise<void> {
             input: line,
             sessionId: session.objectId,
           });
-          console.log(res.finalAnswer ?? JSON.stringify(res));
+          console.log(printable(res.finalAnswer ?? JSON.stringify(res)));
         }
         await Deno.stdout.write(new TextEncoder().encode("> "));
       }
