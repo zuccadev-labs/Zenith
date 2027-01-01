@@ -43,7 +43,7 @@
     "@zuccadev-labs/barrits": "jsr:@zuccadev-labs/barrits@^0.3.2",
     "@zuccadev-labs/syncbin-ffi": "jsr:@zuccadev-labs/syncbin-ffi@^0.3.2",
     "@zuccadev-labs/syncbin-sign": "jsr:@zuccadev-labs/syncbin-sign@1.0.0",
-    "mongodb": "npm:mongodb@^7.10.1",
+    "mongodb": "npm:mongodb@^8.0.0",
     "@platformatic/kafka": "npm:@platformatic/kafka@^2.24.0",
     "cassandra-driver": "npm:cassandra-driver@^4.10.0",
     "@aws-sdk/client-s3": "npm:@aws-sdk/client-s3@^3.1197.0",
