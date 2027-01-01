@@ -96,7 +96,8 @@ Con un binario, vuelve a poner el anterior: guárdalo hasta estar seguro.
 - **Los datos no vuelven solos.** Las migraciones del motor no se deshacen. Las que hay hasta la 0.18 pasan fechas, puntos y
   polígonos al formato de MongoDB, y borran contraseñas que no se usaban. Una versión anterior a ese cambio puede no entender
   el formato nuevo.
-- **Una migración tuya** se deshace con `zen migrate rollback`, antes de volver al código anterior.
+- **Una migración tuya** se deshace con `zen migrate rollback`, antes de volver al código anterior. Deshace la última tuya que se
+  aplicó, nunca las del motor.
 - **Si la versión anterior no arranca o lee mal los datos**, restaura la copia. Se pierde lo escrito desde entonces.
 
 ## Lo que no he comprobado

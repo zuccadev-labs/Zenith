@@ -8,7 +8,7 @@ es el **SDK de servidor** de Zenith: crea, ejecuta, compila y opera proyectos de
 
 ```bash
 deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
-zen init myapp        # zen.config.ts, cloud/main.ts, plugins/, .env (master key aleatoria), deno.json, .gitignore
+zen init myapp        # zen.config.ts, cloud/main.ts, plugins/, .env (master key aleatoria), deno.json, .gitignore, .dockerignore
 cd myapp && zen dev   # recarga en caliente en http://localhost:1409
 zen compile           # ./zenith-app: un binario con zen.config.ts, cloud/ y plugins/ enlazados
 ```
@@ -27,7 +27,7 @@ arrancar. `plugins.lock.json` (`zen plugins-lock`) es obligatorio solo si la car
 | ------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Desarrollo    | `init [name]`                                      | Proyecto nuevo. Nunca sobrescribe uno que exista                                                                     |
 |               | `dev`                                              | Ejecuta el proyecto con recarga en caliente                                                                          |
-|               | `compile [--output]`                               | Binario único, modo producción                                                                                       |
+|               | `compile [--output] [--include <ruta>]`            | Binario único, modo producción                                                                                       |
 |               | `test`                                             | `deno test` sobre `tests/e2e/` del proyecto (que `zen init` no crea)                                                 |
 | Operaciones   | `deploy [--target local\|docker\|k8s] [--dry-run]` | Compila `./zenith-server` y después construye una imagen o escribe un manifiesto. No despliega nada (ver abajo)      |
 |               | `logs`, `migrate`                                  | El búfer de log del servidor (`/zen/logs`) y las migraciones de `migrations/` (`/zen/migrations`), con la master key |
@@ -60,7 +60,8 @@ ese mismo `.env`.
 - `--target docker`: `docker build` con el `./Dockerfile` del proyecto, que `zen init` no crea. Imagen
   `<--registry>:<--tag>`, por defecto `registry.io/zenith:latest`; solo se sube con `--push`, y si la subida falla,
   el comando falla.
-- `--target k8s`: escribe `k8s/zenith-deploy.yaml` (namespace `--namespace`, por defecto `zenith`) y no lo aplica.
+- `--target k8s`: escribe `k8s/zenith-deploy.yaml` (namespace `--namespace`, por defecto `zenith`) y no lo aplica. Una
+  réplica y un servicio `ClusterIP`: el Ingress con TLS, dónde guardar los archivos subidos y engine-auth los pones tú.
   El contenedor escucha en el 1409 (`ZENITH_PORT`) con las sondas `GET /healthz` (vida) y `GET /readyz`
   (disponibilidad: 503 mientras la base no contesta), las dos rutas de un proyecto `zen` que no piden el
   Application-Id, y lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y

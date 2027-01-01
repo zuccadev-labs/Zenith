@@ -8,7 +8,7 @@ use [`@zuccadev-labs/zenith-client`](https://www.npmjs.com/package/@zuccadev-lab
 
 ```bash
 deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
-zen init myapp        # zen.config.ts, cloud/main.ts, plugins/, .env (random master key), deno.json, .gitignore
+zen init myapp        # zen.config.ts, cloud/main.ts, plugins/, .env (random master key), deno.json, .gitignore, .dockerignore
 cd myapp && zen dev   # hot reload on http://localhost:1409
 zen compile           # ./zenith-app: one binary with zen.config.ts, cloud/ and plugins/ linked in
 ```
@@ -27,7 +27,7 @@ then only the plugins listed in it, with a matching hash, load.
 | ------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Development  | `init [name]`                                      | New project. Never overwrites an existing one                                                         |
 |              | `dev`                                              | Runs the project with hot reload                                                                      |
-|              | `compile [--output]`                               | Single binary, production mode                                                                        |
+|              | `compile [--output] [--include <path>]`            | Single binary, production mode                                                                        |
 |              | `test`                                             | `deno test` over the project's `tests/e2e/` (which `zen init` does not create)                        |
 | Operations   | `deploy [--target local\|docker\|k8s] [--dry-run]` | Compiles `./zenith-server`, then builds an image or writes a manifest. It deploys nothing (see below) |
 |              | `logs`, `migrate`                                  | The server's log buffer (`/zen/logs`) and the project's `migrations/` (`/zen/migrations`), master key |
@@ -57,7 +57,8 @@ and refuse a non-local `ZENITH_SERVER_URL` from the folder's `.env` unless the k
 - `--target local` (default): leaves the binary in `./zenith-server`.
 - `--target docker`: `docker build` with the project's `./Dockerfile`, which `zen init` does not create. Image
   `<--registry>:<--tag>`, default `registry.io/zenith:latest`; pushed only with `--push`, and a failed push fails the command.
-- `--target k8s`: writes `k8s/zenith-deploy.yaml` (namespace `--namespace`, default `zenith`) and does not apply it.
+- `--target k8s`: writes `k8s/zenith-deploy.yaml` (namespace `--namespace`, default `zenith`) and does not apply it. One
+  replica and a `ClusterIP` service: an Ingress with TLS, storage for the uploaded files and engine-auth are yours to add.
   The container listens on 1409 (`ZENITH_PORT`) with `GET /healthz` (liveness) and `GET /readyz` (readiness: 503
   while the database does not answer) as probes, the two routes of a `zen` project that skip the Application-Id,
   and reads `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` and
