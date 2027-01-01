@@ -46,9 +46,10 @@ Deno.test("queue: jobs live in _Job, so a restart loses nothing", async () => {
 
 Deno.test("queue: an instance that dies mid-job does not lose it; another takes it when the lease expires", async () => {
   const a = instance();
-  a.q.registerWorker("report", () => new Promise(() => {})); // never finishes: the process "dies"
+  const late = Promise.withResolvers<string>(); // the process "dies" in the middle of it
+  a.q.registerWorker("report", () => late.promise);
   await a.q.enqueue("report", {});
-  void a.q.processDue();
+  const dead = a.q.processDue();
   await new Promise((r) => setTimeout(r, 10));
   assertEquals((await a.q.list("running")).length, 1);
   const b = instance(a.db, a.clock);
@@ -60,6 +61,74 @@ Deno.test("queue: an instance that dies mid-job does not lose it; another takes 
   a.clock.t += 61_000; // the lease of the dead instance expires
   assertEquals((await b.q.processDue()).length, 1);
   assertEquals(ran, 1);
+  late.resolve("late"); // it was not dead: what it did is not written over the other's
+  assertEquals(await dead, []);
+  assertEquals((await b.q.list("completed"))[0].result, null);
+});
+
+/** A queue that polls fast, with the real clock. */
+const background = (db: ReturnType<typeof fakeDb>, options: Record<string, number> = {}) =>
+  // deno-lint-ignore no-explicit-any
+  (createJobQueueTrait({ intervalMs: 5, ...options }) as any).create({ traits: { db } }).queue;
+const until = async (cond: () => boolean | Promise<boolean>) => {
+  for (let i = 0; i < 400 && !(await cond()); i++) await new Promise((r) => setTimeout(r, 5));
+  assert(await cond());
+};
+
+Deno.test("queue: a job that does not end holds its slot, not the queue; stopping waits for it", async () => {
+  const q = background(fakeDb(), { concurrency: 2 });
+  const slow = Promise.withResolvers<void>();
+  let ran = 0;
+  q.registerWorker("slow", () => slow.promise);
+  q.registerWorker("quick", () => void ran++);
+  await q.enqueue("slow", {}, { priority: 9 });
+  await q.enqueue("quick", {});
+  q.startBackground();
+  await until(() => ran === 1);
+  await q.enqueue("quick", {});
+  await until(() => ran === 2); // a later round, with the slow one still there
+  let stopped = false;
+  const stop = q.stopBackground().then(() => stopped = true);
+  await new Promise((r) => setTimeout(r, 30));
+  assertEquals(stopped, false);
+  slow.resolve();
+  await stop;
+  assertEquals((await q.list("completed")).length, 3);
+});
+
+Deno.test("queue: a job longer than its lease is not run again by another instance", async () => {
+  const db = fakeDb();
+  const [a, b] = [background(db, { leaseMs: 90 }), background(db, { leaseMs: 90 })];
+  let ran = 0;
+  const work = async () => {
+    ran++;
+    await new Promise((r) => setTimeout(r, 400));
+  };
+  a.registerWorker("long", work);
+  b.registerWorker("long", work);
+  await a.enqueue("long", {});
+  a.startBackground();
+  b.startBackground();
+  await until(async () => (await a.list("completed")).length === 1);
+  await Promise.all([a.stopBackground(), b.stopBackground()]);
+  assertEquals(ran, 1);
+});
+
+Deno.test("queue: jobs of a type without a worker here are not read", async () => {
+  const db = fakeDb();
+  const q = background(db);
+  await q.enqueue("foreign", {});
+  const wheres: Array<Record<string, unknown>> = [];
+  const find = db.find;
+  db.find = ((c: string, w: Record<string, unknown>, o: never) => {
+    wheres.push(w);
+    return find(c, w, o);
+  }) as never;
+  await q.processDue();
+  assertEquals(wheres.length, 0, "no worker, nothing to ask");
+  q.registerWorker("mine", () => {});
+  await q.processDue();
+  assert(wheres.length > 0 && wheres.every((w) => JSON.stringify(w.type) === '{"$in":["mine"]}'));
 });
 
 Deno.test("queue: two instances never run the same job twice", async () => {

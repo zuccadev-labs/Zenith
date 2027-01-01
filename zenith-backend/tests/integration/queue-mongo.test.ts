@@ -8,6 +8,7 @@ import { assert, assertEquals } from "@std/assert";
 import { MongoClient } from "mongodb";
 import { isMongo } from "./_mongo.ts";
 import { createMongoAdapter } from "../../src/adapters/database/mongo.adapter.ts";
+import { ensureRetention } from "../../src/core/retention.ts";
 import { createDb } from "../../src/traits/db/db.trait.ts";
 import { createJobQueueTrait, JOB_CLASS } from "../../src/traits/queue/job.queue.trait.ts";
 
@@ -30,10 +31,22 @@ Deno.test({
         .create({ traits: { db } }).queue;
       queue.startBackground();
       for (let i = 0; i < 100; i++) {
-        if ((await jobs.indexes().catch(() => [])).length === 6) break;
+        if ((await jobs.indexes().catch(() => [])).length === 7) break;
         await new Promise((r) => setTimeout(r, 50));
       }
-      assertEquals((await jobs.indexes()).length, 6);
+      assertEquals((await jobs.indexes()).length, 7);
+      // Only what ended expires.
+      const ttl = () => jobs.indexes().then((all) => all.find((i) => i.name === "zenith_ttl"));
+      assertEquals((await ttl())?.expireAfterSeconds, 90 * 86_400);
+      assertEquals(
+        (await ttl())?.partialFilterExpression,
+        { status: { $in: ["completed", "failed"] } },
+      );
+      const ended = ["completed", "failed"];
+      await ensureRetention(db, "queue", JOB_CLASS, ended, 7);
+      assertEquals((await ttl())?.expireAfterSeconds, 7 * 86_400);
+      await ensureRetention(db, "queue", JOB_CLASS, ended, null);
+      assertEquals(await ttl(), undefined);
 
       // 450 due jobs of a type without a worker here, ahead of the others, and many that wait.
       const now = Date.now();
@@ -66,12 +79,19 @@ Deno.test({
 
       const plan = await jobs.find({
         status: "pending",
+        type: { $in: ["foreign", "later"] },
         nextAttemptAt: { $lte: new Date(0).toISOString() },
       }).sort({ priority: -1, nextAttemptAt: 1 }).limit(200).explain("executionStats");
       assert(
         !(await isMongo(jobs.db)) || plan.executionStats.totalDocsExamined === 0,
         "waiting jobs are not read",
       );
+
+      // A date as text, as the webhooks' recover asks: it compares with the stored date.
+      const day = 86_400_000;
+      const since = (ms: number) =>
+        db.find(JOB_CLASS, { type: "mine", createdAt: { $gte: new Date(ms).toISOString() } });
+      assertEquals([(await since(now - day)).length, (await since(now + day)).length], [3, 0]);
 
       const same = await Promise.all(
         Array.from({ length: 10 }, () => queue.enqueue("later", {}, { idempotencyKey: "k1" })),
