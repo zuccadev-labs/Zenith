@@ -87,7 +87,7 @@ Deja tu archivo en `cloud/main.js` y crea a su lado `cloud/main.ts`:
 
 ```ts title="cloud/main.ts"
 import Parse from "npm:parse@8/node";
-import { useParse } from "jsr:@zuccadev-labs/zenith/parse";
+import { useParse } from "@zuccadev-labs/zenith/parse";
 
 useParse(Parse, { openFunctions: true });
 Object.assign(globalThis, { Parse });
@@ -372,8 +372,8 @@ Parse Server sin pasarla por `zen parse import` no está probado.
 
 ## Lo que no he comprobado
 
-- `useParse` con el Cloud Code de una app en producción ni en un binario de `zen compile`: la prueba usa `npm:parse` 8.7.2
-  y un `main.js` escrito para ella.
+- `useParse` con el Cloud Code de una app en producción: la prueba usa `npm:parse` 8.7.2 y un `main.js` escrito para ella.
+  Ese mismo `main.js` va en un binario de `zen compile` (a mano, el 2027-01-01).
 - `zen parse import --accounts` con el `authData` de una base escrita por un Parse Server real: la prueba usa una base
   que imita la suya (`_auth_data_<proveedor>` con `id` y token, y uno a `null`). La vinculación de lo importado, contra
   engine-auth 0.2.3 real por su socket, con un proveedor OpenID Connect local, no con Google, Apple ni GitHub.

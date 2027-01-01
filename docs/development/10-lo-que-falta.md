@@ -133,7 +133,7 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
 - **SDK de Parse para JS:** la CI pasa `parse` 8.7.2 en cada cambio (`tests/integration/parse-js-sdk.test.ts`), en Deno. En Chrome,
   a mano, el 8.7.0 (headless, la página en otro origen que la API). Faltan Firefox y Safari, y React Native.
 - **Cloud Code de Parse Server (`useParse`):** la CI corre un `main.js` con el SDK 8.7.2 (`tests/integration/parse-cloud-code.test.ts`).
-  Faltan el de una app en producción y un binario de `zen compile`.
+  En un binario de `zen compile` lo pasé a mano el 2027-01-01. Falta el de una app en producción.
 - **SDK de cliente sin conexión:** probado en Chrome, Firefox y WebKit contra un Zenith real, con usuarios de engine-auth solo en local (la
   CI salta ese caso). Faltan un Safari de Apple y un teléfono con AsyncStorage
   ([Sin conexión](../users/55-sin-conexion.md#lo-que-no-he-comprobado)).

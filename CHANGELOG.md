@@ -6,7 +6,11 @@
 
 ---
 
-## Unreleased
+## [0.20.0] — 2027-01-01
+
+### Before you upgrade
+
+- Nothing to change.
 
 ### Added
 
@@ -17,6 +21,8 @@
 ### Fixed
 
 - **`GET /segments/:name/evaluate`** finds a segment whose name has a `:` when the client encodes it.
+- **Guide:** `useParse` is imported from the project's own `@zuccadev-labs/zenith`. The address with `jsr:` could load a second
+  copy of the engine, and then the functions would not be found.
 
 ---
 

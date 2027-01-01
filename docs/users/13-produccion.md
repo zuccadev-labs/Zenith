@@ -260,7 +260,7 @@ export default (Zen) => {
 
 ```sh
 docker run -p 1409:1409 -v "$PWD:/etc/zenith:ro" -e ZENITH_APPS_CONFIG=/etc/zenith/apps.config.ts \
-  -e TIENDA_MASTER_KEY -e TIENDA_MONGO_URI ghcr.io/zuccadev-labs/zenith-backend:0.19.0
+  -e TIENDA_MASTER_KEY -e TIENDA_MONGO_URI ghcr.io/zuccadev-labs/zenith-backend:0.20.0
 ```
 
 El Cloud Code recibe `Zen` como argumento: no importes el paquete, que cargaría una segunda copia del motor y el arranque
