@@ -140,8 +140,9 @@ const check = await csv.import("Product", "sku,name,salePrice\nMESA-1,Mesa,120",
 if (!check.errors.length) await csv.import("Product", "sku,name,salePrice\nMESA-1,Mesa,120");
 ```
 
-`export` funciona también con la sesión de una persona: exporta lo que ella puede leer. Guía:
-[Objetos y CSV](./67-objetos-y-csv.md#importar-un-csv).
+`import` pide la master key. `export` y `schema` la usan si está en `Zenith.initialize`; sin ella van con la sesión de la
+persona, y `export` da lo que ella puede leer de tus clases. Las del CRM y del ERP, solo con la master key. Guía:
+[Objetos y CSV](./67-objetos-y-csv.md#exportar).
 
 ### Webhooks: `ZenithWebhooks`
 

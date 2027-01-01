@@ -183,11 +183,15 @@ export class ZenithCalendar {
   }
 
   // ── iCal feeds ────────────────────────────────────────────────────────────
-  /** URL del feed iCal (.ics) para un record CRM — para suscribir en Google Calendar */
+  /**
+   * URL del feed iCal (.ics) de un registro del CRM. Pide la sesión en una cabecera: un calendario como el de Google no
+   * puede suscribirse a ella (401); dale una ruta de tu servidor que lo sirva.
+   */
   icsUrlForRecord(targetClassName: string, targetId: string): string {
     return `${Zenith.getConfig().serverURL}/zen/calendar/ics/record/${enc(targetClassName)}/${enc(targetId)}`;
   }
 
+  /** URL del feed iCal de un calendario, con la misma condición que {@link icsUrlForRecord}. */
   icsUrlForChannel(channelId: string): string {
     return `${Zenith.getConfig().serverURL}/zen/calendar/ics/channel/${enc(channelId)}`;
   }

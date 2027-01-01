@@ -38,7 +38,7 @@ export class ZenithNotifications {
   }
 
   /** Marcar todas como leídas */
-  async markAllRead(): Promise<{ updated: number }> {
+  async markAllRead(): Promise<{ markedRead: number }> {
     return await RESTController.send("POST", "/zen/notifications/read-all");
   }
 
@@ -54,7 +54,7 @@ export class ZenithNotifications {
    * @returns AbortController para cancelar la suscripción.
    *
    * @example
-   * const ctl = notifications.subscribe(n => console.log(n));
+   * const ctl = notifications.subscribe(n => console.log(n.body));
    * // Cuando quieras desconectar:
    * ctl.abort();
    */
@@ -80,8 +80,8 @@ export class ZenithNotifications {
           const dataLine = part.split("\n").find(l => l.startsWith("data: "));
           if (!dataLine) continue;
           try {
-            const notif = JSON.parse(dataLine.slice(6));
-            if (notif.type !== "heartbeat") onNotification(notif);
+            const { event, data } = JSON.parse(dataLine.slice(6));
+            if (event === "notification") onNotification(data);
           } catch { /* ignore parse errors */ }
         }
       }
