@@ -31,6 +31,7 @@ import { Loaded } from "../../ui/Page";
 import { FormModal } from "../browser/dialogs/FormModal";
 import { StatusBadge } from "../tools/Cloud";
 import { readObject, useDates } from "../tools/format";
+import { CustomFieldForm, CustomObjectForm, SegmentForm, SegmentPeople } from "./DataDialogs";
 import { useCall, useOpen } from "./parts";
 
 type Of<K extends Dialog["kind"]> = Extract<Dialog, { kind: K }>;
@@ -64,6 +65,14 @@ export default function ZenithDialogs({ dialog }: { dialog: Dialog }) {
       return <NewDevice />;
     case "erasePerson":
       return <ErasePerson dialog={dialog} />;
+    case "segment":
+      return <SegmentForm segment={dialog.segment} />;
+    case "segmentPeople":
+      return <SegmentPeople segment={dialog.segment} />;
+    case "customObject":
+      return <CustomObjectForm object={dialog.object} />;
+    case "customField":
+      return <CustomFieldForm object={dialog.object} field={dialog.field} />;
     case "tenant":
       return <NewTenant />;
     case "members":

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { arrange, countAll, groupClasses, readPlace, readView, type View, writeView } from "../src/state";
+import { arrange, countAll, groupClasses, readPlace, readValue, readView, type View, writeValue, writeView } from "../src/state";
+import { readOptions } from "../src/screens/zenith/DataDialogs";
 import { reorder } from "../src/screens/browser/Grid";
 import { collect } from "../src/screens/browser/export";
 import { labelField } from "../src/screens/browser/editors/label-field";
@@ -106,4 +107,18 @@ it("writes one file out of several pages", async () => {
 it("knows an object by its name before any other text", () => {
   expect(labelField(schema)).toBe("name");
   expect(labelField({ className: "X", fields: { objectId: { type: "String" }, note: { type: "String" } } })).toBe("note");
+});
+
+it("reads a segment's value as what it is, and writes it so that it reads the same", () => {
+  for (const [text, value] of [["5", 5], ["true", true], ["pro", "pro"], ['"5"', "5"], ["", ""]] as const) {
+    expect(readValue(text)).toBe(value);
+    expect(writeValue(value)).toBe(text);
+  }
+});
+
+it("reads the options of a field, one a line, and keeps the colours they had", () => {
+  expect(readOptions("open = Open = now\n\n done \n", [{ value: "done", label: "Done", color: "green" }])).toEqual([
+    { value: "open", label: "Open = now" },
+    { value: "done", label: "done", color: "green" },
+  ]);
 });

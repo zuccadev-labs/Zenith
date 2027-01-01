@@ -68,6 +68,10 @@ export default function Dialogs() {
     case "tryFlag":
     case "device":
     case "erasePerson":
+    case "segment":
+    case "segmentPeople":
+    case "customObject":
+    case "customField":
     case "tenant":
     case "members":
     case "deleteTenant":

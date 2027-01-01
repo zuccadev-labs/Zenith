@@ -21,6 +21,8 @@ admin() { pedir "$1" "$2" -H "X-Parse-Master-Key: $MASTER_KEY" ${3:+-d "$3"}; } 
 
 ## Crear un objeto
 
+Con las peticiones de abajo, o a mano en el [panel de desarrollo](./42-panel-de-desarrollo.md): «Datos», «Clases a medida».
+
 ```bash
 admin POST /zen/metadata/objects '{
   "name": "Obra", "namePlural": "Obras", "icon": "casco",

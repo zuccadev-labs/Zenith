@@ -27,7 +27,7 @@ export type SectionId =
   | "customers";
 
 export type EngineTab = "queue" | "migrations" | "cells" | "limits" | "encryption" | "audit";
-export type DataTab = "backup" | "person";
+export type DataTab = "backup" | "objects" | "segments" | "person";
 export type CustomersTab = "tenants" | "licenses" | "usage";
 
 const when = <T>(yes: unknown, ...ids: T[]): T[] => (yes ? ids : []);
@@ -52,12 +52,14 @@ export const customersTabsAtom = atom((get): CustomersTab[] => {
   ];
 });
 
-/** Both take data out whole, which Zenith does not open to read-only access. */
+/** A backup and a person take data out whole, which Zenith does not open to read-only access. */
 export const dataTabsAtom = atom((get): DataTab[] => {
   const has = get(hasPieceAtom);
   const canWrite = get(canWriteAtom);
   return [
     ...when<DataTab>(canWrite && has("backup"), "backup"),
+    ...when<DataTab>(has("metadata"), "objects"),
+    ...when<DataTab>(has("segmentation"), "segments"),
     ...when<DataTab>(canWrite && has("segmentation"), "person"),
   ];
 });

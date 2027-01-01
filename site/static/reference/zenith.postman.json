@@ -11147,6 +11147,32 @@
           "response": []
         },
         {
+          "name": "Lista los segmentos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/segments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "segments"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Define o actualiza un segmento",
           "request": {
             "method": "POST",
@@ -11180,6 +11206,33 @@
               ],
               "path": [
                 "segments"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un segmento",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/segments/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "segments",
+                ":name"
               ]
             }
           },

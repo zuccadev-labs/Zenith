@@ -378,6 +378,24 @@
   align-items: center;
   gap: var(--z-space-2);
 }
+.rules {
+  display: grid;
+  gap: var(--z-space-3);
+  justify-items: start;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rules > .filters__row {
+  inline-size: 100%;
+}
+/* A rule on a role has no field: its comparison takes that place too. */
+@media (min-width: 701px) {
+  .rules > .filters__row > :first-child:nth-last-child(3) {
+    grid-column: span 2;
+  }
+}
 .filters__pair {
   display: flex;
   gap: var(--z-space-2);

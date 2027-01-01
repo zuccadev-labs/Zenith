@@ -6,6 +6,20 @@
 
 ---
 
+## Unreleased
+
+### Added
+
+- **Segments:** `GET /segments` lists them and `DELETE /segments/:name` deletes one; `POST /segments` takes `refreshInterval`.
+- **Development dashboard:** two tabs in Data. Segments: make them by rules, see who is in one, change and delete them. Custom
+  classes: make classes and fields while the server runs, with their names and types for your interface.
+
+### Fixed
+
+- **`GET /segments/:name/evaluate`** finds a segment whose name has a `:` when the client encodes it.
+
+---
+
 ## [0.19.0] — 2027-01-01
 
 ### Before you upgrade
