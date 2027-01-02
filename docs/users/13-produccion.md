@@ -178,8 +178,8 @@ Para correr varias copias del servidor detrás de un balanceador, revisa esta li
 **Qué pasa si una se cae.** El 2027-01-02 lo probé con dos réplicas y un _replica set_ de tres nodos, con 12 clientes escribiendo:
 corté una réplica y el nodo principal de MongoDB con `kill -9`, y paré la otra con `SIGTERM`. Repitiendo cada petición con el mismo
 [`Zen-Request-Id`](./02-objetos.md) no se perdió ni se duplicó ningún objeto, y los contadores cuadraron. MongoDB tardó unos
-12 segundos en elegir otro nodo principal: mientras tanto, 503. Los trabajos de la cola que quedaron a medias los repitió la otra
-réplica a los 5 minutos.
+12 segundos en elegir otro nodo principal: mientras tanto, 503. Los trabajos de la cola que quedaron a medias se hicieron
+después; la espera de 5 minutos hasta repetirlos la adelanté a mano.
 
 ## Correo y cuentas
 
