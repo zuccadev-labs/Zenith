@@ -202,7 +202,7 @@ Deno.test({
   ...OPTIONS,
   fn: async () => {
     await using llm = fakeLlm();
-    const { ai } = piece(llm.url, { perUserPerMinute: 2, perUserPerDay: 3 });
+    const { ai, vectordb } = piece(llm.url, { perUserPerMinute: 2, perUserPerDay: 3 });
     const before = ZENITH_ENGINE.current;
     ZENITH_ENGINE.current = { ai };
     // deno-lint-ignore no-explicit-any
@@ -210,7 +210,7 @@ Deno.test({
       // deno-lint-ignore no-explicit-any
       zenithContext.run({ appId: "app", auth: { userId } } as any, fn);
     try {
-      llm.answer(...Array.from({ length: 8 }, () => say("ok")));
+      llm.answer(...Array.from({ length: 5 }, () => say("ok")));
       assertEquals((await as("ana", () => Zen.AI.chat("hi"))).text, "ok");
       await as("ana", () => Zen.AI.chat("hi"));
       const e = await assertRejects(() => as("ana", () => Zen.AI.chat("hi")), Error, "Too many");
@@ -220,6 +220,14 @@ Deno.test({
       await as("ana", () => Zen.AI.chat("hi", { useMasterKey: true }));
       await Zen.AI.chat("hi"); // outside a request
       assertEquals(llm.received.length, 5, "a refused call never reaches the provider");
+      // An embedding asked for is a call too; the ones of the search and the vectors are the server's.
+      llm.answer({ data: [{ index: 0, embedding: [1, 0] }] }, {
+        data: [{ index: 0, embedding: [1, 0] }],
+      });
+      await assertRejects(() => as("ana", () => Zen.AI.embed(["hi"])), Error, "Too many");
+      await as("ana", () => vectordb.embed("hi"));
+      await as("ana", () => Zen.AI.embed(["hi"], { useMasterKey: true }));
+      assertEquals(llm.received.length, 7);
     } finally {
       ZENITH_ENGINE.current = before;
     }

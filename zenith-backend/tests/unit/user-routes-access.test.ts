@@ -6,7 +6,9 @@
 import { assertEquals } from "@std/assert";
 import { ZenithRouter } from "../../src/core/router.ts";
 import type { ZenithRequestContext } from "../../src/core/types.ts";
+import { ZenithError } from "../../src/core/errors.ts";
 import {
+  BEATS_PER_CHECK,
   MAX_STREAMS_PER_USER,
   NotificationsTrait,
 } from "../../src/traits/notifications/notifications.trait.ts";
@@ -156,6 +158,52 @@ Deno.test("notifications: a user streams only its own, whatever ?userId= says; a
   assertEquals(seen.includes("for u2"), false);
   assertEquals(seen.includes("for u1"), true);
   await reader.cancel();
+});
+
+Deno.test("notifications: a stream ends when the session that opened it does, and says it is alive meanwhile", async () => {
+  const real = globalThis.setInterval;
+  let beat = () => {};
+  globalThis.setInterval = ((fn: () => void) => (beat = fn, 0)) as unknown as typeof setInterval;
+  try {
+    let signedIn: boolean | "unknown" = true;
+    const authentication = {
+      verifySession: async () => {
+        if (signedIn === "unknown") throw new ZenithError(1, "engine-auth is down", 503);
+        return signedIn ? { sub: "u1" } : null;
+      },
+    };
+    const n = (NotificationsTrait as any).create({ traits: { db: memDb(), authentication } });
+    const stream = n.notifications_routes.find((r: any) => r.path.endsWith("/stream"));
+    const res: Response = await stream.handler(new Request("http://x/zen/notifications/stream"), {
+      ...user("u1"),
+      user: { objectId: "u1" },
+      sessionToken: "r:1",
+    });
+    let seen = "", done = false;
+    const reading = (async () => {
+      for await (const text of res.body!.pipeThrough(new TextDecoderStream())) seen += text;
+      done = true;
+    })();
+    const fiveMinutes = async () => {
+      for (let i = 0; i < BEATS_PER_CHECK; i++) beat();
+      await new Promise((ok) => setTimeout(ok, 10));
+    };
+    await fiveMinutes();
+    assertEquals([done, seen.split("heartbeat").length - 1], [false, BEATS_PER_CHECK + 1]);
+    signedIn = "unknown"; // not a dead session
+    await fiveMinutes();
+    assertEquals(done, false);
+    signedIn = false;
+    await fiveMinutes();
+    await reading;
+    assertEquals(done, true);
+    // Its place is free again.
+    for (let i = 0; i < MAX_STREAMS_PER_USER; i++) {
+      await n.notifications.createStream("u1").body!.cancel();
+    }
+  } finally {
+    globalThis.setInterval = real;
+  }
 });
 
 Deno.test("favorites: each user its own; reorder only moves the caller's; tags refuse API keys", async () => {

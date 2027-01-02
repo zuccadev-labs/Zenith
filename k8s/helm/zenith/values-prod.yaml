@@ -34,7 +34,8 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
     nginx.ingress.kubernetes.io/proxy-body-size: "50m"
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/ssl-protocols: "TLSv1.3"
+    # Which TLS versions are accepted is set for the whole controller, not here: `ssl-protocols: TLSv1.3` in its ConfigMap
+    # (`controller.config` of its chart). By default it takes 1.2 and 1.3.
     nginx.ingress.kubernetes.io/ssl-ciphers: "EECDH+AESGCM:EDH+AESGCM"
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
     external-dns.alpha.kubernetes.io/hostname: "api.zenith.io"
@@ -102,20 +103,11 @@ topologySpreadConstraints:
   - maxSkew: 1
     topologyKey: kubernetes.io/hostname
     whenUnsatisfiable: DoNotSchedule
+    # Each version is spread on its own: counting the old pods too, an update waits for nodes that are not there.
+    matchLabelKeys: ["pod-template-hash"]
     labelSelector:
       matchLabels:
         app.kubernetes.io/name: zenith
-
-# ── Affinity (anti-affinity) ─────────────────────────────────────────────────
-affinity:
-  podAntiAffinity:
-    requiredDuringSchedulingIgnoredDuringExecution:
-      - labelSelector:
-          matchExpressions:
-            - key: app.kubernetes.io/name
-              operator: In
-              values: ["zenith"]
-        topologyKey: kubernetes.io/hostname
 
 # ── Network Policy (microsegmentation) ───────────────────────────────────────
 networkPolicy:

@@ -70,18 +70,21 @@ Deno.test({
       });
 
       let ups = 0;
+      const answered = Promise.withResolvers<void>();
       const slow = {
         name: "900_slow",
         up: async () => {
           ups++;
-          await pause(300);
+          await answered.promise;
         },
         down: () => Promise.resolve(),
       };
       for (const r of [a, b]) r.engine.migrations.register(slow);
       const first = a.engine.migrations.migrate();
       await pause(100);
-      assertEquals((await call(b, "POST", "/zen/migrations/run")).status, 409);
+      const refused = await call(b, "POST", "/zen/migrations/run");
+      answered.resolve();
+      assertEquals(refused.status, 409);
       const second = await b.engine.migrations.migrate();
       assertEquals([(await first).applied, second.applied, ups], [1, 0, 1]);
 

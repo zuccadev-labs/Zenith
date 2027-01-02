@@ -396,6 +396,23 @@ export const RestCrudTrait = createTraitDescriptor({
       }
     };
 
+    /** Collections that were there before anybody declared them as classes: perhaps a piece's own, left as they are. */
+    const undeclared = new Set<string>();
+    /**
+     * The first object the master key saves in a class that does not exist makes the class, as in Parse Server, but
+     * closed: nobody else reads or writes it until its CLP says so.
+     */
+    const declareForMaster = async (className: string) => {
+      if (isServerClass(className) || undeclared.has(className) || !schema.defineClass) return;
+      if (await schema.resolve(className)) return;
+      const existing: string[] = await db.listClasses().catch(() => [className]);
+      if (existing.includes(className)) return void undeclared.add(className);
+      const nobody = Object.fromEntries(
+        ["find", "count", "get", "create", "update", "delete", "addField"].map((op) => [op, {}]),
+      );
+      await schema.defineClass(className, {}, { clp: nobody });
+    };
+
     /** Checks that `caller` may run `op` on `className`; returns its schema (or null for the master key). */
     const classFor = async (className: string, op: ClpOp, caller: Caller, creating = false) => {
       clientClassName(className);
@@ -409,7 +426,10 @@ export const RestCrudTrait = createTraitDescriptor({
           );
         }
       }
-      if (caller.master) return null;
+      if (caller.master) {
+        if (creating) await declareForMaster(className);
+        return null;
+      }
       // A device registers, reads and updates its own installation (installations.ts); the rest is master.
       if (className === INSTALLATION && (op === "create" || op === "get" || op === "update")) {
         return null;
@@ -2051,7 +2071,7 @@ export const RestCrudTrait = createTraitDescriptor({
             );
           }
           // A class made on its first object is made before: undone with the rest, this process would still know it.
-          if (allowClientClassCreation) {
+          if (allowClientClassCreation || callerOf(ctx).master) {
             for (const r of requests as Doc[]) {
               const { className, objectId } = batchTarget(r?.method, r?.path);
               if (r.method === "POST" && !objectId) {

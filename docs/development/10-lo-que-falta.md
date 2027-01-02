@@ -33,17 +33,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   (código 108) y con las diferencias que cuenta [PostgreSQL](../users/77-postgresql.md). El 2026-12-31 le pasé 20.000 objetos de MongoDB y
   medí su velocidad; faltan una base grande y un despliegue de producción.
 
-Y los fallos menores que dejó la auditoría del 2027-01-01, sin arreglar en la 0.21.0:
-
-- **Avisos al momento:** `GET /zen/notifications/stream` sigue abierto cuando la sesión que lo abrió se cierra.
-- **Agentes:** dos mensajes a la vez en la misma conversación se leen y se escriben enteros, y uno puede perderse.
-- **Comentarios:** una mención a alguien que no existe se guarda sin comprobar.
-- **IA:** `ai.embed` no cuenta en el límite por usuario.
-- **MQTT:** el bloqueo por contraseñas falladas es por dispositivo: quien conozca su id puede dejarlo fuera un rato.
-- **Contraseñas:** el mínimo que Zenith comprueba (8) es menor que el de engine-auth (15), que es el que vale.
-- **Clases sin esquema:** guardar con la master key en una clase que no existe no crea su esquema, como sí hace Parse.
-- **Paneles:** los contadores del menú paran en 500.
-
 ## Lo que espera a engine-auth
 
 engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
@@ -76,9 +65,9 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 - **ScyllaDB:** `updateIf` con transacciones ligeras (sesiones de engine-auth y checkout de la tienda), contra un
   clúster con contención entre réplicas. Hoy, con un cliente simulado que comprueba el CQL y contra un nodo
   (`tests/integration/scylla-adapter.test.ts`).
-- **El chart con `values-prod.yaml`** junto a ingress-nginx, Vault, cert-manager y Prometheus: el 2026-12-31 lo instalé
-  en kind sin ellos, con dos réplicas y MongoDB. Hasta entonces el pod no arrancaba en un clúster normal: pedía
-  `net.core.somaxconn`, que Kubernetes rechaza.
+- **El chart con `values-prod.yaml`** en una nube de verdad. El 2027-01-02 lo instalé en kind con ingress-nginx, cert-manager,
+  Vault y Prometheus, con dos réplicas: actualizarlo con tráfico no falló ninguna petición y matar un pod de golpe perdió una de
+  557. Falta con el autoescalado trabajando y un bucket real.
 - **Terraform:** `fmt` y `validate` pasan en el CI con el proveedor AWS 6.74, los módulos `eks` 21, `vpc` 6, `alb` 10,
   `s3-bucket` 5, `acm` 6 e `iam` 6 y Kubernetes 1.37; nunca se ha hecho `plan` contra una cuenta de AWS, ni antes ni
   después de esa migración. El módulo de DigitalOcean (`modules/zenith-do`, entorno `envs/do-test`) también pasa

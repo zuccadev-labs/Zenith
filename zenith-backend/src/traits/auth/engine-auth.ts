@@ -99,7 +99,7 @@ export interface EngineAuthConfig {
    * verification and changing the sign-in data. Without it (or without `email` and `accountLinks`) those answer 501.
    */
   readonly accountSocket?: string;
-  /** engine-auth's `passwordMinLength`: Zenith checks it when a reset code sets the password. Default 8. */
+  /** engine-auth's `passwordMinLength`: Zenith checks it when a reset code sets the password. Default 15, as its own. */
   readonly passwordMinLength?: number;
   /**
    * Session handoff between webs of the same user (`POST /account/handoff` and `/account/handoff/redeem`). Needs

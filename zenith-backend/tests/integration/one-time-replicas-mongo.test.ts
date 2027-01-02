@@ -8,7 +8,6 @@ import { MongoClient } from "mongodb";
 import { createZenithApp } from "../../src/mod.ts";
 import { mongoRateLimitStore } from "../../src/security/rate-limit-store.ts";
 import { Limiter } from "../../src/traits/auth/account-flows.ts";
-import { MAX_MQTT_FAILURES } from "../../src/traits/iot/mqtt-auth.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 
@@ -54,13 +53,7 @@ Deno.test({
       const iot = [(a.engine as any).iot, (b.engine as any).iot];
       const { deviceToken } = await iot[0].registerDevice("dev-1", "Sensor", "temp");
       assertEquals(await iot[1].authenticateMqtt("dev-1", deviceToken), "allow");
-      // Clear of the end of the minute, where the count starts again.
-      const left = 60_000 - Date.now() % 60_000;
-      if (left < 5_000) await new Promise((r) => setTimeout(r, left + 50));
-      for (let i = 0; i < MAX_MQTT_FAILURES; i++) await iot[i % 2].authenticateMqtt("dev-1", "x");
-      for (const replica of iot) {
-        assertEquals(await replica.authenticateMqtt("dev-1", deviceToken), "deny");
-      }
+      assertEquals(await iot[1].authenticateMqtt("dev-1", "x"), "deny");
     } finally {
       Deno.env.delete("ZENITH_INTERNAL_TOKEN_ONE_TIME");
       await client.db(appId).dropDatabase();

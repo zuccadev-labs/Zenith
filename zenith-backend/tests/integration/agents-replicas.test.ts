@@ -183,7 +183,6 @@ Deno.test({
           },
         }],
       });
-      await a("POST", "/classes/Secret", { of: "ana", ACL: { ana: { read: true } } });
       // Both classes open: only the ACL keeps the secret.
       const clp = { find: { "*": true }, get: { "*": true }, create: { "*": true } };
       for (const className of ["Form", "Secret"]) {
@@ -195,6 +194,7 @@ Deno.test({
         });
         assertEquals([made.status, made.body.error], [200, undefined]);
       }
+      await a("POST", "/classes/Secret", { of: "ana", ACL: { ana: { read: true } } });
       const rule = {
         name: "forms",
         trigger: { event: "Form.created" },

@@ -3785,7 +3785,10 @@ export const ZenAI: {
     options?: ZenAICall<AiRagOptions>,
   ): Promise<AiReply & { sources: AiSource[] }>;
   /** One vector per text, with the provider that has `embeddingModel`. */
-  embed(texts: string[], options?: { provider?: string; model?: string }): Promise<number[][]>;
+  embed(
+    texts: string[],
+    options?: ZenAICall<{ model?: string }>,
+  ): Promise<number[][]>;
   /**
    * The customers' own AI services (`aiConfig.tenantConnections`), used with `provider: "tenant"`. It checks nobody's
    * permission: the function that calls it does.
@@ -3813,7 +3816,8 @@ export const ZenAI: {
       limited: !useMasterKey,
       caller: await zenWriter(useMasterKey),
     }),
-  embed: async (texts, options) => await aiPiece().embed(texts, options),
+  embed: async (texts, { useMasterKey, ...options } = {}) =>
+    await aiPiece().embed(texts, { ...options, limited: !useMasterKey }),
 };
 
 // ─── Configuración Global (Zen.Config) ──────────────────────

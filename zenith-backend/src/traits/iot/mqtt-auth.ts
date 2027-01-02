@@ -64,9 +64,6 @@ export function deviceMayAccess(deviceId: string, action: string, topic: string)
   return false;
 }
 
-/** Failed authentications of a device per minute, over every replica: past them it is denied without checking. */
-export const MAX_MQTT_FAILURES = 10;
-
 /** The fields EMQX sends, from a JSON or form-encoded body. */
 export async function readMqttRequest(req: Request): Promise<Record<string, string>> {
   const type = req.headers.get("content-type") ?? "";

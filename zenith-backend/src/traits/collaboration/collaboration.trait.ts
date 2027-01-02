@@ -195,6 +195,23 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
       return ref;
     };
 
+    /** The people a comment names, each one a user that exists: whoever is mentioned gets a notification. */
+    const mentioned = async (value: unknown) => {
+      const list = mentionsOf(value);
+      const ids = [...new Set(list.map((m) => m.objectId as string))];
+      const found = ids.length
+        ? await db.find("_User", { objectId: { $in: ids } }, { limit: ids.length })
+        : [];
+      const known = new Set(found.map((u: any) => u.objectId));
+      const missing = ids.find((id) => !known.has(id));
+      if (missing) {
+        throw ZenithErrors.validationFailed(
+          `mentions: there is no user ${JSON.stringify(missing)}.`,
+        );
+      }
+      return list;
+    };
+
     const isAuthor = (item: any, ctx: any) =>
       !!userIdOf(ctx) && item?.author?.objectId === userIdOf(ctx);
     const isAssignee = (item: any, ctx: any) =>
@@ -392,7 +409,7 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
         const comment = await db.create("Comment", {
           ...fields,
           author: author(ctx),
-          mentions: mentions === undefined ? [] : mentionsOf(mentions),
+          mentions: mentions === undefined ? [] : await mentioned(mentions),
           createdAt: now(),
           updatedAt: now(),
         });
@@ -405,7 +422,7 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
         await itemFor("Comment", objectId, ctx, true);
         return db.update("Comment", { objectId }, {
           ...fields,
-          ...(mentions === undefined ? {} : { mentions: mentionsOf(mentions) }),
+          ...(mentions === undefined ? {} : { mentions: await mentioned(mentions) }),
           editedAt: now(),
           updatedAt: now(),
         });

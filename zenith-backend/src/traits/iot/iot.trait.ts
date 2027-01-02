@@ -18,7 +18,6 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { ensureIndexes } from "../../core/gates.ts";
-import { memoryRateLimitStore, type RateLimitStore } from "../../security/rate-limit-store.ts";
 import {
   errRes,
   findPage,
@@ -31,7 +30,6 @@ import {
 import {
   checkMqttSecret,
   deviceMayAccess,
-  MAX_MQTT_FAILURES,
   MQTT_SECRET_HEADER,
   mqttAnswer,
   newDeviceToken,
@@ -228,7 +226,7 @@ function readingOf(deviceId: string, payload: unknown): TelemetryPayload {
  * @barrits-summary ZenithIoT
  * @barrits-provides iot-routes, iot, deviceManager
  * @barrits-consumes db
- * @barrits-tags uses:events, uses:notifications, uses:timeseries, uses:ratelimit
+ * @barrits-tags uses:events, uses:notifications, uses:timeseries
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
@@ -236,7 +234,7 @@ export const IoTTrait = createTraitDescriptor({
   name: "ZenithIoT",
   provides: ["iot-routes", "iot", "deviceManager"],
   consumes: ["db"],
-  tags: ["uses:events", "uses:notifications", "uses:timeseries", "uses:ratelimit"],
+  tags: ["uses:events", "uses:notifications", "uses:timeseries"],
   runtimes: ["deno"],
   summary:
     "IoT device management: device registry with token-based auth, telemetry (SenML or JSON) over HTTP or from an MQTT broker, and alert rules.",
@@ -244,9 +242,6 @@ export const IoTTrait = createTraitDescriptor({
     const db = deps.traits["db"];
     const events = deps.traits["events"];
     const notifications = () => deps.traits["notifications"];
-    const localFailures = memoryRateLimitStore();
-    /** The ratelimit piece's store: with MongoDB, one count for every replica. */
-    const mqttFailures = (): RateLimitStore => deps.traits["ratelimit"]?.store ?? localFailures;
 
     const findDevice = async (deviceId: string): Promise<IoTDevice | undefined> =>
       ((await db.find("_IoTDevice", { deviceId }, { limit: 1 })) as IoTDevice[])[0];
@@ -390,15 +385,13 @@ export const IoTTrait = createTraitDescriptor({
         password: string,
       ): Promise<"allow" | "deny" | "ignore"> => {
         if (!username || !password) return "deny";
-        const failures = `mqttfail:${username}`;
-        if (await mqttFailures().peek(failures, 60_000) >= MAX_MQTT_FAILURES) return "deny";
         // From the database, not the in-memory map: every replica answers the same.
         const [stored] = await db.find("_IoTDevice", { deviceId: username }) as IoTDevice[];
         const ok = await verifyDeviceToken(password, stored?.deviceTokenHash);
         if (!stored) return "ignore";
-        if (ok) return "allow";
-        await mqttFailures().hit(failures, 60_000);
-        return "deny";
+        // No lock-out: a token is 256 random bits, nobody guesses it, and one by device id let anyone who knew the id
+        // keep the device out.
+        return ok ? "allow" : "deny";
       },
 
       /** MQTT topic authorization of a device; `ignore` when the username is not a device. */

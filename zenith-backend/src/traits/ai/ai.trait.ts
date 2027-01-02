@@ -116,7 +116,10 @@ export interface AiApi {
     options?: AiRagOptions,
   ): Promise<AiReply & { sources: AiSource[] }>;
   /** One vector per text, with the first provider that has `embeddingModel` unless one is named. */
-  embed(texts: string[], options?: { provider?: string; model?: string }): Promise<number[][]>;
+  embed(
+    texts: string[],
+    options?: { provider?: string; model?: string; limited?: boolean },
+  ): Promise<number[][]>;
   /** Adds a provider at run time (`ollama` and `custom` are servers with OpenAI's API at `endpoint`). */
   registerProvider(
     name: string,
@@ -353,6 +356,7 @@ export const AITrait = createTraitDescriptor({
             501,
           );
         }
+        if (options.limited !== false) await count();
         const vectors = await p.adapter.embed(texts, { model, dimensions: p.embeddingDimensions });
         if (vectors.length !== texts.length || vectors.some((v) => !v?.length)) {
           throw new ZenithError(
@@ -421,7 +425,8 @@ export const AITrait = createTraitDescriptor({
       if (
         vectordb && !vectordb.hasEmbedder() && api.listProviders().some((p) => p.embeddingModel)
       ) {
-        vectordb.setEmbedder(async (text) => (await api.embed([text]))[0]);
+        // Not counted: indexing what a user saves is the server's work, and a 429 there would leave it out of the search.
+        vectordb.setEmbedder(async (text) => (await api.embed([text], { limited: false }))[0]);
       }
     };
 

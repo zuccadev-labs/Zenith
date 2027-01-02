@@ -80,7 +80,7 @@ zen GET /zen/timeline/Deal/$DEAL
 - `dueAt` es un texto ISO 8601, no una fecha de Parse.
 - **Un usuario solo se asigna tareas a sí mismo** (`assigneeId`). Repartirlas entre otros lo hace tu servidor con la
   master key, por ejemplo desde una función de Cloud Code que compruebe quién manda.
-- `mentions` dice a quién avisar: Zenith no busca las `@` en el texto.
+- `mentions` dice a quién avisar: Zenith no busca las `@` en el texto. Si alguien de la lista no existe, responde 400.
 - Un adjunto pasa los mismos límites que [un archivo](./06-archivos.md). `GET /zen/attachments/Deal/<id>` da a quien puede
   leer el registro un enlace que dura una hora.
 

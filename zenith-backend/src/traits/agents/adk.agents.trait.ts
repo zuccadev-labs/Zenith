@@ -482,11 +482,14 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       // Persistir sesión en DB
       if (sessionId) {
         await db.update("ADKSession", { objectId: sessionId }, {
-          messages: [
-            ...history,
-            { role: "user", content: text, timestamp: now() },
-            { role: "assistant", content: finalAnswer, timestamp: now() },
-          ],
+          // Added by the database: of two turns at once, neither loses the other's messages.
+          messages: {
+            __op: "Add",
+            objects: [
+              { role: "user", content: text, timestamp: now() },
+              { role: "assistant", content: finalAnswer, timestamp: now() },
+            ],
+          },
           updatedAt: now(),
         });
       }

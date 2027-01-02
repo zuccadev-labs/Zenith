@@ -178,8 +178,9 @@ helm install zenith k8s/helm/zenith \
 
 La imagen lee `APP1_MASTER_KEY` y `APP2_MASTER_KEY` (64 caracteres o más, `zenith-backend/apps.config.ts`) y las
 URIs de las bases de datos del entorno. Los secretos desde Vault se han probado en un
-clúster de kind con el inyector 1.8.0. Desplegar el `values-prod.yaml` completo (ingress-nginx,
-cert-manager) en un clúster de pruebas sigue pendiente (`docs/development/10-lo-que-falta.md`).
+clúster de kind con el inyector 1.8.0. El 2027-01-02 instalé `values-prod.yaml`
+en un clúster kind de tres nodos con ingress-nginx, cert-manager, Vault y Prometheus, con dos réplicas: actualizarlo con tráfico
+no falló ninguna petición. Falta en una nube de verdad, con tráfico real y el autoescalado trabajando.
 
 ## Actualizar
 
