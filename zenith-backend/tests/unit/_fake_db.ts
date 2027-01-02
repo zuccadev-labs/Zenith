@@ -51,11 +51,13 @@ export function fakeDb() {
       return Array.isArray(x) && !Array.isArray(v) ? x.includes(v) : eq(x, v);
     });
   const table = (c: string) => (rows[c] ??= []);
-  // Parse's Increment op, as the db layer applies it.
+  // Parse's Increment and Add, as the db layer applies them.
   const apply = (r: Record<string, any>, data: Record<string, any>) => {
     for (const [k, v] of Object.entries(structuredClone(data))) {
       r[k] = v && typeof v === "object" && (v as any).__op === "Increment"
         ? (r[k] ?? 0) + (v as any).amount
+        : v && typeof v === "object" && (v as any).__op === "Add"
+        ? [...(r[k] ?? []), ...(v as any).objects]
         : v;
     }
   };

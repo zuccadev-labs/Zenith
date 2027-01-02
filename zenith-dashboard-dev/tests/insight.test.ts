@@ -1,6 +1,6 @@
 import { createStore } from "jotai";
 import { beforeEach, expect, it } from "vitest";
-import { groupable, inBatches, pipelineOf, readForm, readScripts, type SavedView, scriptsFor, startOf, viewsAtom } from "../src/state";
+import { counterOf, groupable, inBatches, pipelineOf, readForm, readScripts, type SavedView, scriptsFor, startOf, viewsAtom } from "../src/state";
 import { isAllowed } from "../src/ui/media-hosts";
 import { linkOf } from "../src/ui/RichValue";
 
@@ -71,6 +71,9 @@ it("asks the database for the groups of a view, by date in order and the rest by
   ]);
   const pipeline = [{ $match: { paid: true } }];
   expect(pipelineOf({ kind: "pipeline", pipeline })).toBe(pipeline);
+  // The counter of a view does not stop at the groups it shows.
+  expect(counterOf({ kind: "group", by: "status", measure: "count" })).toEqual([{ $group: { _id: "$status", value: { $sum: 1 } } }, { $count: "n" }]);
+  expect(counterOf({ kind: "pipeline", pipeline })).toEqual([...pipeline, { $count: "n" }]);
   expect([groupable({ type: "String" }), groupable({ type: "Pointer", targetClass: "A" }), groupable({ type: "Object" })]).toEqual([true, true, false]);
 });
 

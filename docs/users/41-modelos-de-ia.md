@@ -171,7 +171,8 @@ aiConfig: { /* … */ limits: { perUserPerMinute: 10, perUserPerDay: 200 } },
 Al pasarse, responde 429 con el código 155. Las réplicas comparten la cuenta si el límite de peticiones se guarda en
 MongoDB ([Seguridad](./05-seguridad.md)).
 
-- Cuentan las llamadas al modelo: una de `Zen.AI.run` con tres vueltas son tres. Los embeddings no cuentan.
+- Cuentan las llamadas al modelo: una de `Zen.AI.run` con tres vueltas son tres. Cada `Zen.AI.embed` es una; los
+  embeddings de la búsqueda y de los vectores no cuentan.
 - Las peticiones sin sesión ni API key comparten una sola cuenta.
 - `useMasterKey: true` es para el trabajo del servidor: no cuenta. Los jobs tampoco.
 

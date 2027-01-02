@@ -114,3 +114,17 @@ Deno.test("agent sessions: agents without userAccess (the built-in ones) stay ma
   assertEquals((await call(user("u1"), "GET", "/zen/agents")).status, 403);
   assertEquals((await call(master, "POST", "/zen/agents/nope/sessions")).status, 404);
 });
+
+Deno.test("agent sessions: two messages at once both stay in the conversation", async () => {
+  const { call } = boot();
+  const { body: { objectId } } = await call(
+    user("u1"),
+    "POST",
+    "/zen/agents/notes_helper/sessions",
+  );
+  const path = `/zen/agents/notes_helper/sessions/${objectId}/messages`;
+  await Promise.all(["a", "b"].map((input) => call(user("u1"), "POST", path, { input })));
+  const { history } = (await call(user("u1"), "GET", path)).body;
+  const asked = history.filter((m: any) => m.role === "user").map((m: any) => m.content);
+  assertEquals([history.length, asked.sort()], [4, ["a", "b"]]);
+});

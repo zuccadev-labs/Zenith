@@ -154,3 +154,23 @@ Deno.test("the default composition registers every trait class once, with no cla
   // `Order` is the store's (Zen.Cloud.defineSchema in the e-commerce plugin), no longer the ERP's.
   assertEquals(traitClassOwner("Order"), undefined);
 });
+
+Deno.test("the master key's first object makes its class, closed to everybody else", async () => {
+  const { db, schema, crud } = setup();
+  crud.configure({ allowClientClassCreation: false });
+  const { objectId } = await crud.createObject("TstInvoice", { total: 3 }, MASTER);
+  const { clp } = await schema.resolve("TstInvoice");
+  assertEquals([clp.find, clp.create], [{}, {}]);
+  for (
+    const refused of [
+      () => crud.listClass("TstInvoice", {}, ANA),
+      () => crud.createObject("TstInvoice", { total: 1 }, ANA),
+      () => crud.updateObject("TstInvoice", objectId, { total: 1 }, ANA),
+    ]
+  ) assertEquals((await assertRejects(refused, ZenithError)).code, 119);
+
+  // A collection that was there before is not adopted: it may be a piece's own.
+  await db.create("tst_internal", { secret: 1 });
+  await crud.createObject("tst_internal", { secret: 2 }, MASTER);
+  assertEquals(await schema.resolve("tst_internal"), null);
+});

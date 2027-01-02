@@ -6,6 +6,31 @@
 
 ---
 
+## [Unreleased]
+
+### Before you upgrade
+
+- **Passwords:** without `engineAuth.passwordMinLength`, Zenith now asks for 15 characters, as engine-auth does by default,
+  instead of 8. If your engine-auth is set to fewer, put the same number there.
+- **Classes:** a script that saves with the master key and then calls `POST /schemas` for that class now gets 103, because the
+  class exists. Create it first, or use `PUT /schemas`.
+- **AI limits:** each `Zen.AI.embed` counts as a call of the user it runs for. For the server's own work pass
+  `useMasterKey: true`.
+
+### Changed
+
+- **The master key's first object makes its class**, as in Parse Server, but closed to everybody else until its CLP says
+  otherwise. Collections that already existed are left as they are.
+
+### Fixed
+
+- **Notification streams** end when the session that opened them does (checked every five minutes), and send a line every
+  25 seconds so that no proxy cuts them.
+- **Agents:** two messages at once in the same conversation no longer lose one of them.
+- **Comments:** mentioning a user who does not exist is refused.
+- **MQTT:** a device no longer gets locked out because somebody else tried wrong tokens with its id.
+- **Developer dashboard:** the counter of a view no longer stops at 500.
+
 ## [0.21.0] — 2027-01-02
 
 The fixes of a full audit of 0.20.0: security, things that were announced and failed, and gaps with Parse.

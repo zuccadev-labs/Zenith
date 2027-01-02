@@ -144,6 +144,18 @@ async function ask(zenith: Zenith, { source, className }: SavedView, input: View
     .map((r) => (r && typeof r === "object" && !Array.isArray(r) && !("__type" in r) ? r as Rows[number] : { value: r }));
 }
 
+/** How many rows a view has: the database counts them, past the groups the view shows. */
+export function counterOf(source: Source): Record<string, unknown>[] {
+  return [...(source.kind === "group" ? pipelineOf(source).slice(0, 1) : pipelineOf(source)), { $count: "n" }];
+}
+async function countRows(zenith: Zenith, { source, className }: SavedView, signal?: AbortSignal): Promise<number> {
+  const { results } = await zenith.call<{ results: { n?: number }[] }>(`/aggregate/${encodeURIComponent(className)}`, {
+    signal,
+    query: { pipeline: JSON.stringify(counterOf(source)) },
+  });
+  return results[0]?.n ?? 0;
+}
+
 /** How many rows each view of a function gave, once somebody opened it here. */
 const functionCounts = atom(() => new Map<string, number>());
 
@@ -168,7 +180,7 @@ const databaseCounts = resourceAtom(async (get, signal): Promise<ReadonlyMap<str
   for (const view of get(viewsAtom)) {
     if (!view.showCounter || view.source.kind === "function") continue;
     try {
-      counts.set(view.id, (await ask(zenith, view, undefined, signal)).length);
+      counts.set(view.id, await countRows(zenith, view, signal));
     } catch {
       // The view says what is wrong when it opens; here it has no number.
     }

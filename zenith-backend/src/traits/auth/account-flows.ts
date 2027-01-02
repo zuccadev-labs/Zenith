@@ -50,7 +50,7 @@ export interface AccountFlowsOptions {
   readonly links: AccountLinks;
   /** Shown in the mails. */
   readonly appName: string;
-  /** engine-auth does not check it when a reset code sets the password: Zenith does. Default 8. */
+  /** engine-auth does not check it when a reset code sets the password: Zenith does. Default 15, as its own. */
   readonly passwordMinLength?: number;
   /** Ends the user's Zenith sessions (`_Session`), but `keepToken`'s. */
   readonly endSessions: (userId: string, keepToken?: string) => Promise<void>;
@@ -137,7 +137,7 @@ export class AccountFlows {
     const now = o.now ?? (() => Date.now());
     this.#o = {
       ...o,
-      passwordMinLength: o.passwordMinLength ?? 8,
+      passwordMinLength: o.passwordMinLength ?? 15,
       now,
       log: o.log ?? console.warn,
     };

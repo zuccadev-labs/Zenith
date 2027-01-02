@@ -10,6 +10,8 @@
  * dispositivos, Telegram, Slack o email que el usuario tenga suscritos (titular
  * `zenith:<app>:<userId>`), sin esperar. Si engine-push no contesta, queda solo in-app, como antes.
  */
+import { extractSessionToken } from "../../core/pipeline.ts";
+import { sessionAuthenticator } from "../../core/ws.ts";
 import {
   content,
   describeAnswers,
@@ -87,6 +89,11 @@ export const MAX_STREAMS_PER_USER = 5;
 export const MAX_STREAMS_TOTAL = 10_000;
 
 let openStreams = 0;
+
+/** How often a stream gets a comment line, so that no proxy takes it for dead. */
+export const HEARTBEAT_MS = 25_000;
+/** Heartbeats between two checks of the session that opened a stream: five minutes, as LiveQuery's sockets. */
+export const BEATS_PER_CHECK = 12;
 
 /**
  * Notifications trait: in-app notifications with read state under `/zen/notifications`, streamed
@@ -326,28 +333,51 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { success: true };
       },
 
-      /** Crea un SSE stream para un usuario. El cliente hace GET /zen/notifications/stream */
-      createStream(userId: string): Response {
+      /**
+       * Crea un SSE stream para un usuario. El cliente hace GET /zen/notifications/stream.
+       * `stillOpen`: whether the session that opened it still holds; the stream ends once it does not.
+       */
+      createStream(userId: string, stillOpen?: () => Promise<boolean>): Response {
         // Over the cap, a 429 (code 155): the client closes a stream it no longer uses, or retries later.
         if ((clients.get(userId)?.length ?? 0) >= MAX_STREAMS_PER_USER) {
           throw ZenithErrors.rateLimited();
         }
         if (openStreams >= MAX_STREAMS_TOTAL) throw ZenithErrors.rateLimited();
         let controller: ReadableStreamDefaultController<string>;
+        let timer: ReturnType<typeof setInterval>;
+        let beats = 0;
+        let ended = false;
+        const end = () => {
+          if (ended) return;
+          ended = true;
+          clearInterval(timer);
+          const list = (clients.get(userId) ?? []).filter((c) => c !== controller);
+          if (list.length) clients.set(userId, list);
+          else clients.delete(userId);
+          openStreams--;
+        };
+        const beat = async () => {
+          try {
+            controller.enqueue(`: heartbeat\n\n`);
+            // A session that could not be checked right now is checked again next time.
+            if (
+              stillOpen && ++beats % BEATS_PER_CHECK === 0 && !await stillOpen().catch(() => true)
+            ) {
+              end();
+              controller.close();
+            }
+          } catch { /* the client left meanwhile */ }
+        };
         const stream = new ReadableStream<string>({
           start(ctrl) {
             controller = ctrl;
             clients.set(userId, [...clients.get(userId) ?? [], ctrl]);
             openStreams++;
-            // Heartbeat cada 25s para mantener la conexión viva
             ctrl.enqueue(`: heartbeat\n\n`);
+            timer = setInterval(() => void beat(), HEARTBEAT_MS);
+            Deno.unrefTimer(timer as unknown as number);
           },
-          cancel() {
-            const list = (clients.get(userId) ?? []).filter((c) => c !== controller);
-            if (list.length) clients.set(userId, list);
-            else clients.delete(userId);
-            openStreams--;
-          },
+          cancel: end,
         });
         return new Response(stream.pipeThrough(new TextEncoderStream()), {
           headers: {
@@ -465,7 +495,12 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
             // Only the master may name the user (`?userId=`); a user streams its own. Before, the query
             // parameter worked for anyone, so it would have opened every user's stream.
             const named = new URL(req.url).searchParams.get("userId");
-            return api.createStream(ctx?.master && named ? named : me(ctx));
+            const token = ctx?.auth && extractSessionToken(req, ctx);
+            const check = token && sessionAuthenticator(deps.traits["authentication"]);
+            return api.createStream(
+              ctx?.master && named ? named : me(ctx),
+              check ? async () => !!await check(token) : undefined,
+            );
           } catch (e) {
             return errRes(e);
           }

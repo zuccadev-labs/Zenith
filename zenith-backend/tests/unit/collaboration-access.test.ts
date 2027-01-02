@@ -67,7 +67,7 @@ Deno.test("record access: CLP get, read ACL, server classes and unknown classes"
 });
 
 Deno.test("collaboration: notes and comments follow the record; the server sets the author", async () => {
-  const { call, d1, d2, s1 } = await setup();
+  const { db, call, d1, d2, s1 } = await setup();
   const note = await call(user("u1"), "POST", "/zen/notes", {
     title: "n",
     body: { blocks: [] },
@@ -128,11 +128,12 @@ Deno.test("collaboration: notes and comments follow the record; the server sets 
   }
 
   // On a record both read, u2 comments; only the author edits or deletes.
+  const ana = await db.create("_User", { username: "ana" });
   const comment = await call(user("u2"), "POST", "/zen/comments", {
     body: "hola",
     targetClassName: "Project",
     targetId: d1.objectId,
-    mentions: [{ objectId: "u1", username: "ana" }],
+    mentions: [{ objectId: ana.objectId, username: "ana" }],
   });
   assertEquals(comment.status, 201);
   assertEquals(comment.body.author.objectId, "u2");
@@ -403,4 +404,19 @@ Deno.test("timeline: a page reads no more than it needs of each kind, and counts
   const { body } = await call(user("u1"), "GET", path);
   assertEquals(body.results.map((x: any) => x.n), [17, 16, 15]);
   assertEquals([body.total, body.hasMore, most], [20, true, 5]);
+});
+
+Deno.test("collaboration: a comment mentions only people who exist", async () => {
+  const { db, call, d1 } = await setup();
+  const ana = await db.create("_User", { username: "ana" });
+  const on = { body: "look", targetClassName: "Project", targetId: d1.objectId };
+  const made = await call(user("u1"), "POST", "/zen/comments", {
+    ...on,
+    mentions: [{ objectId: ana.objectId, username: "ana" }],
+  });
+  assertEquals([made.status, made.body.mentions.length], [201, 1]);
+  const nobody = { mentions: [{ objectId: ana.objectId }, { objectId: "ghost" }] };
+  assertEquals((await call(user("u1"), "POST", "/zen/comments", { ...on, ...nobody })).status, 400);
+  const path = `/zen/comments/${made.body.objectId}`;
+  assertEquals((await call(user("u1"), "PUT", path, { body: "x", ...nobody })).status, 400);
 });

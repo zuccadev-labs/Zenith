@@ -122,9 +122,9 @@ Deno.test("EMQX auth route: allow with the device token, deny otherwise, ignore 
     });
     assertEquals(missing.status, 404);
 
-    // Brute force through the broker: after 10 failures even the right token is denied for a while.
+    // Somebody who knows the id sends wrong tokens: the device still gets in.
     for (let i = 0; i < 10; i++) await answer({ username: "dev-1", password: `guess-${i}` });
-    assertEquals(await answer({ username: "dev-1", password: rotated.deviceToken }), "deny");
+    assertEquals(await answer({ username: "dev-1", password: rotated.deviceToken }), "allow");
   } finally {
     Deno.env.delete("ZENITH_IOT_MQTT_SECRET");
   }

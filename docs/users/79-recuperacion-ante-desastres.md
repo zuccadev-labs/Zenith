@@ -121,5 +121,8 @@ key y dejó de valer; al restaurarla volvió a valer. Las demás filas salen del
 El 2027-01-01 copié y restauré con `--oplog` un _replica set_ de un nodo con MongoDB 9.0.8, con dos bases de un documento: volvieron
 las dos. Con la base en la URI, `mongodump` copió solo esa y rechazó `--oplog`, y `mongorestore` rechazó `--oplogReplay`.
 
-No he ensayado un `--oplog` con escrituras a la vez, cientos de GB, engine-auth en PostgreSQL, el keyring en Vault, FerretDB, las
+El 2027-01-02 copié con `--oplog` mientras 12 clientes escribían en un _replica set_ de tres nodos: la copia volvió con sus 165
+índices y todos los objetos hasta su último instante, sin huecos.
+
+No he ensayado cientos de GB, engine-auth en PostgreSQL, el keyring en Vault, FerretDB, las
 celdas ni el cambio de DNS.

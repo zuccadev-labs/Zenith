@@ -600,8 +600,8 @@ Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, q
 - **Nada delata si un correo tiene cuenta**: las peticiones responden igual. Hay un límite de 3 correos por hora y
   dirección, y de 10 por hora y IP.
 - **La contraseña** necesita al menos los caracteres que pide engine-auth: 15 por defecto (`passwordMinLength` en su
-  `config.json`, de 8 a 256). Pon el mismo número en `engineAuth.passwordMinLength`: sin él, al cambiarla o restablecerla
-  Zenith solo comprueba 8 y es engine-auth quien rechaza una más corta. Cambiar la contraseña o el correo pide la actual: una sesión robada no basta para quedarse con la cuenta.
+  `config.json`, de 8 a 256). Si lo cambias, pon el mismo número en `engineAuth.passwordMinLength`, que por defecto también
+  es 15: Zenith lo comprueba antes de gastar el código. Cambiar la contraseña o el correo pide la actual: una sesión robada no basta para quedarse con la cuenta.
 - **Contraseñas filtradas.** Con engine-auth 0.6.9 o posterior, una contraseña nueva que está en las listas públicas de
   filtradas se rechaza, al registrarse y al cambiarla: 142 con `reason: "breached_password"`. engine-auth lo pregunta a Have I
   Been Pwned, y de tu servidor solo salen los 5 primeros caracteres de su huella SHA-1. Si en 3 segundos no contesta, la
