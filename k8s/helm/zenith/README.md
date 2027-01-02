@@ -177,8 +177,9 @@ helm install zenith k8s/helm/zenith \
 
 The image reads `APP1_MASTER_KEY` and `APP2_MASTER_KEY` (64 characters or more, `zenith-backend/apps.config.ts`)
 and the database URIs from the environment. The secrets from Vault were tested on a kind
-cluster with injector 1.8.0. Deploying the full `values-prod.yaml` (ingress-nginx,
-cert-manager) on a test cluster is still pending (`docs/development/10-lo-que-falta.md`).
+cluster with injector 1.8.0. `values-prod.yaml` was installed
+on 2027-01-02 on a three-node kind cluster with ingress-nginx, cert-manager, Vault and Prometheus, with two replicas: an
+update under traffic failed no request. It still has to run on a real cloud, with real traffic and the autoscaler working.
 
 ## Upgrading
 

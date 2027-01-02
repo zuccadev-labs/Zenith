@@ -14,6 +14,8 @@
   instead of 8. If your engine-auth is set to fewer, put the same number there.
 - **Classes:** a script that saves with the master key and then calls `POST /schemas` for that class now gets 103, because the
   class exists. Create it first, or use `PUT /schemas`.
+- **Helm, `values-prod.yaml`:** the first update from the old values still needs one spare node, because the old pods refuse to
+  share theirs.
 - **AI limits:** each `Zen.AI.embed` counts as a call of the user it runs for. For the server's own work pass
   `useMasterKey: true`.
 
@@ -30,6 +32,8 @@
 - **Comments:** mentioning a user who does not exist is refused.
 - **MQTT:** a device no longer gets locked out because somebody else tried wrong tokens with its id.
 - **Developer dashboard:** the counter of a view no longer stops at 500.
+- **Helm, `values-prod.yaml`:** an update no longer waits for spare nodes. The `ssl-protocols` annotation is gone: ingress-nginx
+  only reads it for the whole controller, so TLS 1.2 was accepted all along. Set it there to refuse it.
 
 ## [0.21.0] — 2027-01-02
 
